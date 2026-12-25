@@ -311,6 +311,16 @@ impl DestinationOption {
         UploaderService::from_identifier(&self.image).map(RouteTarget::BuiltIn)
     }
 
+    /// Whether an upload routed to `target` goes to it. An uploader filter names the custom uploader only by its kind.
+    fn stands_for(&self, target: &RouteTarget, task: &TaskSettings, config: &UploadersConfig) -> bool {
+        self.route_target(task, config).as_ref() == Some(target)
+            || match (target, &self.file) {
+                (RouteTarget::BuiltIn(UploaderService::Image(name)), None) => self.image == *name,
+                (RouteTarget::BuiltIn(UploaderService::File(name)), Some(file)) => file == name,
+                _ => false,
+            }
+    }
+
     fn is_selected(&self, task: &TaskSettings) -> bool {
         if self.preserve_route || self.instance.is_some() {
             return false;
@@ -374,18 +384,17 @@ pub fn destination_options(
         FileTypeRef::Premade(PremadeFileType::from_extension(&file_name_extension(file_name)))
     };
     let instances = routes.compatible_instances_for(&file_type);
+    let normal_route = resolve_upload_route_for_task(
+        config,
+        &crate::upload::destinations(task),
+        routes,
+        &task.route_overrides,
+        &task.upload().uploader_filters,
+        None,
+        kind,
+        file_name,
+    );
     if !instances.is_empty() {
-        let defaults = crate::upload::destinations(task);
-        let normal_route = resolve_upload_route_for_task(
-            config,
-            &defaults,
-            routes,
-            &task.route_overrides,
-            &task.upload().uploader_filters,
-            None,
-            kind,
-            file_name,
-        );
         let routed = match &normal_route {
             RouteOutcome::Resolved(resolution) => resolution.instance_id.as_deref(),
             RouteOutcome::BrokenRoute { .. } => None,
@@ -446,6 +455,19 @@ pub fn destination_options(
             instance: None,
             preserve_route: false,
         });
+    }
+    // A file type route, a task override or an uploader filter beats the task's own destination.
+    if !crate::before_upload_window::uses_default_destination(&normal_route) {
+        if let RouteOutcome::Resolved(resolution) = &normal_route
+            && let Some(index) = options.iter().position(|o| o.stands_for(&resolution.target, task, config))
+        {
+            return (options, Some(index));
+        }
+        options.insert(
+            0,
+            DestinationOption { label: normal_route.host_name(), image: String::new(), file: None, instance: None, preserve_route: true },
+        );
+        return (options, Some(0));
     }
     let selected = options.iter().position(|o| o.is_selected(task));
     (options, selected)
@@ -1502,6 +1524,31 @@ mod tests {
                 uploader: "ImgFish".into(),
             })
         );
+    }
+
+    #[test]
+    fn a_route_beats_the_tasks_destination_without_my_destinations() {
+        let config = UploadersConfig::default();
+        let task = TaskSettings { image_destination: "Imgur".into(), file_destination: "Imgur".into(), ..Default::default() };
+        let route = |extension: &str, target: &str| FileTypeRouteTable {
+            file_type_overrides: vec![sharex_uploaders::FileTypeRoute { extension: extension.into(), target: target.into() }],
+            ..Default::default()
+        };
+        // A route to a listed destination selects it, for a capture and for a recording, and leaving it keeps the route.
+        for (kind, name, extension) in [(DataKind::Image, "capture.png", "png"), (DataKind::File, "/videos/clip.mp4", "mp4")] {
+            let (options, selected) = destination_options(&task, &config, &route(extension, "Uguu"), kind, name);
+            assert_eq!(selected.and_then(|i| options[i].file.as_deref()), Some("Uguu"));
+            assert_eq!(picked_target(selected, selected, &options, &task, &config), None);
+        }
+        // A route to a destination that isn't set up, and so isn't listed, or that is gone: named first and kept.
+        for target in ["Dropbox", "instance:missing"] {
+            let (options, selected) = destination_options(&task, &config, &route("png", target), DataKind::Image, "capture.png");
+            assert_eq!(selected, Some(0));
+            assert!(options[0].preserve_route);
+        }
+        // A route for another file type leaves the task's own destination.
+        let (options, selected) = destination_options(&task, &config, &route("jpg", "Uguu"), DataKind::Image, "capture.png");
+        assert_eq!(selected.map(|i| options[i].image.as_str()), Some("Imgur"));
     }
 
     #[test]
