@@ -197,7 +197,7 @@ windows! {
     task_settings: crate::task_settings::open_default;
     video_converter: |cx| crate::video_converter_window::show(None, TaskSettings::default(), cx);
     // With something to show.
-    after_capture: |cx| crate::after_capture_window::show(Arc::new(image()), Default::default(), TaskSettings::default(), |_, _, _| {}, cx);
+    after_capture: |cx| crate::after_capture_window::show(Arc::new(image()), Default::default(), TaskSettings::default(), |_, _, _, _| {}, cx);
     after_capture_file: |cx| crate::after_capture_window::show_file(picture(), TaskSettings::default(), |_, _| {}, cx);
     before_upload: |cx| drop(crate::before_upload_window::ask(upload(), TaskSettings::default(), cx));
     after_upload: |cx| crate::after_upload_window::show(task(None), Some(1200), false, cx);

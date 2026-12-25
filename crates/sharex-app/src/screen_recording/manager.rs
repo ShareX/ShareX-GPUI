@@ -1201,9 +1201,9 @@ fn finish_after_quick_task_menu(
             task,
             move |result, cx| {
                 end_phase(cx);
-                if let Some((task, custom_name)) = result {
+                if let Some((task, custom_name, explicit_target)) = result {
                     let final_path = maybe_rename_recording(path, &custom_name);
-                    crate::tasks::run_file_job(final_path, metadata, task, cx);
+                    crate::tasks::run_file_job(final_path, metadata, task, explicit_target, cx);
                 }
             },
             cx,
@@ -1211,7 +1211,7 @@ fn finish_after_quick_task_menu(
         return;
     }
     end_phase(cx);
-    crate::tasks::run_file_job(path, metadata, task, cx);
+    crate::tasks::run_file_job(path, metadata, task, None, cx);
 }
 
 /// Renames `path` in-place when the user typed a different stem in `AfterCaptureWindow`

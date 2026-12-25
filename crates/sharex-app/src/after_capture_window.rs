@@ -41,7 +41,10 @@ use sharex_ui::flyout::FlyoutMenu;
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::tooltip::TooltipExt as _;
 use sharex_ui::{hsla, Theme};
-use sharex_uploaders::UploadersConfig;
+use sharex_uploaders::{
+    resolve_upload_route_for_task, DataKind, FileTypeRef, FileTypeRouteTable, PremadeFileType, RouteOutcome, RouteTarget, UploaderService,
+    UploadersConfig,
+};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -242,8 +245,8 @@ pub fn upload_options(selected: AfterUploadTasks) -> Vec<(AfterUploadTasks, bool
         .collect()
 }
 
-/// An entry of the destination list (`AfterCaptureDestinationOption`): an image destination, or a file destination
-/// that the image goes to through "File uploader".
+/// An entry of the destination list (`AfterCaptureDestinationOption`): a configured "My destinations" image instance,
+/// an image destination, or a file destination that the image goes to through "File uploader".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DestinationOption {
     pub label: String,
@@ -251,23 +254,78 @@ pub struct DestinationOption {
     pub image: String,
     /// `ImageFileDestination` for a file destination.
     pub file: Option<String>,
+    /// A configured "My destinations" instance target; built-in host fields are unused then.
+    pub instance: Option<RouteTarget>,
+    /// Keeps an unlisted normal route (such as a built-in extension override or broken route) without overriding it.
+    preserve_route: bool,
 }
 
 impl DestinationOption {
     /// `Select`: writes the destination to the task settings.
     pub fn select(&self, task: &mut TaskSettings) {
+        if self.preserve_route || self.instance.is_some() {
+            return;
+        }
         task.image_destination = self.image.clone();
         if let Some(file) = &self.file {
             task.image_file_destination = file.clone();
         }
     }
 
+    /// The destination it stands for as an explicit override for this upload: a "My destinations" instance, a built-in
+    /// uploader, or the custom uploader the label names. A preserved normal route returns `None`.
+    pub fn route_target(&self, task: &TaskSettings, config: &UploadersConfig) -> Option<RouteTarget> {
+        if self.preserve_route {
+            return None;
+        }
+        if let Some(target) = &self.instance {
+            return Some(target.clone());
+        }
+        if let Some(file) = &self.file {
+            if file == "CustomFileUploader" {
+                let index = custom_index(config.custom_file_uploader_selected, task, config)?;
+                let item = config.custom_uploaders_list.get(index)?;
+                return Some(RouteTarget::CustomUploader {
+                    name: item.display_name(),
+                    index,
+                    destination_type: item.destination_type,
+                });
+            }
+            return UploaderService::from_identifier(file).map(RouteTarget::BuiltIn);
+        }
+        if self.image == "CustomImageUploader" {
+            let index = custom_index(config.custom_image_uploader_selected, task, config)?;
+            let item = config.custom_uploaders_list.get(index)?;
+            return Some(RouteTarget::CustomUploader {
+                name: item.display_name(),
+                index,
+                destination_type: item.destination_type,
+            });
+        }
+        UploaderService::from_identifier(&self.image).map(RouteTarget::BuiltIn)
+    }
+
     fn is_selected(&self, task: &TaskSettings) -> bool {
+        if self.preserve_route || self.instance.is_some() {
+            return false;
+        }
         match &self.file {
             None => task.image_destination == self.image,
             Some(file) => task.image_destination == "FileUploader" && &task.image_file_destination == file,
         }
     }
+}
+
+/// The custom uploader index for this task when valid.
+fn custom_index(index: i32, task: &TaskSettings, config: &UploadersConfig) -> Option<usize> {
+    let count = config.custom_uploaders_list.len() as i32;
+    let index = if task.override_custom_uploader {
+        let i = task.custom_uploader_index;
+        if (0..count).contains(&i) { i } else { 0 }
+    } else {
+        index
+    };
+    usize::try_from(index).ok().filter(|i| *i < config.custom_uploaders_list.len())
 }
 
 /// `UploadersConfigValidator.Validate` for an image or file destination (`CheckConfig`): a custom uploader needs a
@@ -284,22 +342,63 @@ fn destination_valid(name: &str, config: &UploadersConfig) -> bool {
 /// `GetCustomDestinationLabel`: "Custom \[name\]" with the task's custom uploader when it overrides it
 /// (`BetweenOrDefault`), else the selected one, or the destination's own label when there is none.
 fn custom_label(index: i32, task: &TaskSettings, config: &UploadersConfig, fallback: &str) -> String {
-    let count = config.custom_uploaders_list.len() as i32;
-    let index = if task.override_custom_uploader {
-        let i = task.custom_uploader_index;
-        if (0..count).contains(&i) { i } else { 0 }
-    } else {
-        index
-    };
-    match usize::try_from(index).ok().and_then(|i| config.custom_uploaders_list.get(i)) {
+    match custom_index(index, task, config).and_then(|i| config.custom_uploaders_list.get(i)) {
         Some(item) => tr(m::AfterCaptureWindow_CustomUploader).replace("{0}", &item.display_name()),
         None => fallback.to_string(),
     }
 }
 
-/// `CreateDestinationOptions`: the image destinations that are set up, without "File uploader", then the file
-/// destinations that are set up; and the one the task uses, if it is listed.
-pub fn destination_options(task: &TaskSettings, config: &UploadersConfig) -> (Vec<DestinationOption>, Option<usize>) {
+/// Lists compatible image "My destinations" instances and preselects the actual normal route (keeping an unlisted or
+/// broken normal route as a non-overriding leading choice); falls back to built-in destinations when no instance accepts
+/// images.
+pub fn destination_options(task: &TaskSettings, config: &UploadersConfig, routes: &FileTypeRouteTable) -> (Vec<DestinationOption>, Option<usize>) {
+    let instances = routes.compatible_instances_for(&FileTypeRef::Premade(PremadeFileType::Images));
+    if !instances.is_empty() {
+        let defaults = crate::upload::destinations(task);
+        let normal_route = resolve_upload_route_for_task(
+            config,
+            &defaults,
+            routes,
+            &task.route_overrides,
+            &task.upload().uploader_filters,
+            None,
+            DataKind::Image,
+            "capture.png",
+        );
+        let routed = match &normal_route {
+            RouteOutcome::Resolved(resolution) => resolution.instance_id.as_deref(),
+            RouteOutcome::BrokenRoute { .. } => None,
+        };
+        let selected = instances.iter().position(|i| routed == Some(i.id.as_str()));
+        let mut options: Vec<_> = instances
+            .into_iter()
+            .map(|instance| DestinationOption {
+                label: instance.name.clone(),
+                image: String::new(),
+                file: None,
+                instance: Some(RouteTarget::Instance {
+                    id: instance.id.clone(),
+                    name: instance.name.clone(),
+                    uploader: instance.uploader.clone(),
+                }),
+                preserve_route: false,
+            })
+            .collect();
+        if selected.is_none() {
+            options.insert(
+                0,
+                DestinationOption {
+                    label: normal_route.host_name(),
+                    image: String::new(),
+                    file: None,
+                    instance: None,
+                    preserve_route: true,
+                },
+            );
+            return (options, Some(0));
+        }
+        return (options, selected);
+    }
     let mut options = Vec::new();
     for name in IMAGE_DESTINATIONS.names() {
         if name == "FileUploader" || !destination_valid(name, config) {
@@ -309,7 +408,7 @@ pub fn destination_options(task: &TaskSettings, config: &UploadersConfig) -> (Ve
         if name == "CustomImageUploader" {
             label = custom_label(config.custom_image_uploader_selected, task, config, &label);
         }
-        options.push(DestinationOption { label, image: name.to_string(), file: None });
+        options.push(DestinationOption { label, image: name.to_string(), file: None, instance: None, preserve_route: false });
     }
     for name in FILE_DESTINATIONS.names() {
         if !destination_valid(name, config) {
@@ -319,10 +418,23 @@ pub fn destination_options(task: &TaskSettings, config: &UploadersConfig) -> (Ve
         if name == "CustomFileUploader" {
             label = custom_label(config.custom_file_uploader_selected, task, config, &label);
         }
-        options.push(DestinationOption { label, image: "FileUploader".into(), file: Some(name.to_string()) });
+        options.push(DestinationOption {
+            label,
+            image: "FileUploader".into(),
+            file: Some(name.to_string()),
+            instance: None,
+            preserve_route: false,
+        });
     }
     let selected = options.iter().position(|o| o.is_selected(task));
     (options, selected)
+}
+
+/// The explicit destination override for this capture: only when the user chose a different destination than the one
+/// initially selected, so unchanged selections leave configured file-type destination routes in charge.
+fn picked_target(selected: Option<usize>, initial: Option<usize>, options: &[DestinationOption], task: &TaskSettings, config: &UploadersConfig) -> Option<RouteTarget> {
+    let index = selected.filter(|i| Some(*i) != initial)?;
+    options.get(index)?.route_target(task, config)
 }
 
 /// What the user picked in the window, for `OnContinueClick`.
@@ -373,7 +485,7 @@ pub fn show(
     image: Arc<image::RgbaImage>,
     metadata: TaskMetadata,
     task: TaskSettings,
-    completed: impl FnOnce(TaskSettings, String, &mut App) + 'static,
+    completed: impl FnOnce(TaskSettings, String, Option<RouteTarget>, &mut App) + 'static,
     cx: &mut App,
 ) {
     let window_size = size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1));
@@ -399,8 +511,8 @@ pub fn show(
         // `Topmost="True"`.
         crate::platform::set_topmost(window, true);
         cx.new(|cx| AfterCaptureWindow::new(Some(image), None, task, file_name, Box::new(move |res, cx| {
-            if let Some((task, name)) = res {
-                completed(task, name, cx);
+            if let Some((task, name, target)) = res {
+                completed(task, name, target, cx);
             }
         }), window, cx))
     });
@@ -414,12 +526,12 @@ pub fn show(
 }
 
 /// `AfterCaptureWindowIntegration.Show` for an already-saved recording or file (`file_path` set, no in-memory image).
-/// `completed` receives `Some((task, file_name))` when accepted, or `None` when cancelled/closed, so callers such as
-/// `ScreenRecordManager` can always release their active recording lock.
+/// `completed` receives `Some((task, file_name, explicit_target))` when accepted, or `None` when cancelled/closed, so
+/// callers such as `ScreenRecordManager` can always release their active recording lock.
 pub fn show_file(
     file_path: std::path::PathBuf,
     task: TaskSettings,
-    completed: impl FnOnce(Option<(TaskSettings, String)>, &mut App) + 'static,
+    completed: impl FnOnce(Option<(TaskSettings, String, Option<RouteTarget>)>, &mut App) + 'static,
     cx: &mut App,
 ) {
     let loading = sharex_ui::large_stack::spawn_opt("after-capture-load", {
@@ -437,7 +549,7 @@ fn open_file(
     file_path: std::path::PathBuf,
     preview_image: Option<Arc<image::RgbaImage>>,
     task: TaskSettings,
-    completed: impl FnOnce(Option<(TaskSettings, String)>, &mut App) + 'static,
+    completed: impl FnOnce(Option<(TaskSettings, String, Option<RouteTarget>)>, &mut App) + 'static,
     cx: &mut App,
 ) {
     let window_size = size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1));
@@ -497,7 +609,7 @@ fn cursor_screen_placement(window_size: gpui::Size<Pixels>, cx: &App) -> Option<
     Some((display_id.map_or(bounds, |id| sharex_ui::window_place::centered(Some(id), window_size, cx)), display_id))
 }
 
-type Completed = Box<dyn FnOnce(Option<(TaskSettings, String)>, &mut App)>;
+type Completed = Box<dyn FnOnce(Option<(TaskSettings, String, Option<RouteTarget>)>, &mut App)>;
 
 pub struct AfterCaptureWindow {
     task: TaskSettings,
@@ -509,6 +621,8 @@ pub struct AfterCaptureWindow {
     upload_options: Vec<(AfterUploadTasks, bool)>,
     destinations: Vec<DestinationOption>,
     destination: Option<usize>,
+    /// The destination initially selected when the window opened.
+    initial_destination: Option<usize>,
     combo_open: bool,
     file_name: Entity<InputState>,
     preview: Option<PreviewImage>,
@@ -531,7 +645,8 @@ impl AfterCaptureWindow {
         let file_already_saved = file_path.is_some();
         let has_in_memory_image = !file_already_saved && image.is_some();
         let state = AppState::get(cx);
-        let (destinations, destination) = destination_options(&task, &state.uploaders);
+        let routes = state.routes.snapshot();
+        let (destinations, destination) = destination_options(&task, &state.uploaders, &routes);
         let can_upload = !crate::upload::uploads_disabled(cx) && !destinations.is_empty();
         let goals = available_goals(has_in_memory_image, can_upload);
         let goal = infer_goal(task.after_capture_job, &goals);
@@ -561,6 +676,7 @@ impl AfterCaptureWindow {
             upload_options: upload_options(task.after_upload_job),
             destinations,
             destination,
+            initial_destination: destination,
             combo_open: false,
             file_name: input,
             preview,
@@ -579,12 +695,12 @@ impl AfterCaptureWindow {
     }
 
     /// `AcceptAndClose`: the window closes, then the task runs with the file name typed.
-    fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn accept(&mut self, explicit_target: Option<RouteTarget>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(completed) = self.completed.take() else { return };
         let task = self.task.clone();
         let name = self.file_name.read(cx).value().to_string();
         window.remove_window();
-        cx.defer(move |cx| completed(Some((task, name)), cx));
+        cx.defer(move |cx| completed(Some((task, name, explicit_target)), cx));
     }
 
     fn on_continue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -596,6 +712,11 @@ impl AfterCaptureWindow {
         for (t, _) in self.upload_options.iter().filter(|(_, on)| *on) {
             upload_checked |= *t;
         }
+        let explicit_target = if self.goal == Goal::CopyUrl {
+            picked_target(self.destination, self.initial_destination, &self.destinations, &self.task, &AppState::get(cx).uploaders)
+        } else {
+            None
+        };
         let destination = self.destination.and_then(|i| self.destinations.get(i)).cloned();
         let choices = Choices {
             goal: self.goal,
@@ -605,7 +726,7 @@ impl AfterCaptureWindow {
             file_already_saved: self.file_already_saved,
         };
         apply_continue(&mut self.task, &choices);
-        self.accept(window, cx);
+        self.accept(explicit_target, window, cx);
     }
 
     fn on_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -613,7 +734,7 @@ impl AfterCaptureWindow {
             return;
         }
         apply_copy(&mut self.task);
-        self.accept(window, cx);
+        self.accept(None, window, cx);
     }
 
     /// `Image.ContextMenu`: Copy preview image.
@@ -1257,7 +1378,7 @@ mod tests {
     fn continue_with_copy_url_uploads_to_the_chosen_destination() {
         use AfterCaptureTasks as T;
         let mut task = TaskSettings { after_upload_job: AfterUploadTasks::None, ..Default::default() };
-        let file = DestinationOption { label: "FTP".into(), image: "FileUploader".into(), file: Some("FTP".into()) };
+        let file = DestinationOption { label: "FTP".into(), image: "FileUploader".into(), file: Some("FTP".into()), instance: None, preserve_route: false };
         let choices = Choices { goal: Goal::CopyUrl, capture_checked: T::DeleteFile, upload_checked: AfterUploadTasks::None, destination: Some(&file), file_already_saved: false };
         apply_continue(&mut task, &choices);
         assert_eq!(task.after_capture_job, flags(&[T::UploadImageToHost, T::DeleteFile]));
@@ -1292,8 +1413,9 @@ mod tests {
     #[test]
     fn destinations_list_what_is_set_up() {
         let mut config = UploadersConfig::default();
+        let routes = FileTypeRouteTable::default();
         let mut task = TaskSettings { image_destination: "Imgur".into(), ..Default::default() };
-        let (options, selected) = destination_options(&task, &config);
+        let (options, selected) = destination_options(&task, &config, &routes);
         // Imgur works anonymously; File uploader itself is never listed, a custom uploader only with one set up.
         assert_eq!(options.first().map(|o| o.image.as_str()), Some("Imgur"));
         assert_eq!(selected, Some(0));
@@ -1306,12 +1428,102 @@ mod tests {
         config.custom_uploaders_list.push(sharex_uploaders::custom::CustomUploaderItem { name: "Local".into(), ..Default::default() });
         task.image_destination = "FileUploader".into();
         task.image_file_destination = "CustomFileUploader".into();
-        let (options, selected) = destination_options(&task, &config);
+        let (options, selected) = destination_options(&task, &config, &routes);
         let custom_image = options.iter().find(|o| o.image == "CustomImageUploader").unwrap();
         assert_eq!(custom_image.label, "Custom [Local]");
         let custom_file = options.iter().position(|o| o.file.as_deref() == Some("CustomFileUploader")).unwrap();
         assert_eq!(selected, Some(custom_file));
         assert_eq!(options[custom_file].label, "Custom [Local]");
+    }
+
+    #[test]
+    fn destinations_list_compatible_my_destinations_and_override_only_when_changed() {
+        let config = UploadersConfig::default();
+        let mut table = FileTypeRouteTable::default();
+        for (id, name, uploader, accepts) in [
+            ("s3", "My S3", "AmazonS3", vec![PremadeFileType::Images]),
+            ("fish", "img.fish", "ImgFish", vec![PremadeFileType::Images]),
+            ("docs", "Docs Only", "FTP", vec![PremadeFileType::Documents]),
+        ] {
+            table.instances.push(sharex_uploaders::DestinationInstance {
+                id: id.into(),
+                name: name.into(),
+                uploader: uploader.into(),
+                settings: Default::default(),
+                accepts,
+                secret_ref: None,
+            });
+        }
+        table
+            .set_destination_route(FileTypeRef::Premade(PremadeFileType::Images), "s3")
+            .unwrap();
+        let mut task = TaskSettings::default();
+        let (options, selected) = destination_options(&task, &config, &table);
+        let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["My S3", "img.fish"]);
+        assert_eq!(selected, Some(0));
+
+        // Unchanged selection returns None so configured routes are preserved.
+        assert_eq!(picked_target(selected, selected, &options, &task, &config), None);
+        // Changing to another instance produces an explicit RouteTarget::Instance override.
+        options[1].select(&mut task);
+        assert!(task.route_overrides.is_empty());
+        assert_eq!(
+            picked_target(Some(1), selected, &options, &task, &config),
+            Some(RouteTarget::Instance {
+                id: "fish".into(),
+                name: "img.fish".into(),
+                uploader: "ImgFish".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn preserves_unlisted_builtin_and_broken_routes() {
+        let config = UploadersConfig::default();
+        let mut table = FileTypeRouteTable::default();
+        table.instances.push(sharex_uploaders::DestinationInstance {
+            id: "s3".into(),
+            name: "My S3".into(),
+            uploader: "AmazonS3".into(),
+            settings: Default::default(),
+            accepts: vec![PremadeFileType::Images],
+            secret_ref: None,
+        });
+        for (target, broken) in [("Imgur", false), ("instance:missing", true)] {
+            table.file_type_overrides = vec![sharex_uploaders::FileTypeRoute {
+                extension: "png".into(),
+                target: target.into(),
+            }];
+            let task = TaskSettings::default();
+            let defaults = crate::upload::destinations(&task);
+            let normal = resolve_upload_route_for_task(
+                &config,
+                &defaults,
+                &table,
+                &task.route_overrides,
+                &task.upload().uploader_filters,
+                None,
+                DataKind::Image,
+                "capture.png",
+            );
+            assert_eq!(matches!(&normal, RouteOutcome::BrokenRoute { .. }), broken);
+
+            let (options, selected) = destination_options(&task, &config, &table);
+            assert_eq!(selected, Some(0));
+            assert!(options[0].preserve_route);
+            assert_eq!(options[0].label, normal.host_name());
+            assert_eq!(picked_target(selected, selected, &options, &task, &config), None);
+            assert_eq!(options[0].route_target(&task, &config), None);
+            assert_eq!(
+                picked_target(Some(1), selected, &options, &task, &config),
+                Some(RouteTarget::Instance {
+                    id: "s3".into(),
+                    name: "My S3".into(),
+                    uploader: "AmazonS3".into(),
+                })
+            );
+        }
     }
 
     #[test]
