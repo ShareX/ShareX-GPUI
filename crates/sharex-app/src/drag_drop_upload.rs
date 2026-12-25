@@ -212,7 +212,7 @@ impl Render for DragDropUploadWindow {
             .justify_center()
             .gap(px(5.0))
             .p(px(6.0))
-            .when(self.cfg.show_icon(), |d| d.child(icon(i::UPLOAD, self.cfg.icon_size(), p.accent_foreground)))
+            .when(self.cfg.show_icon(), |d| d.child(icon(i::UPLOAD, self.cfg.icon_size(), p.accent_foreground).on_accent(true)))
             .when(self.cfg.show_text(), |d| {
                 d.child(
                     div()

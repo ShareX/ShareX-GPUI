@@ -208,7 +208,7 @@ impl AudioEditorWindow {
     /// What there is before there is any sound: how to begin.
     pub(crate) fn start_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let button = |id: &'static str, sign: &'static str, name: &'static str| {
-            accent_button(id, name, true, p).h(px(34.0)).px(px(18.0)).gap(px(8.0)).rounded(px(5.0)).child(icon(sign, 16.0, p.accent_foreground)).child(name)
+            accent_button(id, name, true, p).h(px(34.0)).px(px(18.0)).gap(px(8.0)).rounded(px(5.0)).child(icon(sign, 16.0, p.accent_foreground).on_accent(true)).child(name)
         };
         div()
             .absolute()

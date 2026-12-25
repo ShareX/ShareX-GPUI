@@ -48,12 +48,14 @@ pub struct Icon {
     color: Rgba8,
     opacity: f32,
     pack: Option<IconPack>,
+    /// Whether the icon stands on an accent fill ([`Icon::on_accent`]).
+    on_accent: bool,
     /// The colour while the button around it is hovered or pressed ([`Icon::hover_color`]).
     hover: Option<Rgba8>,
 }
 
 pub fn icon(key: &'static str, size: f32, color: Rgba8) -> Icon {
-    Icon { key, size, color, opacity: 1.0, pack: None, hover: None }
+    Icon { key, size, color, opacity: 1.0, pack: None, on_accent: false, hover: None }
 }
 
 impl Icon {
@@ -75,14 +77,26 @@ impl Icon {
         self.pack = Some(pack);
         self
     }
+
+    /// Marks an icon that stands on an accent fill, such as a primary button's or a selected row's. The Vivid pack's
+    /// colours can be the accent's own there, so it draws the one-colour Modern icon in the fill's foreground instead.
+    pub fn on_accent(mut self, on_accent: bool) -> Self {
+        self.on_accent = on_accent;
+        self
+    }
+}
+
+/// The pack an icon is drawn from when the theme's is `pack`, on an accent fill or not ([`Icon::on_accent`]).
+fn shown_pack(pack: IconPack, on_accent: bool) -> IconPack {
+    if on_accent && pack == IconPack::Vivid { IconPack::Modern } else { pack }
 }
 
 impl RenderOnce for Icon {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::get(cx);
         let dark = theme.palette.is_dark();
-        let Icon { key, size, color, opacity, pack, hover } = self;
-        let pack = pack.unwrap_or(theme.icon_pack);
+        let Icon { key, size, color, opacity, pack, on_accent, hover } = self;
+        let pack = pack.unwrap_or_else(|| shown_pack(theme.icon_pack, on_accent));
         let faded = |c: Rgba8| c.with_alpha((c.a as f32 * opacity).round() as u8);
         let base = div().size(px(size)).flex_none();
         match hover.filter(|&h| h != color) {
@@ -133,4 +147,20 @@ fn raster(key: &'static str, color: Rgba8, pack: IconPack, dark: bool) -> impl I
         },
     )
     .size_full()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the Vivid pack gives way on an accent fill; a Legacy icon keeps its own colours there, as in C#.
+    #[test]
+    fn a_vivid_icon_is_one_colour_on_an_accent_fill() {
+        assert_eq!(shown_pack(IconPack::Vivid, true), IconPack::Modern);
+        assert_eq!(shown_pack(IconPack::Vivid, false), IconPack::Vivid);
+        for on_accent in [false, true] {
+            assert_eq!(shown_pack(IconPack::Legacy, on_accent), IconPack::Legacy);
+            assert_eq!(shown_pack(IconPack::Modern, on_accent), IconPack::Modern);
+        }
+    }
 }

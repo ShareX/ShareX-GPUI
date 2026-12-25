@@ -377,7 +377,7 @@ pub(crate) fn image_list_box<V: ImageListWindow>(view: &V, hint: gpui::Div, p: &
                 .gap(px(gap))
                 .when(selected, |d| d.bg(sharex_ui::accent_gradient(p)))
                 .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                .child(icon(i::IMAGE, icon_size, if selected { p.accent_foreground } else { p.text_secondary }))
+                .child(icon(i::IMAGE, icon_size, if selected { p.accent_foreground } else { p.text_secondary }).on_accent(selected))
                 .child(
                     div()
                         .flex_1()

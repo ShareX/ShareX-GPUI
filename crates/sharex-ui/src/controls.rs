@@ -202,7 +202,7 @@ pub fn button_icon_color(active: bool, enabled: bool, p: &sharex_theme::Palette)
 /// [`BUTTON_GROUP`], as every frame of this module is.
 pub fn button_icon(key: &'static str, size: f32, active: bool, enabled: bool, p: &sharex_theme::Palette) -> crate::Icon {
     let color = button_icon_color(active, enabled, p);
-    icon(key, size, color.rest).hover_color(color.hover)
+    icon(key, size, color.rest).hover_color(color.hover).on_accent(active)
 }
 
 /// What a ShareX `Button` holds, which decides the colour of its text in each state.
