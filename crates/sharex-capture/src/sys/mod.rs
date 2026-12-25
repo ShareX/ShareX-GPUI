@@ -258,7 +258,7 @@ pub(crate) use linux::{spawn_window_list, WindowList};
 
 /// [`linux::compositor_active_window`]; the other systems ask the system or xcap in [`crate::active_window`].
 #[cfg(target_os = "macos")]
-pub(crate) fn compositor_active_window() -> Option<Option<crate::WindowInfo>> {
+pub(crate) fn compositor_active_window() -> Option<Option<(crate::WindowInfo, crate::PixelRect)>> {
     None
 }
 

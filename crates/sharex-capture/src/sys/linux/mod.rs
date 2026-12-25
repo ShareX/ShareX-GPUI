@@ -249,13 +249,31 @@ pub(crate) fn wayland_monitors() -> anyhow::Result<Vec<MonitorInfo>> {
     wayland::xdg_output::outputs_without_xcap()
 }
 
-/// The focused window from Hyprland: `Some(None)` when there is none, `None` outside Hyprland or when it does not
-/// answer, for the caller to ask xcap.
-pub(crate) fn compositor_active_window() -> Option<Option<WindowInfo>> {
-    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let Some(window) = wayland::hyprland_ipc::active_window()? else { return Some(None) };
-    let monitors = crate::monitors().ok()?;
-    Some(Some(window_info(window, &monitors)?))
+/// The focused window from Hyprland or KDE and its client area: `Some(None)` when there is none, `None` elsewhere or when
+/// the compositor does not answer, for the caller to ask xcap.
+pub(crate) fn compositor_active_window() -> Option<Option<(WindowInfo, PixelRect)>> {
+    let active = match window_list_source() {
+        WindowListSource::Hyprland => wayland::hyprland_ipc::active_window()?.into_iter().collect(),
+        WindowListSource::Kde => wayland::kde_windows::active_window()?,
+        WindowListSource::Sway | WindowListSource::X11 => return None,
+    };
+
+    if active.is_empty() {
+        return Some(None);
+    }
+
+    let found = collect_hyprland_windows(active, &crate::monitors().ok()?)?;
+
+    Some(with_client_area(found))
+}
+
+/// The window that comes first and its client area, which comes second. Hyprland only reports the whole window.
+fn with_client_area(found: Vec<WindowInfo>) -> Option<(WindowInfo, PixelRect)> {
+    let mut found = found.into_iter();
+    let window = found.next()?;
+    let client = found.next().map_or(window.bounds, |c| c.bounds);
+
+    Some((window, client))
 }
 
 /// Every window from Hyprland, ShareX's own too, as on Windows. `None` outside Hyprland or when it does not answer,
@@ -516,5 +534,20 @@ mod tests {
         assert!(collect_hyprland_windows(vec![window()], &[monitor("screen", 0), monitor("screen2", 3840)]).is_none());
         let other = hyprland_window("Terminal", 8, "DP-1", (0.0, 0.0, 100.0, 100.0));
         assert!(collect_hyprland_windows(vec![window(), other], &[monitor("screen", 0)]).is_none());
+    }
+
+    #[test]
+    fn the_client_area_is_the_second_window_or_the_whole_one() {
+        let whole = hyprland_window("Terminal", 8, "eDP-1", (100.0, 100.0, 800.0, 600.0));
+        let inside = hyprland_window("Terminal", 8, "eDP-1", (100.0, 128.0, 800.0, 572.0));
+        let active = |windows| with_client_area(collect_hyprland_windows(windows, &[monitor("eDP-1", 0)]).unwrap());
+
+        let (window, client) = active(vec![whole.clone(), inside]).unwrap();
+        assert_eq!(window.bounds, PixelRect { x: 125, y: 125, width: 1000, height: 750 });
+        assert_eq!(client, PixelRect { x: 125, y: 160, width: 1000, height: 715 });
+
+        let (window, client) = active(vec![whole]).unwrap();
+        assert_eq!(client, window.bounds);
+        assert!(active(Vec::new()).is_none());
     }
 }
