@@ -14,6 +14,8 @@ trap 'rm -rf "$work"' EXIT
 
 # The .deb and .rpm depend on the distribution's ffmpeg program and carry only FFmpeg's libraries, with their licence.
 echo "::group::.deb"
+# The runner image's package lists can name versions the mirror has already replaced.
+sudo apt-get update -qq
 sudo apt-get install -yq "$pkg_dir/$base.deb"
 /usr/bin/sharex --version
 /usr/bin/sharex-trigger --version
