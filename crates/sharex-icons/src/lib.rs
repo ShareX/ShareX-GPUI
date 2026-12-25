@@ -4,9 +4,10 @@
 //!
 //! - **Modern**: line art drawn in `currentColor`, so it follows the theme's text color. Shading uses
 //!   `currentColor` at partial opacity, and a fixed color is only used for what a tool puts on the image.
-//! - **Vivid** (not in C# ShareX): flat multicolor pictures in fixed colors that work on dark and light backgrounds. It
-//!   has the pictures of the Tools grid (`tools/`, on a 32x32 grid) and of the main window's sidebar (`sidebar/`, on a
-//!   24x24 grid), which only this pack has; a key with no Vivid file falls back to its Modern icon.
+//! - **Vivid** (not in C# ShareX): flat multicolor pictures in fixed colors that work on dark and light backgrounds, on
+//!   a 24x24 grid. Only this pack has the pictures of the Tools grid (`tools/`, on a 32x32 grid) and of the main window's
+//!   sidebar (`sidebar/`). The glyphs that belong to a control or to text, such as chevrons and the check mark
+//!   ([`VIVID_GLYPHS`]), have no Vivid file and stay Modern, in the text's color.
 //! - **Legacy**: full-colour icons on a 16x16 grid, with an optional `-white` variant for dark backgrounds.
 //!   A key with no Legacy file falls back to its Modern icon, and some keys are Modern in both packs.
 //!
@@ -56,6 +57,24 @@ fn file(pack: &str, name: &str) -> Option<&'static [u8]> {
         .ok()
         .map(|i| ICON_FILES[i].1)
 }
+
+/// The keys the Vivid pack leaves to Modern: parts of controls and of text, which take the color of what is around them.
+pub const VIVID_GLYPHS: [&str; 14] = [
+    app::BOLD,
+    app::CHECK,
+    app::CHEVRON_DOWN,
+    app::CHEVRON_LEFT,
+    app::CHEVRON_RIGHT,
+    app::CHEVRON_UP,
+    app::CHEVRONS_UP_DOWN,
+    app::CIRCLE,
+    app::CLOSE,
+    app::GRIP,
+    app::ITALIC,
+    app::LOADING,
+    app::MINUS,
+    app::PLUS,
+];
 
 /// Keys that stay Modern in every pack: the title bar caption buttons, and the photo, video and audio editor icons.
 pub fn is_modern_only(key: &str) -> bool {
@@ -217,12 +236,28 @@ mod tests {
 
     #[test]
     fn vivid_falls_back_to_modern() {
-        assert_eq!(svg_source(app::CAMERA, IconPack::Vivid, true), svg_source(app::CAMERA, IconPack::Modern, true));
+        assert_eq!(svg_source(app::CAPTION_CLOSE, IconPack::Vivid, true), svg_source(app::CAPTION_CLOSE, IconPack::Modern, true));
         // Its pictures are its own.
         for key in [tools::COLOR_PICKER, sidebar::CAPTURE] {
             assert!(svg_source(key, IconPack::Vivid, false).is_some(), "{key}");
             assert!(svg_source(key, IconPack::Modern, false).is_none(), "{key}");
             assert!(svg_source(key, IconPack::Legacy, false).is_none(), "{key}");
+        }
+    }
+
+    /// Every icon that isn't Modern in each pack has a Vivid picture in colors of its own, except the glyphs.
+    #[test]
+    fn every_icon_but_the_glyphs_is_vivid() {
+        let keys: Vec<String> = ICON_FILES.iter().filter_map(|(k, _)| Some(k.strip_prefix("modern/")?.strip_suffix(".svg")?.replacen('.', "/", 1))).collect();
+        for key in keys.iter().filter(|key| !is_modern_only(key)) {
+            let picture = svg_source(key, IconPack::Vivid, true).unwrap();
+            let own = picture != svg_source(key, IconPack::Modern, true).unwrap();
+            assert_eq!(own, !VIVID_GLYPHS.contains(&key.as_str()), "{key}");
+            if own {
+                assert!(!std::str::from_utf8(picture).unwrap().contains("currentColor"), "{key}");
+                let bmp = rasterize(key, IconPack::Vivid, true, [255; 4], 16).unwrap();
+                assert!(bmp.rgba.chunks_exact(4).filter(|p| p[3] > 128).count() > 12, "{key} is drawn");
+            }
         }
     }
 
