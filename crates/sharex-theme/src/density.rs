@@ -182,7 +182,7 @@ impl Density {
             menu_icon_margin: Thickness::ltrb(0.0, 0.0, 12.0, 0.0),
 
             tool_grid_padding: Thickness::all(10.0),
-            tool_grid_button_height: 34.0,
+            tool_grid_button_height: 40.0,
             tool_grid_button_padding: Thickness::hv(8.0, 4.0),
             tool_grid_item_spacing: 8.0,
             tool_grid_header_font_size: 16.0,
@@ -227,7 +227,7 @@ impl Density {
             menu_icon_margin: Thickness::ltrb(0.0, 0.0, 8.0, 0.0),
 
             tool_grid_padding: Thickness::all(6.0),
-            tool_grid_button_height: 26.0,
+            tool_grid_button_height: 34.0,
             tool_grid_button_padding: Thickness::hv(6.0, 2.0),
             tool_grid_item_spacing: 6.0,
             tool_grid_header_font_size: 14.0,
@@ -347,7 +347,7 @@ mod tests {
         let d = Density::for_spacing(Spacing { sidebar: 0, ..Spacing::default() });
         assert_eq!(d.nav_button_height, 24.0);
         assert_eq!(d.menu_item_height, 28.0);
-        assert_eq!(d.tool_grid_button_height, 34.0);
+        assert_eq!(d.tool_grid_button_height, 40.0);
         assert_eq!(d.settings_control_min_height, 32.0);
 
         let d = Density::for_spacing(Spacing { menus: 0, ..Spacing::default() });
@@ -356,10 +356,10 @@ mod tests {
         assert_eq!(Density::for_spacing(Spacing::uniform(200)).menu_flyout_padding, Thickness::hv(10.0, 2.0));
 
         let d = Density::for_spacing(Spacing { tool_menus: 0, ..Spacing::default() });
-        assert_eq!((d.menu_item_height, d.tool_grid_button_height, d.tool_grid_header_font_size), (28.0, 26.0, 14.0));
+        assert_eq!((d.menu_item_height, d.tool_grid_button_height, d.tool_grid_header_font_size), (28.0, 34.0, 14.0));
 
         let d = Density::for_spacing(Spacing { settings: 0, ..Spacing::default() });
-        assert_eq!((d.tool_grid_button_height, d.settings_number_box_height, d.settings_window_width), (34.0, 26.0, 840.0));
+        assert_eq!((d.tool_grid_button_height, d.settings_number_box_height, d.settings_window_width), (40.0, 26.0, 840.0));
     }
 
     #[test]

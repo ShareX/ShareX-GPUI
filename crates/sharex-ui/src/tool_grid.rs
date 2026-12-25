@@ -4,9 +4,10 @@
 //! `Flyout.tool-grid-flyout`) and as the Tools submenu of the tray menu.
 //!
 //! Sizes are `ShareX.Density.ToolGrid.*` and the `tool-grid-*` styles in `ControlStyles.axaml`. At the default
-//! spacing: padding 10, 34px buttons with padding 8,4 and 8px between icon, label and badge, 16px headers with
+//! spacing: padding 10, 40px buttons with padding 8,4 and 8px between picture, label and badge, 16px headers with
 //! margins 7,1,7,3 (first) and 7,3,7,3, separators with margins 7,9,7,7. They follow the Tool menus spacing slider
-//! (`Theme::density`). All columns are as wide as the widest button.
+//! (`Theme::density`). All columns are as wide as the widest button. Unlike C#, whose buttons are 34px tall with 16px
+//! accent icons, each tool has a 32px multicolor picture.
 
 use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
@@ -20,6 +21,8 @@ use gpui::{
 use std::rc::Rc;
 
 const COLUMNS: usize = 3;
+/// The size of a tool's picture: the grid its picture is drawn on, so its lines are sharp.
+const PICTURE_SIZE: f32 = 32.0;
 
 /// A tool of the grid.
 #[derive(Clone)]
@@ -27,7 +30,10 @@ pub struct ToolEntry {
     /// The setting name of the tool in `HiddenTools`.
     pub id: &'static str,
     pub label: SharedString,
+    /// The icon in a plain menu ([`as_menu`]).
     pub icon: &'static str,
+    /// The multicolor picture in the grid (`sharex_icons::tools`).
+    pub picture: &'static str,
     pub badge: Option<SharedString>,
     /// Not in `HiddenTools`.
     pub visible: bool,
@@ -182,7 +188,7 @@ fn column_width(categories: &[ToolCategory], editing: bool, width_of: impl Fn(&s
         .map(|e| {
             let badge = e.badge.as_ref().map(|b| spacing + 12.0 + width_of(b, 10.0, FontWeight::SEMIBOLD)).unwrap_or(0.0);
             let switch = if editing { 40.0 + 2.0 } else { 0.0 };
-            padding + switch + 16.0 + spacing + width_of(&e.label, 13.0, FontWeight::NORMAL) + badge
+            padding + switch + PICTURE_SIZE + spacing + width_of(&e.label, 13.0, FontWeight::NORMAL) + badge
         })
         .fold(0.0f32, f32::max)
 }
@@ -243,7 +249,7 @@ impl Render for ToolGrid {
                     cell = cell.child(div().mr(px(2.0)).child(switch_pill(entry.visible, true, &p)));
                 }
                 cell = cell
-                    .child(div().flex_none().mr(px(d.tool_grid_item_spacing)).child(icon(entry.icon, 16.0, p.accent_icon)))
+                    .child(div().flex_none().mr(px(d.tool_grid_item_spacing)).child(icon(entry.picture, PICTURE_SIZE, sharex_theme::Rgba8::WHITE)))
                     .child(div().min_w_0().flex_shrink(1.0).whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(hsla(fg)).child(entry.label.clone()))
                     .children(entry.badge.clone().map(|b| {
                         div()
@@ -415,6 +421,7 @@ mod tests {
             id: "tool",
             label: format!("Tool {i}").into(),
             icon: "",
+            picture: "",
             badge: None,
             visible: true,
             enabled: true,

@@ -7,6 +7,9 @@
 //! - **Legacy**: full-colour icons on a 16x16 grid, with an optional `-white` variant for dark backgrounds.
 //!   A key with no Legacy file falls back to its Modern icon, and some keys are Modern in both packs.
 //!
+//! The Tools grid's pictures (`tools/`) are multicolor whatever the pack: flat drawings on a 32x32 grid, in fixed
+//! colors that work on dark and light backgrounds. Their files are in the Modern folder.
+//!
 //! An icon key is a path such as `app/camera`; its file is `app.camera.svg` in each pack folder.
 //! [`rasterize`] renders an icon at an exact pixel size with resvg, so the UI can draw it pixel-aligned.
 //!
@@ -34,9 +37,10 @@ fn file(pack: &str, name: &str) -> Option<&'static [u8]> {
         .map(|i| ICON_FILES[i].1)
 }
 
-/// Keys that stay Modern in both packs: the title bar caption buttons, and the photo, video and audio editor icons.
+/// Keys that stay the same in both packs: the title bar caption buttons, the photo, video and audio editor icons, and
+/// the Tools grid's pictures.
 pub fn is_modern_only(key: &str) -> bool {
-    key.starts_with("app/caption-") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
+    key.starts_with("app/caption-") || key.starts_with("tools/") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
 }
 
 /// The SVG source of `key` in `pack`. `dark_background` selects a Legacy icon's `-white` variant when it has one.
@@ -175,6 +179,16 @@ mod tests {
             svg_source(app::CAPTION_CLOSE, IconPack::Legacy, false),
             svg_source(app::CAPTION_CLOSE, IconPack::Modern, false)
         );
+    }
+
+    /// A tool's picture has its own colors, whatever color, pack and background it is drawn with.
+    #[test]
+    fn tool_pictures_are_multicolor() {
+        let draw = |pack, dark, color| rasterize(tools::COLOR_PICKER, pack, dark, color, 32).unwrap().rgba;
+        let picture = draw(IconPack::Modern, true, [255, 0, 0, 255]);
+        assert_eq!(picture, draw(IconPack::Legacy, false, [0, 0, 255, 255]));
+        let has = |f: fn(&[u8]) -> bool| picture.chunks_exact(4).any(|p| p[3] == 255 && f(p));
+        assert!(has(|p| p[0] > 200 && p[2] < 100) && has(|p| p[2] > 200 && p[0] < 100), "red and blue");
     }
 
     #[test]

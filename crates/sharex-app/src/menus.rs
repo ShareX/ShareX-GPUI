@@ -8,7 +8,7 @@ use crate::state::AppState;
 use gpui::App;
 use sharex_core::settings::TaskSettings;
 use sharex_core::{AfterCaptureTasks, AfterUploadTasks, HotkeyType};
-use sharex_icons::app as i;
+use sharex_icons::{app as i, tools};
 use sharex_l10n::{main as m, tr};
 use sharex_ui::flyout::{FlyoutEntry, Toggle};
 use sharex_ui::tool_grid::{ToolCategory, ToolEntry, ToolGridSource};
@@ -386,11 +386,12 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
 fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
     let hidden = &AppState::get(cx).config.hidden_tools;
     macro_rules! t {
-        ($key:ident, $icon:expr, $action:expr) => {
+        ($key:ident, $icon:expr, $picture:expr, $action:expr) => {
             ToolEntry {
                 id: stringify!($key),
                 label: tr(m::$key).into(),
                 icon: $icon,
+                picture: $picture,
                 badge: None,
                 visible: !hidden.iter().any(|h| h == stringify!($key)),
                 enabled: true,
@@ -404,12 +405,12 @@ fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryScreen),
             [
-                Some(t!(MainMenuBuilder_ColorPicker, i::PALETTE, job(HotkeyType::ColorPicker))),
-                Some(t!(MainMenuBuilder_Ruler, i::MEASURE, job(HotkeyType::Ruler))),
-                offered(HotkeyType::MouseHighlighter, t!(MainMenuBuilder_MouseHighlighter, i::MOUSE_HIGHLIGHTER, crate::mouse_highlighter_settings::show)),
-                Some(t!(MainMenuBuilder_PinToScreenDialog, i::PIN, job(HotkeyType::PinToScreen))),
-                Some(t!(MainMenuBuilder_ClassicRuler, i::RULER, job(HotkeyType::ClassicRuler))),
-                Some(t!(MainMenuBuilder_ScreenColorPicker, i::SCREEN_COLOR_PICKER, job(HotkeyType::ScreenColorPicker))),
+                Some(t!(MainMenuBuilder_ColorPicker, i::PALETTE, tools::COLOR_PICKER, job(HotkeyType::ColorPicker))),
+                Some(t!(MainMenuBuilder_Ruler, i::MEASURE, tools::MEASURE, job(HotkeyType::Ruler))),
+                offered(HotkeyType::MouseHighlighter, t!(MainMenuBuilder_MouseHighlighter, i::MOUSE_HIGHLIGHTER, tools::MOUSE_HIGHLIGHTER, crate::mouse_highlighter_settings::show)),
+                Some(t!(MainMenuBuilder_PinToScreenDialog, i::PIN, tools::PIN_TO_SCREEN, job(HotkeyType::PinToScreen))),
+                Some(t!(MainMenuBuilder_ClassicRuler, i::RULER, tools::RULER, job(HotkeyType::ClassicRuler))),
+                Some(t!(MainMenuBuilder_ScreenColorPicker, i::SCREEN_COLOR_PICKER, tools::SCREEN_COLOR_PICKER, job(HotkeyType::ScreenColorPicker))),
             ]
             .into_iter()
             .flatten()
@@ -418,55 +419,55 @@ fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryImages),
             vec![
-                t!(MainMenuBuilder_BackgroundRemover, i::BACKGROUND_REMOVER, job(HotkeyType::BackgroundRemover)),
-                t!(MainMenuBuilder_IconConverter, i::ICON_CONVERTER, job(HotkeyType::IconConverter)),
-                t!(MainMenuBuilder_ImageBeautifier, i::IMAGE_BEAUTIFIER, job(HotkeyType::ImageBeautifier)),
-                t!(MainMenuBuilder_ImageCombiner, i::COMBINE, job(HotkeyType::ImageCombiner)),
-                t!(MainMenuBuilder_ImageComparer, i::IMAGE_COMPARER, job(HotkeyType::ImageComparer)),
-                t!(MainMenuBuilder_ImageConverter, i::IMAGE_CONVERTER, job(HotkeyType::ImageConverter)),
-                t!(MainMenuBuilder_ImageEditor, i::IMAGE_EDITOR, job(HotkeyType::ImageEditor)),
-                t!(MainMenuBuilder_ImageEffects, i::MAGIC_WAND, job(HotkeyType::ImageEffects)),
-                t!(MainMenuBuilder_ImageResizer, i::RESIZE, job(HotkeyType::ImageResizer)),
-                t!(MainMenuBuilder_ImageSplitter, i::SPLIT, job(HotkeyType::ImageSplitter)),
-                t!(MainMenuBuilder_ImageThumbnailer, i::IMAGE_THUMBNAILER, job(HotkeyType::ImageThumbnailer)),
-                new(t!(MainMenuBuilder_PhotoEditor, i::LAYERS, job(HotkeyType::PhotoEditor))),
-                t!(MainMenuBuilder_ImageViewer, i::EYE, job(HotkeyType::ImageViewer)),
-                t!(MainMenuBuilder_ImageWatermark, i::STAMP, job(HotkeyType::ImageWatermark)),
+                t!(MainMenuBuilder_BackgroundRemover, i::BACKGROUND_REMOVER, tools::BACKGROUND_REMOVER, job(HotkeyType::BackgroundRemover)),
+                t!(MainMenuBuilder_IconConverter, i::ICON_CONVERTER, tools::ICON_CONVERTER, job(HotkeyType::IconConverter)),
+                t!(MainMenuBuilder_ImageBeautifier, i::IMAGE_BEAUTIFIER, tools::IMAGE_BEAUTIFIER, job(HotkeyType::ImageBeautifier)),
+                t!(MainMenuBuilder_ImageCombiner, i::COMBINE, tools::IMAGE_COMBINER, job(HotkeyType::ImageCombiner)),
+                t!(MainMenuBuilder_ImageComparer, i::IMAGE_COMPARER, tools::IMAGE_COMPARER, job(HotkeyType::ImageComparer)),
+                t!(MainMenuBuilder_ImageConverter, i::IMAGE_CONVERTER, tools::IMAGE_CONVERTER, job(HotkeyType::ImageConverter)),
+                t!(MainMenuBuilder_ImageEditor, i::IMAGE_EDITOR, tools::IMAGE_EDITOR, job(HotkeyType::ImageEditor)),
+                t!(MainMenuBuilder_ImageEffects, i::MAGIC_WAND, tools::IMAGE_EFFECTS, job(HotkeyType::ImageEffects)),
+                t!(MainMenuBuilder_ImageResizer, i::RESIZE, tools::IMAGE_RESIZER, job(HotkeyType::ImageResizer)),
+                t!(MainMenuBuilder_ImageSplitter, i::SPLIT, tools::IMAGE_SPLITTER, job(HotkeyType::ImageSplitter)),
+                t!(MainMenuBuilder_ImageThumbnailer, i::IMAGE_THUMBNAILER, tools::IMAGE_THUMBNAILER, job(HotkeyType::ImageThumbnailer)),
+                new(t!(MainMenuBuilder_PhotoEditor, i::LAYERS, tools::PHOTO_EDITOR, job(HotkeyType::PhotoEditor))),
+                t!(MainMenuBuilder_ImageViewer, i::EYE, tools::IMAGE_VIEWER, job(HotkeyType::ImageViewer)),
+                t!(MainMenuBuilder_ImageWatermark, i::STAMP, tools::IMAGE_WATERMARK, job(HotkeyType::ImageWatermark)),
             ],
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryVideo),
             vec![
-                t!(MainMenuBuilder_AnimatedGifMaker, i::ANIMATED_GIF_MAKER, crate::animated_gif_maker_window::show),
-                t!(MainMenuBuilder_AnimatedGifTrimmer, i::SCISSORS_FRAME, job(HotkeyType::AnimatedGifTrimmer)),
-                new(t!(MainMenuBuilder_AudioEditor, i::AUDIO, job(HotkeyType::AudioEditor))),
-                t!(MainMenuBuilder_VideoConverter, i::VIDEO_CONVERTER, job(HotkeyType::VideoConverter)),
-                new(t!(MainMenuBuilder_VideoEditor, i::FILM, job(HotkeyType::VideoEditor))),
-                new(t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY, |cx| crate::video_player::open(None, cx))),
-                t!(MainMenuBuilder_VideoThumbnailer, i::CLAPPERBOARD, job(HotkeyType::VideoThumbnailer)),
-                new(t!(MainMenuBuilder_VideoTrimmer, i::SCISSORS, job(HotkeyType::VideoTrimmer))),
+                t!(MainMenuBuilder_AnimatedGifMaker, i::ANIMATED_GIF_MAKER, tools::ANIMATED_GIF_MAKER, crate::animated_gif_maker_window::show),
+                t!(MainMenuBuilder_AnimatedGifTrimmer, i::SCISSORS_FRAME, tools::ANIMATED_GIF_TRIMMER, job(HotkeyType::AnimatedGifTrimmer)),
+                new(t!(MainMenuBuilder_AudioEditor, i::AUDIO, tools::AUDIO_EDITOR, job(HotkeyType::AudioEditor))),
+                t!(MainMenuBuilder_VideoConverter, i::VIDEO_CONVERTER, tools::VIDEO_CONVERTER, job(HotkeyType::VideoConverter)),
+                new(t!(MainMenuBuilder_VideoEditor, i::FILM, tools::VIDEO_EDITOR, job(HotkeyType::VideoEditor))),
+                new(t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY, tools::VIDEO_PLAYER, |cx| crate::video_player::open(None, cx))),
+                t!(MainMenuBuilder_VideoThumbnailer, i::CLAPPERBOARD, tools::VIDEO_THUMBNAILER, job(HotkeyType::VideoThumbnailer)),
+                new(t!(MainMenuBuilder_VideoTrimmer, i::SCISSORS, tools::VIDEO_TRIMMER, job(HotkeyType::VideoTrimmer))),
             ],
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryData),
             vec![
-                t!(MainMenuBuilder_AnalyzeImage, i::ROBOT, job(HotkeyType::AnalyzeImage)),
-                t!(MainMenuBuilder_HashChecker, i::HASH, job(HotkeyType::HashCheck)),
-                t!(MainMenuBuilder_IndexFolder, i::FOLDER_TREE, crate::directory_indexer_window::show),
-                t!(MainMenuBuilder_Metadata, i::TAG, job(HotkeyType::Metadata)),
-                t!(MainMenuBuilder_OCR, i::TEXT_RECOGNITION, ocr(hide)),
-                t!(MainMenuBuilder_QRCode, i::QR_CODE, job(HotkeyType::QRCode)),
-                t!(MainMenuBuilder_RemoteStorageBrowser, i::REMOTE_STORAGE_BROWSER, crate::remote_storage_browser::open),
+                t!(MainMenuBuilder_AnalyzeImage, i::ROBOT, tools::ANALYZE_IMAGE, job(HotkeyType::AnalyzeImage)),
+                t!(MainMenuBuilder_HashChecker, i::HASH, tools::HASH_CHECKER, job(HotkeyType::HashCheck)),
+                t!(MainMenuBuilder_IndexFolder, i::FOLDER_TREE, tools::INDEX_FOLDER, crate::directory_indexer_window::show),
+                t!(MainMenuBuilder_Metadata, i::TAG, tools::METADATA, job(HotkeyType::Metadata)),
+                t!(MainMenuBuilder_OCR, i::TEXT_RECOGNITION, tools::OCR, ocr(hide)),
+                t!(MainMenuBuilder_QRCode, i::QR_CODE, tools::QR_CODE, job(HotkeyType::QRCode)),
+                t!(MainMenuBuilder_RemoteStorageBrowser, i::REMOTE_STORAGE_BROWSER, tools::REMOTE_STORAGE_BROWSER, crate::remote_storage_browser::open),
             ],
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategorySystem),
             [
-                offered(HotkeyType::BorderlessWindow, t!(MainMenuBuilder_BorderlessWindow, i::BORDERLESS_WINDOW, job(HotkeyType::BorderlessWindow))),
-                Some(t!(MainMenuBuilder_ClipboardViewer, i::CLIPBOARD_VIEWER, job(HotkeyType::ClipboardViewer))),
-                Some(t!(MainMenuBuilder_InspectWindow, i::INSPECT_WINDOW, job(HotkeyType::InspectWindow))),
-                Some(t!(MainMenuBuilder_MonitorTest, i::MONITOR_TEST, job(HotkeyType::MonitorTest))),
-                Some(t!(MainMenuBuilder_NetworkMonitor, i::ACTIVITY, job(HotkeyType::NetworkMonitor))),
+                offered(HotkeyType::BorderlessWindow, t!(MainMenuBuilder_BorderlessWindow, i::BORDERLESS_WINDOW, tools::BORDERLESS_WINDOW, job(HotkeyType::BorderlessWindow))),
+                Some(t!(MainMenuBuilder_ClipboardViewer, i::CLIPBOARD_VIEWER, tools::CLIPBOARD_VIEWER, job(HotkeyType::ClipboardViewer))),
+                Some(t!(MainMenuBuilder_InspectWindow, i::INSPECT_WINDOW, tools::INSPECT_WINDOW, job(HotkeyType::InspectWindow))),
+                Some(t!(MainMenuBuilder_MonitorTest, i::MONITOR_TEST, tools::MONITOR_TEST, job(HotkeyType::MonitorTest))),
+                Some(t!(MainMenuBuilder_NetworkMonitor, i::ACTIVITY, tools::NETWORK_MONITOR, job(HotkeyType::NetworkMonitor))),
             ]
             .into_iter()
             .flatten()
@@ -891,6 +892,20 @@ mod tests {
             .find(|e| e.id == "MainMenuBuilder_OCR")
             .expect("the Tools grid has OCR");
         (ocr.action)(cx);
+    }
+
+    #[test]
+    fn every_tool_has_its_own_picture() {
+        let state = test_state(false);
+        let (platform, _) = crate::sys::test_platform::SilentStartupPlatform::new();
+        sharex_ui::launch::run_on(gpui::Application::with_platform(platform), move |cx| {
+            cx.set_global(state);
+            let mut seen = std::collections::HashSet::new();
+            for tool in tool_categories(cx, false).into_iter().flat_map(|c| c.entries) {
+                assert!(tool.picture.starts_with("tools/") && sharex_icons::exists(tool.picture), "{}", tool.id);
+                assert!(seen.insert(tool.picture), "{} shares its picture", tool.id);
+            }
+        });
     }
 
     #[test]
