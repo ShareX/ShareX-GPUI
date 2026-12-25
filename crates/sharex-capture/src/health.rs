@@ -31,6 +31,7 @@ pub struct LinuxHealthReport {
     pub portal: PortalProbe,
     pub kwin_screenshot2: KwinProbe,
     pub kde_entry: KdeEntryProbe,
+    pub window_list: WindowListSource,
     pub x11: X11Probe,
 }
 
@@ -189,6 +190,17 @@ pub enum KdeEntryProbe {
     Temporary,
     TimedOut,
     Failed(String),
+}
+
+/// Where Region Capture gets the windows it snaps to. Chosen from the session alone: no window is read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowListSource {
+    Hyprland,
+    Kde,
+    Sway,
+    /// The X server's list, which on Wayland holds X11 (Xwayland) windows only.
+    #[default]
+    X11,
 }
 
 /// Outcome of checking the X11 server on an X11 session.
@@ -646,7 +658,14 @@ mod linux {
             X11Probe::Failed("could not start X11 probe thread".into())
         };
 
-        LinuxHealthReport { wayland, portal, kwin_screenshot2, kde_entry, x11 }
+        LinuxHealthReport {
+            wayland,
+            portal,
+            kwin_screenshot2,
+            kde_entry,
+            window_list: crate::sys::linux::window_list_source(),
+            x11,
+        }
     }
 
     fn sanitize_portal_probe(probe: &mut PortalProbe, home: Option<&str>) {

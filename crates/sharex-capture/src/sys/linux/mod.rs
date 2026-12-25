@@ -30,6 +30,7 @@ pub(crate) mod geometry;
 pub(crate) mod wayland;
 pub(crate) mod x11;
 
+use crate::health::WindowListSource;
 use crate::{DirectCapture, DirectDesktop, MonitorInfo, PixelRect, WindowInfo, WindowKind};
 use image::RgbaImage;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -304,16 +305,29 @@ fn collect_hyprland_windows(windows: Vec<wayland::hyprland_ipc::Window>, monitor
     None
 }
 
+/// Which list [`spawn_window_list`] reads; `X11` when no compositor's is used and xcap asks the X server.
+pub(crate) fn window_list_source() -> WindowListSource {
+    let wayland = wayland_display();
+    let kde = wayland && wayland::kwin::is_kde_session() && !ashpd::is_sandboxed();
+    choose_window_list(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some(), kde, wayland && std::env::var_os("SWAYSOCK").is_some())
+}
+
+fn choose_window_list(hyprland: bool, kde: bool, sway: bool) -> WindowListSource {
+    match (hyprland, kde, sway) {
+        (true, ..) => WindowListSource::Hyprland,
+        (_, true, _) => WindowListSource::Kde,
+        (_, _, true) => WindowListSource::Sway,
+        _ => WindowListSource::X11,
+    }
+}
+
 /// The compositor's window list (Hyprland, KDE or Sway), read on a thread so it overlaps the grab. `None` elsewhere.
 pub(crate) fn spawn_window_list() -> Option<WindowList> {
-    let list: fn() -> Option<Vec<wayland::hyprland_ipc::Window>> = if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
-        wayland::hyprland_ipc::windows
-    } else if wayland_display() && wayland::kwin::is_kde_session() && !ashpd::is_sandboxed() {
-        wayland::kde_windows::windows
-    } else if wayland_display() && std::env::var_os("SWAYSOCK").is_some() {
-        wayland::sway_ipc::windows
-    } else {
-        return None;
+    let list: fn() -> Option<Vec<wayland::hyprland_ipc::Window>> = match window_list_source() {
+        WindowListSource::Hyprland => wayland::hyprland_ipc::windows,
+        WindowListSource::Kde => wayland::kde_windows::windows,
+        WindowListSource::Sway => wayland::sway_ipc::windows,
+        WindowListSource::X11 => return None,
     };
     let thread = std::thread::Builder::new().name("window-list".into()).spawn(list).ok()?;
     Some(WindowList(thread))
@@ -385,6 +399,14 @@ fn with_deadline<T: Send + 'static>(running: &'static AtomicBool, deadline: Dura
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_list_comes_from_the_compositor_first() {
+        assert_eq!(choose_window_list(true, true, true), WindowListSource::Hyprland);
+        assert_eq!(choose_window_list(false, true, true), WindowListSource::Kde);
+        assert_eq!(choose_window_list(false, false, true), WindowListSource::Sway);
+        assert_eq!(choose_window_list(false, false, false), WindowListSource::X11);
+    }
 
     #[test]
     fn a_slow_grab_falls_back_and_blocks_new_ones_until_it_ends() {
