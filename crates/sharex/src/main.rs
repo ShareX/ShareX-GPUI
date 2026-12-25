@@ -848,7 +848,7 @@ fn format_diagnose_report(
         }
         let window_list = match health.window_list {
             WindowListSource::Hyprland => "Hyprland",
-            WindowListSource::Kde => "KDE (KWin script)",
+            WindowListSource::Kde => "KDE (KWin script, needs Plasma 6)",
             WindowListSource::Sway => "Sway",
             WindowListSource::X11 if profile.session_type == sharex_session::SessionType::X11 => "X11",
             WindowListSource::X11 => "X11 apps only (ShareX cannot list this desktop's Wayland windows)",
@@ -1424,7 +1424,7 @@ mod tests {
         assert!(kde_report.contains("kwin-screenshot2"), "{kde_report}");
         assert!(kde_report.contains("authorization not tested"), "{kde_report}");
         assert!(kde_report.contains("KDE entry:   none installed; ShareX writes a temporary one while it runs"), "{kde_report}");
-        assert!(kde_report.contains("Window list: KDE (KWin script)"), "{kde_report}");
+        assert!(kde_report.contains("Window list: KDE (KWin script, needs Plasma 6)"), "{kde_report}");
         assert!(kde_report.contains("remember permission: no (needs v4+)"), "{kde_report}");
         assert!(kde_report.contains("GlobalShortcuts:  not exposed"), "{kde_report}");
         // Probed globals pruned ext-image-copy-capture and wlr-screencopy from the real plan.
