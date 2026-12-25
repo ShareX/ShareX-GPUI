@@ -59,7 +59,19 @@ pub(crate) fn windows() -> Option<Vec<Window>> {
     }
 }
 
+/// Asks on a thread of its own, which also cleans up: a KWin that is slow to answer holds the capture for [`DEADLINE`]
+/// at most, and its script is still unloaded.
 fn exchange() -> anyhow::Result<Vec<Window>> {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("kwin-windows".into()).spawn(move || {
+        let _ = send.send(ask());
+    })?;
+    let report = receive.recv_timeout(DEADLINE).map_err(|_| anyhow::anyhow!("KWin did not answer within {DEADLINE:?}"))?;
+    parse(&report?)
+}
+
+/// One request from start to end: the script's report, with the script unloaded and its file removed.
+fn ask() -> anyhow::Result<String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
     let connection = futures_lite::future::block_on(async {
@@ -74,7 +86,7 @@ fn exchange() -> anyhow::Result<Vec<Window>> {
 
     let (send, receive) = std::sync::mpsc::channel();
     let (worker, worker_file, worker_plugin) = (connection.clone(), file.clone(), plugin.clone());
-    let spawned = std::thread::Builder::new().name("kwin-windows".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("kwin-script".into()).spawn(move || {
         let _ = send.send(futures_lite::future::block_on(run(&worker, &worker_file, &worker_plugin)));
     });
     let report = match spawned {
@@ -90,7 +102,7 @@ fn exchange() -> anyhow::Result<Vec<Window>> {
         let _ = connection.close().await;
     });
     let _ = std::fs::remove_file(&file);
-    parse(&report?)
+    report
 }
 
 /// The script, in a new file only the user can read.
