@@ -1,10 +1,11 @@
 //! Linux. The monitor list comes from xcap, which uses X11 on X11 sessions and the XDG desktop portal on Wayland
 //! for the pixels too. On Wayland the pixels are grabbed directly where the compositor allows it: the whole desktop
 //! through [`wayland::ext_copy`] (ext-image-copy-capture, else wlr-screencopy, [`try_direct_wayland_desktop`]) and
-//! chosen monitors through [`wayland::wlr_screencopy`] ([`direct_capture`]). The modules below are where the native
-//! backends of R002 P3's capability ladder go, one file per rung; the ones that say "Not implemented yet" are
-//! placeholders. `sharex-session` plans the order for the running session (`sharex --diagnose` prints it), but this
-//! crate doesn't read that plan yet: it tries the direct grabs and falls back to xcap.
+//! chosen monitors through [`wayland::wlr_screencopy`] ([`direct_capture`]). KDE offers neither protocol, so there the
+//! whole desktop comes from KWin's own interface, else from one portal screenshot ([`kde_capture`]). The modules below
+//! are the native backends of R002 P3's capability ladder, one file per rung; the ones that say "Not implemented yet"
+//! are placeholders. `sharex-session` plans the order for the running session (`sharex --diagnose` prints it), but this
+//! crate doesn't read that plan yet: it tries the grabs in this order and falls back to xcap.
 //!
 //! [`geometry`] corrects where xcap puts the monitors.
 //!
@@ -14,9 +15,9 @@
 //! | [`wayland::ext_copy`] | `ext-image-copy-capture-v1` | any compositor that offers it |
 //! | [`wayland::wlr_screencopy`] | `wlr-screencopy-unstable-v1` | Sway, Hyprland, river, labwc, Wayfire |
 //! | [`wayland::hyprland_ipc`] | Hyprland's IPC socket, for the pointer position and the window list | Hyprland |
-//! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox |
+//! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, installed with its `.desktop` file |
 //! | [`wayland::xdg_output`] | the registry check that keeps xcap's libwayshot from panicking | Wayland |
-//! | [`wayland::portal`] | xdg-desktop-portal ScreenCast and Screenshot | every desktop, the universal fallback |
+//! | [`wayland::portal`] | xdg-desktop-portal Screenshot, once for all monitors | KDE Plasma, when KWin refuses |
 //!
 //! Rule: a module is named after a protocol or an interface, never after a distribution. A compositor gets its own
 //! module only when it has an interface nobody else has, as KDE does.
@@ -30,8 +31,9 @@ pub(crate) mod wayland;
 pub(crate) mod x11;
 
 use crate::{DirectCapture, DirectDesktop, MonitorInfo, PixelRect, WindowInfo, WindowKind};
+use image::RgbaImage;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Once, mpsc};
 use std::time::Duration;
 
 /// Why xcap's monitor calls would panic in this session ([`wayland::xdg_output`]), or `None` when they are safe.
@@ -165,6 +167,58 @@ fn try_direct_capture(monitors: &[MonitorInfo], include_cursor: bool, deadline: 
         .collect();
     let pointer = pointer.and_then(|h| h.join().ok()).flatten().and_then(|p| wayland::hyprland_ipc::logical_to_desktop(p, &frames.logical, &bounds));
     Ok(DirectCapture { images: frames.images, pointer })
+}
+
+/// Every monitor's pixels on KDE Wayland (#120), from one request for the whole desktop: KWin's ScreenShot2, else the
+/// portal. xcap would ask the portal once per monitor, and every request takes a second or more. `None` outside KDE
+/// Wayland or when neither works, for the caller to capture through xcap; an error when the portal refused
+/// (the user said no), so they are not asked again. `monitors` must be all of the session's monitors.
+///
+/// KWin draws the cursor only with `include_cursor`; the portal has no such option and always draws it.
+/// `SHAREX_CAPTURE_DIRECT=0` skips KWin.
+pub(crate) fn kde_capture(monitors: &[MonitorInfo], include_cursor: bool) -> anyhow::Result<Option<Vec<RgbaImage>>> {
+    if !wayland_display() || !wayland::kwin::is_kde_session() {
+        return Ok(None);
+    }
+    let direct = !std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0");
+    let images = first_kde_capture(
+        || {
+            anyhow::ensure!(direct, "direct capture is turned off by SHAREX_CAPTURE_DIRECT=0");
+            wayland::kwin::capture_monitors(monitors, include_cursor)
+        },
+        || wayland::portal::capture_monitors(monitors),
+    )?;
+    let Some((images, from_portal)) = images else { return Ok(None) };
+    if from_portal && !include_cursor {
+        static CURSOR: Once = Once::new();
+        CURSOR.call_once(|| log::warn!("the desktop portal always draws the cursor, so captures show it although Show cursor is off"));
+    }
+    Ok(Some(images))
+}
+
+/// The first of the two that works, and whether it was the portal.
+fn first_kde_capture(
+    kwin: impl FnOnce() -> anyhow::Result<Vec<RgbaImage>>,
+    portal: impl FnOnce() -> anyhow::Result<Vec<RgbaImage>>,
+) -> anyhow::Result<Option<(Vec<RgbaImage>, bool)>> {
+    match kwin() {
+        Ok(images) => {
+            log::debug!("captured through KWin ScreenShot2");
+            return Ok(Some((images, false)));
+        }
+        Err(e) => log::debug!("KWin ScreenShot2 unavailable, using the portal: {e:#}"),
+    }
+    match portal() {
+        Ok(images) => {
+            log::debug!("captured through one portal screenshot");
+            Ok(Some((images, true)))
+        }
+        Err(e) if wayland::portal::refused(&e) => Err(e),
+        Err(e) => {
+            log::warn!("one portal screenshot for all monitors failed, using xcap: {e:#}");
+            Ok(None)
+        }
+    }
 }
 
 /// Whether a Wayland compositor can be reached from here (`WAYLAND_DISPLAY` or `WAYLAND_SOCKET`).
@@ -335,6 +389,25 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(with_deadline(&RUNNING, Duration::from_secs(1), || 4), Deadline::Done(4));
+    }
+
+    #[test]
+    fn kde_uses_kwin_then_one_portal_shot_then_xcap() {
+        use ashpd::desktop::ResponseError;
+        let shot = |v: u8| Ok(vec![RgbaImage::from_pixel(1, 1, image::Rgba([v; 4]))]);
+        let refused = || Err(anyhow::anyhow!("NoAuthorized"));
+
+        let (images, from_portal) = first_kde_capture(|| shot(1), || panic!("KWin already worked")).unwrap().unwrap();
+        assert_eq!((images[0].get_pixel(0, 0)[0], from_portal), (1, false));
+        let (images, from_portal) = first_kde_capture(refused, || shot(2)).unwrap().unwrap();
+        assert_eq!((images[0].get_pixel(0, 0)[0], from_portal), (2, true));
+        assert!(first_kde_capture(refused, || Err(anyhow::anyhow!("no portal"))).unwrap().is_none());
+
+        // Turned down by the user: xcap would only ask them again, once per monitor.
+        for answer in [ResponseError::Cancelled, ResponseError::Other] {
+            let denied = || Err(anyhow::Error::from(ashpd::Error::Response(answer)).context("portal"));
+            assert!(first_kde_capture(refused, denied).is_err());
+        }
     }
 
     #[test]

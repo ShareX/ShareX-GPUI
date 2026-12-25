@@ -210,6 +210,15 @@ pub(crate) fn direct_capture_required(_monitors: &[crate::MonitorInfo], _include
 #[cfg(target_os = "linux")]
 pub(crate) use linux::direct_capture_required;
 
+/// [`linux::kde_capture`]; only Linux has KDE's screenshot interface.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn kde_capture(_monitors: &[crate::MonitorInfo], _include_cursor: bool) -> anyhow::Result<Option<Vec<image::RgbaImage>>> {
+    Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::kde_capture;
+
 /// [`linux::wayland_display`]; only Linux has a Wayland session.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn wayland_display() -> bool {

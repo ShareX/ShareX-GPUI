@@ -1,6 +1,6 @@
 //! Wayland backends, one module per protocol or interface. [`ext_copy`] (ext-image-copy-capture, else
-//! wlr-screencopy) and [`wlr_screencopy`] grab the outputs directly where the compositor offers it; everything else
-//! still reaches Wayland through xcap and the portal, the last rung of the ladder.
+//! wlr-screencopy) and [`wlr_screencopy`] grab the outputs directly where the compositor offers it, and
+//! [`kwin`] and [`portal`] grab the whole desktop on KDE; everything else still reaches Wayland through xcap.
 
 pub(crate) mod ext_copy;
 pub(crate) mod hyprland_ipc;

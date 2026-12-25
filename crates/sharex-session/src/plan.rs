@@ -248,12 +248,12 @@ pub fn plan(profile: &SessionProfile, overrides: &Overrides) -> BackendPlan {
         let full = ladder(profile, feature);
         let mut list = full.clone();
 
-        // Compositor-private interface: KWin's ScreenShot2 exists on KDE only, and a sandbox hides private D-Bus
-        // interfaces (R002 P3, Flatpak row).
+        // Compositor-private interface: KWin's ScreenShot2 exists on KDE only, and Flatpak and Snap hide private D-Bus
+        // interfaces (R002 P3, Flatpak row). An AppImage is no sandbox: KWin decides whether to answer it.
         if feature == Feature::Capture && profile.session_type == SessionType::Wayland {
             if profile.compositor != Compositor::Kde {
                 list.retain(|b| *b != Backend::KwinScreenShot2);
-            } else if profile.sandbox != crate::Sandbox::Native {
+            } else if matches!(profile.sandbox, crate::Sandbox::Flatpak | crate::Sandbox::Snap) {
                 list.retain(|b| *b != Backend::KwinScreenShot2);
                 notes.push("KWin ScreenShot2 left out: a sandbox cannot reach private D-Bus interfaces".into());
             }

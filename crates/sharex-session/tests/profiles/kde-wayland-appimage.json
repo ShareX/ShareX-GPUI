@@ -1,0 +1,29 @@
+{
+  "environment": {
+    "variables": {
+      "XDG_SESSION_TYPE": "wayland",
+      "XDG_CURRENT_DESKTOP": "KDE",
+      "WAYLAND_DISPLAY": "wayland-0",
+      "APPIMAGE": "/home/me/ShareX.AppImage"
+    },
+    "os_release": "ID=fedora\n"
+  },
+  "expect": {
+    "session_type": "Wayland",
+    "compositor": "Kde",
+    "sandbox": "AppImage",
+    "plan": {
+      "Capture": [
+        "ExtImageCopyCapture",
+        "WlrScreencopy",
+        "KwinScreenShot2",
+        "PortalScreenshot"
+      ],
+      "Overlay": [
+        "LayerShell",
+        "XdgFullscreen",
+        "XdgFullscreenFocusedOutput"
+      ]
+    }
+  }
+}
