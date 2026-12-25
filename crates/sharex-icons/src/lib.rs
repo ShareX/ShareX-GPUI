@@ -1,14 +1,14 @@
 //! ShareX icons.
 //!
-//! The two icon packs of ShareX are embedded as SVG files:
+//! The icon packs of ShareX are embedded as SVG files:
 //!
 //! - **Modern**: line art drawn in `currentColor`, so it follows the theme's text color. Shading uses
 //!   `currentColor` at partial opacity, and a fixed color is only used for what a tool puts on the image.
+//! - **Vivid** (not in C# ShareX): flat multicolor pictures in fixed colors that work on dark and light backgrounds. It
+//!   has the pictures of the Tools grid (`tools/`, on a 32x32 grid) and of the main window's sidebar (`sidebar/`, on a
+//!   24x24 grid), which only this pack has; a key with no Vivid file falls back to its Modern icon.
 //! - **Legacy**: full-colour icons on a 16x16 grid, with an optional `-white` variant for dark backgrounds.
 //!   A key with no Legacy file falls back to its Modern icon, and some keys are Modern in both packs.
-//!
-//! The Tools grid's pictures (`tools/`) are multicolor whatever the pack: flat drawings on a 32x32 grid, in fixed
-//! colors that work on dark and light backgrounds. Their files are in the Modern folder.
 //!
 //! An icon key is a path such as `app/camera`; its file is `app.camera.svg` in each pack folder.
 //! [`rasterize`] renders an icon at an exact pixel size with resvg, so the UI can draw it pixel-aligned.
@@ -26,7 +26,27 @@ include!(concat!(env!("OUT_DIR"), "/icon_files.rs"));
 pub enum IconPack {
     #[default]
     Modern,
+    Vivid,
     Legacy,
+}
+
+impl IconPack {
+    /// The packs in the order they are offered.
+    pub const ALL: [Self; 3] = [Self::Modern, Self::Vivid, Self::Legacy];
+
+    /// The pack's name in the settings file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Modern => "Modern",
+            Self::Vivid => "Vivid",
+            Self::Legacy => "Legacy",
+        }
+    }
+
+    /// The pack the settings file names, in any case; Modern for a name it doesn't know.
+    pub fn from_name(name: &str) -> Self {
+        Self::ALL.into_iter().find(|pack| pack.name().eq_ignore_ascii_case(name)).unwrap_or_default()
+    }
 }
 
 fn file(pack: &str, name: &str) -> Option<&'static [u8]> {
@@ -37,15 +57,20 @@ fn file(pack: &str, name: &str) -> Option<&'static [u8]> {
         .map(|i| ICON_FILES[i].1)
 }
 
-/// Keys that stay the same in both packs: the title bar caption buttons, the photo, video and audio editor icons, and
-/// the Tools grid's pictures.
+/// Keys that stay Modern in every pack: the title bar caption buttons, and the photo, video and audio editor icons.
 pub fn is_modern_only(key: &str) -> bool {
-    key.starts_with("app/caption-") || key.starts_with("tools/") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
+    key.starts_with("app/caption-") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
 }
 
 /// The SVG source of `key` in `pack`. `dark_background` selects a Legacy icon's `-white` variant when it has one.
 pub fn svg_source(key: &str, pack: IconPack, dark_background: bool) -> Option<&'static [u8]> {
     let name = key.replace('/', ".");
+    if pack == IconPack::Vivid
+        && !is_modern_only(key)
+        && let Some(vivid) = file("vivid", &name)
+    {
+        return Some(vivid);
+    }
     let modern = file("modern", &name)?;
 
     if pack == IconPack::Legacy
@@ -181,12 +206,32 @@ mod tests {
         );
     }
 
-    /// A tool's picture has its own colors, whatever color, pack and background it is drawn with.
     #[test]
-    fn tool_pictures_are_multicolor() {
-        let draw = |pack, dark, color| rasterize(tools::COLOR_PICKER, pack, dark, color, 32).unwrap().rgba;
-        let picture = draw(IconPack::Modern, true, [255, 0, 0, 255]);
-        assert_eq!(picture, draw(IconPack::Legacy, false, [0, 0, 255, 255]));
+    fn pack_names_round_trip() {
+        for pack in IconPack::ALL {
+            assert_eq!(IconPack::from_name(pack.name()), pack);
+            assert_eq!(IconPack::from_name(&pack.name().to_uppercase()), pack);
+        }
+        assert_eq!(IconPack::from_name("Other"), IconPack::Modern);
+    }
+
+    #[test]
+    fn vivid_falls_back_to_modern() {
+        assert_eq!(svg_source(app::CAMERA, IconPack::Vivid, true), svg_source(app::CAMERA, IconPack::Modern, true));
+        // Its pictures are its own.
+        for key in [tools::COLOR_PICKER, sidebar::CAPTURE] {
+            assert!(svg_source(key, IconPack::Vivid, false).is_some(), "{key}");
+            assert!(svg_source(key, IconPack::Modern, false).is_none(), "{key}");
+            assert!(svg_source(key, IconPack::Legacy, false).is_none(), "{key}");
+        }
+    }
+
+    /// A Vivid picture has its own colors, whatever color and background it is drawn with.
+    #[test]
+    fn vivid_pictures_are_multicolor() {
+        let draw = |dark, color| rasterize(tools::COLOR_PICKER, IconPack::Vivid, dark, color, 32).unwrap().rgba;
+        let picture = draw(true, [255, 0, 0, 255]);
+        assert_eq!(picture, draw(false, [0, 0, 255, 255]));
         let has = |f: fn(&[u8]) -> bool| picture.chunks_exact(4).any(|p| p[3] == 255 && f(p));
         assert!(has(|p| p[0] > 200 && p[2] < 100) && has(|p| p[2] > 200 && p[0] < 100), "red and blue");
     }

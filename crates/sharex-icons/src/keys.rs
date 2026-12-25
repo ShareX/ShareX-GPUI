@@ -566,7 +566,7 @@ pub mod audio_editor {
     pub const POWER: &str = "audio-editor/power";
 }
 
-/// The Tools grid's multicolor pictures, one a tool, drawn on a 32x32 grid.
+/// The Vivid pack's pictures of the Tools grid, one a tool, drawn on a 32x32 grid.
 pub mod tools {
     pub const ANALYZE_IMAGE: &str = "tools/analyze-image";
     pub const ANIMATED_GIF_MAKER: &str = "tools/animated-gif-maker";
@@ -608,4 +608,29 @@ pub mod tools {
     pub const VIDEO_PLAYER: &str = "tools/video-player";
     pub const VIDEO_THUMBNAILER: &str = "tools/video-thumbnailer";
     pub const VIDEO_TRIMMER: &str = "tools/video-trimmer";
+}
+
+/// The Vivid pack's pictures of the main window's sidebar, one a section, drawn on a 24x24 grid.
+pub mod sidebar {
+    pub const ABOUT: &str = "sidebar/about";
+    pub const AFTER_CAPTURE_TASKS: &str = "sidebar/after-capture-tasks";
+    pub const AFTER_UPLOAD_TASKS: &str = "sidebar/after-upload-tasks";
+    pub const APPLICATION_SETTINGS: &str = "sidebar/application-settings";
+    pub const CAPTURE: &str = "sidebar/capture";
+    pub const CUSTOM_UPLOADER_SETTINGS: &str = "sidebar/custom-uploader-settings";
+    pub const DEBUG: &str = "sidebar/debug";
+    pub const DESTINATION_SETTINGS: &str = "sidebar/destination-settings";
+    pub const DESTINATIONS: &str = "sidebar/destinations";
+    pub const DISCORD: &str = "sidebar/discord";
+    pub const DONATE: &str = "sidebar/donate";
+    pub const FOLLOW_SHAREX: &str = "sidebar/follow-sharex";
+    pub const HISTORY: &str = "sidebar/history";
+    pub const HOTKEY_SETTINGS: &str = "sidebar/hotkey-settings";
+    pub const IMAGE_HISTORY: &str = "sidebar/image-history";
+    pub const SCREENSHOTS_FOLDER: &str = "sidebar/screenshots-folder";
+    pub const STATS: &str = "sidebar/stats";
+    pub const TASK_SETTINGS: &str = "sidebar/task-settings";
+    pub const TOOLS: &str = "sidebar/tools";
+    pub const UPLOAD: &str = "sidebar/upload";
+    pub const WORKFLOWS: &str = "sidebar/workflows";
 }

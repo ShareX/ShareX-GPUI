@@ -23,7 +23,7 @@ use gpui::{
 };
 use sharex_core::settings::{ApplicationConfig, ThemeOptions};
 use sharex_core::SupportedLanguage;
-use sharex_icons::{app as i, IconPack};
+use sharex_icons::{app as i, sidebar, IconPack};
 use sharex_l10n::{main as m, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
@@ -134,7 +134,16 @@ pub fn selected_accent(o: &ThemeOptions) -> Option<usize> {
 
 /// `IconPack`, as the settings file stores it.
 pub fn icon_pack(o: &ThemeOptions) -> IconPack {
-    if o.icon_pack.eq_ignore_ascii_case("Legacy") { IconPack::Legacy } else { IconPack::Modern }
+    IconPack::from_name(&o.icon_pack)
+}
+
+/// The pack's name as the settings show it.
+pub fn icon_pack_label(pack: IconPack) -> &'static str {
+    tr(match pack {
+        IconPack::Modern => m::ApplicationSettingsWindow_IconPackModern,
+        IconPack::Vivid => m::ApplicationSettingsWindow_IconPackVivid,
+        IconPack::Legacy => m::ApplicationSettingsWindow_IconPackLegacy,
+    })
 }
 
 /// `SelectedIconPack` setter. Returns whether it changed.
@@ -142,7 +151,7 @@ pub fn set_icon_pack(o: &mut ThemeOptions, pack: IconPack) -> bool {
     if icon_pack(o) == pack {
         return false;
     }
-    o.icon_pack = if pack == IconPack::Legacy { "Legacy" } else { "Modern" }.into();
+    o.icon_pack = pack.name().into();
     true
 }
 
@@ -434,7 +443,7 @@ impl StartScreen {
         match list {
             Choices::Theme => ThemeChoice::ALL.iter().position(|c| *c == theme_choice(o)),
             Choices::Accent => selected_accent(o),
-            Choices::IconPack => Some(if icon_pack(o) == IconPack::Legacy { 1 } else { 0 }),
+            Choices::IconPack => IconPack::ALL.iter().position(|p| *p == icon_pack(o)),
             Choices::Spacing => Some(o.compact_mode as usize),
         }
     }
@@ -443,7 +452,7 @@ impl StartScreen {
         match list {
             Choices::Theme => self.update_theme(cx, |o| set_theme_choice(o, ThemeChoice::ALL[index])),
             Choices::Accent => self.update_theme(cx, |o| set_accent_color(o, preset(index))),
-            Choices::IconPack => self.update_theme(cx, |o| set_icon_pack(o, if index == 1 { IconPack::Legacy } else { IconPack::Modern })),
+            Choices::IconPack => self.update_theme(cx, |o| set_icon_pack(o, IconPack::ALL[index])),
             Choices::Spacing => self.update_theme(cx, |o| set_compact(o, index == 1)),
         }
     }
@@ -452,7 +461,8 @@ impl StartScreen {
         match list {
             Choices::Theme => ThemeChoice::ALL.len(),
             Choices::Accent => ACCENT_PRESETS.len(),
-            Choices::IconPack | Choices::Spacing => 2,
+            Choices::IconPack => IconPack::ALL.len(),
+            Choices::Spacing => 2,
         }
     }
 
@@ -728,23 +738,30 @@ impl StartScreen {
     fn icon_pack_tiles(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let lh = Theme::get(cx).line_height;
         let selected = self.selected(Choices::IconPack, cx);
-        let items = [(IconPack::Modern, m::ApplicationSettingsWindow_IconPackModern), (IconPack::Legacy, m::ApplicationSettingsWindow_IconPackLegacy)]
+        let items = IconPack::ALL
             .into_iter()
             .enumerate()
-            .map(|(index, (pack, label))| {
+            .map(|(index, pack)| {
                 let group = SharedString::from(format!("pack-tile-{index}"));
-                let icons = [i::CAMERA, i::SCREEN_RECORDING, i::IMAGE_EDITOR, i::CLOUD_UPLOAD, i::HISTORY].map(|key| icon(key, 20.0, p.text).pack(pack));
+                // Drawn at 24px, as the Vivid pictures are made for, with the others' 20px icons centered in it. The name
+                // is under the icons (beside them in the C# window, which has two tiles).
+                let (keys, size) = match pack {
+                    IconPack::Vivid => ([sidebar::CAPTURE, sidebar::TOOLS, sidebar::AFTER_CAPTURE_TASKS, sidebar::UPLOAD, sidebar::HISTORY], 24.0),
+                    _ => ([i::CAMERA, i::SCREEN_RECORDING, i::IMAGE_EDITOR, i::CLOUD_UPLOAD, i::HISTORY], 20.0),
+                };
+                let icons = keys.map(|key| div().size(px(24.0)).flex_none().flex().items_center().justify_center().child(icon(key, size, p.text).pack(pack)));
                 div()
                     .group(group.clone())
                     .child(
                         Self::tile(group, selected == Some(index), p)
-                            .px(px(14.0))
+                            .px(px(12.0))
                             .py(px(10.0))
                             .flex()
+                            .flex_col()
                             .items_center()
-                            .gap(px(12.0))
-                            .child(div().flex_1().min_w_0().flex().items_center().gap(px(12.0)).children(icons))
-                            .child(text_block(13.0, lh).text_color(hsla(p.text_secondary)).child(tr(label))),
+                            .gap(px(8.0))
+                            .child(div().flex().items_center().gap(px(8.0)).children(icons))
+                            .child(text_block(13.0, lh).text_color(hsla(p.text_secondary)).child(icon_pack_label(pack))),
                     )
                     .into_any_element()
             })
@@ -1108,7 +1125,7 @@ fn choice_a11y(list: Choices, index: usize, selected: bool, list_focused: bool) 
     let name: SharedString = match list {
         Choices::Theme => ThemeChoice::ALL[index].label().into(),
         Choices::Accent => ACCENT_PRESETS[index].into(),
-        Choices::IconPack => tr(if index == 1 { m::ApplicationSettingsWindow_IconPackLegacy } else { m::ApplicationSettingsWindow_IconPackModern }).into(),
+        Choices::IconPack => icon_pack_label(IconPack::ALL[index]).into(),
         Choices::Spacing => tr(if index == 1 { m::ApplicationSettingsWindow_SpacingCompact } else { m::StartScreen_Spacious }).into(),
     };
     sharex_ui::a11y::OptionA11y::new(name, index, selected, selected && list_focused)
@@ -1210,6 +1227,9 @@ mod tests {
         assert_eq!(icon_pack(&o), IconPack::Modern);
         assert!(set_icon_pack(&mut o, IconPack::Legacy));
         assert_eq!(o.icon_pack, "Legacy");
+        assert!(set_icon_pack(&mut o, IconPack::Vivid));
+        assert_eq!((o.icon_pack.as_str(), icon_pack(&o)), ("Vivid", IconPack::Vivid));
+        assert!(set_icon_pack(&mut o, IconPack::Legacy));
         assert!(!set_icon_pack(&mut o, IconPack::Legacy));
         assert!(set_icon_pack(&mut o, IconPack::Modern));
         assert_eq!(o.icon_pack, "Modern");
@@ -1248,7 +1268,7 @@ mod tests {
         let dark = choice_a11y(Choices::Theme, 2, true, true);
         assert_eq!((dark.name.as_ref(), dark.index, dark.selected, dark.focused), (tr(m::ApplicationSettingsWindow_Dark), 2, true, true));
         assert_eq!(choice_a11y(Choices::Accent, 0, false, true).name.as_ref(), DEFAULT_ACCENT);
-        assert_eq!(choice_a11y(Choices::IconPack, 1, false, true).name.as_ref(), tr(m::ApplicationSettingsWindow_IconPackLegacy));
+        assert_eq!(choice_a11y(Choices::IconPack, 1, false, true).name.as_ref(), tr(m::ApplicationSettingsWindow_IconPackVivid));
         assert_eq!(choice_a11y(Choices::Spacing, 0, false, true).name.as_ref(), tr(m::StartScreen_Spacious));
         // Only the selected choice claims the focus, and only while its list has the keyboard.
         assert!(!choice_a11y(Choices::Theme, 1, false, true).focused);

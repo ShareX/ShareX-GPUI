@@ -204,8 +204,7 @@ fn sidebar_preview(scale: f32, cx: &App) -> AnyElement {
         if index == 4 {
             panel = panel.child(crate::main_window::nav_separator(scale, cx));
         }
-        let is_menu = matches!(section.action, NavAction::Menu(_) | NavAction::Grid(_));
-        panel = panel.child(crate::main_window::nav_button(("spacing-preview-nav", index), section.label, section.icon, is_menu, scale, cx));
+        panel = panel.child(crate::main_window::nav_button(("spacing-preview-nav", index), &section, scale, cx));
     }
     div()
         .flex_none()

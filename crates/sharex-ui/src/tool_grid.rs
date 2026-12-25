@@ -3,13 +3,13 @@
 //! choosing which tools are shown. It opens from Tools in the main window navigation (a `Flyout.tool-grid-flyout`) and
 //! as the Tools submenu of the tray menu.
 //!
-//! Unlike C#, whose categories are centered headers over three columns of 34px buttons with 16px accent icons, each tool
-//! has a 32px multicolor picture. A fourth column and small headers keep the grid short enough for small screens
-//! ([`MAX_COLUMNS`]); a screen too narrow for all the columns gets fewer.
+//! Unlike C#, whose categories are centered headers over three columns, a fourth column and small headers keep the grid
+//! short enough for small screens ([`MAX_COLUMNS`]); a screen too narrow for all the columns gets fewer. The Vivid icon
+//! pack has a 32px multicolor picture for each tool, in taller buttons; the others have 16px icons.
 //!
 //! Sizes are the `tool_grid_*` values of `Theme::density`, which follow the Tool menus spacing slider. At the default
-//! spacing: padding 10, 40px buttons with padding 8,4 and 8px between picture, label and badge, and 14px names. All
-//! columns are as wide as the widest button.
+//! spacing: padding 10, 34px buttons (40px with pictures) with padding 8,4 and 8px between icon, label and badge, and
+//! 14px names. All columns are as wide as the widest button.
 
 use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
@@ -33,8 +33,13 @@ const EDIT_HEIGHT: f32 = 22.0;
 const EDIT_PADDING: f32 = 5.0;
 const EDIT_ICON: f32 = 14.0;
 const EDIT_GAP: f32 = 6.0;
-/// The size of a tool's picture: the grid its picture is drawn on, so its lines are sharp.
+/// The size of a tool's icon.
+const ICON_SIZE: f32 = 16.0;
+/// The size of a tool's picture in the Vivid pack: the grid it is drawn on, so its lines are sharp.
 const PICTURE_SIZE: f32 = 32.0;
+/// How much taller a button with a picture is, and the least it is.
+const PICTURE_BUTTON_EXTRA: f32 = 6.0;
+const PICTURE_BUTTON_MIN_HEIGHT: f32 = 34.0;
 
 /// A tool of the grid.
 #[derive(Clone)]
@@ -42,9 +47,9 @@ pub struct ToolEntry {
     /// The setting name of the tool in `HiddenTools`.
     pub id: &'static str,
     pub label: SharedString,
-    /// The icon in a plain menu ([`as_menu`]).
+    /// The icon, in the grid and in a plain menu ([`as_menu`]).
     pub icon: &'static str,
-    /// The multicolor picture in the grid (`sharex_icons::tools`).
+    /// The picture the grid has instead in the Vivid pack (`sharex_icons::tools`).
     pub picture: &'static str,
     pub badge: Option<SharedString>,
     /// Not in `HiddenTools`.
@@ -186,7 +191,7 @@ impl ToolGrid {
                 height += d.tool_grid_separator_margin.top + 1.0 + d.tool_grid_separator_margin.bottom;
             }
             height += d.tool_grid_header_margin.top + header_height(cx) + d.tool_grid_header_margin.bottom;
-            height += category.entries.len().div_ceil(columns) as f32 * d.tool_grid_button_height;
+            height += category.entries.len().div_ceil(columns) as f32 * button_height(Theme::get(cx));
         }
         let width = widths.top.max(if categories.is_empty() { 0.0 } else { widths.column * columns as f32 });
         if !self.preview {
@@ -203,6 +208,20 @@ fn columns_in(width: f32, column: f32) -> usize {
         return MAX_COLUMNS;
     }
     ((width / column).floor().max(1.0) as usize).min(MAX_COLUMNS)
+}
+
+/// Whether the grid shows the tools' pictures instead of their icons.
+fn has_pictures(theme: &Theme) -> bool {
+    theme.icon_pack == sharex_icons::IconPack::Vivid
+}
+
+fn icon_size(theme: &Theme) -> f32 {
+    if has_pictures(theme) { PICTURE_SIZE } else { ICON_SIZE }
+}
+
+fn button_height(theme: &Theme) -> f32 {
+    let height = theme.density.tool_grid_button_height;
+    if has_pictures(theme) { (height + PICTURE_BUTTON_EXTRA).max(PICTURE_BUTTON_MIN_HEIGHT) } else { height }
 }
 
 fn header_height(cx: &App) -> f32 {
@@ -255,7 +274,7 @@ fn column_width(categories: &[ToolCategory], editing: bool, width_of: impl Fn(&s
         .map(|e| {
             let badge = e.badge.as_ref().map(|b| spacing + 12.0 + width_of(b, 10.0, FontWeight::SEMIBOLD)).unwrap_or(0.0);
             let switch = if editing { 40.0 + 2.0 } else { 0.0 };
-            padding + switch + PICTURE_SIZE + spacing + width_of(&e.label, 13.0, FontWeight::NORMAL) + badge
+            padding + switch + icon_size(Theme::get(cx)) + spacing + width_of(&e.label, 13.0, FontWeight::NORMAL) + badge
         })
         .fold(0.0f32, f32::max)
 }
@@ -328,7 +347,7 @@ impl Render for ToolGrid {
                 let mut cell = a11y
                     .apply(div().id(SharedString::from(format!("tool-{index}-{n}"))))
                     .w(px(column))
-                    .h(px(d.tool_grid_button_height))
+                    .h(px(button_height(&theme)))
                     .map(|c| crate::flyout::thickness_padding(c, d.tool_grid_button_padding))
                     .rounded(px(5.0))
                     .flex()
@@ -339,7 +358,7 @@ impl Render for ToolGrid {
                     cell = cell.child(div().mr(px(2.0)).child(switch_pill(entry.visible, true, &p)));
                 }
                 cell = cell
-                    .child(div().flex_none().mr(px(d.tool_grid_item_spacing)).child(icon(entry.picture, PICTURE_SIZE, sharex_theme::Rgba8::WHITE)))
+                    .child(div().flex_none().mr(px(d.tool_grid_item_spacing)).child(if has_pictures(&theme) { icon(entry.picture, PICTURE_SIZE, sharex_theme::Rgba8::WHITE) } else { icon(entry.icon, ICON_SIZE, p.accent_icon) }))
                     .child(div().min_w_0().flex_shrink(1.0).whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(hsla(fg)).child(entry.label.clone()))
                     .children(entry.badge.clone().map(|b| {
                         div()
@@ -527,8 +546,11 @@ mod tests {
     /// room for fewer columns, with one narrow column, and with no tools (the Edit button alone).
     #[gpui::test]
     fn the_grid_is_drawn_at_the_size_it_reports(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| cx.set_global(Theme::new(sharex_theme::ThemeKind::Dark)));
-        for (counts, screen, columns) in [(vec![6usize, 14, 5], 1920.0, 4usize), (vec![6, 14, 5], 380.0, 3), (vec![9, 2], 1920.0, 4), (vec![2, 1], 1920.0, 2), (vec![1], 1920.0, 1), (vec![], 1920.0, 1)] {
+        let cases = [(sharex_icons::IconPack::Modern, 340.0), (sharex_icons::IconPack::Vivid, 380.0)].into_iter().flat_map(|(pack, narrow)| {
+            [(vec![6usize, 14, 5], 1920.0, 4usize), (vec![6, 14, 5], narrow, 3), (vec![9, 2], 1920.0, 4), (vec![2, 1], 1920.0, 2), (vec![1], 1920.0, 1), (vec![], 1920.0, 1)].map(|case| (pack, case))
+        });
+        for (pack, (counts, screen, columns)) in cases {
+            cx.update(|cx| cx.set_global(Theme { icon_pack: pack, ..Theme::new(sharex_theme::ThemeKind::Dark) }));
             let tool = |i: usize| ToolEntry {
                 id: "tool",
                 label: format!("Tool {i}").into(),
@@ -557,8 +579,8 @@ mod tests {
                 let grid = grid.read(cx);
                 let (drawn, size) = (grid.bounds.get().expect("drawn").size, grid.size(cx));
                 // The bounds are inside the 1px border.
-                assert_eq!((drawn.width + px(2.0), drawn.height + px(2.0)), (size.width, size.height), "{counts:?} on {screen}");
-                assert_eq!(grid.columns(&grid.shown(cx), grid.widths.get().unwrap(), cx), columns, "{counts:?} on {screen}");
+                assert_eq!((drawn.width + px(2.0), drawn.height + px(2.0)), (size.width, size.height), "{pack:?}: {counts:?} on {screen}");
+                assert_eq!(grid.columns(&grid.shown(cx), grid.widths.get().unwrap(), cx), columns, "{pack:?}: {counts:?} on {screen}");
             });
         }
     }

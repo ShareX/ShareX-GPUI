@@ -18,7 +18,7 @@ use gpui::{
     Styled, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use sharex_core::settings::ApplicationConfig;
-use sharex_icons::{app as i, IconPack};
+use sharex_icons::{app as i, sidebar, IconPack};
 use sharex_l10n::{main as m, tr};
 use sharex_theme::Palette;
 use sharex_ui::{hsla, icon, Theme};
@@ -27,6 +27,10 @@ use std::rc::Rc;
 
 /// `IconPackPromptWindow.PreviewIcons`: main menu commands that look clearly different in the two packs.
 pub const PREVIEW_ICONS: [&str; 8] = [i::REGION, i::SCREEN_RECORDING, i::IMAGE_UPLOAD, i::IMAGE_EDITOR, i::CLIPBOARD, i::HISTORY, i::SCREEN_COLOR_PICKER, i::SETTINGS];
+/// The Vivid pack's, which are pictures of its own.
+const VIVID_PREVIEW_ICONS: [&str; 8] = [sidebar::CAPTURE, sidebar::TOOLS, sidebar::UPLOAD, sidebar::AFTER_CAPTURE_TASKS, sidebar::SCREENSHOTS_FOLDER, sidebar::HISTORY, sidebar::STATS, sidebar::APPLICATION_SETTINGS];
+/// The window's width: 620 in C#, whose two cards are as wide as the three here.
+const WIDTH: f32 = 918.0;
 
 /// Whether the prompt is wanted on this run (`ShowOnceWithMainWindow`: `ShowIconPackPrompt && !StartupOptions.Sandbox`).
 pub fn should_show(config: &ApplicationConfig, sandbox: bool) -> bool {
@@ -73,9 +77,9 @@ fn show(cx: &mut App) {
         return;
     }
     let owner = crate::main_window::owner(cx);
-    // `Width="620"`; the height follows the content once it is laid out, centred over the main window.
+    // The height follows the content once it is laid out, centred over the main window.
     let display = crate::main_window::visible_display(cx);
-    let bounds = sharex_ui::window_place::centered_on_owner(owner.and_then(|(_, rect)| rect), display, size(px(620.0), px(400.0)), cx);
+    let bounds = sharex_ui::window_place::centered_on_owner(owner.and_then(|(_, rect)| rect), display, size(px(WIDTH), px(400.0)), cx);
     let title = SharedString::from(tr(m::IconPackPrompt_Title));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -137,9 +141,11 @@ impl IconPackPrompt {
     /// the preview of eight icons from the pack, the pack's name with a check when selected, and its description.
     fn card(&self, pack: IconPack, selected: bool, p: &Palette, scale: f32, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let lh = Theme::get(cx).line_height;
-        let (id, title, description) = match pack {
-            IconPack::Modern => ("pack-modern", m::ApplicationSettingsWindow_IconPackModern, m::IconPackPrompt_ModernDescription),
-            IconPack::Legacy => ("pack-legacy", m::ApplicationSettingsWindow_IconPackLegacy, m::IconPackPrompt_LegacyDescription),
+        let title = crate::start_screen::icon_pack_label(pack);
+        let (id, description) = match pack {
+            IconPack::Modern => ("pack-modern", m::IconPackPrompt_ModernDescription),
+            IconPack::Vivid => ("pack-vivid", m::IconPackPrompt_VividDescription),
+            IconPack::Legacy => ("pack-legacy", m::IconPackPrompt_LegacyDescription),
         };
         let hover = hsla(p.control_background_hover);
         // `Border.preview`: `Background.Main`, radius 8, padding 10,12; a 4-column `UniformGrid` of 22px icons with a
@@ -148,7 +154,9 @@ impl IconPackPrompt {
         // 8 (7.5 to even), so the rows are 44 apart where 34 logical pixels would be 42.5, and the icon is drawn 28 high.
         let (cell_icon, cell_margin) = (sharex_ui::layout_round::round_up(22.0, scale), sharex_ui::layout_round::round(6.0, scale));
         let preview = div().bg(hsla(p.background_main)).rounded(px(8.0)).px(px(10.0)).py(px(sharex_ui::layout_round::round(12.0, scale))).flex().flex_wrap().children(
-            PREVIEW_ICONS.map(|key| div().w_1_4().py(px(cell_margin)).flex().justify_center().child(icon(key, cell_icon, p.text).pack(pack))),
+            // The Vivid pictures are 24px, as they are made for, in cells as high as the others'.
+            if pack == IconPack::Vivid { VIVID_PREVIEW_ICONS.map(|key| (key, 24.0)) } else { PREVIEW_ICONS.map(|key| (key, cell_icon)) }
+                .map(|(key, size)| div().w_1_4().h(px(cell_icon + 2.0 * cell_margin)).flex().items_center().justify_center().child(icon(key, size, p.text).pack(pack))),
         );
         // `StackPanel Spacing="10"`: each child's origin from the unrounded sum of the sizes before it (#1436), which are
         // fixed: the preview (its padding and two rows) and the title's row (the 15px line; the 18px check is shorter).
@@ -156,7 +164,7 @@ impl IconPackPrompt {
         let title_height = text_block_line(15.0, lh).max(if selected { sharex_ui::layout_round::round_up(18.0, scale) } else { 0.0 });
         let (gaps, _) = sharex_ui::layout_round::stack(&[preview_height, title_height, text_block_line(12.0, lh)], 10.0, scale);
         // A `Button` named after the pack, as `ModernCard` and `LegacyCard` are, with the description read after it.
-        sharex_ui::a11y::button(div().id(id), tr(title))
+        sharex_ui::a11y::button(div().id(id), title)
             .aria_description(tr(description))
             .flex_1()
             .min_w_0()
@@ -175,7 +183,7 @@ impl IconPackPrompt {
                     .mt(px(gaps[0]))
                     .flex()
                     .items_center()
-                    .child(text_block(15.0, lh).flex_1().text_color(hsla(p.text_secondary)).child(tr(title)))
+                    .child(text_block(15.0, lh).flex_1().text_color(hsla(p.text_secondary)).child(title))
                     .when(selected, |d| d.child(icon(i::CIRCLE_CHECK, 18.0, p.accent_icon))),
             )
             .child(text_block(12.0, lh).mt(px(gaps[1])).font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(tr(description)))
@@ -223,8 +231,7 @@ impl Render for IconPackPrompt {
             .mt(px(16.0))
             .flex()
             .gap(px(12.0))
-            .child(self.card(IconPack::Modern, pack == IconPack::Modern, &p, scale, cx))
-            .child(self.card(IconPack::Legacy, pack == IconPack::Legacy, &p, scale, cx));
+            .children(IconPack::ALL.map(|card| self.card(card, pack == card, &p, scale, cx)));
         let footer = div()
             .mx(px(18.0))
             .mt(px(16.0))
@@ -289,10 +296,13 @@ mod tests {
     }
 
     #[test]
-    fn preview_icons_exist_in_both_packs() {
+    fn preview_icons_exist_in_every_pack() {
         for key in PREVIEW_ICONS {
             assert!(sharex_icons::svg_source(key, IconPack::Modern, false).is_some(), "{key}");
             assert!(sharex_icons::svg_source(key, IconPack::Legacy, false).is_some(), "{key}");
+        }
+        for key in VIVID_PREVIEW_ICONS {
+            assert!(sharex_icons::svg_source(key, IconPack::Vivid, false).is_some(), "{key}");
         }
         // They look different in the two packs.
         assert!(PREVIEW_ICONS.iter().filter(|k| sharex_icons::svg_source(k, IconPack::Modern, false) != sharex_icons::svg_source(k, IconPack::Legacy, false)).count() >= 6);
