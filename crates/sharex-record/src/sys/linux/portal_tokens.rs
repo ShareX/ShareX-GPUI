@@ -329,6 +329,10 @@ impl TokenStore {
         if key.is_empty() || token.is_empty() {
             return;
         }
+        // A store above the limit would not load again, so the new token takes another's place.
+        if self.tokens.len() >= MAX_TOKENS && !self.tokens.contains_key(key) {
+            self.tokens.pop_first();
+        }
         self.tokens.insert(key.to_string(), token.to_string());
     }
 
@@ -888,6 +892,23 @@ mod tests {
         let dbg = format!("{loaded:?}");
         assert!(!dbg.contains("secret-tok"), "Debug leaked token: {dbg}");
         assert!(!dbg.contains("token-two"), "Debug leaked token: {dbg}");
+    }
+
+    #[test]
+    fn a_full_token_store_makes_room_and_still_loads() {
+        let path = sharex_test_support::temp_dir("portal-tokens-full").join(STORE_FILE_NAME);
+        let mut store = TokenStore::default();
+        for i in 0..=MAX_TOKENS {
+            store.set(format!("connector:DP-{i:02}"), "token".into());
+        }
+        // One that is there already takes no other's place.
+        store.set("connector:DP-01".into(), "newer".into());
+        store.save(&path).unwrap();
+        let loaded = TokenStore::load(&path);
+        assert_eq!(loaded.tokens.len(), MAX_TOKENS);
+        assert_eq!(loaded.get("connector:DP-00"), None);
+        assert_eq!(loaded.get("connector:DP-01"), Some("newer"));
+        assert_eq!(loaded.get("connector:DP-64"), Some("token"));
     }
 
     #[test]
