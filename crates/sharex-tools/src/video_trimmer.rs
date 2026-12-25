@@ -17,9 +17,10 @@ pub fn timestamp(seconds: f64) -> String {
     if text == "-0" { "0".to_owned() } else { text.to_owned() }
 }
 
-/// `FormatTime`: `hh:mm:ss.fff`, with the hours counting past a day.
+/// `FormatTime`: `hh:mm:ss.fff`, with the hours counting past a day. Rounded to the millisecond, so a
+/// frame boundary always prints exactly.
 pub fn format_time(seconds: f64) -> String {
-    let ms = (seconds.max(0.0) * 1000.0).floor() as u64;
+    let ms = if seconds.is_finite() && seconds > 0.0 { (seconds * 1000.0).round() as u64 } else { 0 };
     let (h, m, s, f) = (ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000);
     format!("{h:02}:{m:02}:{s:02}.{f:03}")
 }
@@ -274,7 +275,12 @@ mod tests {
     fn times_format_and_parse_like_the_fields() {
         assert_eq!(format_time(0.0), "00:00:00.000");
         assert_eq!(format_time(3725.5), "01:02:05.500");
+        assert_eq!(format_time(1.001), "00:00:01.001");
+        assert_eq!(parse_time(&format_time(1.001)), Some(1.001));
         assert_eq!(format_time(-1.0), "00:00:00.000");
+        assert_eq!(format_time(f64::NAN), "00:00:00.000");
+        assert_eq!(format_time(f64::INFINITY), "00:00:00.000");
+        assert_eq!(format_time(f64::NEG_INFINITY), "00:00:00.000");
         assert_eq!(format_time(100.0 * 3600.0), "100:00:00.000");
         assert_eq!(parse_time("01:02:05.500"), Some(3725.5));
         assert_eq!(parse_time(" 0:0:7 "), Some(7.0));
