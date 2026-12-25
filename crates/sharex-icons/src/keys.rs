@@ -565,3 +565,47 @@ pub mod audio_editor {
     pub const REVERSE: &str = "audio-editor/reverse";
     pub const POWER: &str = "audio-editor/power";
 }
+
+/// The Tools grid's multicolor pictures, one a tool, drawn on a 32x32 grid.
+pub mod tools {
+    pub const ANALYZE_IMAGE: &str = "tools/analyze-image";
+    pub const ANIMATED_GIF_MAKER: &str = "tools/animated-gif-maker";
+    pub const ANIMATED_GIF_TRIMMER: &str = "tools/animated-gif-trimmer";
+    pub const AUDIO_EDITOR: &str = "tools/audio-editor";
+    pub const BACKGROUND_REMOVER: &str = "tools/background-remover";
+    pub const BORDERLESS_WINDOW: &str = "tools/borderless-window";
+    pub const CLIPBOARD_VIEWER: &str = "tools/clipboard-viewer";
+    pub const COLOR_PICKER: &str = "tools/color-picker";
+    pub const HASH_CHECKER: &str = "tools/hash-checker";
+    pub const ICON_CONVERTER: &str = "tools/icon-converter";
+    pub const IMAGE_BEAUTIFIER: &str = "tools/image-beautifier";
+    pub const IMAGE_COMBINER: &str = "tools/image-combiner";
+    pub const IMAGE_COMPARER: &str = "tools/image-comparer";
+    pub const IMAGE_CONVERTER: &str = "tools/image-converter";
+    pub const IMAGE_EDITOR: &str = "tools/image-editor";
+    pub const IMAGE_EFFECTS: &str = "tools/image-effects";
+    pub const IMAGE_RESIZER: &str = "tools/image-resizer";
+    pub const IMAGE_SPLITTER: &str = "tools/image-splitter";
+    pub const IMAGE_THUMBNAILER: &str = "tools/image-thumbnailer";
+    pub const IMAGE_VIEWER: &str = "tools/image-viewer";
+    pub const IMAGE_WATERMARK: &str = "tools/image-watermark";
+    pub const INDEX_FOLDER: &str = "tools/index-folder";
+    pub const INSPECT_WINDOW: &str = "tools/inspect-window";
+    pub const MEASURE: &str = "tools/measure";
+    pub const METADATA: &str = "tools/metadata";
+    pub const MONITOR_TEST: &str = "tools/monitor-test";
+    pub const MOUSE_HIGHLIGHTER: &str = "tools/mouse-highlighter";
+    pub const NETWORK_MONITOR: &str = "tools/network-monitor";
+    pub const OCR: &str = "tools/ocr";
+    pub const PHOTO_EDITOR: &str = "tools/photo-editor";
+    pub const PIN_TO_SCREEN: &str = "tools/pin-to-screen";
+    pub const QR_CODE: &str = "tools/qr-code";
+    pub const REMOTE_STORAGE_BROWSER: &str = "tools/remote-storage-browser";
+    pub const RULER: &str = "tools/ruler";
+    pub const SCREEN_COLOR_PICKER: &str = "tools/screen-color-picker";
+    pub const VIDEO_CONVERTER: &str = "tools/video-converter";
+    pub const VIDEO_EDITOR: &str = "tools/video-editor";
+    pub const VIDEO_PLAYER: &str = "tools/video-player";
+    pub const VIDEO_THUMBNAILER: &str = "tools/video-thumbnailer";
+    pub const VIDEO_TRIMMER: &str = "tools/video-trimmer";
+}
