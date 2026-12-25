@@ -7,8 +7,9 @@
 //! - **Legacy**: full-colour icons on a 16x16 grid, with an optional `-white` variant for dark backgrounds.
 //!   A key with no Legacy file falls back to its Modern icon, and some keys are Modern in both packs.
 //!
-//! The Tools grid's pictures (`tools/`) are multicolor whatever the pack: flat drawings on a 32x32 grid, in fixed
-//! colors that work on dark and light backgrounds. Their files are in the Modern folder.
+//! The pictures of the Tools grid (`tools/`, on a 32x32 grid) and of the main window's sidebar (`sidebar/`, on a 24x24
+//! grid) are multicolor whatever the pack: flat drawings in fixed colors that work on dark and light backgrounds. Their
+//! files are in the Modern folder.
 //!
 //! An icon key is a path such as `app/camera`; its file is `app.camera.svg` in each pack folder.
 //! [`rasterize`] renders an icon at an exact pixel size with resvg, so the UI can draw it pixel-aligned.
@@ -38,9 +39,9 @@ fn file(pack: &str, name: &str) -> Option<&'static [u8]> {
 }
 
 /// Keys that stay the same in both packs: the title bar caption buttons, the photo, video and audio editor icons, and
-/// the Tools grid's pictures.
+/// the pictures of the Tools grid and the sidebar.
 pub fn is_modern_only(key: &str) -> bool {
-    key.starts_with("app/caption-") || key.starts_with("tools/") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
+    key.starts_with("app/caption-") || key.starts_with("tools/") || key.starts_with("sidebar/") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
 }
 
 /// The SVG source of `key` in `pack`. `dark_background` selects a Legacy icon's `-white` variant when it has one.

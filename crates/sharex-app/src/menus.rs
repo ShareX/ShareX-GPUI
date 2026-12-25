@@ -8,7 +8,7 @@ use crate::state::AppState;
 use gpui::App;
 use sharex_core::settings::TaskSettings;
 use sharex_core::{AfterCaptureTasks, AfterUploadTasks, HotkeyType};
-use sharex_icons::{app as i, tools};
+use sharex_icons::{app as i, sidebar, tools};
 use sharex_l10n::{main as m, tr};
 use sharex_ui::flyout::{FlyoutEntry, Toggle};
 use sharex_ui::tool_grid::{ToolCategory, ToolEntry, ToolGridSource};
@@ -58,7 +58,7 @@ fn ocr(hide: bool) -> impl Fn(&mut App) + 'static {
 /// (`AfterCaptureTasks`, `ApplicationSettings`, `ScreenshotsFolder`, `Debug`), which sit at indices 4, 7, 12 and 16
 /// when all sections are shown and stay on their groups when upload entries are left out.
 pub(crate) fn nav_separator_before(section: &NavSection) -> bool {
-    matches!(section.icon, i::AFTER_CAPTURE_TASKS | i::SETTINGS | i::SCREENSHOTS_FOLDER | i::BUG)
+    matches!(section.icon, sidebar::AFTER_CAPTURE_TASKS | sidebar::APPLICATION_SETTINGS | sidebar::SCREENSHOTS_FOLDER | sidebar::DEBUG)
 }
 
 /// `BuildNavigation`. Separators go before After capture tasks, Application settings, Screenshots folder and Debug.
@@ -66,34 +66,34 @@ pub fn navigation(cx: &App) -> Vec<NavSection> {
     let uploads = !crate::upload::uploads_disabled(cx);
     let uploader_settings = crate::upload::uploader_settings_enabled();
     let mut v = vec![
-        menu(tr(m::MainMenuBuilder_Capture), i::CAMERA, |cx| capture_menu(cx, true)),
+        menu(tr(m::MainMenuBuilder_Capture), sidebar::CAPTURE, |cx| capture_menu(cx, true)),
     ];
     if uploads {
-        v.push(menu(tr(m::MainMenuBuilder_Upload), i::UPLOAD, upload_menu));
+        v.push(menu(tr(m::MainMenuBuilder_Upload), sidebar::UPLOAD, upload_menu));
     }
-    v.push(menu(tr(m::MainMenuBuilder_Workflows), i::WORKFLOWS, |cx| workflows_menu(cx, false)));
-    v.push(NavSection { label: tr(m::MainMenuBuilder_Tools), icon: i::WRENCH, action: NavAction::Grid(tools_source(true)) });
-    v.push(menu(tr(m::MainMenuBuilder_AfterCaptureTasks), i::AFTER_CAPTURE_TASKS, after_capture_menu));
+    v.push(menu(tr(m::MainMenuBuilder_Workflows), sidebar::WORKFLOWS, |cx| workflows_menu(cx, false)));
+    v.push(NavSection { label: tr(m::MainMenuBuilder_Tools), icon: sidebar::TOOLS, action: NavAction::Grid(tools_source(true)) });
+    v.push(menu(tr(m::MainMenuBuilder_AfterCaptureTasks), sidebar::AFTER_CAPTURE_TASKS, after_capture_menu));
     if uploads {
-        v.push(menu(tr(m::MainMenuBuilder_AfterUploadTasks), i::AFTER_UPLOAD_TASKS, after_upload_menu));
-        v.push(menu(tr(m::MainMenuBuilder_Destinations), i::DESTINATIONS, destinations_menu));
+        v.push(menu(tr(m::MainMenuBuilder_AfterUploadTasks), sidebar::AFTER_UPLOAD_TASKS, after_upload_menu));
+        v.push(menu(tr(m::MainMenuBuilder_Destinations), sidebar::DESTINATIONS, destinations_menu));
     }
-    v.push(command(tr(m::MainMenuBuilder_ApplicationSettings), i::SETTINGS, crate::app_settings::open));
-    v.push(command(tr(m::MainMenuBuilder_TaskSettings), i::SLIDERS, crate::task_settings::open_default));
-    v.push(command(tr(m::MainMenuBuilder_HotkeySettings), i::KEYBOARD, crate::hotkey_settings::open));
+    v.push(command(tr(m::MainMenuBuilder_ApplicationSettings), sidebar::APPLICATION_SETTINGS, crate::app_settings::open));
+    v.push(command(tr(m::MainMenuBuilder_TaskSettings), sidebar::TASK_SETTINGS, crate::task_settings::open_default));
+    v.push(command(tr(m::MainMenuBuilder_HotkeySettings), sidebar::HOTKEY_SETTINGS, crate::hotkey_settings::open));
     if uploader_settings {
-        v.push(command(tr(m::MainMenuBuilder_DestinationSettings), i::DESTINATION_SETTINGS, |cx: &mut App| crate::destination_settings::open(cx)));
-        v.push(command(tr(m::MainMenuBuilder_CustomUploaderSettings), i::CUSTOM_UPLOADER_SETTINGS, |cx: &mut App| crate::custom_uploader_settings::open(cx)));
+        v.push(command(tr(m::MainMenuBuilder_DestinationSettings), sidebar::DESTINATION_SETTINGS, |cx: &mut App| crate::destination_settings::open(cx)));
+        v.push(command(tr(m::MainMenuBuilder_CustomUploaderSettings), sidebar::CUSTOM_UPLOADER_SETTINGS, |cx: &mut App| crate::custom_uploader_settings::open(cx)));
     }
-    v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
-    v.push(command(tr(m::MainMenuBuilder_History), i::HISTORY, job(HotkeyType::OpenHistory)));
-    v.push(command(tr(m::MainMenuBuilder_ImageHistory), i::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
-    v.push(command(tr(m::MainMenuBuilder_Stats), i::BAR_CHART, |cx: &mut App| crate::history::open_stats(cx)));
-    v.push(menu(tr(m::MainMenuBuilder_Debug), i::BUG, debug_menu));
-    v.push(command(tr(m::MainMenuBuilder_Donate), i::HEART, |_| open_url("https://getsharex.com/donate")));
-    v.push(command(tr(m::MainMenuBuilder_FollowShareX), i::FOLLOW, |_| open_url("https://x.com/ShareX")));
-    v.push(command(tr(m::MainMenuBuilder_Discord), i::DISCORD, |_| open_url("https://discord.gg/ShareX")));
-    v.push(command(tr(m::MainMenuBuilder_About), i::INFO, crate::about_window::show));
+    v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), sidebar::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
+    v.push(command(tr(m::MainMenuBuilder_History), sidebar::HISTORY, job(HotkeyType::OpenHistory)));
+    v.push(command(tr(m::MainMenuBuilder_ImageHistory), sidebar::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
+    v.push(command(tr(m::MainMenuBuilder_Stats), sidebar::STATS, |cx: &mut App| crate::history::open_stats(cx)));
+    v.push(menu(tr(m::MainMenuBuilder_Debug), sidebar::DEBUG, debug_menu));
+    v.push(command(tr(m::MainMenuBuilder_Donate), sidebar::DONATE, |_| open_url("https://getsharex.com/donate")));
+    v.push(command(tr(m::MainMenuBuilder_FollowShareX), sidebar::FOLLOW_SHAREX, |_| open_url("https://x.com/ShareX")));
+    v.push(command(tr(m::MainMenuBuilder_Discord), sidebar::DISCORD, |_| open_url("https://discord.gg/ShareX")));
+    v.push(command(tr(m::MainMenuBuilder_About), sidebar::ABOUT, crate::about_window::show));
     v
 }
 
@@ -895,7 +895,7 @@ mod tests {
     }
 
     #[test]
-    fn every_tool_has_its_own_picture() {
+    fn every_tool_and_sidebar_section_has_its_own_picture() {
         let state = test_state(false);
         let (platform, _) = crate::sys::test_platform::SilentStartupPlatform::new();
         sharex_ui::launch::run_on(gpui::Application::with_platform(platform), move |cx| {
@@ -904,6 +904,10 @@ mod tests {
             for tool in tool_categories(cx, false).into_iter().flat_map(|c| c.entries) {
                 assert!(tool.picture.starts_with("tools/") && sharex_icons::exists(tool.picture), "{}", tool.id);
                 assert!(seen.insert(tool.picture), "{} shares its picture", tool.id);
+            }
+            for section in navigation(cx) {
+                assert!(section.icon.starts_with("sidebar/") && sharex_icons::exists(section.icon), "{}", section.label);
+                assert!(seen.insert(section.icon), "{} shares its picture", section.label);
             }
         });
     }

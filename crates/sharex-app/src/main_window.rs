@@ -278,9 +278,13 @@ pub fn spacing_changed(old: &sharex_theme::Density, cx: &mut App) {
     });
 }
 
-/// A navigation button (`Button.nav-button` with `MainWindow.CreateNavigationContent`): the accent icon in a 20px
-/// column, the label, and a chevron for sections that open a menu. Sizes follow the sidebar spacing; the height is
-/// rounded up to device pixels at `scale`, as Avalonia rounds the button's `Height` (38 at 125%, not 37.5).
+/// The size of a sidebar section's picture: the grid it is drawn on, so its lines are sharp.
+const NAV_PICTURE_SIZE: f32 = 24.0;
+
+/// A navigation button (`Button.nav-button` with `MainWindow.CreateNavigationContent`): the section's multicolor
+/// picture (C# has a 16px accent icon in a 20px column), smaller in a button too short for it, the label, and a chevron
+/// for sections that open a menu. Sizes follow the sidebar spacing; the height is rounded up to device pixels at
+/// `scale`, as Avalonia rounds the button's `Height` (38 at 125%, not 37.5).
 pub(crate) fn nav_button(id: impl Into<gpui::ElementId>, label: &'static str, icon_key: &'static str, is_menu: bool, scale: f32, cx: &App) -> gpui::Stateful<gpui::Div> {
     let theme = Theme::get(cx);
     let (p, d) = (&theme.palette, &theme.density);
@@ -288,10 +292,11 @@ pub(crate) fn nav_button(id: impl Into<gpui::ElementId>, label: &'static str, ic
     let hover = hsla(p.control_background_hover);
     let height = round_up(d.nav_button_height, scale);
     let (top, bottom) = (round(d.nav_button_padding.top, scale), round(d.nav_button_padding.bottom, scale));
-    // The content `Grid` (the 16px icon and the label's `TextBlock` line, each rounded up to device pixels) centred in
+    // The content `Grid` (the icon and the label's `TextBlock` line, each rounded up to device pixels) centred in
     // the button as Avalonia centres it, then each of them centred in the grid: at 150% the grid is 7 device pixels
     // below the padding and the icon 1 more, where GPUI's flex centring puts the label at 6 and the icon at 7.
-    let icon_size = round_up(16.0, scale);
+    let picture = NAV_PICTURE_SIZE.min(d.nav_button_height - 4.0);
+    let icon_size = round_up(picture, scale);
     let line = round_up(13.0 * theme.line_height, scale);
     let grid = icon_size.max(line);
     let grid_top = center(height - top - bottom, grid, scale);
@@ -311,7 +316,7 @@ pub(crate) fn nav_button(id: impl Into<gpui::ElementId>, label: &'static str, ic
         .flex()
         .items_center()
         .hover(move |s| s.bg(hover))
-        .child(div().w(px(20.0)).h(px(icon_size)).self_start().mt(px(icon_top)).flex().items_center().justify_center().child(icon(icon_key, 16.0, p.accent_icon)))
+        .child(div().w(px(NAV_PICTURE_SIZE)).h(px(icon_size)).self_start().mt(px(icon_top)).flex().items_center().justify_center().child(icon(icon_key, picture, sharex_theme::Rgba8::WHITE)))
         .child(
             div()
                 .flex_1()
