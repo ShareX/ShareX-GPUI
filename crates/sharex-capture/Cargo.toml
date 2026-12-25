@@ -18,6 +18,8 @@ sharex-test-support.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Direct Wayland capture (`ext-image-copy-capture-v1`, direct `zwlr_screencopy_manager_v1`), SHM buffers, and fallback.
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "screenshot"] }
+futures-lite = "2"
 libc = "0.2"
 memmap2 = "0.9"
 libwayshot-xcap = "0.3.3"

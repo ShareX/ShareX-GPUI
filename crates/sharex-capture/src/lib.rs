@@ -497,7 +497,7 @@ pub fn capture_all() -> Result<Screenshot> {
 
 /// [`capture_all`], with the compositor drawing the cursor into the pixels when `include_cursor` is set. Only a
 /// Wayland compositor with `ext-image-copy-capture` or `wlr-screencopy` does (`PaintCursors` / `overlay_cursor`,
-/// #1594); everywhere else the cursor is not in the pixels, and [`cursor_image`] has it for the caller to draw
+/// #1594), and KWin; everywhere else the cursor is not in the pixels, and [`cursor_image`] has it for the caller to draw
 /// (Windows, X11, macOS) or there is none (other compositors).
 pub fn capture_all_with_cursor(include_cursor: bool) -> Result<Screenshot> {
     capture_all_impl(include_cursor, false, true)
@@ -554,8 +554,12 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
     let early = (list_windows && compositor_windows.is_none()).then(windows);
     let Listed { xcap: list, mut infos } = list_monitors()?;
     profile::mark("capture: windows and monitors listed");
-    let (shots, pointer) = match list {
-        Some(list) => match sys::direct_capture(&infos, include_cursor) {
+    let (shots, pointer) = match (sys::kde_capture(&infos, include_cursor)?, list) {
+        (Some(shots), _) => {
+            profile::mark("capture: monitors grabbed (KDE)");
+            (shots, None)
+        }
+        (None, Some(list)) => match sys::direct_capture(&infos, include_cursor) {
             Some(direct) => {
                 profile::mark("capture: monitors grabbed (direct)");
                 (direct.images, direct.pointer)
@@ -567,7 +571,7 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
             }
         },
         // No xcap list (no X server, #1423): the compositor is the only source, or the capture fails saying why.
-        None => {
+        (None, None) => {
             let direct = sys::direct_capture_required(&infos, include_cursor)?;
             profile::mark("capture: monitors grabbed (direct, no xcap)");
             (direct.images, direct.pointer)

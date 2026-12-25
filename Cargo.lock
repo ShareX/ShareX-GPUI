@@ -8222,8 +8222,10 @@ name = "sharex-capture"
 version = "0.4.1"
 dependencies = [
  "anyhow",
+ "ashpd 0.14.3",
  "block2 0.6.2",
  "dispatch2",
+ "futures-lite",
  "image",
  "libc",
  "libwayshot-xcap",
