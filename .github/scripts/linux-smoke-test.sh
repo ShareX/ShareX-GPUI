@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs and runs each Linux package the Release workflow built, on the runner and in a Fedora container.
+# Installs and runs each Linux package the Release workflow built, on the runner and in Debian 12 and Fedora containers.
 #
 # Usage: linux-smoke-test.sh <package-dir> <version> <arch>
 # Set HAS_LINUX_GPG_KEY=true when the packages were signed, so the .rpm signature is checked too.
@@ -45,6 +45,24 @@ echo "::group::AppImage"
 test -x "$work/squashfs-root/usr/lib/sharex/app/ffmpeg"
 test -f "$work/squashfs-root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
 "$work/squashfs-root/usr/lib/sharex/app/ffmpeg" -version > /dev/null
+echo "::endgroup::"
+
+echo "::group::.deb on Debian 12"
+docker run --rm \
+  -v "$pkg_dir:/package:ro" \
+  -e DEB="/package/$base.deb" \
+  debian:bookworm \
+  bash -euo pipefail -c '
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -yq "$DEB"
+    /usr/bin/sharex --version
+    /usr/bin/sharex-trigger --version
+    test ! -e /usr/lib/sharex/app/ffmpeg
+    test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+    test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
+    command -v ffmpeg > /dev/null
+  '
 echo "::endgroup::"
 
 echo "::group::.rpm on Fedora"
