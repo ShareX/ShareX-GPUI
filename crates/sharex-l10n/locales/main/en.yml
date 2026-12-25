@@ -156,6 +156,8 @@ main:
   # Icon pack option that brings back the colourful icons of ShareX version 21.
   ApplicationSettingsWindow_IconPackLegacy: "Legacy"
   ApplicationSettingsWindow_IconPackModern: "Modern"
+  # Name of the icon pack with bright multicolor icons.
+  ApplicationSettingsWindow_IconPackVivid: "Vivid"
   ApplicationSettingsWindow_Icons: "Icons"
   ApplicationSettingsWindow_ImagePreviewLabel: "Image preview visibility:"
   ApplicationSettingsWindow_ImagePreviewLocationLabel: "Image preview location:"
@@ -656,6 +658,8 @@ main:
   IconPackPrompt_ModernDescription: "Clean line icons that follow your theme colors."
   IconPackPrompt_Subtitle: "ShareX has new icons. Pick the look you prefer."
   IconPackPrompt_Title: "Choose your icons"
+  # Description of the Vivid icon pack.
+  IconPackPrompt_VividDescription: "Bright, colorful flat icons."
   ImageData_Write_Error_Message: "Could not write image to path:"
   InstancePickerWindow_ChooseDestination: "Choose destination"
   InstancePickerWindow_UploadToSelected: "Upload to selected"

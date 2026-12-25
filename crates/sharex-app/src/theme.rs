@@ -34,8 +34,7 @@ fn resolve(o: &ThemeOptions, appearance: impl FnOnce() -> WindowAppearance, acce
         system_kind: o.use_system_theme.then(|| system_kind(appearance())),
         system_accent: if o.use_system_accent_color { accent() } else { None },
     };
-    let icon_pack = if o.icon_pack.eq_ignore_ascii_case("Legacy") { IconPack::Legacy } else { IconPack::Modern };
-    (choice.palette(), icon_pack)
+    (choice.palette(), IconPack::from_name(&o.icon_pack))
 }
 
 /// The light or dark appearance the system's own parts of ShareX's windows take (the macOS title bars, a save panel's

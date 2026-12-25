@@ -1,4 +1,4 @@
-//! Embeds every SVG under `icons/` (the two icon packs and the language flags) and generates a sorted lookup table.
+//! Embeds every SVG under `icons/` (the three icon packs and the language flags) and generates a sorted lookup table.
 
 use std::{env, fs, path::Path};
 
@@ -7,7 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", root.display());
 
     let mut entries = Vec::new();
-    for pack in ["modern", "legacy", "flags"] {
+    for pack in ["modern", "vivid", "legacy", "flags"] {
         let dir = root.join(pack);
         for entry in fs::read_dir(&dir).expect("icon pack folder") {
             let path = entry.unwrap().path();

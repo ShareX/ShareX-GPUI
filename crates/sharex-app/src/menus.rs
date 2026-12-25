@@ -25,15 +25,17 @@ pub enum NavAction {
 pub struct NavSection {
     pub label: &'static str,
     pub icon: &'static str,
+    /// The picture the sidebar has instead in the Vivid icon pack.
+    pub picture: &'static str,
     pub action: NavAction,
 }
 
-fn menu(label: &'static str, icon: &'static str, build: impl Fn(&App) -> Vec<FlyoutEntry> + 'static) -> NavSection {
-    NavSection { label, icon, action: NavAction::Menu(Rc::new(build)) }
+fn menu(label: &'static str, icon: &'static str, picture: &'static str, build: impl Fn(&App) -> Vec<FlyoutEntry> + 'static) -> NavSection {
+    NavSection { label, icon, picture, action: NavAction::Menu(Rc::new(build)) }
 }
 
-fn command(label: &'static str, icon: &'static str, run: impl Fn(&mut App) + 'static) -> NavSection {
-    NavSection { label, icon, action: NavAction::Command(Rc::new(run)) }
+fn command(label: &'static str, icon: &'static str, picture: &'static str, run: impl Fn(&mut App) + 'static) -> NavSection {
+    NavSection { label, icon, picture, action: NavAction::Command(Rc::new(run)) }
 }
 
 fn job(job: HotkeyType) -> impl Fn(&mut App) + 'static {
@@ -58,7 +60,7 @@ fn ocr(hide: bool) -> impl Fn(&mut App) + 'static {
 /// (`AfterCaptureTasks`, `ApplicationSettings`, `ScreenshotsFolder`, `Debug`), which sit at indices 4, 7, 12 and 16
 /// when all sections are shown and stay on their groups when upload entries are left out.
 pub(crate) fn nav_separator_before(section: &NavSection) -> bool {
-    matches!(section.icon, sidebar::AFTER_CAPTURE_TASKS | sidebar::APPLICATION_SETTINGS | sidebar::SCREENSHOTS_FOLDER | sidebar::DEBUG)
+    matches!(section.icon, i::AFTER_CAPTURE_TASKS | i::SETTINGS | i::SCREENSHOTS_FOLDER | i::BUG)
 }
 
 /// `BuildNavigation`. Separators go before After capture tasks, Application settings, Screenshots folder and Debug.
@@ -66,34 +68,34 @@ pub fn navigation(cx: &App) -> Vec<NavSection> {
     let uploads = !crate::upload::uploads_disabled(cx);
     let uploader_settings = crate::upload::uploader_settings_enabled();
     let mut v = vec![
-        menu(tr(m::MainMenuBuilder_Capture), sidebar::CAPTURE, |cx| capture_menu(cx, true)),
+        menu(tr(m::MainMenuBuilder_Capture), i::CAMERA, sidebar::CAPTURE, |cx| capture_menu(cx, true)),
     ];
     if uploads {
-        v.push(menu(tr(m::MainMenuBuilder_Upload), sidebar::UPLOAD, upload_menu));
+        v.push(menu(tr(m::MainMenuBuilder_Upload), i::UPLOAD, sidebar::UPLOAD, upload_menu));
     }
-    v.push(menu(tr(m::MainMenuBuilder_Workflows), sidebar::WORKFLOWS, |cx| workflows_menu(cx, false)));
-    v.push(NavSection { label: tr(m::MainMenuBuilder_Tools), icon: sidebar::TOOLS, action: NavAction::Grid(tools_source(true)) });
-    v.push(menu(tr(m::MainMenuBuilder_AfterCaptureTasks), sidebar::AFTER_CAPTURE_TASKS, after_capture_menu));
+    v.push(menu(tr(m::MainMenuBuilder_Workflows), i::WORKFLOWS, sidebar::WORKFLOWS, |cx| workflows_menu(cx, false)));
+    v.push(NavSection { label: tr(m::MainMenuBuilder_Tools), icon: i::WRENCH, picture: sidebar::TOOLS, action: NavAction::Grid(tools_source(true)) });
+    v.push(menu(tr(m::MainMenuBuilder_AfterCaptureTasks), i::AFTER_CAPTURE_TASKS, sidebar::AFTER_CAPTURE_TASKS, after_capture_menu));
     if uploads {
-        v.push(menu(tr(m::MainMenuBuilder_AfterUploadTasks), sidebar::AFTER_UPLOAD_TASKS, after_upload_menu));
-        v.push(menu(tr(m::MainMenuBuilder_Destinations), sidebar::DESTINATIONS, destinations_menu));
+        v.push(menu(tr(m::MainMenuBuilder_AfterUploadTasks), i::AFTER_UPLOAD_TASKS, sidebar::AFTER_UPLOAD_TASKS, after_upload_menu));
+        v.push(menu(tr(m::MainMenuBuilder_Destinations), i::DESTINATIONS, sidebar::DESTINATIONS, destinations_menu));
     }
-    v.push(command(tr(m::MainMenuBuilder_ApplicationSettings), sidebar::APPLICATION_SETTINGS, crate::app_settings::open));
-    v.push(command(tr(m::MainMenuBuilder_TaskSettings), sidebar::TASK_SETTINGS, crate::task_settings::open_default));
-    v.push(command(tr(m::MainMenuBuilder_HotkeySettings), sidebar::HOTKEY_SETTINGS, crate::hotkey_settings::open));
+    v.push(command(tr(m::MainMenuBuilder_ApplicationSettings), i::SETTINGS, sidebar::APPLICATION_SETTINGS, crate::app_settings::open));
+    v.push(command(tr(m::MainMenuBuilder_TaskSettings), i::SLIDERS, sidebar::TASK_SETTINGS, crate::task_settings::open_default));
+    v.push(command(tr(m::MainMenuBuilder_HotkeySettings), i::KEYBOARD, sidebar::HOTKEY_SETTINGS, crate::hotkey_settings::open));
     if uploader_settings {
-        v.push(command(tr(m::MainMenuBuilder_DestinationSettings), sidebar::DESTINATION_SETTINGS, |cx: &mut App| crate::destination_settings::open(cx)));
-        v.push(command(tr(m::MainMenuBuilder_CustomUploaderSettings), sidebar::CUSTOM_UPLOADER_SETTINGS, |cx: &mut App| crate::custom_uploader_settings::open(cx)));
+        v.push(command(tr(m::MainMenuBuilder_DestinationSettings), i::DESTINATION_SETTINGS, sidebar::DESTINATION_SETTINGS, |cx: &mut App| crate::destination_settings::open(cx)));
+        v.push(command(tr(m::MainMenuBuilder_CustomUploaderSettings), i::CUSTOM_UPLOADER_SETTINGS, sidebar::CUSTOM_UPLOADER_SETTINGS, |cx: &mut App| crate::custom_uploader_settings::open(cx)));
     }
-    v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), sidebar::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
-    v.push(command(tr(m::MainMenuBuilder_History), sidebar::HISTORY, job(HotkeyType::OpenHistory)));
-    v.push(command(tr(m::MainMenuBuilder_ImageHistory), sidebar::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
-    v.push(command(tr(m::MainMenuBuilder_Stats), sidebar::STATS, |cx: &mut App| crate::history::open_stats(cx)));
-    v.push(menu(tr(m::MainMenuBuilder_Debug), sidebar::DEBUG, debug_menu));
-    v.push(command(tr(m::MainMenuBuilder_Donate), sidebar::DONATE, |_| open_url("https://getsharex.com/donate")));
-    v.push(command(tr(m::MainMenuBuilder_FollowShareX), sidebar::FOLLOW_SHAREX, |_| open_url("https://x.com/ShareX")));
-    v.push(command(tr(m::MainMenuBuilder_Discord), sidebar::DISCORD, |_| open_url("https://discord.gg/ShareX")));
-    v.push(command(tr(m::MainMenuBuilder_About), sidebar::ABOUT, crate::about_window::show));
+    v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, sidebar::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
+    v.push(command(tr(m::MainMenuBuilder_History), i::HISTORY, sidebar::HISTORY, job(HotkeyType::OpenHistory)));
+    v.push(command(tr(m::MainMenuBuilder_ImageHistory), i::IMAGE_HISTORY, sidebar::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
+    v.push(command(tr(m::MainMenuBuilder_Stats), i::BAR_CHART, sidebar::STATS, |cx: &mut App| crate::history::open_stats(cx)));
+    v.push(menu(tr(m::MainMenuBuilder_Debug), i::BUG, sidebar::DEBUG, debug_menu));
+    v.push(command(tr(m::MainMenuBuilder_Donate), i::HEART, sidebar::DONATE, |_| open_url("https://getsharex.com/donate")));
+    v.push(command(tr(m::MainMenuBuilder_FollowShareX), i::FOLLOW, sidebar::FOLLOW_SHAREX, |_| open_url("https://x.com/ShareX")));
+    v.push(command(tr(m::MainMenuBuilder_Discord), i::DISCORD, sidebar::DISCORD, |_| open_url("https://discord.gg/ShareX")));
+    v.push(command(tr(m::MainMenuBuilder_About), i::INFO, sidebar::ABOUT, crate::about_window::show));
     v
 }
 
@@ -900,14 +902,15 @@ mod tests {
         let (platform, _) = crate::sys::test_platform::SilentStartupPlatform::new();
         sharex_ui::launch::run_on(gpui::Application::with_platform(platform), move |cx| {
             cx.set_global(state);
+            let vivid = |key| sharex_icons::svg_source(key, sharex_icons::IconPack::Vivid, false).is_some();
             let mut seen = std::collections::HashSet::new();
             for tool in tool_categories(cx, false).into_iter().flat_map(|c| c.entries) {
-                assert!(tool.picture.starts_with("tools/") && sharex_icons::exists(tool.picture), "{}", tool.id);
+                assert!(tool.picture.starts_with("tools/") && vivid(tool.picture), "{}", tool.id);
                 assert!(seen.insert(tool.picture), "{} shares its picture", tool.id);
             }
             for section in navigation(cx) {
-                assert!(section.icon.starts_with("sidebar/") && sharex_icons::exists(section.icon), "{}", section.label);
-                assert!(seen.insert(section.icon), "{} shares its picture", section.label);
+                assert!(section.picture.starts_with("sidebar/") && vivid(section.picture), "{}", section.label);
+                assert!(seen.insert(section.picture), "{} shares its picture", section.label);
             }
         });
     }

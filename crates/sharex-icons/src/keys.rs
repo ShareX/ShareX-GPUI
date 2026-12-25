@@ -566,7 +566,7 @@ pub mod audio_editor {
     pub const POWER: &str = "audio-editor/power";
 }
 
-/// The Tools grid's multicolor pictures, one a tool, drawn on a 32x32 grid.
+/// The Vivid pack's pictures of the Tools grid, one a tool, drawn on a 32x32 grid.
 pub mod tools {
     pub const ANALYZE_IMAGE: &str = "tools/analyze-image";
     pub const ANIMATED_GIF_MAKER: &str = "tools/animated-gif-maker";
@@ -610,7 +610,7 @@ pub mod tools {
     pub const VIDEO_TRIMMER: &str = "tools/video-trimmer";
 }
 
-/// The main window sidebar's multicolor pictures, one a section, drawn on a 24x24 grid.
+/// The Vivid pack's pictures of the main window's sidebar, one a section, drawn on a 24x24 grid.
 pub mod sidebar {
     pub const ABOUT: &str = "sidebar/about";
     pub const AFTER_CAPTURE_TASKS: &str = "sidebar/after-capture-tasks";
