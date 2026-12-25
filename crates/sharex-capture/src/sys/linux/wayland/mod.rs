@@ -4,6 +4,7 @@
 
 pub(crate) mod ext_copy;
 pub(crate) mod hyprland_ipc;
+pub(crate) mod kde_windows;
 pub(crate) mod kwin;
 pub(crate) mod kwin_entry;
 pub(crate) mod portal;

@@ -300,14 +300,20 @@ fn collect_hyprland_windows(windows: Vec<wayland::hyprland_ipc::Window>, monitor
     {
         return Some(windows.into_iter().map(|w| window_info_on(w, only.bounds)).collect());
     }
-    log::warn!("Hyprland's monitor names match none of the monitors; its window list is not used");
+    log::warn!("the compositor's monitor names match none of the monitors; its window list is not used");
     None
 }
 
-/// Hyprland's window list, read on a thread so it overlaps the grab. `None` outside Hyprland.
+/// The compositor's window list (Hyprland or KDE), read on a thread so it overlaps the grab. `None` elsewhere.
 pub(crate) fn spawn_window_list() -> Option<WindowList> {
-    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let thread = std::thread::Builder::new().name("hyprland-clients".into()).spawn(wayland::hyprland_ipc::windows).ok()?;
+    let list: fn() -> Option<Vec<wayland::hyprland_ipc::Window>> = if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        wayland::hyprland_ipc::windows
+    } else if wayland_display() && wayland::kwin::is_kde_session() && !ashpd::is_sandboxed() {
+        wayland::kde_windows::windows
+    } else {
+        return None;
+    };
+    let thread = std::thread::Builder::new().name("window-list".into()).spawn(list).ok()?;
     Some(WindowList(thread))
 }
 
@@ -315,7 +321,7 @@ pub(crate) struct WindowList(std::thread::JoinHandle<Option<Vec<wayland::hyprlan
 
 impl WindowList {
     /// The windows in the desktop pixels of `monitors`, ShareX's own too: Region Capture's overlay is not open yet when
-    /// they are listed. `None` when Hyprland did not answer.
+    /// they are listed. `None` when the compositor did not answer.
     pub(crate) fn collect(self, monitors: &[MonitorInfo]) -> Option<Vec<WindowInfo>> {
         collect_hyprland_windows(self.0.join().ok()??, monitors)
     }
