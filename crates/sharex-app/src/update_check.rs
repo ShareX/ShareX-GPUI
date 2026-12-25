@@ -700,7 +700,17 @@ fn timer_tick(cx: &mut App) {
     if cx.global::<AutoUpdate>().declined || update_window_open(cx) {
         return;
     }
-    check_in_background(cx, |status, cx| {
+    let started_pre_release = include_pre_release(AppState::get(cx).config.update_channel);
+    check_in_background(cx, move |status, cx| {
+        // The settings may have changed while GitHub answered: an answer for automatic checks that were turned
+        // off, or for the channel that was left, changes nothing (the channel change runs a check of its own).
+        let config = &AppState::get(cx).config;
+        let auto_check = should_auto_check(config);
+        let now_pre_release = check_request(config).map(|r| r.include_pre_release);
+        if !timer_answer_counts(started_pre_release, auto_check, now_pre_release) {
+            log::info!("an update check answer is dropped: the update settings changed while it ran");
+            return;
+        }
         let activate = !cx.global::<AutoUpdate>().checked_once;
         cx.global_mut::<AutoUpdate>().checked_once = true;
         if let UpdateStatus::Available(release) = status
@@ -709,6 +719,13 @@ fn timer_tick(cx: &mut App) {
             open_window(release, Opener::Timer { activate }, cx);
         }
     });
+}
+
+/// Whether GitHub's answer to an automatic check that started on the pre-release channel (`started_pre_release`)
+/// still counts: automatic checks are still on (`auto_check`) and the channel is the same. `now_pre_release` is
+/// the channel now, or `None` when update checks are off.
+fn timer_answer_counts(started_pre_release: bool, auto_check: bool, now_pre_release: Option<bool>) -> bool {
+    auto_check && now_pre_release == Some(started_pre_release)
 }
 
 /// Whether the update window is open (`UpdateMessageWindow.IsOpen`). A handle to a closed window fails to update.
@@ -1164,6 +1181,20 @@ mod tests {
         assert!(Opener::Timer { activate: true }.takes_focus());
         assert!(!Opener::Timer { activate: false }.takes_focus());
         assert_eq!(AUTO_CHECK_INTERVAL, Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn an_automatic_check_answer_after_a_settings_change_is_dropped() {
+        // Automatic checks turned off while GitHub answered: nothing is opened.
+        assert!(!timer_answer_counts(false, false, Some(false)));
+        // Update checks turned off altogether.
+        assert!(!timer_answer_counts(false, true, None));
+        // Pre-release to stable (or back) while GitHub answered: the old channel's answer is dropped.
+        assert!(!timer_answer_counts(true, true, Some(false)));
+        assert!(!timer_answer_counts(false, true, Some(true)));
+        // Nothing changed: it counts.
+        assert!(timer_answer_counts(false, true, Some(false)));
+        assert!(timer_answer_counts(true, true, Some(true)));
     }
 
     const T: Duration = Duration::from_secs(5);
