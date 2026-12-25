@@ -2,6 +2,8 @@
 
 Release assets use a consistent `ShareX-<version>-<os>-<arch>` prefix across Windows, macOS, and Linux (`windows-`, `macos-`, `linux-`).
 
+The updater finds its file by its exact name and checks it against the SHA-256 digest the GitHub API lists for it (`crates/sharex-updater/src/release.rs`). Renaming a `-setup.exe`, `-portable.zip`, `.tar.gz` or macOS `.zip` asset stops every installed copy from updating itself.
+
 - **Tag:** `vX.Y.Z`
 - **GitHub Release Title:** `ShareX X.Y.Z`
 
@@ -48,7 +50,7 @@ Intel macOS (`ShareX-X.Y.Z-macos-x64.dmg` / `.zip`) is deferred: Microsoft's ONN
 
 | Artifact | Purpose |
 | --- | --- |
-| `sharex-release.json` | Release manifest read by the updater |
+| `sharex-release.json` | Release manifest read by the updater of 0.4.1 and earlier |
 
 Optional when RPM signing is enabled:
 - `RPM-GPG-KEY-ShareX.asc`

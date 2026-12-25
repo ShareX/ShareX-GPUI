@@ -9,7 +9,7 @@
 #![cfg(all(unix, debug_assertions))]
 
 use sharex_launcher::sys::default_slot_root;
-use sharex_updater::manifest::{Artifact, ArtifactKind, Channel, Digest, ManifestFile, ReleaseManifest};
+use sharex_updater::release::{Asset, Digest};
 use sharex_updater::slots::{Slot, SlotStore};
 use sharex_updater::swap::stage_into_inactive_slot;
 use std::io::Write;
@@ -78,35 +78,13 @@ fn tarball(program: &[u8]) -> Vec<u8> {
     encoder.finish().expect("the compression is finished")
 }
 
-/// A manifest and the artifact of a slot payload.
-fn manifest_for(program: &[u8], archive: &[u8]) -> (ReleaseManifest, Artifact) {
-    let artifact = Artifact {
-        id: "slot".to_string(),
-        kind: ArtifactKind::Slot,
-        os: std::env::consts::OS.to_string(),
-        arch: std::env::consts::ARCH.to_string(),
-        file: "payload.tar.gz".to_string(),
+/// The asset of a slot payload.
+fn asset_of(archive: &[u8]) -> Asset {
+    Asset {
+        name: "payload.tar.gz".to_string(),
         size: archive.len() as u64,
-        sha256: Digest::of(archive),
-        files: vec![ManifestFile {
-            path: sharex_updater::sys::slot_executable_name().to_string(),
-            sha256: Digest::of(program),
-            size: program.len() as u64,
-        }],
-    };
-    let manifest = ReleaseManifest {
-        schema: sharex_updater::manifest::SCHEMA,
-        product: sharex_updater::manifest::PRODUCT.to_string(),
-        repo: sharex_updater::manifest::REPO.to_string(),
-        seq: 17,
-        version: "0.3.0".to_string(),
-        channel: Channel::Stable,
-        issued_at: "2026-12-11T00:00:00Z".to_string(),
-        expires_at: None,
-        min_updater_version: None,
-        artifacts: vec![artifact.clone()],
-    };
-    (manifest, artifact)
+        sha256: Some(Digest::of(archive)),
+    }
 }
 
 /// Runs the launcher and gives what it said and what it ended with.
@@ -150,8 +128,7 @@ fn a_new_version_is_tried_and_promoted() {
 
     let new = program("exit 0");
     let archive = tarball(&new);
-    let (manifest, artifact) = manifest_for(&new, &archive);
-    let staged = stage_into_inactive_slot(&store, &manifest, &artifact, &archive).expect("the payload is staged");
+    let staged = stage_into_inactive_slot(&store, "0.3.0", &asset_of(&archive), &archive).expect("the payload is staged");
     assert_eq!(staged.slot, Slot::B);
 
     let output = root.join("out.txt");
@@ -178,8 +155,7 @@ fn a_version_that_fails_twice_goes_back_to_the_old_one() {
 
     let broken = program("exit 1");
     let archive = tarball(&broken);
-    let (manifest, artifact) = manifest_for(&broken, &archive);
-    stage_into_inactive_slot(&store, &manifest, &artifact, &archive).expect("the payload is staged");
+    stage_into_inactive_slot(&store, "0.3.0", &asset_of(&archive), &archive).expect("the payload is staged");
 
     let output = root.join("out.txt");
 
@@ -212,8 +188,7 @@ fn a_program_that_was_changed_is_not_run() {
 
     let new = program("exit 0");
     let archive = tarball(&new);
-    let (manifest, artifact) = manifest_for(&new, &archive);
-    stage_into_inactive_slot(&store, &manifest, &artifact, &archive).expect("the payload is staged");
+    stage_into_inactive_slot(&store, "0.3.0", &asset_of(&archive), &archive).expect("the payload is staged");
 
     // Somebody changes the program of the slot after it was unpacked.
     std::fs::write(store.executable_of(Slot::B), b"#!/bin/sh\nexit 0\n").expect("the program is changed");
@@ -285,8 +260,7 @@ fn a_command_beside_a_running_sharex_leaves_the_slots_alone() {
 
     let new = program("exit 0");
     let archive = tarball(&new);
-    let (manifest, artifact) = manifest_for(&new, &archive);
-    stage_into_inactive_slot(&store, &manifest, &artifact, &archive).expect("the payload is staged");
+    stage_into_inactive_slot(&store, "0.3.0", &asset_of(&archive), &archive).expect("the payload is staged");
 
     let output = root.join("command.txt");
     let result = run_launcher(&root, &["-RectangleRegion"], &output);

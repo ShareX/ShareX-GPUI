@@ -35,7 +35,7 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
 6. **Step 6 — Verify release assets, the manifest & release body:**
    - Wait for GitHub release `vX.Y.Z` (`--release-wait 30` minutes).
    - Verify all expected `ShareX-X.Y.Z-*` assets for the requested target set (`--assets all|windows|windows-x64|linux|macos`, default `all`).
-   - Verify the release manifest `sharex-release.json` is on the release: it is the one file the updater reads before it installs anything, so a release of `ShareX/ShareX-GPUI` without it cannot be installed.
+   - Verify the release manifest `sharex-release.json` is on the release: 0.4.1 and earlier cannot update themselves to a release of `ShareX/ShareX-GPUI` without it. Later versions use the asset names and the digests of the GitHub API instead.
    - Ensure the release body contains `**Changelog:** https://getsharex.com/changelog#vX.Y.Z` and the sorted `| File | SHA256 |` checksum table (matching `ShareX/ShareX` `build.yml`).
 7. **Step 7 — Apply release channel policy & publish changelog:**
    - **Channel policy (default):**
@@ -107,7 +107,7 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - Never rewrite existing maintainer lines in `changelog.md` (`sharex-changelog` rule).
 - Never modify dependency versions in `Cargo.toml` — `bump-version-commit-tag.sh` updates only `[workspace.package] version`.
 - Never use bare `gh repo view` without `--repo` to infer the target repository; `resolve-github-repo.sh` resolves from the `origin` remote URL first.
-- Never publish a release of `ShareX/ShareX-GPUI` without `sharex-release.json` on it: the updater requires it.
+- Never publish a release of `ShareX/ShareX-GPUI` without `sharex-release.json` on it: the updater of 0.4.1 and earlier requires it.
 - Abort on detached HEAD, non-`X.Y.Z` versions, or existing local/remote `vX.Y.Z` tags.
 - Report the final version, commit hash, branch/tag push status, workflow run URL, release URL, verified asset count, release channel, and changelog push status.
 

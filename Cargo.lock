@@ -8163,6 +8163,7 @@ dependencies = [
  "unicode-linebreak",
  "windows 0.101.0",
  "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]
@@ -8689,7 +8690,6 @@ dependencies = [
 name = "sharex-updater"
 version = "0.4.1"
 dependencies = [
- "chrono",
  "flate2",
  "libc",
  "serde",
