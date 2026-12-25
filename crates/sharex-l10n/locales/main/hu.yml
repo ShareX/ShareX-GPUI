@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Értesítés megjelenítése a feladat befejezése után"
   TaskSettingsWindow_SizeLimitKB: "Méretkorlát (kB):"
   TaskSettingsWindow_Sounds: "Hangok"
+  TaskSettingsWindow_SpecificMonitor: "Adott monitor"
   TaskSettingsWindow_StartDelaySeconds: "Indítási késleltetés (másodperc):"
   TaskSettingsWindow_Task: "Feladat"
   TaskSettingsWindow_TaskLabel: "Feladat:"

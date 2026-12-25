@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "미리 구성한 영역에서 화면 녹화 시작/중지 (GIF)"
   HotkeyType_ScrollingCapture: "스크롤 캡처 시작/중지"
   HotkeyType_ShortenURL: "URL 단축"
+  HotkeyType_SpecificMonitor: "특정 모니터 캡처"
   HotkeyType_StartAutoCapture: "마지막 영역으로 자동 캡처 시작"
   HotkeyType_StartScreenRecorder: "마지막 영역으로 화면 녹화 시작/중지"
   HotkeyType_StartScreenRecorderGIF: "마지막 영역으로 화면 녹화 시작/중지 (GIF)"

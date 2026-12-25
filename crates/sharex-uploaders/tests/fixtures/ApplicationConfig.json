@@ -114,6 +114,8 @@
       "HDRScreenshotColorCorrection": false,
       "CaptureCustomRegion": "0, 0, 0, 0",
       "CaptureCustomWindow": "",
+      "CaptureMonitorDeviceName": "",
+      "CaptureMonitorBounds": "0, 0, 0, 0",
       "RegionCaptureOptions": {
         "QuickCapture": true,
         "MultiRegionMode": false,

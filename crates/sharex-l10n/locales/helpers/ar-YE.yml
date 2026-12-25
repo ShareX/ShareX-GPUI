@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "بدء/إيقاف تسجيل الشاشة (GIF) باستخدام المنطقة المهيأة مسبقًا"
   HotkeyType_ScrollingCapture: "بدء/إيقاف الالتقاط بالتمرير"
   HotkeyType_ShortenURL: "اختصار عنوان URL"
+  HotkeyType_SpecificMonitor: "التقاط شاشة محددة"
   HotkeyType_StartAutoCapture: "بدء الالتقاط التلقائي باستخدام آخر منطقة"
   HotkeyType_StartScreenRecorder: "بدء/إيقاف تسجيل الشاشة باستخدام آخر منطقة"
   HotkeyType_StartScreenRecorderGIF: "بدء/إيقاف تسجيل الشاشة (GIF) باستخدام آخر منطقة"

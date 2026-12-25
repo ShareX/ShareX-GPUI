@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "إظهار إشعار بعد اكتمال المهمة"
   TaskSettingsWindow_SizeLimitKB: "حد الحجم (كيلوبايت):"
   TaskSettingsWindow_Sounds: "الأصوات"
+  TaskSettingsWindow_SpecificMonitor: "شاشة محددة"
   TaskSettingsWindow_StartDelaySeconds: "تأخير البدء (بالثواني):"
   TaskSettingsWindow_Task: "المهمة"
   TaskSettingsWindow_TaskLabel: "المهمة:"

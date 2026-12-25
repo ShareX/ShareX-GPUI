@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "작업 완료 후 알림 표시"
   TaskSettingsWindow_SizeLimitKB: "크기 제한(kB):"
   TaskSettingsWindow_Sounds: "소리"
+  TaskSettingsWindow_SpecificMonitor: "특정 모니터"
   TaskSettingsWindow_StartDelaySeconds: "시작 지연 시간(초):"
   TaskSettingsWindow_Task: "작업"
   TaskSettingsWindow_TaskLabel: "작업:"

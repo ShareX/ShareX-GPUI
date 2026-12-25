@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "แสดงการแจ้งเตือนแบบป๊อปอัปเมื่องานเสร็จสมบูรณ์"
   TaskSettingsWindow_SizeLimitKB: "ขนาดสูงสุด (kB):"
   TaskSettingsWindow_Sounds: "เสียง"
+  TaskSettingsWindow_SpecificMonitor: "จอภาพที่ระบุ"
   TaskSettingsWindow_StartDelaySeconds: "หน่วงเวลาเริ่ม (วินาที):"
   TaskSettingsWindow_Task: "งาน"
   TaskSettingsWindow_TaskLabel: "งาน:"

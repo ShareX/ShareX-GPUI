@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Po dokončení úlohy zobrazit informační oznámení"
   TaskSettingsWindow_SizeLimitKB: "Limit velikosti (kB):"
   TaskSettingsWindow_Sounds: "Zvuky"
+  TaskSettingsWindow_SpecificMonitor: "Konkrétní monitor"
   TaskSettingsWindow_StartDelaySeconds: "Zpoždění začátku (sekundy):"
   TaskSettingsWindow_Task: "Úloha"
   TaskSettingsWindow_TaskLabel: "Úloha:"

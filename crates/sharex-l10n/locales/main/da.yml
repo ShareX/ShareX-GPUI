@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Vis en pop op-meddelelse, når opgaven er fuldført"
   TaskSettingsWindow_SizeLimitKB: "Størrelsesgrænse (kB):"
   TaskSettingsWindow_Sounds: "Lyd"
+  TaskSettingsWindow_SpecificMonitor: "Bestemt skærm"
   TaskSettingsWindow_StartDelaySeconds: "Startforsinkelse (sekunder):"
   TaskSettingsWindow_Task: "Opgave"
   TaskSettingsWindow_TaskLabel: "Opgave:"

@@ -100,7 +100,7 @@ named_enum! {
         ToggleTrayMenu, ExitShareX,
         AnimatedGifTrimmer,
         // Only in the Rust app.
-        VideoEditor, AudioEditor,
+        VideoEditor, AudioEditor, SpecificMonitor,
     }
 }
 
@@ -118,7 +118,7 @@ impl HotkeyType {
             | DragDropUpload
             | ShortenURL
             | StopUploads => HotkeyCategory::Upload,
-            PrintScreen | ActiveWindow | CustomWindow | ActiveMonitor | RectangleRegion
+            PrintScreen | ActiveWindow | CustomWindow | ActiveMonitor | SpecificMonitor | RectangleRegion
             | RectangleTransparent | CustomRegion | LastRegion | ScrollingCapture | AutoCapture
             | StartAutoCapture | StopAutoCapture => HotkeyCategory::ScreenCapture,
             ScreenRecorder

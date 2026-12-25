@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Pokaż powiadomienie po zakończeniu zadania"
   TaskSettingsWindow_SizeLimitKB: "Limit rozmiaru (kB):"
   TaskSettingsWindow_Sounds: "Dźwięki"
+  TaskSettingsWindow_SpecificMonitor: "Określony monitor"
   TaskSettingsWindow_StartDelaySeconds: "Opóźnienie rozpoczęcia (sekundy):"
   TaskSettingsWindow_Task: "Zadanie"
   TaskSettingsWindow_TaskLabel: "Zadanie:"

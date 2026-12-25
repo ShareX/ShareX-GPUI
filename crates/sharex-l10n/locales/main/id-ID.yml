@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Tampilkan notifikasi setelah tugas selesai"
   TaskSettingsWindow_SizeLimitKB: "Batas ukuran (kB):"
   TaskSettingsWindow_Sounds: "Suara"
+  TaskSettingsWindow_SpecificMonitor: "Monitor tertentu"
   TaskSettingsWindow_StartDelaySeconds: "Jeda mulai (detik):"
   TaskSettingsWindow_Task: "Tugas"
   TaskSettingsWindow_TaskLabel: "Tugas:"
