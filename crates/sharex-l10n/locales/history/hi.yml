@@ -165,7 +165,7 @@ history:
   StatsWindow_Recordings: "रिकॉर्डिंग"
   StatsWindow_Refresh: "ताज़ा करें"
   StatsWindow_Share: "साझा करें"
-  StatsWindow_ShareToolTip: "इन आँकड़ों का चित्र लें और उस पर चित्र लेने के बाद के कार्य चलाएँ।"
+  StatsWindow_ShareToolTip: "इन आँकड़ों का चित्र लें और उस पर कैप्चर के बाद के कार्य चलाएँ।"
   StatsWindow_Stats: "आँकड़े"
   StatsWindow_Streak: "लगातार दिन"
   StatsWindow_TimeOfDay: "दिन का समय"

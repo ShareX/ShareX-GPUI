@@ -4,7 +4,7 @@ ui:
   FileDialog_Open_file: "Mở tệp"
   FileDialog_Open_folder: "Mở thư mục"
   FileDialog_Save_file: "Lưu tệp"
-  MessageBox_Abort: "Hủy"
+  MessageBox_Abort: "Hủy bỏ"
   MessageBox_Cancel: "Hủy"
   MessageBox_Continue: "Tiếp tục"
   MessageBox_Ignore: "Bỏ qua"

@@ -11,7 +11,7 @@ ui:
   MessageBox_No: "否"
   MessageBox_OK: "确定"
   MessageBox_Retry: "重试"
-  MessageBox_Try_again: "重试"
+  MessageBox_Try_again: "再试一次"
   MessageBox_Yes: "是"
   SettingsNavigation_Search_settings: "搜索设置"
   StringScrollBarBottom: "底部"

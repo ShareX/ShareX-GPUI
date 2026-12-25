@@ -57,7 +57,7 @@ video_editor:
   Softness: "Miękkość"
   Split: "Podziel"
   StageEmpty: "Zaimportuj wideo, aby rozpocząć edycję"
-  StatusHint: "Przeciągnij klipy, aby je przenieść, a ich końce, aby przyciąć. S dzieli, Q i W przycinają do głowicy odtwarzania, Space odtwarza."
+  StatusHint: "Przeciągnij klipy, aby je przenieść, a ich końce, aby przyciąć. S dzieli, Q i W przycinają do głowicy odtwarzania, spacja odtwarza."
   Temperature: "Temperatura barw"
   TextPlaceholder: "Twój tekst"
   TrackIsLocked: "Ta ścieżka jest zablokowana."

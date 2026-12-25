@@ -1,7 +1,7 @@
 video_editor:
   AddSoundTrack: "音声トラックを追加"
   AddToTimeline: "タイムラインに追加"
-  AddVisualTrack: "映像トラックを追加"
+  AddVisualTrack: "動画トラックを追加"
   BackdropBlur: "ぼかした動画"
   CannotOpen: "{0} を開けませんでした: {1}"
   ChooseImage: "画像を選択..."
@@ -27,7 +27,7 @@ video_editor:
   FrameRate: "フレームレート"
   GoToEnd: "末尾へ移動"
   GoToStart: "先頭へ移動"
-  HighlightClicks: "クリックを強調表示"
+  HighlightClicks: "クリックをハイライト"
   ImportMedia: "メディアを読み込む..."
   KeepClipsTogether: "クリップを詰めて並べる"
   LibrariesMissing: "ShareX に必要な FFmpeg ライブラリを読み込めませんでした。ShareX を再インストールすると復元できます。{0}"

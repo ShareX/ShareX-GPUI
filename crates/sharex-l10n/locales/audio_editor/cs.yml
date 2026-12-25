@@ -95,7 +95,7 @@ audio_editor:
   Silence: "Ticho"
   Solo: "Sólo"
   StartHint: "Přetáhněte sem zvukové soubory nebo videa, nebo začněte některou z těchto možností"
-  StatusHint: "Tažením přes zvukovou vlnu vyberete část. Klip přesunete tažením za název a oříznete tažením za okraje. Mezerník přehrává, S rozděluje."
+  StatusHint: "Tažením přes zvukovou vlnu vyberete část. Klip přesunete tažením za název a zkrátíte tažením za okraje. Mezerník přehrává, S rozděluje."
   StatusHintRange: "Delete vybranou část vyjme, Ctrl+L ji ztiší a Ctrl+T ponechá jen ji. Mezerník ji přehraje."
   StopRecording: "Zastavit nahrávání"
   TallerTracks: "Vyšší stopy"

@@ -61,7 +61,7 @@ audio_editor:
   Param_rate: "속도"
   Param_ratio: "비율"
   Param_reduction: "감소량"
-  Param_release: "릴리스"
+  Param_release: "안정 버전"
   Param_sensitivity: "감도"
   Param_target: "목표"
   Pitch: "음높이"

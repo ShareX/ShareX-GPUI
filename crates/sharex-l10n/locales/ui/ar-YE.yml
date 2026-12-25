@@ -5,7 +5,7 @@ ui:
   FileDialog_Open_folder: "فتح مجلد"
   FileDialog_Save_file: "حفظ ملف"
   MessageBox_Abort: "إحباط"
-  MessageBox_Cancel: "إلغاء"
+  MessageBox_Cancel: "الرفع من الحافظة"
   MessageBox_Continue: "متابعة"
   MessageBox_Ignore: "تجاهل"
   MessageBox_No: "لا"
