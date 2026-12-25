@@ -479,7 +479,7 @@ jobs:
             "${docker_env[@]}" \
             debian:bookworm \
             bash -euo pipefail -c '
-              trap '\''chown -R "$HOST_UID:$HOST_GID" /work/target /root/.cargo/registry /root/.cache/sharex-build 2>/dev/null || true'\'' EXIT
+              trap '\''chown -R "$HOST_UID:$HOST_GID" /work/target /root/.cargo/registry /root/.cargo/git /root/.cache/sharex-build 2>/dev/null || true'\'' EXIT
               export DEBIAN_FRONTEND=noninteractive
               apt-get update
               apt-get install -y --no-install-recommends \
