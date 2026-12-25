@@ -277,3 +277,35 @@ fn ctrl_insert_and_shift_insert_copy_paste_with_undo(cx: &mut gpui::TestAppConte
     assert_eq!(text(&input, cx), "abxyz");
     assert_eq!(press(&["secondary-z", "secondary-z", "secondary-y"], &input, cx), ["ab", "a", "ab"]);
 }
+
+/// Leaving a box with an in-progress IME composition commits the preedit (gpui-kit#4823): a regular box keeps the
+/// committed composition as one undo step after its earlier steps, while a number box clears its undo stack on blur.
+#[gpui::test]
+fn ime_composition_committed_on_blur_keeps_clean_undo_steps(cx: &mut gpui::TestAppContext) {
+    let (input, area, cx) = open(cx, "", false);
+    cx.simulate_input("ab");
+    cx.run_until_parked();
+    cx.update(|window, cx| input.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "ni", None, window, cx)));
+    cx.run_until_parked();
+    assert!(input.read_with(cx, |s, _| s.is_composing()));
+
+    cx.update(|window, cx| area.update(cx, |s, cx| s.focus(window, cx)));
+    cx.run_until_parked();
+    assert!(!input.read_with(cx, |s, _| s.is_composing()));
+    assert_eq!(text(&input, cx), "abni");
+
+    cx.update(|window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(press(&["secondary-z", "secondary-z", "secondary-z", "secondary-z"], &input, cx), ["ab", "a", "", ""]);
+
+    let (number, area, cx) = open(cx, "", true);
+    cx.simulate_input("1");
+    cx.run_until_parked();
+    cx.update(|window, cx| number.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "2", None, window, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| area.update(cx, |s, cx| s.focus(window, cx)));
+    cx.run_until_parked();
+    assert!(!number.read_with(cx, |s, _| s.is_composing()));
+    assert_eq!(text(&number, cx), "12");
+    assert!(!cx.update(|_, cx| text_undo::can_undo(&number, cx)));
+}
