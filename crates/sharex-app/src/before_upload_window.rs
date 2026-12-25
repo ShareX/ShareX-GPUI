@@ -221,13 +221,15 @@ fn label(list: List, name: &'static str, task: &TaskSettings, config: &Uploaders
 
 /// Lists compatible "My destinations" instances and preselects the actual normal route (keeping an unlisted or broken
 /// normal route as a non-overriding leading choice); falls back to built-in destinations when no instance accepts the
-/// data. URL shorteners have no instances.
+/// data. `explicit` is a destination already chosen for this upload (in the After capture window), which stands in for the
+/// normal route. URL shorteners have no instances.
 pub fn destination_options(
     data: DataType,
     task: &TaskSettings,
     config: &UploadersConfig,
     routes: &FileTypeRouteTable,
     file_name: &str,
+    explicit: Option<&RouteTarget>,
 ) -> (Vec<DestinationOption>, Option<usize>) {
     let routed_kind = match data {
         DataType::Image => Some((FileTypeRef::Premade(PremadeFileType::Images), DataKind::Image)),
@@ -244,7 +246,7 @@ pub fn destination_options(
     };
     if let Some((file_type, kind)) = routed_kind {
         let instances = routes.compatible_instances_for(&file_type);
-        if !instances.is_empty() {
+        if !instances.is_empty() || matches!(explicit, Some(RouteTarget::Instance { .. })) {
             let defaults = crate::upload::destinations(task);
             let normal_route = resolve_upload_route_for_task(
                 config,
@@ -252,7 +254,7 @@ pub fn destination_options(
                 routes,
                 &task.route_overrides,
                 &task.upload().uploader_filters,
-                None,
+                explicit,
                 kind,
                 file_name,
             );
@@ -342,6 +344,8 @@ pub struct Info {
     pub file_name: String,
     /// The captured image, or the task's image file loaded (`Info.Metadata.Image`, else `LoadImage(FilePath)`).
     pub image: Option<Arc<image::RgbaImage>>,
+    /// The destination already chosen for this upload in the After capture window.
+    pub explicit: Option<RouteTarget>,
 }
 
 /// `BeforeUploadWindowIntegration.Show`: opens the window for a task about to upload with `task`. The receiver gets
@@ -403,7 +407,7 @@ impl BeforeUploadWindow {
         cx.on_release(|v: &mut Self, _| v.reply(None)).detach();
         let state = AppState::get(cx);
         let routes = state.routes.snapshot();
-        let (options, selected) = destination_options(info.data, &task, &state.uploaders, &routes, &info.file_name);
+        let (options, selected) = destination_options(info.data, &task, &state.uploaders, &routes, &info.file_name, info.explicit.as_ref());
         let preview = info.image.map(PreviewImage::new);
         Self {
             task,
@@ -660,7 +664,7 @@ mod tests {
     fn an_image_offers_its_destinations_then_the_file_ones() {
         let config = UploadersConfig::default();
         let routes = FileTypeRouteTable::default();
-        let (options, _) = destination_options(DataType::Image, &TaskSettings::default(), &config, &routes, "shot.png");
+        let (options, _) = destination_options(DataType::Image, &TaskSettings::default(), &config, &routes, "shot.png", None);
         let names = names(&options);
         // Imgur needs nothing set up when anonymous; no custom uploader is set up, and "File uploader" is never listed.
         assert!(names.contains(&"Imgur"));
@@ -676,14 +680,14 @@ mod tests {
     fn a_url_offers_the_shorteners_that_are_set_up() {
         let mut config = UploadersConfig::default();
         let routes = FileTypeRouteTable::default();
-        let (options_now, _) = destination_options(DataType::Url, &TaskSettings::default(), &config, &routes, "");
+        let (options_now, _) = destination_options(DataType::Url, &TaskSettings::default(), &config, &routes, "", None);
         let names_now = names(&options_now);
         assert!(names_now.contains(&"ISGD"));
         assert!(!names_now.contains(&"BITLY"), "bit.ly needs a sign-in");
         assert!(!names_now.contains(&"Polr"));
         config.polr_api_hostname = "polr.example".into();
         config.polr_api_key = "key".into();
-        let (options_with_polr, _) = destination_options(DataType::Url, &TaskSettings::default(), &config, &routes, "");
+        let (options_with_polr, _) = destination_options(DataType::Url, &TaskSettings::default(), &config, &routes, "", None);
         assert!(names(&options_with_polr).contains(&"Polr"));
     }
 
@@ -692,7 +696,7 @@ mod tests {
         let config = UploadersConfig::default();
         let routes = FileTypeRouteTable::default();
         let mut task = TaskSettings::default();
-        let (options, _) = destination_options(DataType::Image, &task, &config, &routes, "shot.png");
+        let (options, _) = destination_options(DataType::Image, &task, &config, &routes, "shot.png", None);
         let uguu = options.iter().find(|o| o.name == "Uguu").unwrap();
         uguu.select(&mut task);
         assert_eq!((task.image_destination.as_str(), task.image_file_destination.as_str()), ("FileUploader", "Uguu"));
@@ -702,14 +706,14 @@ mod tests {
         imgur.select(&mut task);
         assert_eq!(task.image_destination, "Imgur");
         // A file goes to the file destination for every kind.
-        let (file, _) = destination_options(DataType::File, &task, &config, &routes, "archive.zip");
+        let (file, _) = destination_options(DataType::File, &task, &config, &routes, "archive.zip", None);
         file.iter().find(|o| o.name == "Uguu").unwrap().select(&mut task);
         assert_eq!(
             (task.image_destination.as_str(), task.text_destination.as_str(), task.image_file_destination.as_str(), task.text_file_destination.as_str(), task.file_destination.as_str()),
             ("FileUploader", "FileUploader", "Uguu", "Uguu", "Uguu")
         );
         // A text keeps its own destination unless it goes through File uploader.
-        let (text, _) = destination_options(DataType::Text, &task, &config, &routes, "note.txt");
+        let (text, _) = destination_options(DataType::Text, &task, &config, &routes, "note.txt", None);
         text.iter().find(|o| o.list == List::Text).unwrap().select(&mut task);
         assert_ne!(task.text_destination, "FileUploader");
     }
@@ -719,7 +723,7 @@ mod tests {
         let config = UploadersConfig::default();
         let routes = FileTypeRouteTable::default();
         let task = TaskSettings::default();
-        let (options, _) = destination_options(DataType::Image, &task, &config, &routes, "shot.png");
+        let (options, _) = destination_options(DataType::Image, &task, &config, &routes, "shot.png", None);
         let imgur = options.iter().position(|o| o.name == "Imgur").unwrap();
         let uguu = options.iter().position(|o| o.name == "Uguu").unwrap();
         // Unchanged: the routes stay in charge.
@@ -728,7 +732,7 @@ mod tests {
         assert_eq!(picked_target(Some(uguu), Some(imgur), &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::File("Uguu"))));
         assert_eq!(picked_target(Some(imgur), None, &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::Image("Imgur"))));
         // A URL shortener is not routed.
-        let (urls, _) = destination_options(DataType::Url, &task, &config, &routes, "");
+        let (urls, _) = destination_options(DataType::Url, &task, &config, &routes, "", None);
         assert_eq!(urls[0].route_target(&task, &config), None);
     }
 
@@ -754,7 +758,7 @@ mod tests {
             .set_destination_route(FileTypeRef::Premade(PremadeFileType::Images), "s3")
             .unwrap();
         let mut task = TaskSettings::default();
-        let (options, selected) = destination_options(DataType::Image, &task, &config, &table, "shot.png");
+        let (options, selected) = destination_options(DataType::Image, &task, &config, &table, "shot.png", None);
         let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(labels, ["My S3", "img.fish"]);
         assert_eq!(selected, Some(0));
@@ -772,6 +776,30 @@ mod tests {
                 uploader: "ImgFish".into(),
             })
         );
+    }
+
+    #[test]
+    fn a_destination_picked_after_the_capture_is_the_one_shown() {
+        let config = UploadersConfig::default();
+        let mut table = FileTypeRouteTable::default();
+        for (id, uploader) in [("s3", "AmazonS3"), ("fish", "ImgFish")] {
+            table.instances.push(sharex_uploaders::DestinationInstance {
+                id: id.into(),
+                name: id.into(),
+                uploader: uploader.into(),
+                settings: Default::default(),
+                accepts: vec![PremadeFileType::Images],
+                secret_ref: None,
+            });
+        }
+        table.set_destination_route(FileTypeRef::Premade(PremadeFileType::Images), "s3").unwrap();
+        let task = TaskSettings::default();
+        let fish = RouteTarget::Instance { id: "fish".into(), name: "fish".into(), uploader: "ImgFish".into() };
+        let (options, selected) = destination_options(DataType::Image, &task, &config, &table, "shot.png", Some(&fish));
+        assert_eq!(selected.map(|i| options[i].label.as_str()), Some("fish"));
+        // Going back to the normal route counts as a pick, so it replaces the one from the After capture window.
+        let s3 = options.iter().position(|o| o.label == "s3");
+        assert!(matches!(picked_target(s3, selected, &options, &task, &config), Some(RouteTarget::Instance { id, .. }) if id == "s3"));
     }
 
     #[test]
@@ -805,7 +833,7 @@ mod tests {
             );
             assert_eq!(matches!(&normal, RouteOutcome::BrokenRoute { .. }), broken);
 
-            let (options, selected) = destination_options(DataType::Image, &task, &config, &table, "shot.png");
+            let (options, selected) = destination_options(DataType::Image, &task, &config, &table, "shot.png", None);
             assert_eq!(selected, Some(0));
             assert!(options[0].preserve_route);
             assert_eq!(options[0].label, normal.host_name());

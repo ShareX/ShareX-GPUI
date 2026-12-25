@@ -105,7 +105,7 @@ fn task(error: Option<&str>) -> TaskItem {
 }
 
 fn upload() -> crate::before_upload_window::Info {
-    crate::before_upload_window::Info { data: crate::before_upload_window::DataType::Image, file_name: "picture.png".into(), image: Some(Arc::new(image())) }
+    crate::before_upload_window::Info { data: crate::before_upload_window::DataType::Image, file_name: "picture.png".into(), image: Some(Arc::new(image())), explicit: None }
 }
 
 /// A folder where a file is to be written, which fails.

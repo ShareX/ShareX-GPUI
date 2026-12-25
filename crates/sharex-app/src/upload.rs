@@ -458,7 +458,7 @@ fn before_upload(
             None => image,
         };
         // No window for a task that was stopped while its image was read.
-        let answer = cx.update(|cx| (!stop_requested(item_id, cx)).then(|| window::ask(window::Info { data, file_name, image }, task.clone(), cx)));
+        let answer = cx.update(|cx| (!stop_requested(item_id, cx)).then(|| window::ask(window::Info { data, file_name, image, explicit: explicit.clone() }, task.clone(), cx)));
         let picked = match answer {
             Some(answer) => answer.recv().await.ok().flatten(),
             None => None,
