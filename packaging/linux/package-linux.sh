@@ -144,6 +144,7 @@ overrides:
       - libfontconfig1
       - libfreetype6
       - libgbm1
+      - libegl1
       - libdrm2
       - "libpipewire-0.3-0t64 | libpipewire-0.3-0"
       - libxcb1
@@ -159,6 +160,7 @@ overrides:
       - fontconfig
       - freetype
       - mesa-libgbm
+      - libglvnd-egl
       - libdrm
       - pipewire-libs
       - libxcb
