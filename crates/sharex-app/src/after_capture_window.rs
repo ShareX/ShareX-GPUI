@@ -17,7 +17,7 @@
 //! Recordings open the window in file-only mode (`show_file`), with the already-saved file path and no in-memory image.
 
 use crate::tool_style::panel_card;
-use sharex_core::files::file_stem;
+use sharex_core::files::{file_name_extension, file_stem};
 use sharex_ui::fonts::TextFont as _;
 use crate::image_preview::{image_preview, PreviewImage};
 use crate::state::AppState;
@@ -250,9 +250,10 @@ pub fn upload_options(selected: AfterUploadTasks) -> Vec<(AfterUploadTasks, bool
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DestinationOption {
     pub label: String,
-    /// `ImageDestination`: the image destination's name, or `FileUploader`.
+    /// `ImageDestination`: the image destination's name, or `FileUploader`. Empty for a file that is no image, which goes
+    /// to `FileDestination`.
     pub image: String,
-    /// `ImageFileDestination` for a file destination.
+    /// `ImageFileDestination` for a file destination, or `FileDestination` when `image` is empty.
     pub file: Option<String>,
     /// A configured "My destinations" instance target; built-in host fields are unused then.
     pub instance: Option<RouteTarget>,
@@ -266,9 +267,14 @@ impl DestinationOption {
         if self.preserve_route || self.instance.is_some() {
             return;
         }
-        task.image_destination = self.image.clone();
-        if let Some(file) = &self.file {
-            task.image_file_destination = file.clone();
+        match &self.file {
+            Some(file) if self.image.is_empty() => task.file_destination = file.clone(),
+            file => {
+                task.image_destination = self.image.clone();
+                if let Some(file) = file {
+                    task.image_file_destination = file.clone();
+                }
+            }
         }
     }
 
@@ -311,6 +317,7 @@ impl DestinationOption {
         }
         match &self.file {
             None => task.image_destination == self.image,
+            Some(file) if self.image.is_empty() => &task.file_destination == file,
             Some(file) => task.image_destination == "FileUploader" && &task.image_file_destination == file,
         }
     }
@@ -348,11 +355,25 @@ fn custom_label(index: i32, task: &TaskSettings, config: &UploadersConfig, fallb
     }
 }
 
-/// Lists compatible image "My destinations" instances and preselects the actual normal route (keeping an unlisted or
-/// broken normal route as a non-overriding leading choice); falls back to built-in destinations when no instance accepts
-/// images.
-pub fn destination_options(task: &TaskSettings, config: &UploadersConfig, routes: &FileTypeRouteTable) -> (Vec<DestinationOption>, Option<usize>) {
-    let instances = routes.compatible_instances_for(&FileTypeRef::Premade(PremadeFileType::Images));
+/// Lists the "My destinations" instances that accept `file_name` and preselects the actual normal route (keeping an
+/// unlisted or broken normal route as a non-overriding leading choice); falls back to built-in destinations when no
+/// instance accepts it. A file that is no image, such as a video recording, offers no image destinations.
+pub fn destination_options(
+    task: &TaskSettings,
+    config: &UploadersConfig,
+    routes: &FileTypeRouteTable,
+    kind: DataKind,
+    file_name: &str,
+) -> (Vec<DestinationOption>, Option<usize>) {
+    let is_image = kind == DataKind::Image;
+    let file_type = if is_image {
+        FileTypeRef::Premade(PremadeFileType::Images)
+    } else if let Some((custom, _)) = routes.match_custom_file_type(file_name) {
+        FileTypeRef::Custom(custom.id.clone())
+    } else {
+        FileTypeRef::Premade(PremadeFileType::from_extension(&file_name_extension(file_name)))
+    };
+    let instances = routes.compatible_instances_for(&file_type);
     if !instances.is_empty() {
         let defaults = crate::upload::destinations(task);
         let normal_route = resolve_upload_route_for_task(
@@ -362,8 +383,8 @@ pub fn destination_options(task: &TaskSettings, config: &UploadersConfig, routes
             &task.route_overrides,
             &task.upload().uploader_filters,
             None,
-            DataKind::Image,
-            "capture.png",
+            kind,
+            file_name,
         );
         let routed = match &normal_route {
             RouteOutcome::Resolved(resolution) => resolution.instance_id.as_deref(),
@@ -401,7 +422,7 @@ pub fn destination_options(task: &TaskSettings, config: &UploadersConfig, routes
     }
     let mut options = Vec::new();
     for name in IMAGE_DESTINATIONS.names() {
-        if name == "FileUploader" || !destination_valid(name, config) {
+        if !is_image || name == "FileUploader" || !destination_valid(name, config) {
             continue;
         }
         let mut label = IMAGE_DESTINATIONS.describe(name).to_string();
@@ -420,7 +441,7 @@ pub fn destination_options(task: &TaskSettings, config: &UploadersConfig, routes
         }
         options.push(DestinationOption {
             label,
-            image: "FileUploader".into(),
+            image: if is_image { "FileUploader".into() } else { String::new() },
             file: Some(name.to_string()),
             instance: None,
             preserve_route: false,
@@ -646,7 +667,12 @@ impl AfterCaptureWindow {
         let has_in_memory_image = !file_already_saved && image.is_some();
         let state = AppState::get(cx);
         let routes = state.routes.snapshot();
-        let (destinations, destination) = destination_options(&task, &state.uploaders, &routes);
+        // A capture is not saved yet and has only its kind; a recording is a file, and a video is no image.
+        let (kind, upload_name) = match &file_path {
+            Some(path) => (crate::upload_jobs::find_data_type(path, &task), path.to_string_lossy().into_owned()),
+            None => (DataKind::Image, "capture.png".to_string()),
+        };
+        let (destinations, destination) = destination_options(&task, &state.uploaders, &routes, kind, &upload_name);
         let can_upload = !crate::upload::uploads_disabled(cx) && !destinations.is_empty();
         let goals = available_goals(has_in_memory_image, can_upload);
         let goal = infer_goal(task.after_capture_job, &goals);
@@ -1415,7 +1441,7 @@ mod tests {
         let mut config = UploadersConfig::default();
         let routes = FileTypeRouteTable::default();
         let mut task = TaskSettings { image_destination: "Imgur".into(), ..Default::default() };
-        let (options, selected) = destination_options(&task, &config, &routes);
+        let (options, selected) = destination_options(&task, &config, &routes, DataKind::Image, "capture.png");
         // Imgur works anonymously; File uploader itself is never listed, a custom uploader only with one set up.
         assert_eq!(options.first().map(|o| o.image.as_str()), Some("Imgur"));
         assert_eq!(selected, Some(0));
@@ -1428,7 +1454,7 @@ mod tests {
         config.custom_uploaders_list.push(sharex_uploaders::custom::CustomUploaderItem { name: "Local".into(), ..Default::default() });
         task.image_destination = "FileUploader".into();
         task.image_file_destination = "CustomFileUploader".into();
-        let (options, selected) = destination_options(&task, &config, &routes);
+        let (options, selected) = destination_options(&task, &config, &routes, DataKind::Image, "capture.png");
         let custom_image = options.iter().find(|o| o.image == "CustomImageUploader").unwrap();
         assert_eq!(custom_image.label, "Custom [Local]");
         let custom_file = options.iter().position(|o| o.file.as_deref() == Some("CustomFileUploader")).unwrap();
@@ -1458,7 +1484,7 @@ mod tests {
             .set_destination_route(FileTypeRef::Premade(PremadeFileType::Images), "s3")
             .unwrap();
         let mut task = TaskSettings::default();
-        let (options, selected) = destination_options(&task, &config, &table);
+        let (options, selected) = destination_options(&task, &config, &table, DataKind::Image, "capture.png");
         let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(labels, ["My S3", "img.fish"]);
         assert_eq!(selected, Some(0));
@@ -1509,7 +1535,7 @@ mod tests {
             );
             assert_eq!(matches!(&normal, RouteOutcome::BrokenRoute { .. }), broken);
 
-            let (options, selected) = destination_options(&task, &config, &table);
+            let (options, selected) = destination_options(&task, &config, &table, DataKind::Image, "capture.png");
             assert_eq!(selected, Some(0));
             assert!(options[0].preserve_route);
             assert_eq!(options[0].label, normal.host_name());
@@ -1524,6 +1550,39 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn a_video_recording_offers_only_destinations_that_take_it() {
+        let config = UploadersConfig::default();
+        let mut table = FileTypeRouteTable::default();
+        let mut task = TaskSettings { image_destination: "Imgur".into(), file_destination: "Uguu".into(), ..Default::default() };
+
+        // With nothing in My destinations: the file destinations, with the one for files selected.
+        let (options, selected) = destination_options(&task, &config, &table, DataKind::File, "/videos/clip.mp4");
+        assert!(options.iter().all(|o| o.file.is_some()), "an image destination takes no video");
+        assert_eq!(selected.and_then(|i| options[i].file.as_deref()), Some("Uguu"));
+        let other = options.iter().position(|o| o.file.as_deref() != Some("Uguu")).unwrap();
+        options[other].select(&mut task);
+        assert_eq!(Some(&task.file_destination), options[other].file.as_ref());
+        assert_eq!(task.image_destination, "Imgur", "the destination of images stays");
+        assert!(matches!(picked_target(Some(other), selected, &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::File(_)))));
+
+        // An instance for images only is not offered for a video, one for videos is.
+        for (id, uploader, accepts) in [("pictures", "ImgFish", PremadeFileType::Images), ("videos", "AmazonS3", PremadeFileType::Videos)] {
+            table.instances.push(sharex_uploaders::DestinationInstance {
+                id: id.into(),
+                name: id.into(),
+                uploader: uploader.into(),
+                settings: Default::default(),
+                accepts: vec![accepts],
+                secret_ref: None,
+            });
+        }
+        table.set_destination_route(FileTypeRef::Premade(PremadeFileType::Videos), "videos").unwrap();
+        let (options, selected) = destination_options(&task, &config, &table, DataKind::File, "/videos/clip.mp4");
+        assert_eq!(options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["videos"]);
+        assert_eq!(selected, Some(0));
     }
 
     #[test]
