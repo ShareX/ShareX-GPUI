@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - Névjegy"
   AboutWindow_UpToDate: "A ShareX naprakész."
   AboutWindow_UpdateCheckFailed: "A frissítések keresése sikertelen."
+  AboutWindow_UpdateCheckRateLimited: "Elérte a GitHub óránkénti kéréskorlátját. Próbálja újra {0} után."
   AboutWindow_Website: "Webhely"
   AccessibleName_Accept: "Elfogadás"
   AccessibleName_Decrease: "Csökkentés"

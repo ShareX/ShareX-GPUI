@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - Om"
   AboutWindow_UpToDate: "ShareX är uppdaterat."
   AboutWindow_UpdateCheckFailed: "Det gick inte att söka efter uppdateringar."
+  AboutWindow_UpdateCheckRateLimited: "GitHubs gräns för förfrågningar per timme har nåtts. Försök igen efter {0}."
   AboutWindow_Website: "Webbplats"
   AccessibleName_Accept: "Acceptera"
   AccessibleName_Decrease: "Minska"

@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - Про програму"
   AboutWindow_UpToDate: "Установлено останню версію ShareX."
   AboutWindow_UpdateCheckFailed: "Не вдалося перевірити оновлення."
+  AboutWindow_UpdateCheckRateLimited: "Досягнуто погодинного ліміту запитів GitHub. Спробуйте ще раз після {0}."
   AboutWindow_Website: "Вебсайт"
   AccessibleName_Accept: "Прийняти"
   AccessibleName_Decrease: "Зменшити"

@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - Tentang"
   AboutWindow_UpToDate: "ShareX sudah terbaru."
   AboutWindow_UpdateCheckFailed: "Pemeriksaan pembaruan gagal."
+  AboutWindow_UpdateCheckRateLimited: "Batas permintaan per jam GitHub telah tercapai. Coba lagi setelah pukul {0}."
   AboutWindow_Website: "Situs web"
   AccessibleName_Accept: "Terima"
   AccessibleName_Decrease: "Kurangi"

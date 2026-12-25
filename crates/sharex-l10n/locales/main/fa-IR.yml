@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - درباره"
   AboutWindow_UpToDate: "ShareX به‌روز است."
   AboutWindow_UpdateCheckFailed: "بررسی به‌روزرسانی ناموفق بود."
+  AboutWindow_UpdateCheckRateLimited: "به سقف درخواست‌های ساعتی GitHub رسیده‌اید. پس از {0} دوباره تلاش کنید."
   AboutWindow_Website: "وب‌سایت"
   AccessibleName_Accept: "پذیرفتن"
   AccessibleName_Decrease: "کاهش"

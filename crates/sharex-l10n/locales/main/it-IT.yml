@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - Informazioni"
   AboutWindow_UpToDate: "ShareX è aggiornato."
   AboutWindow_UpdateCheckFailed: "Controllo degli aggiornamenti non riuscito."
+  AboutWindow_UpdateCheckRateLimited: "È stato raggiunto il limite orario di richieste di GitHub. Riprova dopo le {0}."
   AboutWindow_Website: "Sito web"
   AccessibleName_Accept: "Accetta"
   AccessibleName_Decrease: "Diminuisci"
