@@ -272,24 +272,27 @@ pub fn decode_cursor_modes(mask: u32) -> Vec<&'static str> {
     out
 }
 
-/// Replaces a leading `$HOME` directory with `~` so user names are never printed in diagnostics.
-pub fn shorten_home(path: &str, home: Option<&str>) -> String {
-    let Some(home) = home else {
-        return path.to_string();
-    };
-    let trimmed = home.trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return path.to_string();
+/// Replaces the `$HOME` directory with `~` wherever `text`, a path or a message, names it, so user names are never
+/// printed in diagnostics.
+pub fn shorten_home(text: &str, home: Option<&str>) -> String {
+    let home = home.unwrap_or_default().trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return text.to_string();
     }
-    if path == trimmed {
-        return "~".to_string();
+    // `/home/alice2` and `/mnt/home/alice` are other folders.
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (at, _) in text.match_indices(home) {
+        let end = at + home.len();
+        if !text[..at].ends_with(|c| in_name(c) || c == '.') && !text[end..].starts_with(in_name) {
+            out.push_str(&text[copied..at]);
+            out.push('~');
+            copied = end;
+        }
     }
-    if let Some(rest) = path.strip_prefix(trimmed)
-        && (rest.starts_with('/') || rest.starts_with('\\'))
-    {
-        return format!("~{rest}");
-    }
-    path.to_string()
+    out.push_str(&text[copied..]);
+    out
 }
 
 /// Parses a `portals.conf` file's `[preferred]` section.
@@ -1004,7 +1007,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shorten_home_replaces_exact_prefix_only() {
+    fn shorten_home_replaces_that_folder_only() {
         assert_eq!(shorten_home("/home/alice/.config/xdg-desktop-portal/portals.conf", Some("/home/alice")), "~/.config/xdg-desktop-portal/portals.conf");
         assert_eq!(shorten_home("/home/alice/.config/xdg-desktop-portal/portals.conf", Some("/home/alice/")), "~/.config/xdg-desktop-portal/portals.conf");
         assert_eq!(shorten_home("/home/alice", Some("/home/alice")), "~");
@@ -1012,6 +1015,11 @@ mod tests {
         assert_eq!(shorten_home("/usr/share/xdg-desktop-portal/portals.conf", Some("/home/alice")), "/usr/share/xdg-desktop-portal/portals.conf");
         assert_eq!(shorten_home("/usr/share/file", Some("/")), "/usr/share/file");
         assert_eq!(shorten_home("/home/alice/file", None), "/home/alice/file");
+        assert_eq!(shorten_home("/mnt/home/alice/file", Some("/home/alice")), "/mnt/home/alice/file");
+        assert_eq!(
+            shorten_home("cannot open '/home/alice/a' (unix:path=/home/alice/b), file:///home/alice, not /home/alice2/c", Some("/home/alice")),
+            "cannot open '~/a' (unix:path=~/b), file://~, not /home/alice2/c"
+        );
     }
 
     #[test]
