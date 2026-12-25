@@ -318,7 +318,7 @@ fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &
                 .gap(px(7.0))
                 .when(is_selected, |d| d.bg(accent_gradient(&p)))
                 .when(!is_selected, |d| d.hover(move |s| s.bg(hover)))
-                .child(div().w(px(26.0)).flex_none().flex().justify_center().child(icon(crate::notification::default_icon(item.action), 16.0, icon_color)))
+                .child(div().w(px(26.0)).flex_none().flex().justify_center().child(icon(crate::notification::default_icon(item.action), 16.0, icon_color).on_accent(is_selected)))
                 .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::NORMAL).text_color(hsla(fg)).child(name))
                 .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                     sharex_ui::focus::list_clicked(&focus, index, current, window, cx);

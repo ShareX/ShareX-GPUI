@@ -1126,7 +1126,7 @@ impl CustomUploaderSettings {
                     .flex()
                     .items_center()
                     .gap(px(3.0))
-                    .children(kinds.iter().map(|k| icon(kind_icon(*k), 13.0, if selected { p.accent_foreground } else { p.accent_icon })))
+                    .children(kinds.iter().map(|k| icon(kind_icon(*k), 13.0, if selected { p.accent_foreground } else { p.accent_icon }).on_accent(selected)))
                     .tip(text)
             });
             list = list.child(
@@ -1142,7 +1142,7 @@ impl CustomUploaderSettings {
                     .when(selected, |d| d.bg(accent_gradient(&p)))
                     // `Control.Background.Hover` under the pointer, which the press holds (#697).
                     .map(|d| sharex_ui::list_item::hover_fill(d, index.to_string().into(), (!selected).then_some(p.control_background_hover), &pointer, window, cx))
-                    .child(div().size(px(29.0)).flex_none().rounded(px(4.0)).bg(hsla(p.background_panel)).flex().items_center().justify_center().child(icon(i::BRACES, 15.0, if selected { p.accent_foreground } else { p.accent_icon })))
+                    .child(div().size(px(29.0)).flex_none().rounded(px(4.0)).bg(hsla(p.background_panel)).flex().items_center().justify_center().child(icon(i::BRACES, 15.0, if selected { p.accent_foreground } else { p.accent_icon }).on_accent(selected)))
                     .child(
                         div()
                             .flex_1()
@@ -1654,7 +1654,7 @@ impl CustomUploaderSettings {
             .gap(px(4.0))
             .cursor_pointer()
             .button_tip(label)
-            .child(icon(i::BRACES, 14.0, icon_fg))
+            .child(icon(i::BRACES, 14.0, icon_fg).on_accent(is_open))
             .child(icon(i::CHEVRON_DOWN, 10.0, chevron_fg))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.toggle_syntax_menu(toggle_target.clone(), window, cx);
@@ -1863,7 +1863,7 @@ impl Render for CustomUploaderSettings {
                                 15.0,
                                 sharex_ui::form::text_block_line_scaled(sharex_ui::fields::BUTTON_FONT_SIZE),
                                 6.0,
-                                |size| icon(icon_key, size, sharex_ui::controls::list_item_icon_color(selected, &p)),
+                                |size| icon(icon_key, size, sharex_ui::controls::list_item_icon_color(selected, &p)).on_accent(selected),
                                 sharex_ui::rounded_text::rounded_text(section_title(n)),
                             ))
                             .when(ring && selected, |d| d.child(sharex_ui::combo::focus_ring(&p)))

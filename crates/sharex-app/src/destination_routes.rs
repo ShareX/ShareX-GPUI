@@ -2388,7 +2388,7 @@ impl DestinationSettingsWindow {
                             .gap(px(8.0))
                             .child(
                                 sharex_ui::a11y::name(compact_btn("save-inst-json", true, true, &p), tr(m::DestinationRoutesWindow_ApplySettings))
-                                    .child(icon(i::SAVE, 14.0, p.accent_foreground))
+                                    .child(icon(i::SAVE, 14.0, p.accent_foreground).on_accent(true))
                                     .child(tr(m::DestinationRoutesWindow_ApplySettings))
                                     .on_click(cx.listener(|this, _, w, cx| {
                                         if this.json_view {
@@ -2451,7 +2451,7 @@ impl DestinationSettingsWindow {
                     )
                     .child(
                         sharex_ui::a11y::name(compact_btn("apply-mig", true, true, &p), tr(m::DestinationRoutesWindow_ApplyMigration))
-                            .child(icon(i::DOWNLOAD, 14.0, p.accent_foreground))
+                            .child(icon(i::DOWNLOAD, 14.0, p.accent_foreground).on_accent(true))
                             .child(tr(m::DestinationRoutesWindow_ApplyMigration))
                             .on_click(cx.listener(|this, _, w, cx| this.apply_legacy_migration(w, cx))),
                     ),

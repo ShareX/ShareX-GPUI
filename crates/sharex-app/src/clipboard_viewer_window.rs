@@ -510,7 +510,7 @@ impl ClipboardViewerWindow {
                     })
                     // The icon takes the window's 14px `FontSize`; the template's `TextBlock` keeps ShareX's 13px, Normal,
                     // in `Text.Secondary`, one 18px line (Avalonia rounds Segoe UI's 17.3 up).
-                    .child(icon(i::FILE_TEXT, LIST_ICON_SIZE, if is_selected { p.accent_foreground } else { p.text_secondary }))
+                    .child(icon(i::FILE_TEXT, LIST_ICON_SIZE, if is_selected { p.accent_foreground } else { p.text_secondary }).on_accent(is_selected))
                     .child(
                         div()
                             .flex_1()

@@ -1991,7 +1991,7 @@ impl NotificationWindow {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon(i::IMAGE, 17.0, p.accent_foreground)),
+                    .child(icon(i::IMAGE, 17.0, p.accent_foreground).on_accent(true)),
             )
             .child(
                 div()

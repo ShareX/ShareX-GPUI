@@ -926,7 +926,7 @@ impl RemoteStorageBrowserWindow {
                     d
                 }
             })
-            .child(columns(icon(icon_key, 17.0, if is_selected { p.accent_foreground } else { p.text_secondary }).into_any_element(), cell(item.name.clone()), cell(model::size_text(item)), cell(model::modified_text(item))))
+            .child(columns(icon(icon_key, 17.0, if is_selected { p.accent_foreground } else { p.text_secondary }).on_accent(is_selected).into_any_element(), cell(item.name.clone()), cell(model::size_text(item)), cell(model::modified_text(item))))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if this.model.busy {
                     return;

@@ -143,7 +143,7 @@ impl AudioEditorWindow {
             .items_center()
             .justify_center()
             .bg(sharex_ui::accent_gradient(p))
-            .child(icon(if playing { i::PAUSE } else { i::PLAY }, 20.0, p.accent_foreground))
+            .child(icon(if playing { i::PAUSE } else { i::PLAY }, 20.0, p.accent_foreground).on_accent(true))
             .map(|d| if enabled { d.hover(|s| s.opacity(0.88)).tip_styled(tip, tooltip_style()) } else { d.opacity(0.35) });
         let button = sharex_ui::focus::tab_stop(button, enabled, p);
         if enabled { button.on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))) } else { button }

@@ -1252,7 +1252,7 @@ impl FfmpegOptionsWindow {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon(i::VIDEO, 22.0, p.accent_foreground)),
+                    .child(icon(i::VIDEO, 22.0, p.accent_foreground).on_accent(true)),
             )
             .child(
                 div()

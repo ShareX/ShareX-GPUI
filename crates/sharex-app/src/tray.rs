@@ -874,17 +874,17 @@ fn needs_redraw(drawn_for: Option<bool>, light: bool) -> bool {
 }
 
 /// Whether an app icon goes to the tray as a template image: where the system colours tray templates
-/// (`sys::TRAY_TEMPLATES`, macOS), an icon in the tray's own colour from the modern pack (one colour), whose icons the
-/// vivid pack has in the tray too. The menu bar draws a template image in the colour of its own look, which can differ
-/// from the system's mode (it follows the wallpaper under it), and draws it again when that changes (#1581). The legacy
-/// pack's icons have colours of their own, and a template would keep only their outline.
+/// (`sys::TRAY_TEMPLATES`, macOS), an icon in the tray's own colour from the modern pack (one colour). The menu bar draws
+/// a template image in the colour of its own look, which can differ from the system's mode (it follows the wallpaper
+/// under it), and draws it again when that changes (#1581). The vivid and legacy packs' icons have colours of their own,
+/// and a template would keep only their outline.
 fn is_template(color: Option<[u8; 4]>, cx: &App) -> bool {
     template_icon(crate::sys::TRAY_TEMPLATES, color, sharex_ui::Theme::get(cx).icon_pack)
 }
 
 /// [`is_template`] where the system has tray templates (`templates`) or not.
 fn template_icon(templates: bool, color: Option<[u8; 4]>, pack: sharex_icons::IconPack) -> bool {
-    templates && color.is_none() && pack != sharex_icons::IconPack::Legacy
+    templates && color.is_none() && pack == sharex_icons::IconPack::Modern
 }
 
 /// An app icon drawn for a tray in `color`, or in the tray's icon colour, white or black (`TrayIconImage`), and the
@@ -1049,13 +1049,13 @@ mod tests {
     use super::*;
 
     /// On macOS a tool's tray icon in the tray's own colour is a template image, which the menu bar colours for its
-    /// look (D173); one with a colour of its own, a legacy pack icon, or any icon elsewhere is drawn as it is.
+    /// look (D173); one with a colour of its own, a vivid or legacy pack icon, or any icon elsewhere is drawn as it is.
     #[test]
     fn a_tool_tray_icon_in_the_tray_colour_is_a_template_on_macos() {
         use sharex_icons::IconPack;
         assert!(template_icon(true, None, IconPack::Modern));
-        assert!(template_icon(true, None, IconPack::Vivid));
         assert!(!template_icon(true, Some([255, 0, 0, 255]), IconPack::Modern));
+        assert!(!template_icon(true, None, IconPack::Vivid));
         assert!(!template_icon(true, None, IconPack::Legacy));
         assert!(!template_icon(false, None, IconPack::Modern));
     }
