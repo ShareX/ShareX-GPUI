@@ -106,7 +106,7 @@ fn custom_text_upload_with_form_data_and_no_file_form_name() {
     });
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), DataKind::Text, UploadData::from(b"hello paste".to_vec()), "note.txt", &interaction);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.errors.is_empty());
     assert_eq!(result.url, "https://paste.example/abc");
     let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
     assert!(request.starts_with("POST /create HTTP/1.1"), "{request}");
@@ -132,7 +132,7 @@ fn custom_text_upload_with_form_data_and_a_file_form_name() {
     });
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), DataKind::Text, UploadData::from(b"hello paste".to_vec()), "note.txt", &interaction);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.errors.is_empty());
     assert_eq!(result.url, "https://paste.example/abc");
     let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
     assert!(request.contains("name=\"file\"; filename=\"note.txt\""), "{request}");
@@ -155,7 +155,7 @@ fn custom_text_upload_with_a_binary_body() {
     });
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), DataKind::Text, UploadData::from(b"hello paste".to_vec()), "note.txt", &interaction);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.errors.is_empty());
     assert_eq!(result.url, "https://paste.example/abc");
     let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
     assert!(request.ends_with("\r\n\r\nhello paste"), "{request}");
