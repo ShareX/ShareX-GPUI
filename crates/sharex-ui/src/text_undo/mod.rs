@@ -456,6 +456,8 @@ fn intercept(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
             Some(Key::Typed)
         }
         "v" if secondary && !keystroke.modifiers.alt => Some(Key::Pasted),
+        // Windows/Linux: Shift+Insert pastes from the clipboard (gpui-kit#4889), matching Ctrl+V.
+        "insert" if !mac && keystroke.modifiers == gpui::Modifiers::shift() => Some(Key::Pasted),
         "x" if secondary && !keystroke.modifiers.alt => Some(Key::Cut),
         _ => None,
     };
