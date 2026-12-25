@@ -277,16 +277,16 @@ fn resolve_monitor<'a>(monitors: &'a [sharex_capture::MonitorInfo], target: &Mon
     None
 }
 
-/// The monitor `HotkeyType::SpecificMonitor` captures: the one chosen in the capture settings, else the primary one (the
+/// The monitor `HotkeyType::SpecificMonitor` captures: the one chosen for the hotkey, else the primary one (the
 /// first where the system names none). `None` when the chosen one isn't connected: no other is captured instead.
-fn specific_monitor<'a>(monitors: &'a [sharex_capture::MonitorInfo], capture: &sharex_core::settings::TaskSettingsCapture) -> Option<&'a sharex_capture::MonitorInfo> {
-    if capture.capture_monitor_device_name.is_empty() {
+fn specific_monitor<'a>(monitors: &'a [sharex_capture::MonitorInfo], chosen: Option<&sharex_core::settings::CaptureMonitor>) -> Option<&'a sharex_capture::MonitorInfo> {
+    let Some(chosen) = chosen else {
         return monitors.iter().find(|m| m.primary).or(monitors.first());
-    }
-    let r = capture.capture_monitor_bounds;
+    };
+    let r = chosen.bounds;
     let target = MonitorTarget {
         id: 0,
-        name: capture.capture_monitor_device_name.clone(),
+        name: chosen.device_name.clone(),
         bounds: PixelRect { x: r.x, y: r.y, width: r.width.max(0) as u32, height: r.height.max(0) as u32 },
     };
     resolve_monitor(monitors, &target)
@@ -615,9 +615,9 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             finish(image, meta, task, cx);
         }
         CaptureKind::SpecificMonitor => {
-            let capture = task.capture();
-            let Some(rect) = specific_monitor(&screenshot.monitors, &capture).map(|m| m.bounds) else {
-                let text = crate::task_settings::monitor_not_connected(&capture.capture_monitor_device_name);
+            let chosen = task.capture_monitor.as_ref();
+            let Some(rect) = specific_monitor(&screenshot.monitors, chosen).map(|m| m.bounds) else {
+                let text = crate::task_settings::monitor_not_connected(chosen.map_or("", |c| &c.device_name));
                 capture_failed(&anyhow::anyhow!(text), &task, cx);
                 return finish(None, TaskMetadata::default(), task, cx);
             };
@@ -1709,25 +1709,24 @@ mod monitor_resolve_tests {
 
     #[test]
     fn a_specific_monitor_is_the_one_chosen_or_none() {
-        let chosen = |name: &str, x: i32| sharex_core::settings::TaskSettingsCapture {
-            capture_monitor_device_name: name.into(),
-            capture_monitor_bounds: sharex_core::drawing::DRect { x, y: 0, width: 1920, height: 1080 },
-            ..Default::default()
+        let chosen = |name: &str, x: i32| sharex_core::settings::CaptureMonitor {
+            device_name: name.into(),
+            bounds: sharex_core::drawing::DRect { x, y: 0, width: 1920, height: 1080 },
         };
         let mut monitors = vec![mon(1, r"\\.\DISPLAY1", 0, 0, 1920, 1080), mon(2, r"\\.\DISPLAY2", 1920, 0, 1920, 1080)];
         // None chosen: the primary one, or the first where none is.
-        assert_eq!(specific_monitor(&monitors, &chosen("", 0)).unwrap().id, 1);
+        assert_eq!(specific_monitor(&monitors, None).unwrap().id, 1);
         monitors[1].primary = true;
-        assert_eq!(specific_monitor(&monitors, &chosen("", 0)).unwrap().id, 2);
+        assert_eq!(specific_monitor(&monitors, None).unwrap().id, 2);
         // The chosen one, also after it moved.
-        assert_eq!(specific_monitor(&monitors, &chosen(r"\\.\DISPLAY1", 0)).unwrap().id, 1);
-        assert_eq!(specific_monitor(&monitors, &chosen(r"\\.\DISPLAY2", -1920)).unwrap().id, 2);
+        assert_eq!(specific_monitor(&monitors, Some(&chosen(r"\\.\DISPLAY1", 0))).unwrap().id, 1);
+        assert_eq!(specific_monitor(&monitors, Some(&chosen(r"\\.\DISPLAY2", -1920))).unwrap().id, 2);
         // Not connected: no other one, though one is where it was.
-        assert!(specific_monitor(&monitors, &chosen(r"\\.\DISPLAY3", 0)).is_none());
+        assert!(specific_monitor(&monitors, Some(&chosen(r"\\.\DISPLAY3", 0))).is_none());
         // Two of the same model on macOS: told apart by where they are, never guessed.
         let twins = [mon(1, "Display #7", 0, 0, 1920, 1080), mon(2, "Display #7", 1920, 0, 1920, 1080)];
-        assert_eq!(specific_monitor(&twins, &chosen("Display #7", 1920)).unwrap().id, 2);
-        assert!(specific_monitor(&twins, &chosen("Display #7", 500)).is_none());
+        assert_eq!(specific_monitor(&twins, Some(&chosen("Display #7", 1920))).unwrap().id, 2);
+        assert!(specific_monitor(&twins, Some(&chosen("Display #7", 500))).is_none());
     }
 
     #[test]

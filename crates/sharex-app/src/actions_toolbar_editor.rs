@@ -224,7 +224,7 @@ impl ActionsToolbarEditor {
                     };
                     let mut entries = vec![item(HotkeyType::None)];
                     for category in menu_categories() {
-                        let jobs: Vec<HotkeyType> = HotkeyType::ALL.iter().copied().filter(|j| j.category() == category && crate::menus::job_offered(*j)).collect();
+                        let jobs: Vec<HotkeyType> = HotkeyType::ALL.iter().copied().filter(|j| j.category() == category && crate::menus::job_offered_without_hotkey(*j)).collect();
                         let item = item.clone();
                         entries.push(FlyoutEntry::parent(crate::hotkey_settings::category_name(category), "", move |_| jobs.iter().map(|j| item(*j)).collect()));
                     }

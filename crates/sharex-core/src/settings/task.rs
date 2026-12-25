@@ -79,11 +79,25 @@ pub struct TaskRouteOverride {
     pub instance_id: Option<String>,
 }
 
+/// A monitor chosen for a hotkey (`TaskSettings::capture_monitor`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct CaptureMonitor {
+    #[serde(deserialize_with = "null_as_default")]
+    pub device_name: String,
+    /// Where the monitor was when it was chosen: tells apart monitors with the same name (macOS names them by model).
+    pub bounds: DRect,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct TaskSettings {
     pub description: String,
     pub job: HotkeyType,
+    /// The monitor `HotkeyType::SpecificMonitor` captures; `None` is the primary one. Part of the choice of the job, not
+    /// of the capture settings. Only in the Rust app: omitted when none is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_monitor: Option<CaptureMonitor>,
     pub use_default_after_capture_job: bool,
     pub after_capture_job: AfterCaptureTasks,
     pub use_default_after_upload_job: bool,
@@ -139,6 +153,7 @@ impl Default for TaskSettings {
         Self {
             description: String::new(),
             job: HotkeyType::None,
+            capture_monitor: None,
             use_default_after_capture_job: true,
             after_capture_job: AfterCaptureTasks::CopyImageToClipboard
                 | AfterCaptureTasks::SaveImageToFile,
@@ -229,6 +244,7 @@ impl TaskSettings {
             let mut t = defaults.clone();
             t.description = self.description.clone();
             t.job = self.job;
+            t.capture_monitor = self.capture_monitor.clone();
             t
         } else {
             self.clone()
@@ -748,12 +764,6 @@ pub struct TaskSettingsCapture {
     pub hdr_screenshot_color_correction: bool,
     pub capture_custom_region: DRect,
     pub capture_custom_window: String,
-    /// The monitor `HotkeyType::SpecificMonitor` captures, by device name; empty is the primary one. Only in the Rust
-    /// app.
-    #[serde(deserialize_with = "null_as_default")]
-    pub capture_monitor_device_name: String,
-    /// Where that monitor was when it was chosen: tells apart monitors with the same name (macOS names them by model).
-    pub capture_monitor_bounds: DRect,
     pub region_capture_options: RegionCaptureOptions,
     #[serde(rename = "FFmpegOptions", deserialize_with = "null_as_default")]
     pub ffmpeg_options: FFmpegOptions,
@@ -817,8 +827,6 @@ impl Default for TaskSettingsCapture {
             hdr_screenshot_color_correction: false,
             capture_custom_region: DRect::default(),
             capture_custom_window: String::new(),
-            capture_monitor_device_name: String::new(),
-            capture_monitor_bounds: DRect::default(),
             region_capture_options: RegionCaptureOptions::default(),
             scrolling_capture_options: ScrollingCaptureOptions::default(),
             ffmpeg_options: FFmpegOptions::default(),
@@ -1684,6 +1692,7 @@ impl TaskSettings {
         TaskSettings {
             description: self.description.clone(),
             job: self.job,
+            capture_monitor: self.capture_monitor.clone(),
             use_default_after_capture_job: self.use_default_after_capture_job,
             after_capture_job: self.after_capture_job,
             use_default_after_upload_job: self.use_default_after_upload_job,
@@ -2061,18 +2070,33 @@ mod image_capture_tools_tests {
     }
 
     #[test]
-    fn the_monitor_to_capture_is_saved_and_older_settings_have_the_primary_one() {
-        let old: TaskSettingsCapture = serde_json::from_str("{}").unwrap();
-        assert_eq!((old.capture_monitor_device_name.as_str(), old.capture_monitor_bounds), ("", DRect::default()));
+    fn the_monitor_to_capture_is_saved_with_the_hotkey_and_omitted_when_none_is_chosen() {
+        let mut task = TaskSettings::for_job(HotkeyType::SpecificMonitor);
+        let saved = serde_json::to_value(&task).unwrap();
+        assert!(saved.get("CaptureMonitor").is_none());
+        assert_eq!(serde_json::from_value::<TaskSettings>(saved).unwrap().capture_monitor, None);
 
-        let chosen = TaskSettingsCapture {
-            capture_monitor_device_name: r"\\.\DISPLAY2".into(),
-            capture_monitor_bounds: DRect { x: -1920, y: 0, width: 1920, height: 1080 },
-            ..Default::default()
-        };
-        let saved = serde_json::to_value(&chosen).unwrap();
-        assert_eq!(saved["CaptureMonitorDeviceName"], r"\\.\DISPLAY2");
-        assert_eq!(serde_json::from_value::<TaskSettingsCapture>(saved).unwrap(), chosen);
+        task.capture_monitor = Some(CaptureMonitor {
+            device_name: r"\\.\DISPLAY2".into(),
+            bounds: DRect { x: -1920, y: 0, width: 1920, height: 1080 },
+        });
+        let saved = serde_json::to_value(&task).unwrap();
+        assert_eq!(saved["CaptureMonitor"], serde_json::json!({ "DeviceName": r"\\.\DISPLAY2", "Bounds": "-1920, 0, 1920, 1080" }));
+        assert_eq!(serde_json::from_value::<TaskSettings>(saved).unwrap().capture_monitor, task.capture_monitor);
+    }
+
+    #[test]
+    fn a_hotkey_keeps_its_monitor_with_default_and_with_its_own_capture_settings() {
+        let monitor = |name: &str| Some(CaptureMonitor { device_name: name.into(), bounds: DRect::default() });
+        let defaults = TaskSettings { capture_monitor: monitor("default"), ..Default::default() };
+        let mut task = TaskSettings { capture_monitor: monitor("chosen"), ..TaskSettings::for_job(HotkeyType::SpecificMonitor) };
+        // Choosing a monitor overrides no settings: the hotkey still follows the defaults.
+        assert!(task.is_using_default_settings());
+        assert_eq!(task.resolved(&defaults).capture_monitor, monitor("chosen"));
+        task.use_default_capture_settings = false;
+        assert_eq!(task.resolved(&defaults).capture_monitor, monitor("chosen"));
+        // None chosen is the primary monitor, whatever the defaults hold.
+        assert_eq!(TaskSettings::for_job(HotkeyType::SpecificMonitor).resolved(&defaults).capture_monitor, None);
     }
 
     #[test]

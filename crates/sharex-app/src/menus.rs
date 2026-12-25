@@ -279,6 +279,12 @@ pub fn job_offered(job: HotkeyType) -> bool {
     offered_with(job, sharex_tools::borderless_window::available(), sharex_tools::mouse_highlighter::AVAILABLE)
 }
 
+/// Whether `job` is offered where it runs with the default task settings (the actions toolbar, a click on the tray icon):
+/// "Capture specific monitor" isn't, as only a hotkey keeps a monitor.
+pub fn job_offered_without_hotkey(job: HotkeyType) -> bool {
+    job != HotkeyType::SpecificMonitor && job_offered(job)
+}
+
 fn offered_with(job: HotkeyType, borderless: bool, highlighter: bool) -> bool {
     match job {
         HotkeyType::BorderlessWindow | HotkeyType::ActiveWindowBorderless => borderless,
