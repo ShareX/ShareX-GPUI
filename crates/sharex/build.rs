@@ -23,7 +23,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let icon = "../sharex-app/assets/ShareX.ico";
         println!("cargo:rerun-if-changed={icon}");
-        // GPUI Fast (`gpui-fast-windows`, enabled by GPUI Kit 1.0) embeds the application manifest (Common Controls 6,
+        // GPUI Fast (`gpui-fast-windows`, enabled by GPUI Kit 1.x) embeds the application manifest (Common Controls 6,
         // per-monitor v2 DPI awareness, Windows 10 compatibility and the segment heap), so do not embed a second one here.
         let mut res = winresource::WindowsResource::new();
         // The same company, product and copyright as the C# ShareX (`Directory.Build.props`) and the installer.
