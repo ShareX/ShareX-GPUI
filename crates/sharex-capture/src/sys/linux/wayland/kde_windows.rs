@@ -3,8 +3,8 @@
 //! loads a short script, which calls back over D-Bus with the list, and unloads it again. Loading a script needs no
 //! permission in a desktop entry.
 //!
-//! Plasma 6 only: Plasma 5's scripts have no stacking order. There the script answers `null` at once, and Region Capture
-//! snaps to X11 windows only.
+//! Plasma 6 only. Plasma 5 has its scripts at another D-Bus path, so the call to run ours fails at once and Region Capture
+//! snaps to X11 windows only; its scripts have no stacking order either.
 
 use super::hyprland_ipc::Window;
 use anyhow::{Context as _, bail, ensure};
@@ -28,8 +28,8 @@ const SCRIPTING: &str = "org.kde.kwin.Scripting";
 /// What the script runs, topmost first. Left out: minimized and hidden windows, those on another virtual desktop or
 /// activity, the desktop itself, panels, notifications and on-screen displays.
 const SCRIPT: &str = r#"
-const stack = workspace.stackingOrder || [];
-const found = workspace.stackingOrder ? [] : null;
+const found = [];
+const stack = workspace.stackingOrder;
 for (let i = stack.length - 1; i >= 0; i--) {
     const w = stack[i];
     if (!w || !w.output || w.deleted || w.minimized || w.hidden || w.desktopWindow || w.dock
@@ -208,8 +208,6 @@ mod tests {
     fn refuses_what_is_not_a_window_list() {
         assert!(parse("").is_err());
         assert!(parse("{}").is_err());
-        // Plasma 5.
-        assert!(parse("null").is_err());
         assert!(parse("[{\"title\":\"no geometry\"}]").unwrap().is_empty());
     }
 }
