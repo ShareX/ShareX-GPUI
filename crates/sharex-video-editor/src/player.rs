@@ -26,7 +26,7 @@ struct State {
     project: Arc<Project>,
     /// The preview's size in pixels.
     size: (u32, u32),
-    /// Where the playhead is, while nothing plays.
+    /// Where the playhead is, while nothing plays. While something does, the least it can be.
     position: Time,
     /// Another time to show while nothing plays. The playhead stays where it is.
     peek: Option<Time>,
@@ -534,6 +534,8 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
         if state.silent.len() != mixer.broken().len() {
             state.silent.clone_from(mixer.broken());
         }
+        // Slowing down to the sound never takes the playhead back.
+        state.position = state.now();
         state.clock = Some(Clock::follow(state.clock, heard));
     }
 }
