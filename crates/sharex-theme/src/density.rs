@@ -134,7 +134,6 @@ pub struct Density {
     pub tool_grid_item_spacing: f32,
     pub tool_grid_header_font_size: f32,
     pub tool_grid_header_margin: Thickness,
-    pub tool_grid_first_header_margin: Thickness,
     pub tool_grid_separator_margin: Thickness,
 
     // Settings windows: Application settings and Task settings, and the navigation of every settings window.
@@ -185,10 +184,9 @@ impl Density {
             tool_grid_button_height: 40.0,
             tool_grid_button_padding: Thickness::hv(8.0, 4.0),
             tool_grid_item_spacing: 8.0,
-            tool_grid_header_font_size: 16.0,
-            tool_grid_header_margin: Thickness::ltrb(7.0, 3.0, 7.0, 3.0),
-            tool_grid_first_header_margin: Thickness::ltrb(7.0, 1.0, 7.0, 3.0),
-            tool_grid_separator_margin: Thickness::ltrb(7.0, 9.0, 7.0, 7.0),
+            tool_grid_header_font_size: 14.0,
+            tool_grid_header_margin: Thickness::ltrb(8.0, 0.0, 12.0, 0.0),
+            tool_grid_separator_margin: Thickness::hv(7.0, 7.0),
 
             settings_page_margin: Thickness::ltrb(28.0, 24.0, 28.0, 32.0),
             settings_page_title_margin: Thickness::ltrb(0.0, 0.0, 0.0, 14.0),
@@ -230,10 +228,9 @@ impl Density {
             tool_grid_button_height: 34.0,
             tool_grid_button_padding: Thickness::hv(6.0, 2.0),
             tool_grid_item_spacing: 6.0,
-            tool_grid_header_font_size: 14.0,
-            tool_grid_header_margin: Thickness::ltrb(7.0, 1.0, 7.0, 1.0),
-            tool_grid_first_header_margin: Thickness::ltrb(7.0, 0.0, 7.0, 1.0),
-            tool_grid_separator_margin: Thickness::ltrb(7.0, 5.0, 7.0, 4.0),
+            tool_grid_header_font_size: 13.0,
+            tool_grid_header_margin: Thickness::ltrb(6.0, 0.0, 8.0, 0.0),
+            tool_grid_separator_margin: Thickness::hv(7.0, 4.0),
 
             settings_page_margin: Thickness::ltrb(18.0, 12.0, 18.0, 16.0),
             settings_page_title_margin: Thickness::ltrb(0.0, 0.0, 0.0, 8.0),
@@ -284,7 +281,6 @@ impl Density {
             tool_grid_item_spacing: n(c.tool_grid_item_spacing, d.tool_grid_item_spacing, tool),
             tool_grid_header_font_size: text(c.tool_grid_header_font_size, d.tool_grid_header_font_size, tool),
             tool_grid_header_margin: t(c.tool_grid_header_margin, d.tool_grid_header_margin, tool),
-            tool_grid_first_header_margin: t(c.tool_grid_first_header_margin, d.tool_grid_first_header_margin, tool),
             tool_grid_separator_margin: t(c.tool_grid_separator_margin, d.tool_grid_separator_margin, tool),
 
             settings_page_margin: t(c.settings_page_margin, d.settings_page_margin, set),
@@ -356,7 +352,7 @@ mod tests {
         assert_eq!(Density::for_spacing(Spacing::uniform(200)).menu_flyout_padding, Thickness::hv(10.0, 2.0));
 
         let d = Density::for_spacing(Spacing { tool_menus: 0, ..Spacing::default() });
-        assert_eq!((d.menu_item_height, d.tool_grid_button_height, d.tool_grid_header_font_size), (28.0, 34.0, 14.0));
+        assert_eq!((d.menu_item_height, d.tool_grid_button_height, d.tool_grid_header_font_size), (28.0, 34.0, 13.0));
 
         let d = Density::for_spacing(Spacing { settings: 0, ..Spacing::default() });
         assert_eq!((d.tool_grid_button_height, d.settings_number_box_height, d.settings_window_width), (40.0, 26.0, 840.0));
@@ -389,7 +385,7 @@ mod tests {
         assert_eq!(d.settings_page_title_font_size, 29.0);
         assert_eq!(d.settings_window_width, 950.0);
         // Values that are equal at both ends stay put.
-        assert_eq!(d.tool_grid_header_margin.left, 7.0);
+        assert_eq!(d.tool_grid_separator_margin.left, 7.0);
     }
 
     #[test]
@@ -411,7 +407,7 @@ mod tests {
             for v in [x.nav_panel_margin, x.nav_button_padding, x.nav_label_margin, x.menu_padding, x.menu_item_padding, x.menu_separator_margin, x.menu_flyout_padding, x.menu_icon_margin] {
                 all.extend(t(v));
             }
-            for v in [x.tool_grid_padding, x.tool_grid_button_padding, x.tool_grid_header_margin, x.tool_grid_first_header_margin, x.tool_grid_separator_margin] {
+            for v in [x.tool_grid_padding, x.tool_grid_button_padding, x.tool_grid_header_margin, x.tool_grid_separator_margin] {
                 all.extend(t(v));
             }
             for v in [x.settings_page_margin, x.settings_page_title_margin, x.settings_card_padding, x.settings_card_margin, x.settings_control_padding, x.settings_button_padding, x.settings_nav_item_margin, x.settings_search_padding] {

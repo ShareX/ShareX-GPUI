@@ -1,13 +1,15 @@
-//! The Tools grid (`MainWindow.BuildGridMenuContent`): the tools in categories, each a centered accent header over
-//! a three-column grid of buttons, with separators between the categories and an Edit button at the top right that
-//! switches to choosing which tools are shown. It opens from Tools in the main window navigation (a
+//! The Tools grid (`MainWindow.BuildGridMenuContent`): the tools in categories, each a row with its accent name on the
+//! left and its tools in columns beside it, with separators between the categories and an Edit button under the last
+//! name that switches to choosing which tools are shown. It opens from Tools in the main window navigation (a
 //! `Flyout.tool-grid-flyout`) and as the Tools submenu of the tray menu.
 //!
-//! Sizes are `ShareX.Density.ToolGrid.*` and the `tool-grid-*` styles in `ControlStyles.axaml`. At the default
-//! spacing: padding 10, 40px buttons with padding 8,4 and 8px between picture, label and badge, 16px headers with
-//! margins 7,1,7,3 (first) and 7,3,7,3, separators with margins 7,9,7,7. They follow the Tool menus spacing slider
-//! (`Theme::density`). All columns are as wide as the widest button. Unlike C#, whose buttons are 34px tall with 16px
-//! accent icons, each tool has a 32px multicolor picture.
+//! Unlike C#, whose categories are centered headers over three columns of 34px buttons with 16px accent icons, each tool
+//! has a 32px multicolor picture. Names beside the tools and a fourth column keep the grid short enough for small
+//! screens ([`MAX_COLUMNS`]); a screen too narrow for all the columns gets fewer.
+//!
+//! Sizes are the `tool_grid_*` values of `Theme::density`, which follow the Tool menus spacing slider. At the default
+//! spacing: padding 10, 40px buttons with padding 8,4 and 8px between picture, label and badge, and 14px names. All
+//! columns are as wide as the widest button.
 
 use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
@@ -20,7 +22,17 @@ use gpui::{
 };
 use std::rc::Rc;
 
-const COLUMNS: usize = 3;
+/// The most columns of tools; a narrow screen gets fewer.
+const MAX_COLUMNS: usize = 4;
+/// The columns in the spacing preview, which is in a settings page.
+const PREVIEW_COLUMNS: usize = 2;
+/// How far the grid keeps from the edges of its screen, both sides together.
+const SCREEN_MARGIN: f32 = 8.0;
+/// The Edit button (`Button.tool-grid-edit-button`): its height, side padding, icon and the gap after it.
+const EDIT_HEIGHT: f32 = 22.0;
+const EDIT_PADDING: f32 = 5.0;
+const EDIT_ICON: f32 = 14.0;
+const EDIT_GAP: f32 = 6.0;
 /// The size of a tool's picture: the grid its picture is drawn on, so its lines are sharp.
 const PICTURE_SIZE: f32 = 32.0;
 
@@ -68,8 +80,10 @@ pub struct ToolGrid {
     radius: f32,
     on_close: Rc<dyn Fn(&mut Window, &mut App)>,
     scroll: gpui::ScrollHandle,
-    /// The column width measured with shaped text (kerning included) in the last frame.
-    column: std::cell::Cell<Option<f32>>,
+    /// The widths measured with shaped text (kerning included) in the last frame.
+    widths: std::cell::Cell<Option<Widths>>,
+    /// The width of the window's screen in the last frame.
+    screen_width: std::cell::Cell<Option<f32>>,
     /// The spacing preview: the categories alone (no Edit button), drawn only, so the pointer and the wheel go
     /// through it.
     preview: bool,
@@ -92,7 +106,8 @@ impl ToolGrid {
             radius,
             on_close,
             scroll: gpui::ScrollHandle::new(),
-            column: Default::default(),
+            widths: Default::default(),
+            screen_width: Default::default(),
             preview: false,
             submenu: false,
             bounds: Default::default(),
@@ -140,30 +155,84 @@ impl ToolGrid {
             .collect()
     }
 
+    /// The columns of tools that fit the screen, no more than the largest category fills.
+    fn columns(&self, categories: &[ToolCategory], widths: Widths, cx: &App) -> usize {
+        if self.preview {
+            return PREVIEW_COLUMNS;
+        }
+        let screen = self
+            .room
+            .get()
+            .map(|room| f32::from(room.size.width))
+            .or(self.screen_width.get())
+            .or_else(|| cx.primary_display().map(|d| f32::from(d.bounds().size.width)));
+        let padding = Theme::get(cx).density.tool_grid_padding;
+        let fit = screen.map_or(MAX_COLUMNS, |w| columns_in(w - SCREEN_MARGIN - 2.0 - padding.left - padding.right - widths.name, widths.column));
+        fit.min(categories.iter().map(|c| c.entries.len()).max().unwrap_or(1)).max(1)
+    }
+
     /// The grid's size with its frame.
     pub fn size(&self, cx: &App) -> gpui::Size<Pixels> {
         let categories = self.shown(cx);
-        let column = self.column.get().unwrap_or_else(|| column_width(&categories, self.editing, |s, size, weight| char_width(s, size, weight, cx), cx));
+        let widths = self
+            .widths
+            .get()
+            .unwrap_or_else(|| Widths::measure(&categories, self.editing, !self.preview, |s, size, weight| char_width(s, size, weight, cx), cx));
+        let columns = self.columns(&categories, widths, cx);
         let d = &Theme::get(cx).density;
-        let header = header_height(cx);
         let mut height = 0.0;
         for (index, category) in categories.iter().enumerate() {
             if index > 0 {
                 height += d.tool_grid_separator_margin.top + 1.0 + d.tool_grid_separator_margin.bottom;
             }
-            let margin = if index == 0 { d.tool_grid_first_header_margin } else { d.tool_grid_header_margin };
-            height += margin.top + header + margin.bottom;
-            height += category.entries.len().div_ceil(COLUMNS) as f32 * d.tool_grid_button_height;
+            let edit = if index + 1 == categories.len() && !self.preview { EDIT_HEIGHT + edit_margin(d) } else { 0.0 };
+            height += (category.entries.len().div_ceil(columns) as f32 * d.tool_grid_button_height).max(d.tool_grid_button_height + edit);
+        }
+        let mut width = widths.name + widths.column * columns as f32;
+        if categories.is_empty() {
+            (width, height) = (widths.name, EDIT_HEIGHT + edit_margin(d));
         }
         let padding = d.tool_grid_padding;
-        let frame = (2.0 + padding.left + padding.right, 2.0 + padding.top + padding.bottom);
-        gpui::size(px(column * COLUMNS as f32 + frame.0), px(height + frame.1))
+        gpui::size(px(width + 2.0 + padding.left + padding.right), px(height + 2.0 + padding.top + padding.bottom))
     }
 }
 
-fn header_height(cx: &App) -> f32 {
-    let theme = Theme::get(cx);
-    (theme.density.tool_grid_header_font_size * theme.line_height).ceil()
+/// How many columns `column` wide fit in `width`, from one to [`MAX_COLUMNS`].
+fn columns_in(width: f32, column: f32) -> usize {
+    if column <= 0.0 {
+        return MAX_COLUMNS;
+    }
+    ((width / column).floor().max(1.0) as usize).min(MAX_COLUMNS)
+}
+
+/// The space under the Edit button, which centers it on a row of tools beside it.
+fn edit_margin(d: &sharex_theme::Density) -> f32 {
+    ((d.tool_grid_button_height - EDIT_HEIGHT) / 2.0).floor().max(0.0)
+}
+
+fn edit_label(editing: bool) -> &'static str {
+    sharex_l10n::tr(if editing { sharex_l10n::main::MainMenuBuilder_FinishEditingTools } else { sharex_l10n::main::MainMenuBuilder_EditTools })
+}
+
+/// The widths the grid is laid out with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Widths {
+    /// The category names' column, with their margins: the widest name, or the Edit button under them.
+    name: f32,
+    /// A column of tools.
+    column: f32,
+}
+
+impl Widths {
+    fn measure(categories: &[ToolCategory], editing: bool, edit_button: bool, width_of: impl Fn(&str, f32, FontWeight) -> f32, cx: &App) -> Self {
+        let d = &Theme::get(cx).density;
+        let margin = d.tool_grid_header_margin;
+        let names = categories.iter().map(|c| width_of(&c.header, d.tool_grid_header_font_size, FontWeight::NORMAL));
+        // Both of the button's texts, so the tools stay in place when it is pressed. Its icon is under the names' start,
+        // its padding is in their margin.
+        let edits = [false, true].into_iter().filter(|_| edit_button).map(|on| EDIT_ICON + EDIT_GAP + width_of(edit_label(on), 13.0, FontWeight::NORMAL));
+        Self { name: margin.left + names.chain(edits).fold(0.0, f32::max) + margin.right, column: column_width(categories, editing, width_of, cx) }
+    }
 }
 
 /// A text's width before the grid is laid out: shaped as the window shapes it, rounded up.
@@ -202,33 +271,65 @@ impl Render for ToolGrid {
         let frame = self.frame(&p);
         self.radius_drawn = frame.radius;
         let categories = self.shown(cx);
-        let column = column_width(&categories, self.editing, |s, size, weight| shaped_width(s, size, weight, window, cx), cx);
-        self.column.set(Some(column));
-        let header_h = header_height(cx);
+        let widths = Widths::measure(&categories, self.editing, !self.preview, |s, size, weight| shaped_width(s, size, weight, window, cx), cx);
+        self.widths.set(Some(widths));
+        self.screen_width.set(window.display(cx).map(|d| f32::from(d.bounds().size.width)));
+        let columns = self.columns(&categories, widths, cx);
+        let column = widths.column;
         let editing = self.editing;
         let hover = hsla(p.control_background_hover);
 
-        let mut content = div().flex().flex_col();
+        let name_margin = d.tool_grid_header_margin;
+        // Under the last category's name.
+        let mut edit = (!self.preview).then(|| {
+            crate::a11y::button(div().id("tool-grid-edit"), edit_label(editing))
+                .self_start()
+                .flex_none()
+                .ml(px(name_margin.left - EDIT_PADDING))
+                .mb(px(edit_margin(&d)))
+                .h(px(EDIT_HEIGHT))
+                .px(px(EDIT_PADDING))
+                .rounded(px(5.0))
+                .flex()
+                .items_center()
+                .gap(px(EDIT_GAP))
+                .whitespace_nowrap()
+                .hover(move |s| s.bg(hover))
+                .child(icon(if editing { sharex_icons::app::CHECK } else { sharex_icons::app::EDIT }, EDIT_ICON, p.accent_icon))
+                .child(div().text_color(hsla(p.text)).child(edit_label(editing)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.editing = !this.editing;
+                    cx.notify();
+                }))
+        });
+
+        let mut content = div().flex().flex_col().min_w(px(widths.name));
+        let count = categories.len();
         for (index, category) in categories.into_iter().enumerate() {
             if index > 0 {
                 let m = d.tool_grid_separator_margin;
                 content = content.child(div().ml(px(m.left)).mr(px(m.right)).mt(px(m.top)).mb(px(m.bottom)).h(px(1.0)).bg(hsla(p.separator)));
             }
-            let m = if index == 0 { d.tool_grid_first_header_margin } else { d.tool_grid_header_margin };
-            content = content.child(
-                div()
-                    .ml(px(m.left))
-                    .mr(px(m.right))
-                    .mt(px(m.top))
-                    .mb(px(m.bottom))
-                    .h(px(header_h))
-                    .text_size(px(d.tool_grid_header_font_size))
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(hsla(p.accent_text))
-                    .text_center()
-                    .child(category.header.clone()),
-            );
-            let mut grid = div().flex().flex_wrap().w(px(column * COLUMNS as f32));
+            let name = div()
+                .flex_none()
+                .w(px(widths.name))
+                .flex()
+                .flex_col()
+                .justify_between()
+                .child(
+                    // Level with the first row of tools.
+                    div()
+                        .h(px(d.tool_grid_button_height))
+                        .pl(px(name_margin.left))
+                        .flex()
+                        .items_center()
+                        .whitespace_nowrap()
+                        .text_size(px(d.tool_grid_header_font_size))
+                        .text_color(hsla(p.accent_text))
+                        .child(category.header.clone()),
+                )
+                .children(if index + 1 == count { edit.take() } else { None });
+            let mut grid = div().flex_none().flex().flex_wrap().content_start().w(px(column * columns as f32));
             for (n, entry) in category.entries.into_iter().enumerate() {
                 let fg = p.text;
                 // A `Button` named after the tool; while editing, a `ToggleButton` (a Button with Toggle) that is on
@@ -283,32 +384,10 @@ impl Render for ToolGrid {
                 }
                 grid = grid.child(cell);
             }
-            content = content.child(grid);
+            content = content.child(div().flex().child(name).child(grid));
         }
-
-        // `Button.tool-grid-edit-button`: 22px tall at the top right (margin 2,0), a 14px accent icon and the text.
-        let edit_label = if editing {
-            sharex_l10n::tr(sharex_l10n::main::MainMenuBuilder_FinishEditingTools)
-        } else {
-            sharex_l10n::tr(sharex_l10n::main::MainMenuBuilder_EditTools)
-        };
-        let edit = crate::a11y::button(div().id("tool-grid-edit"), edit_label)
-            .absolute()
-            .top_0()
-            .right(px(2.0))
-            .h(px(22.0))
-            .px(px(5.0))
-            .rounded(px(5.0))
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .hover(move |s| s.bg(hover))
-            .child(icon(if editing { sharex_icons::app::CHECK } else { sharex_icons::app::EDIT }, 14.0, p.accent_icon))
-            .child(div().text_color(hsla(p.text)).child(edit_label))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.editing = !this.editing;
-                cx.notify();
-            }));
+        // Every tool is hidden: the button alone.
+        content = content.children(edit);
 
         div()
             .id("tool-grid")
@@ -362,7 +441,7 @@ impl Render for ToolGrid {
                             .min_h_0()
                             .when(!self.preview, |d| d.overflow_y_scroll())
                             .track_scroll(&self.scroll)
-                            .child(div().relative().child(content).when(!self.preview, |d| d.child(edit)))
+                            .child(content)
                             .vertical_scroll_bar(&self.scroll, cx),
                     ),
             )
@@ -446,6 +525,55 @@ mod tests {
         assert!(bounds.size.height > px(150.0), "taller than the window, not cut to it: {bounds:?}");
         let scroll = cx.update(|_, cx| grid.read(cx).scroll.clone());
         assert_eq!(scroll.max_offset().y, px(0.0), "nothing to scroll");
+    }
+
+    #[test]
+    fn a_narrow_screen_gets_fewer_columns() {
+        assert_eq!(columns_in(1900.0, 205.0), MAX_COLUMNS);
+        assert_eq!(columns_in(820.0, 205.0), 4);
+        assert_eq!(columns_in(819.0, 205.0), 3);
+        assert_eq!(columns_in(100.0, 205.0), 1);
+        assert_eq!(columns_in(-50.0, 205.0), 1);
+    }
+
+    /// The size a tray menu makes room for before the grid is drawn is the size it is drawn at: whole, on a screen with
+    /// room for fewer columns, with a last category of one row (the Edit button is under its name), and with no tools.
+    #[gpui::test]
+    fn the_grid_is_drawn_at_the_size_it_reports(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.set_global(Theme::new(sharex_theme::ThemeKind::Dark)));
+        for (counts, screen, columns) in [(vec![6usize, 14, 5], 1920.0, 4usize), (vec![6, 14, 5], 460.0, 3), (vec![9, 2], 1920.0, 4), (vec![2, 1], 1920.0, 2), (vec![], 1920.0, 1)] {
+            let tool = |i: usize| ToolEntry {
+                id: "tool",
+                label: format!("Tool {i}").into(),
+                icon: "",
+                picture: "",
+                badge: None,
+                visible: true,
+                enabled: true,
+                action: Rc::new(|_: &mut App| {}),
+            };
+            let shown = counts.clone();
+            let categories = Rc::new(move |_: &App| shown.iter().map(|n| ToolCategory::new("Category", (0..*n).map(tool).collect())).collect());
+            let source = ToolGridSource { categories, set_visible: Rc::new(|_, _, _| {}) };
+            let window = cx.open_window(gpui::size(px(400.0), px(150.0)), move |_, cx| Host {
+                grid: cx.new(|_| ToolGrid::new(source, 8.0, Rc::new(|_: &mut Window, _: &mut App| {}))),
+            });
+            let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+            cx.update(|window, _| window.simulate_popup_room(Some(Bounds::new(gpui::point(px(-10.0), px(-10.0)), gpui::size(px(screen), px(1080.0))))));
+            let grid = window.update(&mut cx, |host, _, _| host.grid.clone()).unwrap();
+            for _ in 0..2 {
+                window.update(&mut cx, |_, _, cx| cx.notify()).unwrap();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                cx.run_until_parked();
+            }
+            cx.update(|_, cx| {
+                let grid = grid.read(cx);
+                let (drawn, size) = (grid.bounds.get().expect("drawn").size, grid.size(cx));
+                // The bounds are inside the 1px border.
+                assert_eq!((drawn.width + px(2.0), drawn.height + px(2.0)), (size.width, size.height), "{counts:?} on {screen}");
+                assert_eq!(grid.columns(&grid.shown(cx), grid.widths.get().unwrap(), cx), columns, "{counts:?} on {screen}");
+            });
+        }
     }
 
     #[test]
