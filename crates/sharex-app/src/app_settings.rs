@@ -2,6 +2,7 @@
 
 mod backup;
 pub mod clipboard_formats;
+mod icon_pack;
 mod integration;
 pub mod spacing;
 
@@ -10,7 +11,7 @@ use crate::state::AppState;
 use gpui::{App, SharedString};
 use sharex_core::text::enum_description;
 use sharex_core::*;
-use sharex_icons::{app as i, IconPack};
+use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, main as m, tr};
 use sharex_ui::settings::{Card, NumberSpec, Page, Row};
 use serde_json::Value;
@@ -400,23 +401,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                     ],
                 )
                 .spacing(6.0),
-                Card::new(
-                    tr(m::ApplicationSettingsWindow_Icons),
-                    vec![Row::combo(
-                        tr(m::ApplicationSettingsWindow_IconPackLabel),
-                        IconPack::ALL.map(|pack| crate::start_screen::icon_pack_label(pack).into()).to_vec(),
-                        |cx| {
-                            let pack = crate::start_screen::icon_pack(&AppState::get(cx).config.theme_options);
-                            IconPack::ALL.iter().position(|p| *p == pack).unwrap_or(0)
-                        },
-                        |i, cx| {
-                            crate::start_screen::set_icon_pack(&mut AppState::get_mut(cx).config.theme_options, IconPack::ALL[i.min(IconPack::ALL.len() - 1)]);
-                            crate::apply_theme(cx);
-                        },
-                    )
-                    .min_width(130.0)],
-                )
-                .spacing(6.0),
+                icon_pack::card(),
                 spacing::card(),
             ],
         },

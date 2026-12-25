@@ -5,7 +5,7 @@
 //! saves the settings, and ShareX starts.
 //!
 //! The layout is tighter than the C# window, so it fits a 1080p screen at 125% scaling: the logo beside the title,
-//! smaller theme previews, closer sections and shorter rows (about 680px of content instead of 850). The controls,
+//! smaller theme previews, closer sections and shorter rows (about 720px of content instead of 850). The controls,
 //! their order and what they write are the same.
 //!
 //! The settings are written as the C# app writes them, so its settings file stays compatible, and each applies at
@@ -371,7 +371,7 @@ const ACCENT_POPUP: &str = "start-accent";
 /// A list of choices drawn as tiles or swatches (`ListBox.choices`), which takes the focus and moves its selection
 /// with the arrow keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Choices {
+pub(crate) enum Choices {
     Theme,
     Accent,
     IconPack,
@@ -579,18 +579,6 @@ impl StartScreen {
         el.when(!enabled, |d| d.opacity(0.4))
     }
 
-    /// `Border.tile`: the panel color, a 1px border and radius 10; the selected tile has a 2px `Accent.Border` border
-    /// that grows outward (`Margin="-1"`), and the hovered one `Control.Background.Hover`.
-    fn tile(group: SharedString, selected: bool, p: &Palette) -> gpui::Div {
-        let hover = hsla(p.control_background_hover);
-        div()
-            .bg(hsla(p.background_panel))
-            .rounded(px(10.0))
-            .when(!selected, |d| d.scaled_border(1.0).border_color(hsla(p.border)))
-            .when(selected, |d| d.scaled_border(2.0).border_color(hsla(p.accent_border)).m(px(-sharex_ui::layout_round::round(1.0, sharex_ui::border::scale()))))
-            .group_hover(group, move |s| s.bg(hover))
-    }
-
     fn theme_tiles(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let lh = Theme::get(cx).line_height;
         let selected = self.selected(Choices::Theme, cx);
@@ -604,7 +592,7 @@ impl StartScreen {
                     .group(group.clone())
                     .child(
                         // `Padding="6,6,6,8"` and 6 apart (8,8,8,10 and 8 in the C# window).
-                        Self::tile(group, selected == Some(index), p)
+                        tile(group, selected == Some(index), p)
                             .pt(px(6.0))
                             .px(px(6.0))
                             .pb(px(8.0))
@@ -736,36 +724,7 @@ impl StartScreen {
     }
 
     fn icon_pack_tiles(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let lh = Theme::get(cx).line_height;
-        let selected = self.selected(Choices::IconPack, cx);
-        let items = IconPack::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, pack)| {
-                let group = SharedString::from(format!("pack-tile-{index}"));
-                // Drawn at 24px, as the Vivid pictures are made for, with the others' 20px icons centered in it. The name
-                // is under the icons (beside them in the C# window, which has two tiles).
-                let (keys, size) = match pack {
-                    IconPack::Vivid => ([sidebar::CAPTURE, sidebar::TOOLS, sidebar::AFTER_CAPTURE_TASKS, sidebar::UPLOAD, sidebar::HISTORY], 24.0),
-                    _ => ([i::CAMERA, i::SCREEN_RECORDING, i::IMAGE_EDITOR, i::CLOUD_UPLOAD, i::HISTORY], 20.0),
-                };
-                let icons = keys.map(|key| div().size(px(24.0)).flex_none().flex().items_center().justify_center().child(icon(key, size, p.text).pack(pack)));
-                div()
-                    .group(group.clone())
-                    .child(
-                        Self::tile(group, selected == Some(index), p)
-                            .px(px(12.0))
-                            .py(px(10.0))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(div().flex().items_center().gap(px(8.0)).children(icons))
-                            .child(text_block(13.0, lh).text_color(hsla(p.text_secondary)).child(icon_pack_label(pack))),
-                    )
-                    .into_any_element()
-            })
-            .collect();
+        let items = icon_pack_tiles(icon_pack(&AppState::get(cx).config.theme_options), p.background_panel, p, Theme::get(cx).line_height);
         self.choices(Choices::IconPack, "start-icon-pack", items, true, p, window, cx).gap(px(12.0)).into_any_element()
     }
 
@@ -783,7 +742,7 @@ impl StartScreen {
                 div()
                     .group(group.clone())
                     .child(
-                        Self::tile(group, selected == Some(index), p)
+                        tile(group, selected == Some(index), p)
                             .px(px(14.0))
                             .py(px(10.0))
                             .flex()
@@ -1087,6 +1046,61 @@ impl Render for StartScreen {
     }
 }
 
+/// `Border.tile`: the panel color, a 1px border and radius 10; the selected tile has a 2px `Accent.Border` border
+/// that grows outward (`Margin="-1"`), and the hovered one `Control.Background.Hover`.
+fn tile(group: SharedString, selected: bool, p: &Palette) -> gpui::Div {
+    let hover = hsla(p.control_background_hover);
+    div()
+        .bg(hsla(p.background_panel))
+        .rounded(px(10.0))
+        .when(!selected, |d| d.scaled_border(1.0).border_color(hsla(p.border)))
+        .when(selected, |d| d.scaled_border(2.0).border_color(hsla(p.accent_border)).m(px(-sharex_ui::layout_round::round(1.0, sharex_ui::border::scale()))))
+        .group_hover(group, move |s| s.bg(hover))
+}
+
+/// The icons on a pack's tile, in two rows: ten commands of the main window's sidebar, the same in each pack so they
+/// can be compared.
+const PACK_TILE_ICONS: [[&str; 5]; 2] = [[i::CAMERA, i::UPLOAD, i::WORKFLOWS, i::WRENCH, i::AFTER_CAPTURE_TASKS], [i::SETTINGS, i::KEYBOARD, i::SCREENSHOTS_FOLDER, i::HISTORY, i::BAR_CHART]];
+/// The Vivid pack's pictures of the commands in [`PACK_TILE_ICONS`].
+const VIVID_TILE_ICONS: [[&str; 5]; 2] = [
+    [sidebar::CAPTURE, sidebar::UPLOAD, sidebar::WORKFLOWS, sidebar::TOOLS, sidebar::AFTER_CAPTURE_TASKS],
+    [sidebar::APPLICATION_SETTINGS, sidebar::HOTKEY_SETTINGS, sidebar::SCREENSHOTS_FOLDER, sidebar::HISTORY, sidebar::STATS],
+];
+
+/// The tile of each icon pack, in the order of [`IconPack::ALL`]: ten of its icons and its name, on `background`. The
+/// Theme page of Application settings shows them too (`crate::app_settings::icon_pack`).
+pub(crate) fn icon_pack_tiles(selected: IconPack, background: Rgba8, p: &Palette, lh: f32) -> Vec<AnyElement> {
+    IconPack::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, pack)| {
+            let group = SharedString::from(format!("pack-tile-{index}"));
+            // Drawn at 24px, as the Vivid pictures are made for, with the others' 20px icons centered in it. The name
+            // is under the icons (beside them in the C# window, which has two tiles).
+            let (rows, size) = if pack == IconPack::Vivid { (VIVID_TILE_ICONS, 24.0) } else { (PACK_TILE_ICONS, 20.0) };
+            let rows = rows.map(|keys| {
+                let icons = keys.map(|key| div().size(px(24.0)).flex_none().flex().items_center().justify_center().child(icon(key, size, p.text).pack(pack)));
+                div().flex().items_center().gap(px(8.0)).children(icons)
+            });
+            div()
+                .group(group.clone())
+                .child(
+                    tile(group, selected == pack, p)
+                        .bg(hsla(background))
+                        .px(px(12.0))
+                        .py(px(10.0))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(8.0))
+                        .children(rows)
+                        .child(text_block(13.0, lh).font_weight(FontWeight::SEMIBOLD).text_color(hsla(p.text_secondary)).child(icon_pack_label(pack))),
+                )
+                .into_any_element()
+        })
+        .collect()
+}
+
 /// A `CheckBox` whose content is a `TextBlock` (SemiBold, `Text.Secondary`, wrapping): the 20px box of
 /// `form::check_box` and an 8px gap.
 fn check_box(label: &'static str, checked: bool, lh: f32, p: &Palette) -> gpui::Stateful<gpui::Div> {
@@ -1109,7 +1123,7 @@ fn check_box(label: &'static str, checked: bool, lh: f32, p: &Palette) -> gpui::
 }
 
 /// What a choice list is named for screen readers: its section title (the C# lists have no name, D034).
-fn choices_name(list: Choices) -> SharedString {
+pub(crate) fn choices_name(list: Choices) -> SharedString {
     match list {
         Choices::Theme => remove_trailing_colon(tr(m::ApplicationSettingsWindow_ThemeLabel)).to_string().into(),
         Choices::Accent => remove_trailing_colon(tr(m::ApplicationSettingsWindow_AccentColorLabel)).to_string().into(),
@@ -1121,7 +1135,7 @@ fn choices_name(list: Choices) -> SharedString {
 /// What a choice reports to screen readers: an option named after the text on its tile, or a swatch after its color,
 /// where the C# items read out their .NET type (D032). The selected choice is the one the arrow keys move, so it
 /// claims the focus while the list has it.
-fn choice_a11y(list: Choices, index: usize, selected: bool, list_focused: bool) -> sharex_ui::a11y::OptionA11y {
+pub(crate) fn choice_a11y(list: Choices, index: usize, selected: bool, list_focused: bool) -> sharex_ui::a11y::OptionA11y {
     let name: SharedString = match list {
         Choices::Theme => ThemeChoice::ALL[index].label().into(),
         Choices::Accent => ACCENT_PRESETS[index].into(),
@@ -1222,6 +1236,19 @@ mod tests {
     }
 
     #[test]
+    fn pack_tile_icons_exist() {
+        for key in PACK_TILE_ICONS.as_flattened() {
+            for pack in [IconPack::Modern, IconPack::Legacy] {
+                assert!(sharex_icons::svg_source(key, pack, false).is_some(), "{key}");
+            }
+            assert_ne!(sharex_icons::svg_source(key, IconPack::Legacy, false), sharex_icons::svg_source(key, IconPack::Modern, false), "{key} has a Legacy icon");
+        }
+        for key in VIVID_TILE_ICONS.as_flattened() {
+            assert!(sharex_icons::svg_source(key, IconPack::Vivid, false).is_some(), "{key}");
+        }
+    }
+
+    #[test]
     fn icon_pack_and_spacing() {
         let mut o = ThemeOptions::default();
         assert_eq!(icon_pack(&o), IconPack::Modern);
@@ -1301,7 +1328,7 @@ mod tests {
 
     #[test]
     fn start_screen_fits_1080p_at_125_percent() {
-        // Deliberate sizing from #324 (D109): 700px wide, 680px initial height (fits to 658px on layout),
+        // Deliberate sizing from #324 (D109): 700px wide, 680px initial height (fits to 720px on layout),
         // 40px logo, 140px theme previews (keeping 186:84 aspect), 48px rows, and 36px Get started button.
         assert_eq!((WIDTH, INITIAL_HEIGHT, LOGO, MINI_W, SETTING_ROW_HEIGHT, GET_STARTED_HEIGHT), (700.0, 680.0, 40.0, 140.0, 48.0, 36.0));
         assert!((MINI_H - MINI_W * 84.0 / 186.0).abs() < 0.01);
