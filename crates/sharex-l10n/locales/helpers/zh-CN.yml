@@ -206,7 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "使用预配置区域开始/停止屏幕录制（GIF）"
   HotkeyType_ScrollingCapture: "开始/停止滚动捕获"
   HotkeyType_ShortenURL: "缩短 URL"
-  HotkeyType_SpecificMonitor: "截图指定显示器"
+  HotkeyType_SpecificMonitor: "捕获指定显示器"
   HotkeyType_StartAutoCapture: "使用上次区域开始自动捕获"
   HotkeyType_StartScreenRecorder: "使用上次区域开始/停止屏幕录制"
   HotkeyType_StartScreenRecorderGIF: "使用上次区域开始/停止屏幕录制（GIF）"

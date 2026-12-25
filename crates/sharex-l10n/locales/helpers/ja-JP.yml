@@ -206,7 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "構成済み領域で画面録画を開始/停止 (GIF)"
   HotkeyType_ScrollingCapture: "スクロールキャプチャを開始/停止"
   HotkeyType_ShortenURL: "URL を短縮"
-  HotkeyType_SpecificMonitor: "特定のモニターをキャプチャー"
+  HotkeyType_SpecificMonitor: "特定のモニターをキャプチャ"
   HotkeyType_StartAutoCapture: "前回の領域で自動キャプチャを開始"
   HotkeyType_StartScreenRecorder: "前回の領域で画面録画を開始/停止"
   HotkeyType_StartScreenRecorderGIF: "前回の領域で画面録画を開始/停止 (GIF)"

@@ -206,7 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Önceden yapılandırılmış bölgeyle ekran kaydını (GIF) başlat/durdur"
   HotkeyType_ScrollingCapture: "Kaydırmalı yakalamayı başlat/durdur"
   HotkeyType_ShortenURL: "URL'yi kısalt"
-  HotkeyType_SpecificMonitor: "Belirli bir ekranı yakala"
+  HotkeyType_SpecificMonitor: "Belirli bir monitörü yakala"
   HotkeyType_StartAutoCapture: "Son bölgeyle otomatik yakalamayı başlat"
   HotkeyType_StartScreenRecorder: "Son bölgeyle ekran kaydını başlat/durdur"
   HotkeyType_StartScreenRecorderGIF: "Son bölgeyle ekran kaydını (GIF) başlat/durdur"

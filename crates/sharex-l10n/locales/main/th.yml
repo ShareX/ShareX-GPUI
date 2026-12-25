@@ -1195,7 +1195,7 @@ main:
   TaskSettingsWindow_PlaySoundAfterActionIsCompleted: "เล่นเสียงเมื่อการดำเนินการเสร็จสมบูรณ์"
   TaskSettingsWindow_PlaySoundAfterCaptureIsMade: "เล่นเสียงหลังจับภาพ"
   TaskSettingsWindow_PlaySoundAfterTaskIsCompleted: "เล่นเสียงเมื่องานเสร็จสมบูรณ์"
-  TaskSettingsWindow_PreconfiguredRegion: "พื้นที่ที่กำหนดค่าไว้ล่วงหน้า"
+  TaskSettingsWindow_PreconfiguredRegion: "พื้นที่ที่กำหนดไว้ล่วงหน้า"
   TaskSettingsWindow_PreconfiguredWindow: "หน้าต่างที่กำหนดไว้ล่วงหน้า"
   TaskSettingsWindow_Preview: "ตัวอย่าง:"
   TaskSettingsWindow_ProcessImagesDuringClipboardUpload: "ประมวลผลรูปภาพระหว่างอัปโหลดคลิปบอร์ด"

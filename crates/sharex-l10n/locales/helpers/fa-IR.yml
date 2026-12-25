@@ -206,7 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "شروع/توقف ضبط فیلم صفحه (GIF) با ناحیه از پیش پیکربندی‌شده"
   HotkeyType_ScrollingCapture: "شروع/توقف ثبت پیمایشی"
   HotkeyType_ShortenURL: "کوتاه کردن URL"
-  HotkeyType_SpecificMonitor: "ضبط نمایشگر مشخص"
+  HotkeyType_SpecificMonitor: "ثبت نمایشگر مشخص"
   HotkeyType_StartAutoCapture: "شروع ثبت خودکار با آخرین ناحیه"
   HotkeyType_StartScreenRecorder: "شروع/توقف ضبط فیلم صفحه با آخرین ناحیه"
   HotkeyType_StartScreenRecorderGIF: "شروع/توقف ضبط فیلم صفحه (GIF) با آخرین ناحیه"

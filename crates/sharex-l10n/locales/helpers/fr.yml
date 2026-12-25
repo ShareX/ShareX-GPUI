@@ -206,7 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Démarrer/arrêter l’enregistrement d’écran (GIF) avec la région préconfigurée"
   HotkeyType_ScrollingCapture: "Démarrer/arrêter la capture avec défilement"
   HotkeyType_ShortenURL: "Raccourcir l’URL"
-  HotkeyType_SpecificMonitor: "Capturer un écran spécifique"
+  HotkeyType_SpecificMonitor: "Capturer un moniteur spécifique"
   HotkeyType_StartAutoCapture: "Démarrer la capture automatique avec la dernière région"
   HotkeyType_StartScreenRecorder: "Démarrer/arrêter l’enregistrement d’écran avec la dernière région"
   HotkeyType_StartScreenRecorderGIF: "Démarrer/arrêter l’enregistrement d’écran (GIF) avec la dernière région"

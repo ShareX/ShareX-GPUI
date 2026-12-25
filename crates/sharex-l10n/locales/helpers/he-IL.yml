@@ -206,7 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "התחל/עצור הקלטת מסך (GIF) באמצעות אזור שהוגדר מראש"
   HotkeyType_ScrollingCapture: "התחל/עצור לכידה נגללת"
   HotkeyType_ShortenURL: "קצר כתובת URL"
-  HotkeyType_SpecificMonitor: "צלם מסך מסוים"
+  HotkeyType_SpecificMonitor: "לכוד צג מסוים"
   HotkeyType_StartAutoCapture: "התחל לכידה אוטומטית באמצעות האזור האחרון"
   HotkeyType_StartScreenRecorder: "התחל/עצור הקלטת מסך באמצעות האזור האחרון"
   HotkeyType_StartScreenRecorderGIF: "התחל/עצור הקלטת מסך (GIF) באמצעות האזור האחרון"
