@@ -428,6 +428,7 @@ fn intercept(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let Some(BoxNow { now, editable, multi_line, composing: false }) = state.read(cx) else { return };
     let keystroke = &event.keystroke;
     let secondary = keystroke.modifiers.secondary(cx);
+    let mac = cx.platform_info().is_mac();
     let Some(entry) = entries(cx).and_then(|b| b.entries.get_mut(&id)) else { return };
     entry.key = None;
     entry.expect = None;
@@ -440,6 +441,8 @@ fn intercept(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     }
     let plain = !secondary && !keystroke.modifiers.alt;
     entry.key = match keystroke.key.as_str() {
+        // Windows/Linux: Shift+Delete cuts the selection (gpui-kit#4896), matching Ctrl+X rather than Delete.
+        "delete" if !mac && keystroke.modifiers == gpui::Modifiers::shift() => Some(Key::Cut),
         "backspace" | "delete" => {
             entry.stack.before_key(&now);
             Some(Key::Deleted)
