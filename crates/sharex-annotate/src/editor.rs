@@ -652,6 +652,23 @@ impl Editor {
         self.renumber_steps();
     }
 
+    /// The step type picker (`ApplyStepTypeToAnnotations`): new steps get `step_type`, and so do all that are there, as
+    /// one undo step.
+    pub fn set_step_type(&mut self, step_type: StepType) -> Changes {
+        self.options.step_type = step_type;
+        if self.is_interacting() || !self.document.annotations.iter().any(|a| matches!(a.kind, Kind::Step { step_type: t, .. } if t != step_type)) {
+            return Changes::NONE;
+        }
+        let before = self.snapshot();
+        for a in &mut self.document.annotations {
+            if let Kind::Step { step_type: t, .. } = &mut a.kind {
+                *t = step_type;
+            }
+        }
+        self.push_undo(before);
+        Changes::CONTENT
+    }
+
     fn renumber_steps(&mut self) {
         let max = self
             .document
@@ -1029,7 +1046,7 @@ impl Editor {
             EditorTool::Pixelate => Kind::Pixelate { amount: o.pixelate_strength, ellipse: false },
             EditorTool::Magnify => Kind::Magnify { zoom: o.magnifier_strength, ellipse: o.magnifier_ellipse, border_style: o.magnifier_border_style },
             EditorTool::Spotlight => Kind::Spotlight {
-                darken_opacity: (o.spotlight_strength / 100.0 * 255.0).round().clamp(0.0, 255.0) as u8,
+                darken_opacity: spotlight_opacity(o.spotlight_strength),
                 blur: o.spotlight_blur,
                 ellipse: o.spotlight_ellipse,
             },
@@ -1099,6 +1116,11 @@ impl Editor {
         }
         Some(a)
     }
+}
+
+/// How much a spotlight of `strength` (0 to 100) darkens the image outside it, of 255 (`DarkenOpacity`).
+pub fn spotlight_opacity(strength: f32) -> u8 {
+    (strength / 100.0 * 255.0).clamp(0.0, 255.0) as u8
 }
 
 fn supports_rotation(a: &Annotation) -> bool {
@@ -2116,6 +2138,19 @@ mod tests {
         e.clear_annotations();
         click_step(&mut e, 20.0);
         assert_eq!(step_numbers(&e), vec![3]);
+    }
+
+    #[test]
+    fn a_picked_step_type_changes_every_step_and_undoes_at_once() {
+        let mut e = editor();
+        click_step(&mut e, 20.0);
+        click_step(&mut e, 80.0);
+        let types = |e: &Editor| e.document.annotations.iter().map(|a| if let Kind::Step { step_type, .. } = a.kind { step_type } else { panic!() }).collect::<Vec<_>>();
+        assert!(e.set_step_type(StepType::UppercaseRoman).content);
+        assert_eq!(types(&e), [StepType::UppercaseRoman; 2]);
+        assert!(!e.set_step_type(StepType::UppercaseRoman).any());
+        e.undo();
+        assert_eq!(types(&e), [StepType::Numeric; 2]);
     }
 
     /// C# recalculates the counter on every history change, so a duplicated or pasted step moves it on (#1279).

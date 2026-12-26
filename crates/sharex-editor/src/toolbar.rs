@@ -876,9 +876,9 @@ pub(crate) fn options_row<H: ToolbarHost>(host: &H, indicator: bool, window: &mu
                         .text_color(hsla(if t == current { p.accent_foreground } else { p.text }))
                         .child(t.preview_text())
                         .on_click(cx.listener(move |host: &mut H, _, window, cx| {
-                            host.editor_mut().options.step_type = t;
+                            let changes = host.editor_mut().set_step_type(t);
                             host.set_popup(None, cx);
-                            host.apply(Changes::SELECTION, window, cx);
+                            host.apply(changes | Changes::SELECTION, window, cx);
                         })),
                 );
             }
@@ -1483,7 +1483,7 @@ fn set_effect_strength<H: ToolbarHost>(host: &mut H, v: f32, window: &mut Window
     let changes = e.modify_selected_coalesced(STRENGTH_GROUP, |a| match &mut a.kind {
         Kind::Blur { amount, .. } | Kind::Pixelate { amount, .. } => *amount = v,
         Kind::Magnify { zoom, .. } => *zoom = v,
-        Kind::Spotlight { darken_opacity, .. } => *darken_opacity = (v / 100.0 * 255.0).clamp(0.0, 255.0) as u8,
+        Kind::Spotlight { darken_opacity, .. } => *darken_opacity = sharex_annotate::spotlight_opacity(v),
         _ => {}
     });
     host.apply(changes | Changes::SELECTION, window, cx);
