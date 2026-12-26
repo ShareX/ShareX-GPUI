@@ -464,6 +464,23 @@ impl ColorPicker {
     }
 }
 
+/// The box of a popup that holds a [`ColorPicker`]: `Background.Panel`, radius 8, padding 4 and a border `border` wide.
+/// The handles reach past the padding at the ends of the picker's area and bars. GPUI draws an element's border over its
+/// children, so this one is an element of its own under the picker, and the handles stay whole.
+pub fn popup_box(id: impl Into<gpui::ElementId>, border: Pixels, picker: Entity<ColorPicker>, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .occlude()
+        .relative()
+        .bg(hsla(p.background_panel))
+        .rounded(px(8.0))
+        // Without a color it only takes its room.
+        .border(border)
+        .p(px(4.0))
+        .child(div().absolute().inset(-border).rounded(px(8.0)).border(border).border_color(hsla(p.border)))
+        .child(picker)
+}
+
 /// A round handle: white ring with a dark outline, filled with the color.
 fn thumb(window: &mut Window, c: gpui::Point<Pixels>, color: Rgba8) {
     let d = 14.0;

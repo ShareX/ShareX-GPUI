@@ -826,15 +826,7 @@ impl EditorView {
                         swatch = swatch.child(sharex_ui::dismiss::window_layer("effect-color-dismiss", sharex_ui::dismiss::Kind::Popup, 2, window.viewport_size(), move |_, cx| {
                             let _ = close.update(cx, |this, cx| this.close_effect_picker(cx));
                         }));
-                        let content = div()
-                            .id("effect-color-popup")
-                            .occlude()
-                            .bg(hsla(p.background_panel))
-                            .border_1()
-                            .border_color(hsla(p.border))
-                            .rounded(px(8.0))
-                            .p(px(4.0))
-                            .child(picker.clone());
+                        let content = sharex_ui::color_picker::popup_box("effect-color-popup", px(1.0), picker.clone(), p);
                         swatch = swatch.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2)));
                     }
                     under_label(label, swatch)
