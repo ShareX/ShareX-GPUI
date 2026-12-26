@@ -36,7 +36,7 @@ pub const GPUI_VERSION: &str = "0.1.24";
 
 /// ShareX's patched copy of GPUI Fast's core crate (`[patch.crates-io]`, #1853), on every platform: what the log
 /// names as `GPUI (gpui-fast)`.
-pub const GPUI_CORE_VERSION: &str = "0.1.24+sharex.1";
+pub const GPUI_CORE_VERSION: &str = "0.1.24+sharex.2";
 
 /// ShareX's patched copy of GPUI Fast's Linux platform (`[patch.crates-io]`), named in the log on Linux.
 pub const GPUI_LINUX_VERSION: &str = "0.1.24+sharex.1";
