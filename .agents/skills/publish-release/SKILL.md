@@ -7,26 +7,26 @@ description: Publish a requested ShareX release from ShareX-GPUI. Update the cha
 
 Use this skill only when explicitly asked to publish a ShareX release. Local builds or packaging requests do not authorize bumping versions, pushing tags, or publishing GitHub releases.
 
-Release titles and the release-body format follow `https://github.com/ShareX/ShareX.git` (`.github/workflows/build.yml`); asset names are `ShareX-<version>-<os>-<arch>`. See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
+Release asset names use `ShareX-<version>-setup-<arch>.exe` and `ShareX-<version>-portable-<arch>.zip` on Windows (Phase 1) and `ShareX-<version>-<os>-<arch>` on macOS and Linux, and the GitHub Release body embeds the ShareX GPUI changelog directly from `CHANGELOG.md` above the SHA-256 checksum table (never linking to the C# changelog on `getsharex.com/changelog`). See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
 
 > [!NOTE]
 > `.github/workflows/release.yml` (`name: Release`) builds and packages Windows, macOS, and Linux release assets on `v*` tags (matching `--workflow Release` by default), and `.github/workflows/ci.yml` (`name: CI`) runs the PR/branch/nightly CI checks. A manual dispatch of `release.yml` (choose `profile` and `platforms`) only stages run artifacts; it never signs or publishes a GitHub release.
 
 ## Overview
 
-Run the release sequence in strict order. Write the changelog section (Step 2, using `../sharex-changelog/SKILL.md`) **before** passing `--assume-changelog-done` to `run-release-sequence.sh`; the script refuses to bump or tag until `../sharex.github.io/changelog.md` contains the `vX.Y.Z` section.
+Run the release sequence in strict order. Write the changelog section (Step 2, using `../sharex-changelog/SKILL.md`) **before** passing `--assume-changelog-done` to `run-release-sequence.sh`; the script refuses to bump or tag until `CHANGELOG.md` contains the `vX.Y.Z` section.
 
-1. **Step 1 — Maintenance & git safety:** Verify HEAD is not detached, checkout is on the release branch (`rust` by default), working tree is clean (refuses dirty trees unless `--auto-commit` is passed), fetch tags from `origin`, and fast-forward pull (`git pull --ff-only`).
-2. **Step 2 — Changelog via `sharex-changelog` (`.agents/skills/sharex-changelog/SKILL.md`):**
+1. **Step 1 - Maintenance & git safety:** Verify HEAD is not detached, checkout is on the release branch (`rust` by default), working tree is clean aside from an uncommitted `CHANGELOG.md` edit (refuses other dirty files unless `--auto-commit` is passed), fetch tags from `origin`, and fast-forward pull (`git pull --ff-only`).
+2. **Step 2 - Changelog via `sharex-changelog` (`.agents/skills/sharex-changelog/SKILL.md`):**
    - Resolve the target release version (`Cargo.toml` `[workspace.package] version` + `--bump auto|x|y|z`, `--version X.Y.Z`, or `--no-bump`). Under [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/#specification), `--bump auto` infers `x` (major) on `!` or uppercase `BREAKING CHANGE:` / `BREAKING-CHANGE:`, `y` (minor) on `feat`, and `z` (patch) otherwise.
-   - Follow `.agents/skills/sharex-changelog/SKILL.md` to draft and insert `## [ShareX X.Y.Z](https://github.com/<owner>/<repo>/releases/tag/vX.Y.Z) - YYYY-MM-DD {#vX.Y.Z}` into `../sharex.github.io/changelog.md` (override with `--changelog-path`).
-   - Do **not** commit or push `../sharex.github.io` yet. Step 2 leaves it edited locally; Step 7b commits and pushes `changelog.md` only after the GitHub release succeeds and all assets are verified.
-   - `run-release-sequence.sh` checks `changelog.md` for `ShareX X.Y.Z` / `{#vX.Y.Z}` and aborts if missing (pass `--skip-changelog` only for an explicit bypass).
-3. **Step 3 — Build pre-check, version bump, commit, and tag (`bump-version-commit-tag.sh`):**
+   - Follow `.agents/skills/sharex-changelog/SKILL.md` to draft and insert `## [ShareX X.Y.Z](https://github.com/<owner>/<repo>/releases/tag/vX.Y.Z) - YYYY-MM-DD {#vX.Y.Z}` into root `CHANGELOG.md` (override with `--changelog-path`). Do **not** write ShareX GPUI entries to `../sharex.github.io/changelog.md` (that is the C# ShareX changelog).
+   - Step 3 stages and commits `CHANGELOG.md` alongside `Cargo.toml` and `Cargo.lock` so the tagged commit always contains the changelog that `.github/workflows/release.yml` embeds in the GitHub Release description.
+   - `run-release-sequence.sh` checks `CHANGELOG.md` for `ShareX X.Y.Z` / `{#vX.Y.Z}` and aborts if missing (pass `--skip-changelog` only for an explicit bypass).
+3. **Step 3 - Build pre-check, version bump, commit, and tag (`bump-version-commit-tag.sh`):**
    - Run pre-checks (`cargo test --workspace --lib --tests --bins --locked --profile ci` and `cargo check --release -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host --locked` and `python3 scripts/third-party-notices.py --check`, which checks the notices can be written, skip with `--skip-precheck`).
    - Update `[workspace.package] version = "X.Y.Z"` in root `Cargo.toml` and sync `Cargo.lock`.
    - Verify `vX.Y.Z` does not already exist locally or on the push remote.
-   - Commit `Cargo.toml` and `Cargo.lock` with `chore(release): vX.Y.Z` (validated against Conventional Commits 1.0.0), push the branch, and create + push annotated tag `vX.Y.Z`.
+   - Commit `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` (when inside the repository) with `chore(release): vX.Y.Z` (validated against Conventional Commits 1.0.0), push the branch, and create + push annotated tag `vX.Y.Z`.
 4. **Step 4 — Monitor tag workflow (`--monitor`):**
    - Locate the tag-triggered run for `vX.Y.Z` and poll every 120 seconds (`--monitor-interval`) until completion.
 5. **Step 5 — Failure recovery:**
@@ -36,18 +36,18 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
    - Wait for GitHub release `vX.Y.Z` (`--release-wait 30` minutes).
    - Verify all expected `ShareX-X.Y.Z-*` assets for the requested target set (`--assets all|windows|windows-x64|linux|macos`, default `all`).
    - Verify the release manifest `sharex-release.json` is on the release: 0.4.1 and earlier cannot update themselves to a release of `ShareX/ShareX-GPUI` without it. Later versions use the asset names and the digests of the GitHub API instead.
-   - Ensure the release body contains `**Changelog:** https://getsharex.com/changelog#vX.Y.Z` and the sorted `| File | SHA256 |` checksum table (matching `ShareX/ShareX` `build.yml`).
+   - Ensure the release body embeds the inline changelog section from `CHANGELOG.md` above the `### Checksums (SHA-256)` table (`scripts/build-release-body.py`, never linking to `getsharex.com/changelog`).
 7. **Step 7 — Apply release channel policy & publish changelog:**
    - **Channel policy (default):**
      - `ShareX/ShareX-GPUI` → **Release / latest** for a stable tag `vX.Y.Z` (`--prerelease=false --latest`), so the people on the Release channel get the update
      - A tag that names a pre-release (`vX.Y.Z-rc1`, `vX.Y.Z-alpha2`, `vX.Y.Z-beta1`) → **Pre-release** on every repository (`--prerelease --latest=false`)
      - `ShareX/ShareX` → **Release / latest** (`--prerelease=false --latest`)
      - Override with `--set-prerelease` or `--no-prerelease`. Publishes draft releases (`--draft=false`) unless `--keep-draft` is passed, and verifies latest via `gh api repos/<owner>/<repo>/releases/latest`.
-   - **Publish changelog:** In `../sharex.github.io`, commits `changelog.md` as `docs(changelog): add ShareX X.Y.Z` and pushes to `origin HEAD` (skip with `--no-changelog-push`).
+   - **External changelog repo (only if `--changelog-path` points outside this repo):** commits and pushes the external changelog file (skip with `--no-changelog-push`). For the default in-repo `CHANGELOG.md`, it was already committed and pushed in Step 3.
 
 ## Primary Command
 
-From the `ShareX-GPUI` repository root, after writing the `sharex-changelog` entry in `../sharex.github.io/changelog.md`:
+From the `ShareX-GPUI` repository root, after writing the `sharex-changelog` entry in `CHANGELOG.md`:
 
 ```bash
 ./.agents/skills/publish-release/scripts/run-release-sequence.sh \
@@ -92,7 +92,7 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - `--bump <auto|x|y|z|major|minor|patch>` / `--version <X.Y.Z>` / `--no-bump`: choose how the release version is determined from root `Cargo.toml` (`auto` infers SemVer bump from Conventional Commits since the last `v*` tag).
 - `--branch <name>`: required branch name (default: `rust`).
 - `--repo <owner/name>` / `--push-remote <name>`: override GitHub target repo (resolved from `origin` URL by default, supporting `git@github-<alias>:Owner/Repo.git`) and git push remote (`origin`).
-- `--assume-changelog-done` / `--skip-changelog` / `--changelog-path <path>` / `--no-changelog-push`: control `sharex-changelog` integration and `../sharex.github.io` publishing.
+- `--assume-changelog-done` / `--skip-changelog` / `--changelog-path <path>` / `--no-changelog-push`: control `sharex-changelog` verification (default `CHANGELOG.md`) and optional external changelog repo publishing.
 - `--skip-maintenance` / `--auto-commit`: skip git pull/fetch prep, or auto-commit pending tree changes before pulling.
 - `--skip-precheck`: skip `cargo test` and `cargo check --release` before bumping.
 - `--monitor` / `--monitor-interval <sec>` / `--release-wait <min>` / `--workflow <name>`: control tag-workflow polling and release wait timeout.
@@ -103,8 +103,8 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 ## Guardrails
 
 - Never run `publish-release` unless the user explicitly asked to publish a release.
-- Never commit or push `../sharex.github.io/changelog.md` before the GitHub release succeeds and all required assets are verified.
-- Never rewrite existing maintainer lines in `changelog.md` (`sharex-changelog` rule).
+- Never link ShareX GPUI releases to `https://getsharex.com/changelog` or push GPUI entries to `../sharex.github.io/changelog.md`; embed the GPUI changelog inline from `CHANGELOG.md`.
+- Never rewrite existing maintainer lines in `CHANGELOG.md` (`sharex-changelog` rule).
 - Never modify dependency versions in `Cargo.toml` — `bump-version-commit-tag.sh` updates only `[workspace.package] version`.
 - Never use bare `gh repo view` without `--repo` to infer the target repository; `resolve-github-repo.sh` resolves from the `origin` remote URL first.
 - Never publish a release of `ShareX/ShareX-GPUI` without `sharex-release.json` on it: the updater of 0.4.1 and earlier requires it.
@@ -115,4 +115,4 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 
 - **Workspace version in `Cargo.toml`:** `crates/sharex/Cargo.toml` and `crates/sharex-app/Cargo.toml` use `version.workspace = true`, so `env!("CARGO_PKG_VERSION")` across `sharex` and `sharex-app` (`update_check::CURRENT_VERSION`) comes from `[workspace.package] version` in root `Cargo.toml`. Always sync `Cargo.lock` after bumping so `--locked` CI builds pass.
 - **`update_check.rs` checks `ShareX/ShareX-GPUI` releases:** A stable tag `vX.Y.Z` of `ShareX/ShareX-GPUI` is published as a stable release and as the latest one (`--prerelease=false --latest`), so the app of the stable channel finds it. Only a tag that names a pre-release (`vX.Y.Z-rc1`, `vX.Y.Z-alpha2`, `vX.Y.Z-beta1`) is a pre-release, and the app leaves the pre-releases alone unless it is asked for them. Pass `--set-prerelease` or `--no-prerelease` to settle the channel by hand.
-- **Dirty `sharex.github.io` working tree:** Step 7b stages and commits only `changelog.md` (and refuses to push if `changelog.md` is missing the `vX.Y.Z` section), so unrelated draft edits in `../sharex.github.io` are left alone.
+- **Uncommitted `CHANGELOG.md` before Step 1:** `run-release-sequence.sh` allows `CHANGELOG.md` to be the only modified file during Step 1 maintenance and stages it alongside `Cargo.toml` and `Cargo.lock` in Step 3 so the release tag includes it. Any other dirty file still aborts Step 1 unless `--auto-commit` is passed.

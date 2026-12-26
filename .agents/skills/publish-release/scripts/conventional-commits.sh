@@ -20,8 +20,11 @@ if not pattern.match(header):
 
 latest_version_commit_range() {
   local last_tag=""
-  # The nearest tag: the highest one is the C# app's, whose history is merged in.
+  # Prefer git describe so historical C# v22.* tags in git history do not shadow ShareX-GPUI v0.* tags.
   last_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+  if [[ -z "$last_tag" ]]; then
+    last_tag="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | head -n 1 || true)"
+  fi
   if [[ -n "$last_tag" ]]; then
     echo "${last_tag}..HEAD"
   else

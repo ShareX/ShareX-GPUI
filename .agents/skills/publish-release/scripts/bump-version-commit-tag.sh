@@ -20,6 +20,7 @@ Options:
   --no-tag                           Skip tag creation/push
   --no-push                          Skip branch/tag push
   --push-remote <name>               Git remote for branch/tag push (default: origin)
+  --include-file <path>              Also stage and commit this repo file (e.g. CHANGELOG.md); repeatable
   --allow-empty                      Allow empty commit if nothing changed in Cargo.toml/Cargo.lock
   -h, --help                         Show this help
 USAGE
@@ -151,6 +152,7 @@ NO_TAG=0
 NO_PUSH=0
 PUSH_REMOTE="origin"
 ALLOW_EMPTY=0
+INCLUDE_FILES=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -197,6 +199,11 @@ while [[ $# -gt 0 ]]; do
     --push-remote)
       [[ $# -ge 2 ]] || { echo "Error: --push-remote requires a remote name." >&2; exit 1; }
       PUSH_REMOTE="$2"
+      shift 2
+      ;;
+    --include-file)
+      [[ $# -ge 2 ]] || { echo "Error: --include-file requires a path." >&2; exit 1; }
+      INCLUDE_FILES+=("$2")
       shift 2
       ;;
     --allow-empty)
@@ -294,7 +301,11 @@ fi
 if [[ $DRY_RUN -eq 1 ]]; then
   echo "[dry-run] Would update [workspace.package] version in Cargo.toml to $new_version"
   echo "[dry-run] Would sync Cargo.lock via cargo update --workspace --offline"
-  echo "[dry-run] Would commit Cargo.toml and Cargo.lock as: $commit_msg"
+  if [[ ${#INCLUDE_FILES[@]} -gt 0 ]]; then
+    echo "[dry-run] Would commit Cargo.toml, Cargo.lock, and ${INCLUDE_FILES[*]} as: $commit_msg"
+  else
+    echo "[dry-run] Would commit Cargo.toml and Cargo.lock as: $commit_msg"
+  fi
   if [[ $NO_PUSH -eq 0 ]]; then
     echo "[dry-run] Would run: git push $PUSH_REMOTE $current_branch"
   fi
@@ -326,6 +337,11 @@ git add Cargo.toml
 if [[ -f "Cargo.lock" ]]; then
   git add Cargo.lock
 fi
+for extra_file in "${INCLUDE_FILES[@]+"${INCLUDE_FILES[@]}"}"; do
+  if [[ -e "$extra_file" ]]; then
+    git add -- "$extra_file"
+  fi
+done
 
 if git diff --cached --quiet; then
   if [[ $ALLOW_EMPTY -eq 1 ]]; then

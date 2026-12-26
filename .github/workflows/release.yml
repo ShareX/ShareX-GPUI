@@ -646,7 +646,46 @@ jobs:
             --out Output/sharex-release.json
 
       - name: Write release notes and checksums
-        run: bash .github/scripts/release-body.sh Output RELEASE_BODY.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$IS_TAG" == "true" ]]; then
+            args=(
+              --dir Output
+              --version "$VERSION"
+              --tag "$RELEASE_TAG"
+              --changelog CHANGELOG.md
+              --out RELEASE_BODY.md
+            )
+            # Fallback for tags pushed without a matching section in CHANGELOG.md: ask GitHub to generate
+            # release notes against the previous published release in this repository (ignoring historical C# v22.*
+            # tags in git history).
+            if ! python3 scripts/build-release-body.py --check-changelog --version "$VERSION" --changelog CHANGELOG.md >/dev/null 2>&1; then
+              gen_notes="$RUNNER_TEMP/generated-notes.md"
+              prev_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '[.[] | select(.tag_name != env.RELEASE_TAG and (.draft | not))][0].tag_name // empty' || true)"
+              if [[ -n "$prev_tag" ]]; then
+                gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+                  -f tag_name="$RELEASE_TAG" \
+                  -f previous_tag_name="$prev_tag" \
+                  --jq '.body // empty' > "$gen_notes" || true
+              else
+                gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+                  -f tag_name="$RELEASE_TAG" \
+                  --jq '.body // empty' > "$gen_notes" || true
+              fi
+              if [[ -s "$gen_notes" ]]; then
+                args+=(--generated-notes-file "$gen_notes")
+              fi
+            fi
+            python3 scripts/build-release-body.py "${args[@]}"
+          else
+            python3 scripts/build-release-body.py \
+              --dir Output \
+              --out RELEASE_BODY.md
+          fi
+
+          cat RELEASE_BODY.md >> "$GITHUB_STEP_SUMMARY"
+          cat RELEASE_BODY.md
 
       - name: Note that no release is published
         if: env.IS_TAG != 'true'

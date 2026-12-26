@@ -7,21 +7,21 @@ Usage: run-release-sequence.sh [sequence-options] [-- bump-script-options]
 
 Run the ShareX-GPUI release flow in strict order:
   1) Git maintenance & clean-tree verification
-  2) sharex-changelog verification (`../sharex.github.io/changelog.md`)
-  3) Build/test pre-check + version bump, commit, push, and tag (`vX.Y.Z`)
+  2) sharex-changelog verification (`CHANGELOG.md` in this repository)
+  3) Build/test pre-check + version bump, commit (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`), push, and tag (`vX.Y.Z`)
   4) Optional: monitor tag-triggered release workflow (`--monitor`)
   5) Failure recovery (manual; see SKILL.md)
-  6) Verify ShareX-named release assets, the release manifest & standard release body
+  6) Verify ShareX-named release assets, the release manifest & inline changelog release body
   7) Apply release channel policy (`--prerelease` / `--latest`)
-  7b) Publish updated `changelog.md` in `../sharex.github.io`
+  7b) If an external `--changelog-path` repo was given, publish its commit
 
 Sequence options:
   --skip-maintenance             Skip Step 1 git pull/fetch prep
   --auto-commit                  Auto-commit dirty working tree before maintenance pull
-  --assume-changelog-done        Skip Step 2 interactive prompt (still verifies changelog.md)
+  --assume-changelog-done        Skip Step 2 interactive prompt (still verifies changelog file)
   --skip-changelog               Bypass Step 2 changelog verification and Step 7b push
-  --changelog-path <path>        Path to changelog.md (default: ../sharex.github.io/changelog.md)
-  --no-changelog-push            Do not commit/push changelog.md after release succeeds
+  --changelog-path <path>        Path to changelog file (default: CHANGELOG.md)
+  --no-changelog-push            Do not commit/push an external changelog repo after release succeeds
   --skip-precheck                Skip cargo test / cargo check --release before bumping
   --monitor                      Poll the tag-triggered GitHub workflow until completion
   --monitor-interval <sec>       Poll interval in seconds (default: 120)
@@ -147,17 +147,47 @@ resolve_release_target_version() {
   esac
 }
 
+changelog_repo_relpath() {
+  python3 - "$repo_root" "$CHANGELOG_PATH" <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+target = Path(sys.argv[2]).resolve()
+try:
+    rel = target.relative_to(root)
+    print(rel.as_posix())
+except ValueError:
+    sys.exit(1)
+PY
+}
+
 run_maintenance_step() {
+  local dirty_other="" changelog_rel=""
   echo "Step 1: running git maintenance on branch '$TARGET_BRANCH'..."
+  changelog_rel="$(changelog_repo_relpath 2>/dev/null || true)"
   if [[ -n "$(git status --short)" ]]; then
-    if [[ $AUTO_COMMIT -eq 1 ]]; then
-      echo "Auto-committing pending changes before maintenance pull..."
-      git add -A
-      git commit -m "chore(release): commit pending changes before release maintenance"
+    if [[ -n "$changelog_rel" ]]; then
+      dirty_other="$(git status --porcelain | awk -v allow="$changelog_rel" '{
+        path = substr($0, 4)
+        if (path != allow) print $0
+      }')"
     else
-      echo "Error: working tree is dirty. Commit/stash changes or pass --auto-commit." >&2
-      git status --short >&2
-      exit 1
+      dirty_other="$(git status --porcelain)"
+    fi
+
+    if [[ -n "$dirty_other" ]]; then
+      if [[ $AUTO_COMMIT -eq 1 ]]; then
+        echo "Auto-committing pending changes before maintenance pull..."
+        git add -A
+        git commit -m "chore(release): commit pending changes before release maintenance"
+      else
+        echo "Error: working tree is dirty. Commit/stash changes or pass --auto-commit." >&2
+        git status --short >&2
+        exit 1
+      fi
+    else
+      echo "Pending edit is limited to $changelog_rel; keeping it for the release commit."
     fi
   fi
 
@@ -168,13 +198,12 @@ run_maintenance_step() {
 changelog_has_version_section() {
   local changelog="$1"
   local version="$2"
-  local escaped="${version//./\\.}"
-  grep -Eq "^## (\[ShareX ${escaped}\]|ShareX ${escaped}|\[v${escaped}\]|v${escaped})([^0-9.]|$)|\{#v${escaped}\}" "$changelog"
+  python3 "$repo_root/scripts/build-release-body.py" --check-changelog --version "$version" --changelog "$changelog"
 }
 
 run_changelog_step() {
   local target_version="$1"
-  local last_tag=""
+  local last_tag="" changelog_rel=""
 
   if [[ $SKIP_CHANGELOG -eq 1 ]]; then
     echo "Step 2 skipped by request (--skip-changelog)."
@@ -184,6 +213,9 @@ run_changelog_step() {
   echo "Step 2: verifying sharex-changelog section for ShareX $target_version in $CHANGELOG_PATH..."
   if [[ $ASSUME_CHANGELOG_DONE -eq 0 ]]; then
     last_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+    if [[ -z "$last_tag" ]]; then
+      last_tag="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | head -n 1 || true)"
+    fi
     echo "Changelog skill : $CHANGELOG_SKILL"
     echo "Changelog file  : $CHANGELOG_PATH"
     if [[ -n "$last_tag" ]]; then
@@ -210,6 +242,11 @@ run_changelog_step() {
     echo "Error: $CHANGELOG_PATH has no section for ShareX $target_version / {#v$target_version}." >&2
     echo "Run $CHANGELOG_SKILL first, or pass --skip-changelog to bypass." >&2
     exit 1
+  fi
+
+  changelog_rel="$(changelog_repo_relpath 2>/dev/null || true)"
+  if [[ -n "$changelog_rel" ]]; then
+    PASSTHROUGH_ARGS+=("--include-file" "$changelog_rel")
   fi
 
   echo "Step 2 verified: $CHANGELOG_PATH contains ShareX $target_version."
@@ -440,36 +477,54 @@ ensure_release_body_and_title() {
   local tag_name="$1"
   local gh_repo="$2"
   local version="${tag_name#v}"
-  local changelog_line="**Changelog:** https://getsharex.com/changelog#${tag_name}"
-  local release_json="" existing_body="" checksum_rows="" body_file=""
+  local release_json="" existing_body="" checksum_rows="" existing_file="" body_file=""
+  local needs_rewrite=0
 
   # `gh release view` finds a draft too; the API's releases/tags/<tag> answers 404 for one, and the release is a draft
   # until Step 7 publishes it.
   release_json="$(gh release view "$tag_name" --repo "$gh_repo" --json body,assets)"
   existing_body="$(printf '%s' "$release_json" | jq -r '.body // ""')"
 
-  if [[ "$existing_body" == *"$changelog_line"* ]]; then
+  # Never leave a C# getsharex.com/changelog link or a checksum-only body without inline changelog notes.
+  if [[ "$existing_body" == *"getsharex.com/changelog"* ]]; then
+    needs_rewrite=1
+  elif [[ -z "$existing_body" ]] || [[ "$existing_body" == "| File | SHA256 |"* ]] || [[ "$existing_body" == "### Checksums"* ]]; then
+    needs_rewrite=1
+  fi
+
+  if [[ $needs_rewrite -eq 0 ]]; then
     gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX ${version}" >/dev/null
-    echo "Release title & changelog link already present on $tag_name."
+    echo "Release title & inline changelog already present on $tag_name."
     return 0
   fi
 
+  existing_file="$(mktemp)"
   body_file="$(mktemp)"
-  {
-    printf '%s\n' "$changelog_line"
-    if [[ -n "$existing_body" ]]; then
-      printf '\n%s\n' "$existing_body"
-    else
-      checksum_rows="$(printf '%s' "$release_json" | jq -r '.assets | sort_by(.name)[] | "| \(.name) | `\((.digest // "pending") | sub("^sha256:"; ""))` |"')"
-      if [[ -n "$checksum_rows" ]]; then
-        printf '\n| File | SHA256 |\n| --- | --- |\n%s\n' "$checksum_rows"
-      fi
+  if [[ "$existing_body" == *"| File | SHA256 |"* ]]; then
+    printf '%s\n' "$existing_body" > "$existing_file"
+  else
+    checksum_rows="$(printf '%s' "$release_json" | jq -r '.assets | sort_by(.name)[] | "| \(.name) | `\((.digest // "pending") | sub("^sha256:"; "") | ascii_upcase)` |"')"
+    if [[ -n "$checksum_rows" ]]; then
+      printf '| File | SHA256 |\n| --- | --- |\n%s\n' "$checksum_rows" > "$existing_file"
     fi
-  } > "$body_file"
+  fi
 
-  gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX ${version}" --notes-file "$body_file" >/dev/null
-  rm -f "$body_file"
-  echo "Updated release title ('ShareX ${version}') and changelog link on $tag_name."
+  if [[ -f "$CHANGELOG_PATH" ]] && changelog_has_version_section "$CHANGELOG_PATH" "$version"; then
+    python3 "$repo_root/scripts/build-release-body.py" \
+      --version "$version" \
+      --tag "$tag_name" \
+      --changelog "$CHANGELOG_PATH" \
+      --checksums-from "$existing_file" \
+      --out "$body_file"
+    gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX ${version}" --notes-file "$body_file" >/dev/null
+    rm -f "$existing_file" "$body_file"
+    echo "Updated release title ('ShareX ${version}') and inline changelog from $CHANGELOG_PATH on $tag_name."
+    return 0
+  fi
+
+  rm -f "$existing_file" "$body_file"
+  gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX ${version}" >/dev/null
+  echo "Warning: $tag_name release body has no inline changelog and $CHANGELOG_PATH has no section for $version." >&2
 }
 
 # The channel policy of a repository: a repository that publishes its stable tags as stable releases says so
@@ -539,10 +594,16 @@ apply_release_channel() {
 
 publish_changelog_repo() {
   local version="$1"
-  local changelog_dir="" changelog_file=""
+  local changelog_dir="" changelog_file="" changelog_rel=""
 
   if [[ $SKIP_CHANGELOG -eq 1 || $NO_CHANGELOG_PUSH -eq 1 ]]; then
     echo "Step 7b skipped: changelog repo commit/push disabled."
+    return 0
+  fi
+
+  changelog_rel="$(changelog_repo_relpath 2>/dev/null || true)"
+  if [[ -n "$changelog_rel" ]]; then
+    echo "Step 7b: $changelog_rel is in this repository and was already pushed with the release commit."
     return 0
   fi
 
@@ -569,7 +630,7 @@ SKIP_MAINTENANCE=0
 AUTO_COMMIT=0
 ASSUME_CHANGELOG_DONE=0
 SKIP_CHANGELOG=0
-CHANGELOG_PATH="../sharex.github.io/changelog.md"
+CHANGELOG_PATH="CHANGELOG.md"
 NO_CHANGELOG_PUSH=0
 SKIP_PRECHECK=0
 MONITOR=0
