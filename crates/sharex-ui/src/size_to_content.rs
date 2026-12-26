@@ -19,10 +19,18 @@ pub enum Placement {
 
 /// Whether the compositor or window manager currently dictates the window's size (maximized, fullscreen, or tiled).
 /// Programmatically shrinking such a window on Wayland shrinks its surface buffer inside a larger compositor tile.
-pub(crate) fn is_compositor_sized(window: &Window) -> bool {
-    window.is_maximized()
+pub fn is_compositor_sized(window: &Window) -> bool {
+    if window.is_maximized()
         || window.is_fullscreen()
         || matches!(window.window_decorations(), gpui::Decorations::Client { tiling } if tiling.is_tiled())
+    {
+        return true;
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if crate::sys::linux_platform::is_wayland_compositor_sized(window) {
+        return true;
+    }
+    false
 }
 
 /// The height of a window that sizes to its content (`SizeToContent="Height"`, `CanResize="False"`).

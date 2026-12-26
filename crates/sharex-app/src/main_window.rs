@@ -272,8 +272,8 @@ pub fn spacing_changed(old: &sharex_theme::Density, cx: &mut App) {
         // `MinHeight` follows the spacing too; before the resize, which the old minimum would clamp.
         this.min_height = after;
         sharex_ui::set_min_size(window, MIN_WIDTH, after);
-        if !window.is_maximized() && (fits_navigation || height < after) {
-            window.resize(size(viewport.width, px(after + 2.0 * ring)));
+        if !sharex_ui::size_to_content::is_compositor_sized(window) && (fits_navigation || height < after) {
+            sharex_ui::native::resize_window(window, size(viewport.width, px(after + 2.0 * ring)));
         }
     });
 }

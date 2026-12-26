@@ -2216,9 +2216,9 @@ pub fn follow_window_width(handle: gpui::WindowHandle<SettingsView>, old: &share
     let _ = handle.update(cx, |_, window, _| {
         // Before the resize, which the old minimum would clamp.
         crate::set_min_size(window, width, SETTINGS_MIN_HEIGHT);
-        if !window.is_maximized() && !window.is_fullscreen() {
+        if !crate::size_to_content::is_compositor_sized(window) {
             let viewport = window.viewport_size();
-            window.resize(gpui::size(px(width), viewport.height));
+            crate::native::resize_window(window, gpui::size(px(width), viewport.height));
         }
     });
 }
