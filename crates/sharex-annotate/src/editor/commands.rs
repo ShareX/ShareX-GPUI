@@ -324,39 +324,43 @@ impl Editor {
     }
 }
 
-/// `CutOutAnnotation.AdjustAnnotation`: false when the annotation lies inside the removed strip.
+/// `CutOutAnnotation.AdjustAnnotation`: false when the annotation lies inside the removed strip. Points after the strip
+/// move back by its length and points in it to its start; points before it stay, where C# moves the start and end of a
+/// shape that spans the strip back too, away from what they were drawn on. A shape with content of its own size (text,
+/// a balloon, an image, an emoji) keeps that size.
 fn adjust_for_cut_out(a: &mut Annotation, bounds: Rect, start: f32, end: f32, vertical: bool) -> bool {
     let (leading, trailing) = if vertical { (bounds.left, bounds.right) } else { (bounds.top, bounds.bottom) };
     if leading >= start && trailing <= end {
         return false;
     }
-    let after = leading >= end;
-    if !(after || trailing > end) {
+    if trailing <= end {
         return true;
     }
-    let cut = end - start;
+    let after = leading >= end;
     let get = |p: Point| if vertical { p.x } else { p.y };
     let set = |p: Point, v: f32| if vertical { Point::new(v, p.y) } else { Point::new(p.x, v) };
-    let shift_endpoint = |p: Point| {
-        let mut v = get(p);
-        if !after && v > start && v < end {
-            v = start;
-        }
-        set(p, v - cut)
-    };
-    a.start = shift_endpoint(a.start);
-    a.end = shift_endpoint(a.end);
-    a.transform_extra_points(|p| {
+    let collapse = |p: Point| {
         let v = get(p);
         let v = if v >= end {
-            v - cut
+            v - (end - start)
         } else if v > start {
             start
         } else {
             v
         };
         set(p, v)
-    });
+    };
+    let sized = matches!(a.kind, Kind::Text { .. } | Kind::SpeechBalloon { .. } | Kind::Image { .. } | Kind::Emoji { .. });
+    if sized && !after {
+        let (from, size) = (a.rect().top_left(), a.end - a.start);
+        let moved = collapse(from) - from;
+        a.start = a.start + moved;
+        a.end = a.start + size;
+    } else {
+        a.start = collapse(a.start);
+        a.end = collapse(a.end);
+    }
+    a.transform_extra_points(collapse);
     true
 }
 
@@ -447,6 +451,30 @@ mod tests {
         assert_eq!(e.document.annotations[0].start.x, 40.0);
         e.undo();
         assert_eq!(e.document.width(), 100);
+    }
+
+    #[test]
+    fn cut_out_shrinks_the_shapes_over_the_strip() {
+        let kind = || Kind::Rectangle { corner_radius: 0.0, border_style: BorderStyle::Solid };
+        // The columns 20 to 40 go: (before, after) as the left and right of a shape.
+        for (kind, before, after) in [
+            (kind(), (10.0, 90.0), (10.0, 70.0)),
+            (kind(), (30.0, 90.0), (20.0, 70.0)),
+            (kind(), (10.0, 30.0), (10.0, 30.0)),
+            (kind(), (40.0, 90.0), (20.0, 70.0)),
+            (Kind::Line { border_style: BorderStyle::Solid, curve: Curve::default() }, (90.0, 10.0), (70.0, 10.0)),
+            // An emoji stays square: only its place changes.
+            (Kind::Emoji { unicode: "1f600".into(), name: String::new() }, (10.0, 50.0), (10.0, 50.0)),
+            (Kind::Emoji { unicode: "1f600".into(), name: String::new() }, (30.0, 70.0), (20.0, 60.0)),
+        ] {
+            let mut e = editor(100, 100);
+            let mut a = Annotation::new(EditorTool::Rectangle, kind, Point::new(before.0, 10.0));
+            a.end = Point::new(before.1, 50.0);
+            e.document.annotations.push(a);
+            e.cut_out(20, 40, true);
+            let a = &e.document.annotations[0];
+            assert_eq!((a.start.x, a.end.x), after, "{before:?}");
+        }
     }
 
     #[test]
