@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Nazwa zasobnika"
   DestinationSettings_Field_Burn_After_Reading: "Usuń po odczytaniu"
   DestinationSettings_Field_Cache_Control: "Sterowanie pamięcią podręczną"
-  DestinationSettings_Field_Capacity: "Pojemność"
   DestinationSettings_Field_Comment: "Komentarz"
   DestinationSettings_Field_Container: "Kontener"
   DestinationSettings_Field_Content_Type: "Typ zawartości"

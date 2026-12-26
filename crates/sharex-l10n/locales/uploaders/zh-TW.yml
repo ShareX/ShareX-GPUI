@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "儲存貯體名稱"
   DestinationSettings_Field_Burn_After_Reading: "閱後即焚"
   DestinationSettings_Field_Cache_Control: "快取控制"
-  DestinationSettings_Field_Capacity: "容量"
   DestinationSettings_Field_Comment: "註解"
   DestinationSettings_Field_Container: "容器"
   DestinationSettings_Field_Content_Type: "內容類型"

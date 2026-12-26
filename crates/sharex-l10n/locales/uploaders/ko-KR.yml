@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "버킷 이름"
   DestinationSettings_Field_Burn_After_Reading: "읽은 후 삭제"
   DestinationSettings_Field_Cache_Control: "캐시 제어"
-  DestinationSettings_Field_Capacity: "용량"
   DestinationSettings_Field_Comment: "코멘트"
   DestinationSettings_Field_Container: "컨테이너"
   DestinationSettings_Field_Content_Type: "콘텐츠 유형"

@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "ชื่อบักเก็ต"
   DestinationSettings_Field_Burn_After_Reading: "ลบทิ้งหลังอ่าน"
   DestinationSettings_Field_Cache_Control: "การควบคุมแคช"
-  DestinationSettings_Field_Capacity: "ความจุ"
   DestinationSettings_Field_Comment: "ความคิดเห็น"
   DestinationSettings_Field_Container: "คอนเทนเนอร์"
   DestinationSettings_Field_Content_Type: "ชนิดเนื้อหา"

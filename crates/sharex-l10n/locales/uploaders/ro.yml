@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Nume bucket"
   DestinationSettings_Field_Burn_After_Reading: "Șterge după citire"
   DestinationSettings_Field_Cache_Control: "Control cache"
-  DestinationSettings_Field_Capacity: "Capacitate"
   DestinationSettings_Field_Comment: "Comentariu"
   DestinationSettings_Field_Container: "Container"
   DestinationSettings_Field_Content_Type: "Tip conținut"
