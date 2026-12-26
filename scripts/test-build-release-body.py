@@ -61,6 +61,26 @@ class BuildReleaseBodyTests(unittest.TestCase):
         formatted = MOD.format_notes_block(section)
         self.assertTrue(formatted.startswith("### Changelog\n\n* Release candidate bullet"))
 
+    def test_stable_version_does_not_match_prerelease_heading(self) -> None:
+        prerelease_only = """# Changelog
+
+## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31 {#v0.6.0-rc1}
+
+* RC only.
+
+## ShareX 0.6.0-beta1 - 2026-12-30
+
+* Beta only.
+"""
+        self.assertFalse(
+            MOD.heading_matches_version(
+                "## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31 {#v0.6.0-rc1}",
+                "0.6.0",
+            )
+        )
+        self.assertFalse(MOD.heading_matches_version("## ShareX 0.6.0-beta1 - 2026-12-30", "0.6.0"))
+        self.assertEqual(MOD.extract_changelog_section(prerelease_only, "0.6.0"), "")
+
     def test_preserves_blockquote_and_subheadings_like_v0_4_1(self) -> None:
         section = MOD.extract_changelog_section(SAMPLE_CHANGELOG, "0.4.1")
         formatted = MOD.format_notes_block(section)
