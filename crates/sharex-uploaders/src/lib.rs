@@ -46,6 +46,7 @@ pub mod sys;
 pub mod system_proxy;
 mod proxy_auth;
 mod proxy_relay;
+mod ssh_key;
 #[cfg(test)]
 mod test_server;
 pub mod text_hosts;

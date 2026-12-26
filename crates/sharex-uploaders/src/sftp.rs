@@ -206,7 +206,7 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
                 return Err(tr(s::RemoteTransfer_Key_file_not_found).replace("{0}", path));
             }
             let pass = account.passphrase.as_deref().filter(|p| !p.is_empty());
-            Some(russh::keys::load_secret_key(path, pass).map_err(|e| key_error(&e))?)
+            Some(crate::ssh_key::load(Path::new(path), pass).map_err(|e| key_error(&e))?)
         }
         None => None,
     };
