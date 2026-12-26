@@ -2123,7 +2123,7 @@ impl Render for NotificationWindow {
         let layout = self.layout;
         let (card_w, card_h) = card_size(&layout, self.layout_scale);
         let has_image = self.preview.is_some();
-        let extra_image_height = layout.preview.is_some_and(|(_, h)| card_h > h + 2.0);
+        let extra_image_height = layout.preview.is_some_and(|(_, h)| layout.height > h + 2.0);
         let show_buttons = self.hovered && !self.config.visible_buttons().is_empty();
         let mut card = div()
             .id("notification-card")
