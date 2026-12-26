@@ -1034,7 +1034,7 @@ pub fn build_ffmpeg_args(
                             let local = capture_size_rect(ffmpeg, local);
                             (index, local.x.to_string(), local.y.to_string(), local.width.to_string(), local.height.to_string())
                         }
-                        None => (options.monitor_index, x_str.clone(), y_str.clone(), w_str.clone(), h_str.clone()),
+                        None => (options.monitor_index, x_str, y_str, w_str, h_str),
                     };
                     let mut filter = format!(
                         "ddagrab=output_idx={}:draw_mouse={}:framerate={}:offset_x={}:offset_y={}:video_size={}x{}:output_fmt=bgra",
