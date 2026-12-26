@@ -1230,7 +1230,7 @@ impl EditorView {
     }
 
     pub fn flatten_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.document.annotations.is_empty() {
+        if self.editor.document.annotations.is_empty() || self.editor.is_interacting() {
             return;
         }
         self.cancel_effect(window, cx);
@@ -2299,8 +2299,9 @@ impl EditorView {
     /// Grows the canvas around the selected annotation when it crosses the image edge and auto expand is on, keeping
     /// the view in place when the canvas grows left or up (`ExpandCanvasToFit`).
     fn auto_expand_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Not while an effect is previewed: the canvas would grow around the preview, which was not applied.
-        if !self.editor.options.auto_expand_canvas || self.effect_panel_open() {
+        // Not while an effect is previewed: the canvas would grow around the preview, which was not applied. Nor under a
+        // shape being dragged (an arrow key pressed meanwhile): its release does it.
+        if !self.editor.options.auto_expand_canvas || self.effect_panel_open() || self.editor.is_interacting() {
             return;
         }
         let Some(id) = self.editor.selected().map(|a| a.id) else { return };
