@@ -71,26 +71,38 @@ impl DotNetRegex {
     /// `Regex.Replace(text, replacement)`: every match replaced, with .NET's substitutions in `replacement` (`$1`,
     /// `${name}`, `$$`, `$&`, `` $` ``, `$'`, `$+`, `$_`). A `$` that starts none of them, or names a group the pattern
     /// doesn't have, is kept as it is, as .NET keeps it.
+    ///
+    /// .NET looks for the next match where the last one ended, so an empty one can follow a match right away: `.*` matches
+    /// a text and then the nothing after it. `captures_iter` leaves that one out, so it is looked for here.
     pub fn replace_all(&self, text: &str, replacement: &str) -> Result<String> {
         let parts = self.parse_replacement(replacement);
         let last_group = self.numbered.keys().next_back().copied().unwrap_or(0);
         let mut out = String::with_capacity(text.len());
         let mut end = 0;
-        for captures in self.regex.captures_iter(text) {
-            let captures = captures.map_err(|e| format!("Regex: {e}"))?;
+        let mut replace = |captures: &fancy_regex::Captures<str>| {
             let whole = captures.get(0).expect("a match has group 0");
             out.push_str(&text[end..whole.start()]);
             for part in &parts {
                 match part {
                     Substitution::Text(s) => out.push_str(s),
-                    Substitution::Group(n) => out.push_str(self.group_text(&captures, *n)),
-                    Substitution::LastGroup => out.push_str(self.group_text(&captures, last_group)),
+                    Substitution::Group(n) => out.push_str(self.group_text(captures, *n)),
+                    Substitution::LastGroup => out.push_str(self.group_text(captures, last_group)),
                     Substitution::Before => out.push_str(&text[..whole.start()]),
                     Substitution::After => out.push_str(&text[whole.end()..]),
                     Substitution::Input => out.push_str(text),
                 }
             }
             end = whole.end();
+            whole.range()
+        };
+        for captures in self.regex.captures_iter(text) {
+            let matched = replace(&captures.map_err(|e| format!("Regex: {e}"))?);
+            if !matched.is_empty()
+                && let Some(next) = self.regex.captures_from_pos(text, matched.end).map_err(|e| format!("Regex: {e}"))?
+                && next.get(0).is_some_and(|m| m.range() == (matched.end..matched.end))
+            {
+                replace(&next);
+            }
         }
         out.push_str(&text[end..]);
         Ok(out)
@@ -903,6 +915,12 @@ mod tests {
         assert_eq!(replace("^http:", "http://a/http:", "https:"), "https://a/http:");
         assert_eq!(replace("z", "abc", "$1"), "abc");
         assert_eq!(replace("", "ab", "-"), "-a-b-");
+        // An empty match right after another one, as `Regex.Replace` has it.
+        assert_eq!(replace(".*", "ab", "-"), "--");
+        assert_eq!(replace("b?", "abbc", "-"), "-a---c-");
+        assert_eq!(replace(r"\G\w*", "ab cd", "-"), "-- cd");
+        assert_eq!(replace(r"\G", "ab", "-"), "-ab");
+        assert_eq!(replace(".+", "ab", "<$&>"), "<ab>");
     }
 
     #[test]
