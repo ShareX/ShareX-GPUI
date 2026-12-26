@@ -492,8 +492,8 @@ impl Render for HotkeySettingsWindow {
                 // Before the resize, which the old minimum would clamp. Windows only: elsewhere the window keeps the
                 // minimum it opened with, and the toolbar wraps while it is narrower (below).
                 sharex_ui::set_min_size(window, width, 480.0);
-                if viewport.width < px(width) && !window.is_maximized() && !window.is_fullscreen() {
-                    window.resize(gpui::size(px(width), viewport.height));
+                if viewport.width < px(width) && !sharex_ui::size_to_content::is_compositor_sized(window) {
+                    sharex_ui::native::resize_window(window, gpui::size(px(width), viewport.height));
                 }
             });
         }

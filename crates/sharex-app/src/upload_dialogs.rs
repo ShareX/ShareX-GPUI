@@ -1346,7 +1346,11 @@ impl PromptDialog {
                 let size = gpui::size(px(layout.width), px(layout.height));
                 let viewport = window.viewport_size();
                 if (viewport.width - size.width).abs() > px(0.5) || (viewport.height - size.height).abs() > px(0.5) {
-                    window.on_next_frame(move |window, _| window.resize(size));
+                    window.on_next_frame(move |window, _| {
+                        if !sharex_ui::size_to_content::is_compositor_sized(window) {
+                            sharex_ui::native::resize_window(window, size);
+                        }
+                    });
                 }
                 PromptBody::Select(state)
             }

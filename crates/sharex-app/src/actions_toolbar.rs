@@ -620,7 +620,10 @@ impl ActionsToolbarWindow {
         (self.size, self.device) = (bar.size(), bar.device);
         match crate::platform::placed_window_rect(window) {
             Some((x, y, _, _)) => crate::platform::set_placed_window_rect(window, (x, y, bar.device.0, bar.device.1), cx),
-            None => window.resize(size(px(self.size.0), px(self.size.1))),
+            None if !sharex_ui::size_to_content::is_compositor_sized(window) => {
+                sharex_ui::native::resize_window(window, size(px(self.size.0), px(self.size.1)));
+            }
+            None => {}
         }
         // `Dispatcher.UIThread.Post(ClampAndSavePosition)`, once the new size is in place.
         cx.defer_in(window, |this, window, cx| this.clamp_and_save(window, cx));
