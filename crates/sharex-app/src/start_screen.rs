@@ -211,7 +211,7 @@ pub fn remove_trailing_colon(text: &str) -> &str {
 
 /// The theme tiles' small picture of a ShareX window (`MiniWindowTemplate`, 186x84): a sidebar, a few text lines and an
 /// accent button, in the colors of the light or dark theme whatever the current theme is. `System` shows the light
-/// one with the dark one over its right part, split diagonally.
+/// one with the dark one over its right half, split diagonally (the dark part is smaller in the C# window).
 pub fn mini_window_svg(choice: ThemeChoice, accent_start: Rgba8, accent_end: Rgba8) -> String {
     fn hex(c: Rgba8) -> String {
         format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b)
@@ -237,7 +237,7 @@ pub fn mini_window_svg(choice: ThemeChoice, accent_start: Rgba8, accent_end: Rgb
         ThemeChoice::System => format!(r#"<g clip-path="url(#light)">{}</g><g clip-path="url(#split)">{}</g>"#, window(false), window(true)),
     };
     format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="186" height="84" viewBox="0 0 186 84"><defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient><clipPath id="frame"><rect width="186" height="84" rx="6"/></clipPath><clipPath id="light"><path d="M0,0 L142,0 L100,84 L0,84 Z"/></clipPath><clipPath id="split"><path d="M140,0 L186,0 L186,84 L98,84 Z"/></clipPath></defs>{body}</svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="186" height="84" viewBox="0 0 186 84"><defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient><clipPath id="frame"><rect width="186" height="84" rx="6"/></clipPath><clipPath id="light"><path d="M0,0 L116,0 L74,84 L0,84 Z"/></clipPath><clipPath id="split"><path d="M114,0 L186,0 L186,84 L72,84 Z"/></clipPath></defs>{body}</svg>"##,
         hex(accent_start),
         hex(accent_end)
     )
@@ -1354,8 +1354,8 @@ mod tests {
         };
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let (system, dark) = (draw(ThemeChoice::System, scale), draw(ThemeChoice::Dark, scale));
-            // Right of the split, which meets the top edge at 140 of 186.
-            let from = (system.width * 145 / 186) as usize * 4;
+            // Right of the split, which meets the top edge at 114 of 186.
+            let from = (system.width * 119 / 186) as usize * 4;
             let row = system.width as usize * 4;
             for (y, (a, b)) in system.rgba.chunks_exact(row).zip(dark.rgba.chunks_exact(row)).enumerate() {
                 // The split's own clip rounds a blended pixel a little differently.
