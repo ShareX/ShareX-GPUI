@@ -403,6 +403,8 @@ pub struct ImageEffectsWindow {
     model: EffectsModel,
     source: Arc<RgbaImage>,
     file_path: String,
+    /// Counts the images asked for: one that takes longer to load than one asked for after it is dropped.
+    load_version: u64,
     preset_name: Entity<InputState>,
     effect_name: Entity<InputState>,
     /// The editors of the selected effect's properties.
@@ -493,6 +495,7 @@ impl ImageEffectsWindow {
             model,
             source,
             file_path,
+            load_version: 0,
             preset_name,
             effect_name,
             editors: Vec::new(),
@@ -779,9 +782,12 @@ impl ImageEffectsWindow {
     /// `LoadImageFile`: an image file that can't be read leaves the image as it is, and the window says why.
     fn load_image_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let path = path.to_path_buf();
+        self.load_version += 1;
+        let version = self.load_version;
         cx.spawn_in(window, async move |this, cx| {
             let loaded = decode(path.clone()).await;
             let _ = this.update_in(cx, |this, window, cx| match loaded {
+                _ if this.load_version != version => {}
                 Ok(img) => this.replace_source(img, path.to_string_lossy().into_owned(), window, cx),
                 Err(e) => {
                     log::error!("failed to open {} for image effects: {e:#}", path.display());
@@ -802,9 +808,15 @@ impl ImageEffectsWindow {
 
     /// `LoadClipboardCommand`.
     fn load_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_version += 1;
+        let version = self.load_version;
         cx.spawn_in(window, async move |this, cx| {
             if let Some(image) = sharex_core::clipboard_read::read_image().await {
-                let _ = this.update_in(cx, |this, window, cx| this.replace_source(image, String::new(), window, cx));
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.load_version == version {
+                        this.replace_source(image, String::new(), window, cx);
+                    }
+                });
             }
         })
         .detach();
