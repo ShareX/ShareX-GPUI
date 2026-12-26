@@ -325,6 +325,15 @@ struct ExtSessionState {
     stopped: bool,
 }
 
+impl ExtSessionState {
+    /// The compositor tells its constraints all over again when one of them changes.
+    fn restart_constraints(&mut self) {
+        if std::mem::take(&mut self.constraints_done) {
+            self.shm_formats.clear();
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ExtFrameOutcome {
     Pending,
@@ -675,12 +684,14 @@ impl Dispatch<ext_image_copy_capture_session_v1::ExtImageCopyCaptureSessionV1, u
         };
         match event {
             ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
+                sess.restart_constraints();
                 sess.width = width;
                 sess.height = height;
             }
             ext_image_copy_capture_session_v1::Event::ShmFormat {
                 format: WEnum::Value(fmt),
             } => {
+                sess.restart_constraints();
                 sess.shm_formats.push(fmt);
             }
             ext_image_copy_capture_session_v1::Event::Done => {
@@ -879,6 +890,13 @@ impl WaylandScreencopyCapturer {
             let (out_rect, resampled, transform) = (output.physical_rect(), output.resampled(), output.transform);
 
             for _attempt in 0..2 {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                while !self.state.ext_sessions[sess_idx].constraints_done
+                    && !self.state.ext_sessions[sess_idx].stopped
+                    && Instant::now() < deadline
+                {
+                    dispatch_with_timeout(&self.conn, &mut self.queue, &mut self.state, 20)?;
+                }
                 let s_state = &self.state.ext_sessions[sess_idx];
                 if s_state.stopped {
                     bail!("ext-image-copy-capture session was stopped by compositor.");
