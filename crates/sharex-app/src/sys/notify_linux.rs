@@ -28,22 +28,50 @@ pub fn send(notification: DesktopNotification<'_>, on_action: impl FnOnce(Option
     for (id, label) in notification.actions {
         builder.action(id, label);
     }
-    let built = builder.finalize();
+    let mut built = builder.finalize();
     std::thread::Builder::new()
         .name("desktop-notification".into())
-        .spawn(move || match built.show() {
-            Ok(handle) => {
-                let mut on_action = Some(on_action);
-                handle.wait_for_action(|action| {
-                    if action == "__closed" {
-                        return;
-                    }
-                    if let Some(f) = on_action.take() {
-                        f(if action == DEFAULT_ACTION { None } else { Some(action.to_string()) });
-                    }
-                });
+        .spawn(move || {
+            built.body = body_text(&built.body, &notify_rust::get_capabilities().unwrap_or_default());
+            match built.show() {
+                Ok(handle) => {
+                    let mut on_action = Some(on_action);
+                    handle.wait_for_action(|action| {
+                        if action == "__closed" {
+                            return;
+                        }
+                        if let Some(f) = on_action.take() {
+                            f(if action == DEFAULT_ACTION { None } else { Some(action.to_string()) });
+                        }
+                    });
+                }
+                Err(e) => log::warn!("failed to show the notification: {e}"),
             }
-            Err(e) => log::warn!("failed to show the notification: {e}"),
         })
         .is_ok()
+}
+
+/// The body as a notification server with these `capabilities` shows it literally: one that reads markup in it
+/// (`body-markup`: KDE, GNOME and most others) would drop `<name>` from a file name or a text and show `&lt` in a link
+/// as `<`.
+fn body_text(body: &str, capabilities: &[String]) -> String {
+    if capabilities.iter().any(|c| c == "body-markup") {
+        body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    } else {
+        body.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::body_text;
+
+    #[test]
+    fn the_body_is_escaped_only_for_a_server_that_reads_markup() {
+        let body = "shot <1>.png\nhttps://example.com/?a=1&lt=2";
+        let markup = ["actions".to_string(), "body-markup".to_string()];
+        assert_eq!(body_text(body, &markup), "shot &lt;1&gt;.png\nhttps://example.com/?a=1&amp;lt=2");
+        assert_eq!(body_text(body, &markup[..1]), body);
+        assert_eq!(body_text(body, &[]), body);
+    }
 }

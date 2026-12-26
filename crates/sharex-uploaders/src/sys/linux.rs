@@ -4,6 +4,9 @@ use super::OsSecretError;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
+/// The most bytes `secret-tool store` reads: it saves the start of a longer secret and still exits with 0.
+const SECRET_MAX: usize = 8192;
+
 fn is_unavailable_stderr(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("serviceunknown")
@@ -12,6 +15,12 @@ fn is_unavailable_stderr(stderr: &str) -> bool {
         || lower.contains("cannot autolaunch d-bus")
         || lower.contains("failed to connect")
         || lower.contains("not provided by any .service files")
+}
+
+/// Whether `secret-tool lookup` or `clear` found no such entry: it exits with 1 and says nothing, as it does say what
+/// went wrong otherwise.
+fn nothing_found(code: Option<i32>, stderr: &str) -> bool {
+    code == Some(1) && stderr.is_empty()
 }
 
 pub fn secret_get(service: &str, account: &str) -> Result<Option<String>, OsSecretError> {
@@ -26,7 +35,7 @@ pub fn secret_get(service: &str, account: &str) -> Result<Option<String>, OsSecr
         return Ok(Some(text));
     }
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if stderr.is_empty() && out.status.code() == Some(1) {
+    if nothing_found(out.status.code(), &stderr) {
         return Ok(None);
     }
     if is_unavailable_stderr(&stderr) {
@@ -36,6 +45,9 @@ pub fn secret_get(service: &str, account: &str) -> Result<Option<String>, OsSecr
 }
 
 pub fn secret_set(service: &str, account: &str, secret: &str) -> Result<(), OsSecretError> {
+    if secret.len() > SECRET_MAX {
+        return Err(OsSecretError::Unavailable(format!("the secret is too long for secret-tool ({} > {SECRET_MAX} bytes)", secret.len())));
+    }
     let label = format!("{service} ({account})");
     let mut child = Command::new("secret-tool")
         .args(["store", "--label", &label, "service", service, "account", account])
@@ -73,6 +85,9 @@ pub fn secret_delete(service: &str, account: &str) -> Result<(), OsSecretError> 
         return Ok(());
     }
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if nothing_found(out.status.code(), &stderr) {
+        return Ok(());
+    }
     if is_unavailable_stderr(&stderr) {
         return Err(OsSecretError::Unavailable(stderr));
     }
@@ -81,7 +96,21 @@ pub fn secret_delete(service: &str, account: &str) -> Result<(), OsSecretError> 
 
 #[cfg(test)]
 mod tests {
-    use super::is_unavailable_stderr;
+    use super::{OsSecretError, SECRET_MAX, is_unavailable_stderr, nothing_found, secret_set};
+
+    #[test]
+    fn a_secret_the_tool_would_cut_off_is_refused() {
+        // Refused before the tool is started, so nothing reaches the user's keyring.
+        assert!(matches!(secret_set("ShareX test", "long", &"a".repeat(SECRET_MAX + 1)), Err(OsSecretError::Unavailable(_))));
+    }
+
+    #[test]
+    fn an_entry_that_is_not_there_is_not_an_error() {
+        assert!(nothing_found(Some(1), ""));
+        assert!(!nothing_found(Some(1), "secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY"));
+        assert!(!nothing_found(Some(2), ""));
+        assert!(!nothing_found(None, ""));
+    }
 
     #[test]
     fn unavailable_stderr_matches_only_missing_daemon_or_bus_errors() {

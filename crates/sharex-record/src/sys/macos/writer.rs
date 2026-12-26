@@ -394,8 +394,9 @@ impl AvAssetWriterEncoder {
         Ok(())
     }
 
-    /// Finalizes the MP4 container and flushes the moov atom cleanly.
-    pub fn finish(&mut self) -> Result<()> {
+    /// Finalizes the MP4 container and flushes the moov atom cleanly. The video ends at `duration_ns`: without it,
+    /// AVFoundation ends it at the last frame's own timestamp, so that frame isn't shown.
+    pub fn finish(&mut self, duration_ns: i64) -> Result<()> {
         if self.finished {
             return Ok(());
         }
@@ -404,6 +405,9 @@ impl AvAssetWriterEncoder {
             self.video_input.markAsFinished();
             if let Some(audio_input) = &self.audio_input {
                 audio_input.markAsFinished();
+            }
+            if self.session_started {
+                self.writer.endSessionAtSourceTime(CMTime::new(duration_ns.max(0), 1_000_000_000));
             }
         }
 
