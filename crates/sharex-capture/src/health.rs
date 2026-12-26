@@ -7,8 +7,11 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "linux", test))]
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(any(target_os = "linux", test))]
+use std::time::Instant;
 
 /// Per-probe wall-clock timeout so a hung compositor, D-Bus daemon, or portal cannot stall `--diagnose`.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -60,16 +63,6 @@ impl WaylandProbe {
             _ => None,
         }
     }
-
-    /// Highest offered version of `interface`, if probed and present.
-    pub fn version_of(&self, interface: &str) -> Option<u32> {
-        match self {
-            WaylandProbe::Probed(globals) => {
-                globals.iter().filter(|g| g.interface == interface).map(|g| g.version).max()
-            }
-            _ => None,
-        }
-    }
 }
 
 /// Outcome of checking `org.freedesktop.portal.Desktop` and its configuration files.
@@ -105,7 +98,6 @@ pub enum PortalInterfaceStatus {
     NotChecked,
     Present { version: Option<u32> },
     Absent,
-    TimedOut,
     Failed(String),
 }
 
@@ -116,7 +108,6 @@ pub enum ScreenCastStatus {
     NotChecked,
     Present(ScreenCastCapabilities),
     Absent,
-    TimedOut,
     Failed(String),
 }
 
@@ -491,6 +482,7 @@ pub fn introspection_has_interface(xml: &str, interface: &str) -> bool {
 
 /// Runs `work` on a short-lived worker thread and waits until `deadline`. If the worker stalls past
 /// `deadline`, returns `Err(Timeout)` without joining so a hung socket never blocks `--diagnose`.
+#[cfg(any(target_os = "linux", test))]
 fn spawn_timed<T: Send + 'static>(
     name: &'static str,
     work: impl FnOnce() -> T + Send + 'static,
@@ -505,12 +497,14 @@ fn spawn_timed<T: Send + 'static>(
     Some(rx)
 }
 
+#[cfg(any(target_os = "linux", test))]
 enum TimedRecv<T> {
     Ready(T),
     TimedOut,
     Disconnected,
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn recv_until<T>(rx: mpsc::Receiver<T>, deadline: Instant) -> TimedRecv<T> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     match rx.recv_timeout(remaining) {
