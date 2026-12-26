@@ -818,7 +818,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         let started = Instant::now();
         assert!(matches!(acquire(&loc, &args(&["-x"]), None), Err(Error::Failed(_))));
-        assert!(started.elapsed() < Duration::from_millis(500), "refused at once, took {:?}", started.elapsed());
+        assert!(started.elapsed() < TIMEOUT / 2, "refused at once, took {:?}", started.elapsed());
         assert!(received.lock().unwrap().is_empty());
         drop(silent);
         std::thread::sleep(Duration::from_millis(300));
@@ -880,7 +880,7 @@ mod tests {
         // No listener running -> NotRunning without acquiring lock.
         let started = Instant::now();
         assert!(matches!(send(&send_loc, &args(&["-RectangleRegion"])), Err(SendError::NotRunning(_))));
-        assert!(started.elapsed() < Duration::from_millis(200));
+        assert!(started.elapsed() < TIMEOUT / 2, "not waited for, took {:?}", started.elapsed());
         assert!(!send_loc.dir.join(format!("{}.lock", send_loc.key)).exists());
 
         // Oversized message refused cleanly.
