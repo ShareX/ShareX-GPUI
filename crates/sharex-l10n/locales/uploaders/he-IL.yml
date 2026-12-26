@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "שם ה-Bucket"
   DestinationSettings_Field_Burn_After_Reading: "מחיקה לאחר קריאה"
   DestinationSettings_Field_Cache_Control: "בקרת מטמון"
-  DestinationSettings_Field_Capacity: "קיבולת"
   DestinationSettings_Field_Comment: "הערה"
   DestinationSettings_Field_Container: "גורם מכיל"
   DestinationSettings_Field_Content_Type: "סוג תוכן"

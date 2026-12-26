@@ -34,10 +34,14 @@ pub enum Start {
     ScanRegion,
 }
 
-/// `TaskHelpers.OpenQRCode`: the clipboard's text when it fits a QR code.
+/// `TaskHelpers.OpenQRCode`: the clipboard's text when it fits a QR code. Another program owns the clipboard and may
+/// never hand it over, so the UI thread doesn't wait for it.
 pub fn open(cx: &mut App) {
-    let text = cx.read_from_clipboard().and_then(|c| c.text()).filter(|t| qr::check_content(t));
-    show(text.map_or(Start::Empty, Start::Text), cx);
+    cx.spawn(async move |cx| {
+        let text = crate::upload_dialogs::clipboard_text().await.filter(|t| qr::check_content(t));
+        cx.update(|cx| show(text.map_or(Start::Empty, Start::Text), cx));
+    })
+    .detach();
 }
 
 pub fn show(start: Start, cx: &mut App) {

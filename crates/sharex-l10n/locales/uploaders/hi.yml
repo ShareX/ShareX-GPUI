@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "बकेट नाम"
   DestinationSettings_Field_Burn_After_Reading: "पढ़ने के बाद नष्ट करें"
   DestinationSettings_Field_Cache_Control: "कैश नियंत्रण"
-  DestinationSettings_Field_Capacity: "क्षमता"
   DestinationSettings_Field_Comment: "टिप्पणी"
   DestinationSettings_Field_Container: "कंटेनर"
   DestinationSettings_Field_Content_Type: "सामग्री प्रकार"

@@ -1,4 +1,4 @@
-//! Video thumbnailer (`legacy/ShareX.Tools/Tools/VideoThumbnailer`): frames taken from a video at even (or random)
+//! Video thumbnailer (`ShareX.Tools/Tools/VideoThumbnailer`): frames taken from a video at even (or random)
 //! times with FFmpeg, saved as images, and optionally combined into one contact sheet with the video's details, the
 //! frames' timestamps, shadows and borders. Port of `VideoThumbnailer` and `FFmpegCLIManager.GetVideoInfo`.
 

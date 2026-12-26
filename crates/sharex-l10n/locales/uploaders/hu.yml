@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Gyűjtő neve"
   DestinationSettings_Field_Burn_After_Reading: "Törlés olvasás után"
   DestinationSettings_Field_Cache_Control: "Gyorsítótár-vezérlés"
-  DestinationSettings_Field_Capacity: "Kapacitás"
   DestinationSettings_Field_Comment: "Megjegyzés"
   DestinationSettings_Field_Container: "Tároló"
   DestinationSettings_Field_Content_Type: "Tartalomtípus"

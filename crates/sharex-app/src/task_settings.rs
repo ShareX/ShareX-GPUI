@@ -20,7 +20,9 @@ use sharex_core::drawing::DRect;
 use crate::destination_routes::{file_type_name, fill};
 #[cfg(feature = "routes-ui")]
 use sharex_core::settings::TaskRouteOverride;
-use sharex_core::settings::{CaptureMonitor, HotkeyId, TaskSettings, UploaderFilter};
+use sharex_core::settings::{
+    CaptureMonitor, HotkeyId, TaskSettings, TaskSettingsAdvanced, TaskSettingsCapture, TaskSettingsImage, TaskSettingsUpload, UploaderFilter,
+};
 use sharex_core::*;
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr, Key};
@@ -71,6 +73,37 @@ impl Target {
             Target::Default => self.raw(cx),
             Target::Hotkey(_) => Cow::Owned(AppState::get(cx).resolve(&self.raw(cx))),
         }
+    }
+
+    /// The section shown, read without copying the task: the hotkey's own, else the defaults' (`uses_default`, and
+    /// [`TaskSettings::resolved`]).
+    fn section<T: Clone + Default>(self, uses_default: fn(&TaskSettings) -> bool, part: fn(&TaskSettings) -> Option<&T>, cx: &App) -> Cow<'_, T> {
+        let state = AppState::get(cx);
+        let own = match self {
+            Target::Default => None,
+            Target::Hotkey(i) => state.hotkeys.by_id(i).map(|h| &h.task_settings).filter(|t| !uses_default(t)),
+        };
+        own.and_then(part).or_else(|| part(&state.config.default_task_settings)).map_or_else(|| Cow::Owned(T::default()), Cow::Borrowed)
+    }
+
+    /// The image settings shown.
+    fn image(self, cx: &App) -> Cow<'_, TaskSettingsImage> {
+        self.section(|t| t.use_default_image_settings, |t| t.image_settings.as_ref(), cx)
+    }
+
+    /// The capture settings shown.
+    fn capture(self, cx: &App) -> Cow<'_, TaskSettingsCapture> {
+        self.section(|t| t.use_default_capture_settings, |t| t.capture_settings.as_ref(), cx)
+    }
+
+    /// The upload settings shown.
+    fn upload(self, cx: &App) -> Cow<'_, TaskSettingsUpload> {
+        self.section(|t| t.use_default_upload_settings, |t| t.upload_settings.as_ref(), cx)
+    }
+
+    /// The advanced settings shown.
+    fn advanced(self, cx: &App) -> Cow<'_, TaskSettingsAdvanced> {
+        self.section(|t| t.use_default_advanced_settings, |t| t.advanced_settings.as_ref(), cx)
     }
 
     /// The value shown at `path`, read without copying the task ([`TaskSettings::resolved_path`]).
@@ -688,7 +721,7 @@ impl Pages {
     fn image_page(&self, ui: &Entity<TaskSettingsUiState>, cx: &App) -> Page {
         let t = self.t;
         let g = Some("UseDefaultImageSettings");
-        let image = t.shown(cx).image();
+        let image = t.image(cx);
         let mut cards: Vec<Card> = self.override_card(m::TaskSettingsWindow_OverrideImageSettings, "UseDefaultImageSettings", Some(ui)).into_iter().collect();
 
         let mut quality_rows = vec![self.combo_labeled(
@@ -710,7 +743,7 @@ impl Pages {
                     Row::combo(
                         tr(m::TaskSettingsWindow_PNGCompressionLevel),
                         compression_options,
-                        move |cx| t.shown(cx).image().image_png_compression_level.clamp(0, 9) as usize,
+                        move |cx| t.image(cx).image_png_compression_level.clamp(0, 9) as usize,
                         move |idx, cx| t.set("ImageSettings.ImagePNGCompressionLevel", Value::from(idx.clamp(0, 9) as i64), cx),
                     )
                     .enabled_when(own)
@@ -721,7 +754,7 @@ impl Pages {
                     Row::combo(
                         tr(m::TaskSettingsWindow_PNGFilter),
                         filter_options,
-                        move |cx| png_filter_index(&t.shown(cx).image().image_png_filter.name().unwrap_or_default()),
+                        move |cx| png_filter_index(&t.image(cx).image_png_filter.name().unwrap_or_default()),
                         move |idx, cx| {
                             if let Some((name, _)) = PNG_FILTER_ENTRIES.get(idx) {
                                 t.set("ImageSettings.ImagePNGFilter", Value::String((*name).to_string()), cx);
@@ -743,7 +776,7 @@ impl Pages {
                     Row::combo(
                         tr(m::TaskSettingsWindow_JPEGSubsampling),
                         subsampling_options,
-                        move |cx| jpeg_subsampling_index(t.shown(cx).image().image_jpeg_subsampling.name()),
+                        move |cx| jpeg_subsampling_index(t.image(cx).image_jpeg_subsampling.name()),
                         move |idx, cx| {
                             if let Some((name, _)) = JPEG_SUBSAMPLING_ENTRIES.get(idx) {
                                 t.set("ImageSettings.ImageJPEGSubsampling", Value::String((*name).to_string()), cx);
@@ -790,7 +823,7 @@ impl Pages {
         cards.push(Card::new(s(m::TaskSettingsWindow_ImageQuality), quality_rows));
 
         if shows_automatic_jpeg(image.image_format) {
-            let auto_rows = move |cx: &App| automatic_jpeg_rows_enabled(t.overrides("UseDefaultImageSettings", cx), t.shown(cx).image().image_auto_use_jpeg);
+            let auto_rows = move |cx: &App| automatic_jpeg_rows_enabled(t.overrides("UseDefaultImageSettings", cx), t.image(cx).image_auto_use_jpeg);
             cards.push(Card::new(
                 s(m::TaskSettingsWindow_AutomaticJPEG),
                 vec![
@@ -890,14 +923,14 @@ impl Pages {
                 ),
                 self.check(m::TaskSettingsWindow_CaptureWindowWithTransparency, "CaptureSettings.CaptureTransparent", g),
                 self.check(m::TaskSettingsWindow_CaptureWindowWithShadow, "CaptureSettings.CaptureShadow", g)
-                    .enabled_when(move |cx| t.overrides("UseDefaultCaptureSettings", cx) && t.shown(cx).capture().capture_transparent),
+                    .enabled_when(move |cx| t.overrides("UseDefaultCaptureSettings", cx) && t.capture(cx).capture_transparent),
                 self.path_number_row(
                     ui,
                     m::TaskSettingsWindow_ShadowOffset,
                     "capture-shadow-offset",
                     "CaptureSettings.CaptureShadowOffset",
                     NumberSpec::int(0.0, 1000.0),
-                    move |cx| t.overrides("UseDefaultCaptureSettings", cx) && t.shown(cx).capture().capture_transparent,
+                    move |cx| t.overrides("UseDefaultCaptureSettings", cx) && t.capture(cx).capture_transparent,
                 ),
                 self.check(m::TaskSettingsWindow_CaptureClientAreaForWindowCaptures, "CaptureSettings.CaptureClientArea", g),
             ]
@@ -930,7 +963,7 @@ impl Pages {
                     RegionAxis::Height => m::TaskSettingsWindow_Height,
                 });
                 let get: GetNumber = Rc::new(move |cx| {
-                    let r = t.shown(cx).capture().capture_custom_region;
+                    let r = t.capture(cx).capture_custom_region;
                     match axis {
                         RegionAxis::X => r.x as f64,
                         RegionAxis::Y => r.y as f64,
@@ -1133,8 +1166,7 @@ impl Pages {
         let preview = |window: bool| {
             let previews = previews.clone();
             Row::labeled(tr(m::TaskSettingsWindow_Preview), move |_, cx| {
-                let task = t.shown(cx);
-                let (upload, advanced) = (task.upload(), task.advanced());
+                let (upload, advanced) = (t.upload(cx), t.advanced(cx));
                 let auto_increment_number = AppState::get(cx).config.name_parser_auto_increment_number;
                 let key = NamePreviewKey {
                     pattern: if window { upload.name_format_pattern_active_window.clone() } else { upload.name_format_pattern.clone() },
@@ -1189,7 +1221,7 @@ impl Pages {
                 Row::combo(
                     tr(m::TaskSettingsWindow_TimeZoneLabel),
                     tz_labels,
-                    move |cx| time_zone_index(&tz_ids_get, &t.shown(cx).upload().custom_time_zone),
+                    move |cx| time_zone_index(&tz_ids_get, &t.upload(cx).custom_time_zone),
                     move |idx, cx| {
                         if let Some(id) = tz_ids_set.get(idx) {
                             t.update(cx, |task, defaults| {
@@ -1199,7 +1231,7 @@ impl Pages {
                         }
                     },
                 )
-                .enabled_when(move |cx| t.overrides("UseDefaultUploadSettings", cx) && t.shown(cx).upload().use_custom_time_zone),
+                .enabled_when(move |cx| t.overrides("UseDefaultUploadSettings", cx) && t.upload(cx).use_custom_time_zone),
             ],
         ));
         cards.push(Card::new(
@@ -1243,7 +1275,7 @@ impl Pages {
         let list_row = Row::Custom(Rc::new(move |window, cx| {
             let scroll = sharex_ui::focus::keyed_scroll("uploader-filters-list", window, cx);
             let enabled = t.overrides("UseDefaultUploadSettings", cx);
-            let filters = t.shown(cx).upload().uploader_filters;
+            let filters = t.upload(cx).uploader_filters.clone();
             let selected = editor_list.read(cx).selected_row.filter(|&idx| idx < filters.len());
             let p = Theme::get(cx).palette.clone();
             let hover = hsla(p.control_background_hover);
@@ -1258,8 +1290,7 @@ impl Pages {
                     if !t.overrides("UseDefaultUploadSettings", cx) {
                         return;
                     }
-                    let filters = t.shown(cx).upload().uploader_filters;
-                    let Some(filter) = filters.get(idx).cloned() else { return };
+                    let Some(filter) = t.upload(cx).uploader_filters.get(idx).cloned() else { return };
                     scroll.scroll_to_item(idx);
                     let ext_text = filter.get_extensions();
                     let input_opt = editor.update(cx, |ed, cx| {
@@ -1414,7 +1445,7 @@ impl Pages {
                     t.update(cx, |task, defaults| {
                         next_selection = remove_uploader_filter(task, defaults, selected);
                     });
-                    let next_filter = next_selection.and_then(|i| t.shown(cx).upload().uploader_filters.get(i).cloned());
+                    let next_filter = next_selection.and_then(|i| t.upload(cx).uploader_filters.get(i).cloned());
                     let input_to_sync = editor_rem.update(cx, |ed, cx| {
                         ed.selected_row = next_selection;
                         if let Some(ref f) = next_filter {
@@ -1885,43 +1916,28 @@ fn set_canvas_fill_color(task: &mut TaskSettings, defaults: &TaskSettings, color
 }
 
 fn select_custom_region(t: Target, ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
-    let task = t.shown(cx);
-    let mut options = crate::jobs::region_options(&task.capture().region_capture_options);
-    // `GetRectangleRegionAsync`: one rectangle, no annotation tools.
-    options.enable_annotations = false;
-    let editor_options = task.image_editor_options();
-    let screenshot = match sharex_capture::capture_all() {
-        Ok(s) => s,
-        Err(e) => {
-            log::error!("capture failed: {e:#}");
-            return;
-        }
-    };
-    let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
+    let task = t.shown(cx).into_owned();
     let ui = ui.clone();
-    let result = sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
-        if let sharex_region::RegionResult::Captured { rect, .. } = result {
-            let region = DRect {
-                x: rect.x.clamp(-100000, 100000),
-                y: rect.y.clamp(-100000, 100000),
-                width: (rect.width as i32).clamp(0, 100000),
-                height: (rect.height as i32).clamp(0, 100000),
-            };
-            t.update(cx, |task, defaults| {
-                apply_custom_region_selection(task, defaults, region);
-            });
-            ui.update(cx, |u, _| {
-                for key in ["capture-region-x", "capture-region-y", "capture-region-width", "capture-region-height"] {
-                    u.inputs.remove(key);
-                }
-            });
-            crate::main_window::refresh(cx);
-            cx.refresh_windows();
-        }
-    });
-    if let Err(e) = result {
-        log::error!("region selection failed: {e:#}");
-    }
+    let done = move |selection: Option<(image::RgbaImage, (i32, i32))>, cx: &mut App| {
+        let Some((image, (x, y))) = selection else { return };
+        let region = DRect {
+            x: x.clamp(-100000, 100000),
+            y: y.clamp(-100000, 100000),
+            width: (image.width() as i32).clamp(0, 100000),
+            height: (image.height() as i32).clamp(0, 100000),
+        };
+        t.update(cx, |task, defaults| {
+            apply_custom_region_selection(task, defaults, region);
+        });
+        ui.update(cx, |u, _| {
+            for key in ["capture-region-x", "capture-region-y", "capture-region-width", "capture-region-height"] {
+                u.inputs.remove(key);
+            }
+        });
+        crate::main_window::refresh(cx);
+        cx.refresh_windows();
+    };
+    crate::jobs::select_region(&task, Box::new(done), cx);
 }
 
 struct TaskSettingsUiState {
@@ -2717,7 +2733,7 @@ fn open_editor_toolbar_editor(t: Target, cx: &mut App) {
 
 /// Customize toolbar... of Region Capture (`ShowRegionCaptureToolbarEditor`): the region items and the annotation tools.
 fn open_region_toolbar_editor(t: Target, cx: &mut App) {
-    let rc = t.shown(cx).capture().region_capture_options;
+    let rc = t.capture(cx).region_capture_options.clone();
     let saved: Vec<sharex_annotate::ToolbarItemOptions> = serde_json::from_value(rc.toolbar_items).unwrap_or_default();
     let layout = sharex_region::region_toolbar_layout(&saved, true);
     let defaults = sharex_region::region_toolbar_layout(&[], true);
@@ -2970,7 +2986,7 @@ mod tests {
 
     #[test]
     fn advanced_page_has_a_card_per_category_with_the_csharp_titles() {
-        // `BuildAdvancedPage` over `TaskSettingsAdvanced`, read from `legacy/ShareX/TaskSettings.cs` and
+        // `BuildAdvancedPage` over `TaskSettingsAdvanced`, read from `ShareX/TaskSettings.cs` and
         // `GetAdvancedSettingTitle`'s strings in the English catalog: the cards by `[Category]` in the order of their
         // first property, check boxes titled by the property, every other editor in `Row(title + ":", editor)`.
         let expected: Vec<(&str, Vec<&str>)> = vec![

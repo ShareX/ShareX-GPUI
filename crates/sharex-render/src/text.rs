@@ -26,6 +26,9 @@ fn line_count(runs: usize) -> usize {
 /// a zoom or a resize asks for another size, so without a limit they would pile up.
 const GLYPH_KEPT_BYTES: usize = 16 << 20;
 
+/// How many glyph outlines are kept, for the same reason: each size of a text being resized has its own.
+const GLYPH_OUTLINES_KEPT: usize = 4096;
+
 pub struct TextEngine {
     fonts: FontSystem,
     cache: SwashCache,
@@ -333,6 +336,9 @@ impl TextEngine {
                     }
                 }
             }
+        }
+        if self.cache.outline_command_cache.len() > GLYPH_OUTLINES_KEPT {
+            self.cache.outline_command_cache.clear();
         }
         let height = line_count(runs.len()) as f32 * spec.size * LINE_HEIGHT;
         let baseline = runs.first().map_or(spec.size, |r| r.line_y);

@@ -1,4 +1,4 @@
-//! Video converter (`legacy/ShareX.Tools/Tools/VideoConverter`): FFmpeg arguments for each encoder, the output path,
+//! Video converter (`ShareX.Tools/Tools/VideoConverter`): FFmpeg arguments for each encoder, the output path,
 //! a conversion with progress that can be stopped, and what the converted file turned out to be. Port of
 //! `VideoConverterViewModel.BuildArguments`, `TaskHelpers.RunVideoConversionAsync`, `FFmpegCLIManager` (progress and
 //! `Close`) and `VideoConversionOutputInfo.FromFFmpegOutput`.

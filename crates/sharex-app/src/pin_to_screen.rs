@@ -272,6 +272,11 @@ pub fn close_all(cx: &mut App) {
 /// From this many pixels on, scaling takes long enough to be felt on the UI thread.
 const LARGE_IMAGE: i64 = 1_000_000;
 
+/// Whether an image of `size` pixels is scaled off the UI thread.
+fn is_large(size: (i32, i32)) -> bool {
+    i64::from(size.0) * i64::from(size.1) > LARGE_IMAGE
+}
+
 /// The image at `size`: smooth with `HighQualityScale`, nearest pixel without.
 fn scaled_image(original: &RgbaImage, size: (i32, i32), smooth: bool) -> Arc<RenderImage> {
     let (w, h) = (size.0 as u32, size.1 as u32);
@@ -292,6 +297,8 @@ pub struct PinnedImage {
     /// The image at its displayed size, scaled once so it is drawn pixel for pixel.
     shown: Option<Arc<RenderImage>>,
     shown_size: (i32, i32),
+    /// Whether a large image is being scaled off the UI thread; one at a time.
+    rescaling: bool,
     /// The scale factor the window was last sized for.
     scaling: f32,
     hovered: bool,
@@ -321,6 +328,7 @@ impl PinnedImage {
             minimized: false,
             shown: None,
             shown_size: (0, 0),
+            rescaling: false,
             scaling,
             hovered: false,
             drag: None,
@@ -356,7 +364,7 @@ impl PinnedImage {
             return false;
         }
         self.shown_size = size;
-        if self.shown.is_some() && i64::from(size.0) * i64::from(size.1) > LARGE_IMAGE {
+        if self.shown.is_some() && is_large(size) {
             return true;
         }
         self.shown = Some(scaled_image(&self.original, size, self.options.high_quality_scale));
@@ -368,24 +376,37 @@ impl PinnedImage {
         let scaling = window.scale_factor();
         self.scaling = scaling;
         if self.update_shown(scaling) {
-            let (original, size, smooth) = (self.original.clone(), self.shown_size, self.options.high_quality_scale);
-            cx.spawn(async move |this, cx| {
-                let image = cx.background_executor().spawn(async move { scaled_image(&original, size, smooth) }).await;
-                let _ = this.update(cx, |this, cx| {
-                    // Scaled again meanwhile: another one is on its way.
-                    if this.shown_size == size {
-                        this.shown = Some(image);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+            self.rescale_large(cx);
         }
         let (w, h) = self.window_size(scaling);
         let (x, y) = self.window_rect(window).map_or((0, 0), |old| resized_origin(old, (w, h), keep_center));
         self.asked = Some((w, h));
         self.place((x, y, w, h), window, cx);
         cx.notify();
+    }
+
+    /// Scales a large image to its displayed size off the UI thread. One at a time: while one runs, scaling on only
+    /// changes the size, and the newest one is made once that one is done, so turning the wheel over a large image
+    /// doesn't scale it at every step at once.
+    fn rescale_large(&mut self, cx: &mut Context<Self>) {
+        if self.rescaling {
+            return;
+        }
+        self.rescaling = true;
+        let (original, size, smooth) = (self.original.clone(), self.shown_size, self.options.high_quality_scale);
+        cx.spawn(async move |this, cx| {
+            let image = cx.background_executor().spawn(async move { scaled_image(&original, size, smooth) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.rescaling = false;
+                if (this.shown_size, this.options.high_quality_scale) == (size, smooth) {
+                    this.shown = Some(image);
+                    cx.notify();
+                } else if is_large(this.shown_size) {
+                    this.rescale_large(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The window's rectangle in desktop pixels: where it was last asked to go while it hasn't got there yet.

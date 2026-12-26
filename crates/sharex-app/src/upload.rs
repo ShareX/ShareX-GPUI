@@ -719,7 +719,7 @@ fn begin(
         // when the clipboard still holds it.
         let early = early_copied.lock().unwrap().take();
         if let Some(url) = early.filter(|_| cancelled || result.url.is_empty())
-            && arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()).is_some_and(|text| text == url)
+            && sharex_core::clipboard_read::read_bounded(|| arboard::Clipboard::new().ok()?.get_text().ok()).await.is_some_and(|text| text == url)
         {
             let _ = sharex_core::clipboard::clear();
         }

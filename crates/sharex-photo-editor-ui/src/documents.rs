@@ -72,10 +72,14 @@ impl DocumentEntry {
         self.display.mark_dirty(None, self.doc.bounds());
     }
 
-    /// `Update(true)`: composites what is dirty into the display's tiles.
+    /// `Update(true)`: composites what is dirty.
     pub fn update_display(&mut self) -> Option<RectI> {
-        let options = DisplayOptions::of(&self.doc, true);
-        self.display.update(&self.doc, &options)
+        self.display.update(&self.doc)
+    }
+
+    /// The display's tiles, for a view that draws them ([`Display::update_tiles`]).
+    pub fn update_tiles(&mut self) {
+        self.display.update_tiles(&DisplayOptions::of(&self.doc, true));
     }
 
     /// The flattened document (`Compositor.Flatten`) as a straight RGBA image, for the task's result.
@@ -197,6 +201,7 @@ mod tests {
         assert_eq!(e.doc.file_path, None);
         assert!(e.display.is_dirty());
         assert_eq!(e.update_display(), Some(RectI::new(0, 0, 300, 20)));
+        e.update_tiles();
         assert_eq!(e.display.tiles().len(), 2);
         let flat = e.flattened();
         assert_eq!(flat.get_pixel(299, 19).0, [0, 0, 0, 255]);

@@ -359,7 +359,7 @@ pub fn element(frame: Option<CanvasFrame>, geometry: Rc<Cell<CanvasGeometry>>) -
             }
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 window.paint_quad(fill(bounds, hsla(PASTEBOARD)));
-                if let Some(mut frame) = frame.clone() {
+                if let Some(mut frame) = frame {
                     frame.view.set_viewport(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64, scale as f64);
                     paint_document(&frame, bounds, window, cx);
                     crate::overlay::paint(&frame.overlay, bounds.origin, frame.accent, window, cx);
@@ -605,7 +605,7 @@ pub fn ruler_element(frame: Option<RulerFrame>, geometry: Rc<Cell<CanvasGeometry
         move |bounds, _, window, _| {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 window.paint_quad(fill(bounds, hsla(RULER_BACKGROUND)));
-                let Some(mut f) = frame.clone() else { return };
+                let Some(mut f) = frame else { return };
                 let g = geometry.get();
                 f.view.set_viewport(g.width as f64, g.height as f64, g.scale as f64);
                 paint_ruler(&f, bounds, window);

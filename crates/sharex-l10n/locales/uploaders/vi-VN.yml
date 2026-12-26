@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Tên bucket"
   DestinationSettings_Field_Burn_After_Reading: "Xóa sau khi đọc"
   DestinationSettings_Field_Cache_Control: "Kiểm soát bộ nhớ đệm"
-  DestinationSettings_Field_Capacity: "Dung lượng"
   DestinationSettings_Field_Comment: "Bình luận"
   DestinationSettings_Field_Container: "Bộ chứa"
   DestinationSettings_Field_Content_Type: "Loại nội dung"

@@ -149,8 +149,16 @@ pub struct RegionCapturePlan {
 }
 
 impl RegionCapturePlan {
-    pub fn is_multi_display(&self) -> bool {
-        self.crops.len() > 1
+    /// Whether one display's frames are the whole output. A region that also has an area no display covers is not: its
+    /// frames go on a canvas, as those of several displays do.
+    pub fn is_one_whole_tile(&self) -> bool {
+        matches!(self.crops.as_slice(), [crop] if crop.fills(self.output_width, self.output_height))
+    }
+}
+
+impl DisplayRegionCrop {
+    pub fn fills(&self, output_width: u32, output_height: u32) -> bool {
+        (self.capture_width, self.capture_height) == (output_width, output_height)
     }
 }
 
@@ -654,7 +662,7 @@ mod tests {
 
         assert_eq!(plan.output_width, 1280);
         assert_eq!(plan.output_height, 720);
-        assert!(!plan.is_multi_display());
+        assert!(plan.is_one_whole_tile());
         let crop = plan.crops[0];
         assert_eq!(crop.display_id, 1);
         assert_eq!(crop.capture_width, 1280);
@@ -681,7 +689,7 @@ mod tests {
         let target = PixelRect::new(1720, 100, 400, 300);
         let plan = plan_region_capture(target, &[d1, d2], false).unwrap();
 
-        assert!(plan.is_multi_display());
+        assert!(!plan.is_one_whole_tile());
         assert_eq!(plan.crops.len(), 2);
         assert_eq!(plan.crops[0].display_id, 10);
         assert_eq!(plan.crops[0].dest_x, 0);
@@ -692,6 +700,16 @@ mod tests {
         assert_eq!(plan.crops[1].dest_x, 200);
         assert_eq!(plan.crops[1].capture_width, 200);
         assert_eq!(plan.crops[1].source_rect_points, PointRect::new(0.0, 100.0, 200.0, 300.0));
+    }
+
+    #[test]
+    fn region_partly_outside_the_displays_is_not_one_whole_tile() {
+        let target = PixelRect::new(3200, 980, 300, 200);
+        let plan = plan_region_capture(target, &[external_secondary()], true).unwrap();
+
+        assert_eq!((plan.output_width, plan.output_height), (300, 200));
+        assert_eq!((plan.crops[0].capture_width, plan.crops[0].capture_height), (160, 100));
+        assert!(!plan.is_one_whole_tile());
     }
 
     #[test]
@@ -709,7 +727,7 @@ mod tests {
 
         assert_eq!(plan.output_width, 600);
         assert_eq!(plan.output_height, 400);
-        assert!(!plan.is_multi_display());
+        assert!(plan.is_one_whole_tile());
         assert_eq!(
             plan.crops[0],
             DisplayRegionCrop {
@@ -764,7 +782,7 @@ mod tests {
             false,
         )
         .unwrap();
-        assert!(spanning_2x.is_multi_display());
+        assert!(!spanning_2x.is_one_whole_tile());
         assert_eq!(spanning_2x.crops.len(), 2);
         assert_eq!(
             spanning_2x.crops[0],

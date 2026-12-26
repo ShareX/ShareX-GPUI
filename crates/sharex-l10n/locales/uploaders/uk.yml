@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Назва бакета"
   DestinationSettings_Field_Burn_After_Reading: "Видалити після прочитання"
   DestinationSettings_Field_Cache_Control: "Керування кешем"
-  DestinationSettings_Field_Capacity: "Місткість"
   DestinationSettings_Field_Comment: "Коментар"
   DestinationSettings_Field_Container: "Контейнер"
   DestinationSettings_Field_Content_Type: "Тип вмісту"

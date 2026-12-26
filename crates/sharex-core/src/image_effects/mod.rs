@@ -4,7 +4,7 @@
 //! An effect keeps its properties as the JSON it was read from, in order, so a settings file reads and saves back the
 //! same, whatever an effect holds. [`schema::EFFECTS`] describes every effect type: its properties, their kinds (which
 //! pick their editors), the C# defaults and the clamps of the C# setters, generated from the C# classes of
-//! `legacy/ShareX.ImageEffectsLib`. The typed getters read a property through the schema, so a missing or
+//! `ShareX.ImageEffectsLib`. The typed getters read a property through the schema, so a missing or
 //! unreadable value reads as its default and a value out of range as the setter would have clamped it.
 
 pub mod schema;

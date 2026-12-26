@@ -834,8 +834,7 @@ impl Render for ColorPickerView {
                             .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
                                 v.apply_pending_hex();
                                 v.picker.borrow_mut().set_color(current);
-                                v.shown = None;
-                                cx.notify();
+                                v.refresh_all(cx);
                             })),
                     ),
             )
@@ -860,8 +859,7 @@ impl Render for ColorPickerView {
                         .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
                             v.apply_pending_hex();
                             v.picker.borrow_mut().from_rgb(web.r as f32, web.g as f32, web.b as f32);
-                            v.shown = None;
-                            cx.notify();
+                            v.refresh_all(cx);
                         })),
                 )
         });

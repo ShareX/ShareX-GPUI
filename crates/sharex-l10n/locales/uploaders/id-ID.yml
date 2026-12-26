@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Nama bucket"
   DestinationSettings_Field_Burn_After_Reading: "Hapus setelah dibaca"
   DestinationSettings_Field_Cache_Control: "Kontrol cache"
-  DestinationSettings_Field_Capacity: "Kapasitas"
   DestinationSettings_Field_Comment: "Komentar"
   DestinationSettings_Field_Container: "Kontainer"
   DestinationSettings_Field_Content_Type: "Jenis konten"

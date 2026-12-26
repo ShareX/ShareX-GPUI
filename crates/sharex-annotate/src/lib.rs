@@ -14,7 +14,7 @@ pub mod geometry;
 pub mod model;
 pub mod options;
 
-pub use editor::{Changes, Document, Editor, Handle, ImageTransform, Modifiers, PressResult, TextMeasure};
+pub use editor::{spotlight_opacity, Changes, Document, Editor, Handle, ImageTransform, Modifiers, PressResult, TextMeasure};
 pub use geometry::{IntRect, Point, Rect};
 pub use model::*;
 pub use options::{EditorOptions, ToolOptionVisibility, ToolbarItemOptions};

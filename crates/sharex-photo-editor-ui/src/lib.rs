@@ -1,4 +1,4 @@
-//! The Photo editor window, ported from `legacy/ShareX.PhotoEditor/UI` and `Integration` (PE-02, #122): the window
+//! The Photo editor window, ported from `ShareX.PhotoEditor/UI` and `Integration` (PE-02, #122): the window
 //! with its title bar, menus and commands, documents and the canvas, the dock and its panels, the toolbar and tool
 //! options bar, and the dialogs. It draws the `sharex-photo-editor` core (PE-01) and hosts its tools (PE-03).
 //! `sharex-app` opens it ([`show`], [`show_task`]) and supplies what ShareX does with an image

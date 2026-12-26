@@ -652,6 +652,23 @@ impl Editor {
         self.renumber_steps();
     }
 
+    /// The step type picker (`ApplyStepTypeToAnnotations`): new steps get `step_type`, and so do all that are there, as
+    /// one undo step.
+    pub fn set_step_type(&mut self, step_type: StepType) -> Changes {
+        self.options.step_type = step_type;
+        if self.is_interacting() || !self.document.annotations.iter().any(|a| matches!(a.kind, Kind::Step { step_type: t, .. } if t != step_type)) {
+            return Changes::NONE;
+        }
+        let before = self.snapshot();
+        for a in &mut self.document.annotations {
+            if let Kind::Step { step_type: t, .. } = &mut a.kind {
+                *t = step_type;
+            }
+        }
+        self.push_undo(before);
+        Changes::CONTENT
+    }
+
     fn renumber_steps(&mut self) {
         let max = self
             .document
@@ -706,11 +723,13 @@ impl Editor {
         matches!(self.interaction, Interaction::CropDrag { .. })
     }
 
+    /// Crops to the pending crop. A handle still held (Enter during a drag) lets go of it.
     pub fn confirm_crop(&mut self) -> Changes {
-        match self.pending_crop.take() {
-            Some(r) => self.crop(r),
-            None => Changes::NONE,
+        let Some(r) = self.pending_crop.take() else { return Changes::NONE };
+        if self.is_dragging_crop() {
+            self.interaction = Interaction::Idle;
         }
+        self.crop(r)
     }
 
     // ----- pointer -----
@@ -842,6 +861,7 @@ impl Editor {
                     }
                     let origin = Point::new(origin.x + dx, origin.y + dy);
                     self.interaction = Interaction::Drawing { id, origin, last: p, moving: true, ctrl_was_held: true, straight };
+                    self.update_eraser_fill(id);
                     return Changes::CONTENT;
                 }
 
@@ -869,16 +889,20 @@ impl Editor {
                         }
                     }
                 }
-                // `UpdateSmartEraserFill`: the fill follows the new bounds.
-                let image = self.document.image.clone();
-                if let Some(a) = self.document.find_mut(id) {
-                    let r = a.rect();
-                    if let Kind::SmartEraser { fill } = &mut a.kind {
-                        *fill = EraserFill::configure(&image, r);
-                    }
-                }
+                self.update_eraser_fill(id);
                 self.interaction = Interaction::Drawing { id, origin, last: p, moving: false, ctrl_was_held: mods.control, straight };
                 Changes::CONTENT
+            }
+        }
+    }
+
+    /// `UpdateSmartEraserFill`: the fill of a smart eraser being drawn follows its new bounds.
+    fn update_eraser_fill(&mut self, id: Uuid) {
+        let image = self.document.image.clone();
+        if let Some(a) = self.document.find_mut(id) {
+            let r = a.rect();
+            if let Kind::SmartEraser { fill } = &mut a.kind {
+                *fill = EraserFill::configure(&image, r);
             }
         }
     }
@@ -1022,7 +1046,7 @@ impl Editor {
             EditorTool::Pixelate => Kind::Pixelate { amount: o.pixelate_strength, ellipse: false },
             EditorTool::Magnify => Kind::Magnify { zoom: o.magnifier_strength, ellipse: o.magnifier_ellipse, border_style: o.magnifier_border_style },
             EditorTool::Spotlight => Kind::Spotlight {
-                darken_opacity: (o.spotlight_strength / 100.0 * 255.0).round().clamp(0.0, 255.0) as u8,
+                darken_opacity: spotlight_opacity(o.spotlight_strength),
                 blur: o.spotlight_blur,
                 ellipse: o.spotlight_ellipse,
             },
@@ -1092,6 +1116,11 @@ impl Editor {
         }
         Some(a)
     }
+}
+
+/// How much a spotlight of `strength` (0 to 100) darkens the image outside it, of 255 (`DarkenOpacity`).
+pub fn spotlight_opacity(strength: f32) -> u8 {
+    (strength / 100.0 * 255.0).clamp(0.0, 255.0) as u8
 }
 
 fn supports_rotation(a: &Annotation) -> bool {
@@ -1805,6 +1834,36 @@ mod tests {
         e.confirm_crop();
         assert_eq!((e.document.width(), e.document.height()), (180, 60));
     }
+
+    #[test]
+    fn confirming_a_crop_lets_go_of_its_handle() {
+        let mut e = editor();
+        e.options.quick_crop = false;
+        e.set_tool(EditorTool::Crop);
+        draw(&mut e, Point::new(20.0, 20.0), Point::new(120.0, 80.0));
+        e.press_crop_handle(CropHandle::Right, Point::new(120.0, 50.0));
+        e.drag(Point::new(140.0, 50.0), Modifiers::default());
+        e.confirm_crop();
+        assert_eq!((e.document.width(), e.document.height()), (120, 60));
+        // The button is still down: moving on starts no new crop.
+        e.drag(Point::new(60.0, 30.0), Modifiers::default());
+        assert_eq!(e.pending_crop, None);
+        assert!(!e.is_interacting());
+    }
+
+    #[test]
+    fn a_smart_eraser_moved_while_drawn_takes_the_colors_where_it_is() {
+        // Each row has its own color.
+        let image = RgbaImage::from_fn(100, 100, |_, y| image::Rgba([y as u8, 0, 0, 255]));
+        let mut e = Editor::new(image, EditorOptions::default());
+        e.set_tool(EditorTool::SmartEraser);
+        e.press(Point::new(10.0, 10.0), Modifiers::default());
+        e.drag(Point::new(30.0, 20.0), Modifiers::default());
+        e.drag(Point::new(30.0, 60.0), Modifiers { control: true, ..Default::default() });
+        e.release(Point::new(30.0, 60.0), Modifiers::default());
+        let Kind::SmartEraser { fill: EraserFill::StretchHorizontally(rows) } = &e.document.annotations[0].kind else { panic!("no row fill") };
+        assert_eq!((rows[0].r, rows.len()), (50, 10));
+    }
     #[test]
     fn speech_balloon_starts_on_a_click_then_is_edited_and_undoes_as_one_step() {
         let mut e = editor();
@@ -2079,6 +2138,19 @@ mod tests {
         e.clear_annotations();
         click_step(&mut e, 20.0);
         assert_eq!(step_numbers(&e), vec![3]);
+    }
+
+    #[test]
+    fn a_picked_step_type_changes_every_step_and_undoes_at_once() {
+        let mut e = editor();
+        click_step(&mut e, 20.0);
+        click_step(&mut e, 80.0);
+        let types = |e: &Editor| e.document.annotations.iter().map(|a| if let Kind::Step { step_type, .. } = a.kind { step_type } else { panic!() }).collect::<Vec<_>>();
+        assert!(e.set_step_type(StepType::UppercaseRoman).content);
+        assert_eq!(types(&e), [StepType::UppercaseRoman; 2]);
+        assert!(!e.set_step_type(StepType::UppercaseRoman).any());
+        e.undo();
+        assert_eq!(types(&e), [StepType::Numeric; 2]);
     }
 
     /// C# recalculates the counter on every history change, so a duplicated or pasted step moves it on (#1279).

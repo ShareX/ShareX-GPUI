@@ -16,7 +16,7 @@
 //! `AppState::save` (crates/sharex-app/src/state.rs) calls `settings::save_private` only after stamping
 //! `ApplicationVersion` to 22.5.0 on both configs and running `task_settings.cleanup()` on every
 //! hotkey — the app stamps the version on save as C# `SettingsBase.Save` does
-//! (legacy/ShareX.HelpersLib/Settings/SettingsBase.cs, line 88). So what these tests pin is the
+//! (ShareX.HelpersLib/Settings/SettingsBase.cs, line 88). So what these tests pin is the
 //! writer's output, not the bytes a full app save would leave in the folder.
 //!
 //! One normalisation is applied, and only where the fixture differs from the writer in that exact

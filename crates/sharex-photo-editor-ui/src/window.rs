@@ -1127,17 +1127,17 @@ impl PhotoEditorWindow {
         }
         entry.take_changes();
         entry.update_display();
-        for image in entry.display.take_stale() {
+        self.update_zoomed(window);
+        for image in self.docs[i].display.take_stale() {
             let _ = window.drop_image(image);
         }
-
-        self.update_zoomed(window);
     }
 
     /// `Render`'s interpolation modes: from 200% Avalonia draws the document's pixels as squares (`None`), below 100%
     /// it samples between mipmap levels (`HighQuality`); GPUI's images are only ever sampled linearly without mipmaps,
     /// which matches `LowQuality` (100% to 200%) only. Outside that range the visible part is made on the CPU at device
-    /// size whenever the view or the pixels change, and drawn one to one.
+    /// size whenever the view or the pixels change, and drawn one to one; the display has its tiles only while they are
+    /// drawn.
     fn update_zoomed(&mut self, window: &mut Window) {
         let g = self.canvas.get();
         // GPUI draws the tiles only where one document pixel is one device pixel: anywhere else its linear sampling of
@@ -1149,9 +1149,13 @@ impl PhotoEditorWindow {
             if let Some((_, _, image)) = self.zoomed.take() {
                 let _ = window.drop_image(image);
             }
+            if let Some(i) = self.active {
+                self.docs[i].update_tiles();
+            }
             return;
         };
         let entry = &mut self.docs[i];
+        entry.display.drop_tiles();
         let key = ZoomedKey { doc: entry.id, revision: entry.display.revision(), view: entry.view.clone(), canvas: g };
         if self.zoomed.as_ref().is_some_and(|(k, _, _)| *k == key) {
             return;

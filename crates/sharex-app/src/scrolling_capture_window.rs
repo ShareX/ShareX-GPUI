@@ -386,6 +386,8 @@ impl ScrollingCaptureWindow {
                 rc.active_monitor_mode = active_monitor_mode;
                 let mut options = crate::jobs::region_options(&rc);
                 options.allow_multiple_regions = false;
+                // `RegionCaptureTasks.CaptureAsync`: only a window is picked, nothing is drawn on it.
+                options.enable_annotations = false;
                 let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();

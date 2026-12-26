@@ -1,7 +1,8 @@
 //! `DocumentView`'s bitmaps: the flattened composite of every visible layer at document size (`Composite`), the dirty
 //! area waiting to be composited (`MarkDirty`, `Update`), and what the canvas shows (`Display`, `CopyToDisplay`: the
-//! channel view and the red quick mask and alpha channel tints). The display is cut into tiles so a small change
-//! (a brush dab) re-uploads only the tiles it touches.
+//! channel view and the red quick mask and alpha channel tints). At one document pixel to a device pixel the canvas
+//! draws the display cut into tiles, so a small change (a brush dab) re-uploads only the tiles it touches; at any other
+//! zoom it draws a picture made for the view, and there are no tiles.
 
 use gpui::RenderImage;
 use sharex_photo_editor::geometry::RectI;
@@ -24,6 +25,8 @@ pub struct Display {
     composite: Option<Pixmap>,
     dirty: Option<RectI>,
     tiles: Vec<Tile>,
+    /// The area composited since the tiles were made.
+    tiles_dirty: Option<RectI>,
     /// Images replaced since the last paint, for the window to drop from the GPU atlas.
     stale: Vec<Arc<RenderImage>>,
     /// Counts the changes to what the display shows, for pictures made from it (the zoomed views).
@@ -93,14 +96,14 @@ impl Display {
         self.composite.as_ref()
     }
 
-    /// `Update`: composites the dirty area and rebuilds the tiles it touches. Returns the area it updated.
-    pub fn update(&mut self, doc: &PhotoDocument, options: &DisplayOptions) -> Option<RectI> {
+    /// `Update`: composites the dirty area. Returns the area it updated.
+    pub fn update(&mut self, doc: &PhotoDocument) -> Option<RectI> {
         let mut dirty = self.dirty.take()?;
         let bounds = doc.bounds();
         let size_changed = self.composite.as_ref().is_none_or(|c| c.width() as i32 != bounds.width() || c.height() as i32 != bounds.height());
         if size_changed {
             self.composite = Pixmap::new(bounds.width().max(1) as u32, bounds.height().max(1) as u32);
-            self.stale.extend(self.tiles.drain(..).map(|t| t.image));
+            self.drop_tiles();
             dirty = bounds;
         }
         dirty.intersect(bounds);
@@ -110,18 +113,31 @@ impl Display {
         let composite = self.composite.as_mut()?;
         compositor::render(doc, composite, dirty);
         self.revision += 1;
-        if size_changed {
-            let rects = tile_rects(bounds);
+        self.tiles_dirty = Some(self.tiles_dirty.map_or(dirty, |d| RectI::union(d, dirty)));
+        Some(dirty)
+    }
+
+    /// Makes the tiles, or those the areas composited since touch.
+    pub fn update_tiles(&mut self, options: &DisplayOptions) {
+        let Some(composite) = self.composite.as_ref() else { return };
+        let dirty = self.tiles_dirty.take();
+        if self.tiles.is_empty() {
+            let rects = tile_rects(RectI::new(0, 0, composite.width() as i32, composite.height() as i32));
             let images = tile_images(composite, &rects, options);
             self.tiles = rects.into_iter().zip(images).map(|(rect, image)| Tile { rect, image }).collect();
-        } else {
-            let touched: Vec<usize> = (0..self.tiles.len()).filter(|&i| self.tiles[i].rect.intersects_with(dirty)).collect();
-            let rects: Vec<RectI> = touched.iter().map(|&i| self.tiles[i].rect).collect();
-            for (i, image) in touched.into_iter().zip(tile_images(composite, &rects, options)) {
-                self.stale.push(std::mem::replace(&mut self.tiles[i].image, image));
-            }
+            return;
         }
-        Some(dirty)
+        let Some(dirty) = dirty else { return };
+        let touched: Vec<usize> = (0..self.tiles.len()).filter(|&i| self.tiles[i].rect.intersects_with(dirty)).collect();
+        let rects: Vec<RectI> = touched.iter().map(|&i| self.tiles[i].rect).collect();
+        for (i, image) in touched.into_iter().zip(tile_images(composite, &rects, options)) {
+            self.stale.push(std::mem::replace(&mut self.tiles[i].image, image));
+        }
+    }
+
+    /// Lets go of the tiles, for a view that doesn't draw them.
+    pub fn drop_tiles(&mut self) {
+        self.stale.extend(self.tiles.drain(..).map(|t| t.image));
     }
 
     pub fn tiles(&self) -> &[Tile] {
@@ -381,17 +397,24 @@ mod tests {
         let mut d = Display::default();
         d.mark_dirty(None, doc.bounds());
         let options = DisplayOptions::of(&doc, true);
-        d.update(&doc, &options);
+        d.update(&doc);
+        assert!(d.tiles().is_empty());
+        d.update_tiles(&options);
         assert_eq!(d.tiles().len(), 6);
         assert!(d.take_stale().is_empty());
         let before: Vec<_> = d.tiles().iter().map(|t| Arc::as_ptr(&t.image)).collect();
-        d.mark_dirty(Some(RectI::new(250, 10, 260, 20)), doc.bounds());
-        let options = DisplayOptions::of(&doc, true);
-        assert_eq!(d.update(&doc, &options), Some(RectI::new(250, 10, 260, 20)));
+        d.mark_dirty(Some(RectI::new(250, 10, 251, 20)), doc.bounds());
+        d.update(&doc);
+        d.mark_dirty(Some(RectI::new(259, 10, 260, 20)), doc.bounds());
+        assert_eq!(d.update(&doc), Some(RectI::new(259, 10, 260, 20)));
+        d.update_tiles(&options);
         let after: Vec<_> = d.tiles().iter().map(|t| Arc::as_ptr(&t.image)).collect();
         let changed: Vec<usize> = (0..6).filter(|&i| before[i] != after[i]).collect();
         assert_eq!(changed, vec![0, 1]);
         assert_eq!(d.take_stale().len(), 2);
+        d.drop_tiles();
+        assert!(d.tiles().is_empty());
+        assert_eq!(d.take_stale().len(), 6);
     }
 
     #[test]
@@ -401,13 +424,13 @@ mod tests {
         let mut d = Display::default();
         d.mark_dirty(None, doc.bounds());
         let options = DisplayOptions::of(&doc, true);
-        d.update(&doc, &options);
+        d.update(&doc);
         let before = d.revision();
         // 3x zoom, document at the canvas origin: device pixels 0..2 show document pixel 0.
         let image = d.nearest_image(&options, |x, y| (x / 3.0, y / 3.0), (0, 0, 12, 12)).unwrap();
         assert_eq!(image.size(0).width.0, 12);
         d.mark_dirty(Some(RectI::new(0, 0, 1, 1)), doc.bounds());
-        d.update(&doc, &options);
+        d.update(&doc);
         assert_eq!(d.revision(), before + 1);
         // Outside the document stays transparent; nothing to draw for an empty rectangle.
         assert!(d.nearest_image(&options, |x, y| (x - 100.0, y), (0, 0, 0, 5)).is_none());
@@ -421,7 +444,7 @@ mod tests {
         let mut d = Display::default();
         d.mark_dirty(None, doc.bounds());
         let options = DisplayOptions::of(&doc, true);
-        d.update(&doc, &options);
+        d.update(&doc);
         let m = [0.37, 0.0, 1.25, 0.0, 0.37, 0.5, 0.0, 0.0, 1.0];
         let rect = (0, 0, 37, 24);
         let banded = d.resampled_image(&options, m, rect, ViewSampling::Mipmapped).unwrap();

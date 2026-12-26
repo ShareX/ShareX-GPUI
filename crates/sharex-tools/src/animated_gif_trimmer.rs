@@ -1,4 +1,4 @@
-//! Animated GIF trimmer (`legacy/ShareX.Tools/Tools/AnimatedGifTrimmer`): cut an animated GIF to a range of
+//! Animated GIF trimmer (`ShareX.Tools/Tools/AnimatedGifTrimmer`): cut an animated GIF to a range of
 //! frames, losslessly or by re-encoding, and optionally crop and scale it.
 //!
 //! Port of `GifLosslessTrimmer`, `AnimatedGifTrimmerDocument` and the selection, crop and size rules of

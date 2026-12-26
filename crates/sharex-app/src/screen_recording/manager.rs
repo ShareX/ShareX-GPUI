@@ -687,7 +687,8 @@ fn start_recording(
     match start_method {
         ScreenRecordStartMethod::Region => {
             set_phase(ActivePhase::SelectingRegion, cx);
-            let screenshot = match crate::jobs::capture_screen(&task) {
+            // `RegionCaptureTasks.CaptureAsync`: no cursor in the picture the region is selected on.
+            let screenshot = match crate::jobs::capture_screen_for_region(&task, false) {
                 Ok(s) => s,
                 Err(e) => {
                     crate::jobs::capture_failed(&e, &task, cx);

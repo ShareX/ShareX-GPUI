@@ -138,6 +138,11 @@ impl ActiveStream {
     fn destination(&self) -> (u32, u32) {
         self.crop.map_or((0, 0), |crop| (crop.dest_x, crop.dest_y))
     }
+
+    /// Whether its frames are the whole output.
+    fn fills(&self, output_width: u32, output_height: u32) -> bool {
+        self.crop.is_none_or(|crop| crop.fills(output_width, output_height))
+    }
 }
 
 struct PreparedSession {
@@ -279,7 +284,7 @@ impl MacRecorder {
             RecordingTarget::Region(rect) => {
                 let infos: Vec<MacDisplayInfo> = displays.iter().map(|(_, info)| *info).collect();
                 let region_plan = plan_region_capture(rect, &infos, options.is_gif())?;
-                let cpu_path = needs_bgra_cpu_path || region_plan.is_multi_display();
+                let cpu_path = needs_bgra_cpu_path || !region_plan.is_one_whole_tile();
 
                 let mut active = Vec::with_capacity(region_plan.crops.len());
                 let mut mic_via_sck = false;
@@ -919,14 +924,16 @@ fn emit_video_frame(
         && session.gif_writer.is_none()
         && let Some(mp4) = session.mp4_writer.as_mut()
     {
-        if session.streams.len() == 1 {
-            let Some(frame) = session.streams[0].last_frame.as_ref() else {
+        if let [stream] = session.streams.as_slice()
+            && stream.fills(session.output_width, session.output_height)
+        {
+            let Some(frame) = stream.last_frame.as_ref() else {
                 return Ok(false);
             };
             return mp4.write_video_pixel_buffer(&frame.buffer, timestamp_ns);
         }
 
-        // Region moved across multiple displays while encoding in 420v (NV12): stitch planar tiles.
+        // Region moved across multiple displays, or partly off them, while encoding in 420v (NV12): stitch planar tiles.
         let out_pb = mp4.allocate_pixel_buffer()?;
         let mut any_tile = false;
         {

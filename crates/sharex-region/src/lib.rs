@@ -682,6 +682,8 @@ impl RegionCapture {
         }
         self.region_tool = false;
         self.interaction = Interaction::None;
+        // A freehand region being drawn ends here; its points would otherwise go on in the next region drawn.
+        self.freehand = None;
         self.hover = RectD::default();
         self.hover_window = None;
         self.apply(Changes::SELECTION, window, cx);

@@ -1737,7 +1737,7 @@ impl TaskSettings {
     pub fn resolved_path(&self, defaults: &TaskSettings, path: &str) -> Value {
         let first = path.split('.').next().unwrap_or("");
         let from_defaults = if self.is_using_default_settings() {
-            !matches!(first, "Description" | "Job")
+            !matches!(first, "Description" | "Job" | "CaptureMonitor")
         } else {
             match first {
                 "AfterCaptureJob" => self.use_default_after_capture_job,
@@ -1900,6 +1900,9 @@ mod path_tests {
             all_but_one.set_path(flag, Value::Bool(true));
             tasks.push(all_but_one);
         }
+        let monitor = |name: &str| Some(CaptureMonitor { device_name: name.into(), ..Default::default() });
+        defaults.capture_monitor = monitor("Defaults");
+        tasks.push(TaskSettings { capture_monitor: monitor("Own"), ..TaskSettings::default() });
         let mut no_routes = own;
         no_routes.route_overrides.clear();
         tasks.push(no_routes);

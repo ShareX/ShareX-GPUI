@@ -287,6 +287,8 @@ pub struct OcrWindow {
     busy_since: Instant,
     error: String,
     version: u64,
+    /// Counts the images asked for, so a file that loads after a later image was picked is dropped.
+    source_version: u64,
     text: Entity<TextareaState>,
     single_line: bool,
     separate_paragraphs: bool,
@@ -372,6 +374,7 @@ impl OcrWindow {
             busy_since: Instant::now(),
             error: String::new(),
             version: 0,
+            source_version: 0,
             text,
             single_line: options.single_line,
             separate_paragraphs: options.separate_paragraphs,
@@ -571,10 +574,20 @@ impl OcrWindow {
         let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(t::OCRWindow_Select_image_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = receiver.await else { return };
+            let Ok(version) = this.update(cx, |this, _| {
+                this.source_version += 1;
+                this.source_version
+            }) else {
+                return;
+            };
             let work = sharex_ui::large_stack::spawn_fallible("ocr-load-image", move || sharex_imaging::load_image(&path));
             match work.await {
                 Ok(image) => {
-                    let _ = this.update_in(cx, |this, window, cx| this.replace_source(image, window, cx));
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if this.source_version == version {
+                            this.replace_source(image, window, cx);
+                        }
+                    });
                 }
                 Err(e) => {
                     log::warn!("OCR: loading the image failed: {e:#}");
@@ -595,6 +608,7 @@ impl OcrWindow {
         for texture in std::iter::once(old).chain(self.sharp.take().map(|(_, sharp)| sharp)) {
             let _ = window.drop_image(texture);
         }
+        self.source_version += 1;
         self.image = Arc::new(image);
         self.sharp_pending = None;
         self.view = preview::View::default();

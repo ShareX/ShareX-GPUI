@@ -1,8 +1,8 @@
-//! Image combiner (`legacy/ShareX.Tools/Tools/ImageCombiner`): put several images side by side or one under
+//! Image combiner (`ShareX.Tools/Tools/ImageCombiner`): put several images side by side or one under
 //! another into one image.
 //!
 //! Only the tool's logic lives here; the window is built on top. The layout follows
-//! `SkiaImageHelpers.CombineImages` (`legacy/ShareX.HelpersLib/Helpers/SkiaImageHelpers.Operations.cs`), which both
+//! `SkiaImageHelpers.CombineImages` (`ShareX.HelpersLib/Helpers/SkiaImageHelpers.Operations.cs`), which both
 //! the window and the main window's "Combine images" menu call:
 //!
 //! - Images are placed in list order along the orientation, `space` pixels apart.

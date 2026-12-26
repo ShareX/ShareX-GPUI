@@ -1,4 +1,4 @@
-//! The Photo editor's pixel maths, ported from `legacy/ShareX.PhotoEditor/Imaging` (PE-03, #123): colour spaces,
+//! The Photo editor's pixel maths, ported from `ShareX.PhotoEditor/Imaging` (PE-03, #123): colour spaces,
 //! lookup tables, bitmap and mask operations, the adjustments (with Match Color and HDR Toning) and colour-similarity
 //! selection, and the filters, brushes and retouching the tools and the compositor use. Nothing here
 //! draws a window.

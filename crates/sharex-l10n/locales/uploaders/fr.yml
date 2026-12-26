@@ -145,7 +145,6 @@ uploaders:
   DestinationSettings_Field_Bucket_Name: "Nom du bucket"
   DestinationSettings_Field_Burn_After_Reading: "Détruire après lecture"
   DestinationSettings_Field_Cache_Control: "Contrôle du cache"
-  DestinationSettings_Field_Capacity: "Capacité"
   DestinationSettings_Field_Comment: "Commentaire"
   DestinationSettings_Field_Container: "Conteneur"
   DestinationSettings_Field_Content_Type: "Type de contenu"
