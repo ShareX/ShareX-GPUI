@@ -109,10 +109,12 @@ impl NotificationConfig {
         }
     }
 
+    /// A task's click actions and the toast's own "Copy file path" button.
     pub fn with_click_actions(mut self, g: &TaskSettingsGeneral) -> Self {
         self.left_click_action = g.toast_window_left_click_action;
         self.right_click_action = g.toast_window_right_click_action;
         self.middle_click_action = g.toast_window_middle_click_action;
+        self.action_buttons = with_copy_path(self.action_buttons);
         self
     }
 
@@ -154,6 +156,17 @@ fn seconds_to_ms(seconds: f32) -> u32 {
     (seconds.max(0.0) * 1000.0) as u32
 }
 
+/// The task's buttons plus the toast's own "Copy file path", after "Copy image" when that is there. A list that has the
+/// button already, or an empty one (no toolbar at all), stays as it is.
+fn with_copy_path(mut buttons: Vec<NotificationActionButton>) -> Vec<NotificationActionButton> {
+    let place = |action| buttons.iter().position(|b| b.action == action);
+    if !buttons.is_empty() && place(ToastClickAction::CopyFilePath).is_none() {
+        let at = place(ToastClickAction::CopyImageToClipboard).map_or(buttons.len(), |n| n + 1);
+        buttons.insert(at, NotificationActionButton { action: ToastClickAction::CopyFilePath, ..Default::default() });
+    }
+    buttons
+}
+
 /// `CanExecute`: whether an action has something to act on.
 pub fn can_execute(action: ToastClickAction, config: &NotificationConfig) -> bool {
     let has_file = config.has_file();
@@ -164,10 +177,11 @@ pub fn can_execute(action: ToastClickAction, config: &NotificationConfig) -> boo
         ToastClickAction::AnnotateImage | ToastClickAction::CopyImageToClipboard | ToastClickAction::PinToScreen => has_image_file || in_memory,
         ToastClickAction::Upload => has_file || in_memory,
         ToastClickAction::CopyFile
-        | ToastClickAction::CopyFilePath
         | ToastClickAction::OpenFile
         | ToastClickAction::OpenFolder
         | ToastClickAction::DeleteFile => has_file,
+        // A path is only worth copying while something is there.
+        ToastClickAction::CopyFilePath => has_file && config.file_path.as_deref().is_some_and(std::path::Path::exists),
         ToastClickAction::CopyUrl | ToastClickAction::OpenUrl => has_target,
         ToastClickAction::CloseNotification => true,
     }
@@ -2311,6 +2325,38 @@ mod tests {
         // Pinning needs an image, deleting a file.
         assert!(can_execute(ToastClickAction::PinToScreen, &saved) == can_execute(ToastClickAction::AnnotateImage, &saved));
         assert!(can_execute(ToastClickAction::DeleteFile, &saved) == can_execute(ToastClickAction::OpenFile, &saved));
+    }
+
+    #[test]
+    fn copy_file_path_shows_only_while_the_file_exists() {
+        use ToastClickAction::*;
+        let g = general();
+        // A plain tip does not get the built-in button.
+        let tip = NotificationConfig::from_general(&g);
+        assert!(!tip.action_buttons.iter().any(|b| b.action == CopyFilePath));
+
+        let path = std::env::temp_dir().join(format!("sharex-toast-copy-path-{}.png", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let mut saved = NotificationConfig::from_general(&g).with_click_actions(&g);
+        saved.file_path = Some(path.clone());
+        let shown: Vec<_> = saved.visible_buttons().iter().map(|b| b.action).collect();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(shown, vec![CopyImageToClipboard, CopyFilePath, AnnotateImage, PinToScreen, Upload]);
+        assert!(!saved.visible_buttons().iter().any(|b| b.action == CopyFilePath), "the file is gone");
+        // Saved settings stay untouched.
+        assert!(!g.toast_window_buttons.iter().any(|b| b.action == CopyFilePath));
+    }
+
+    #[test]
+    fn copy_file_path_is_added_once_and_never_to_an_empty_toolbar() {
+        use ToastClickAction::*;
+        let add = |list: &[ToastClickAction]| -> Vec<ToastClickAction> {
+            let list = list.iter().map(|a| NotificationActionButton { action: *a, ..Default::default() }).collect();
+            with_copy_path(list).iter().map(|b| b.action).collect()
+        };
+        assert_eq!(add(&[Upload, OpenFolder]), vec![Upload, OpenFolder, CopyFilePath]);
+        assert_eq!(add(&[CopyFilePath, Upload]), vec![CopyFilePath, Upload]);
+        assert!(add(&[]).is_empty());
     }
 
     #[test]
