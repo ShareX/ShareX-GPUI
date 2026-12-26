@@ -589,15 +589,8 @@ impl StartScreen {
         }
         if let Some((view, _)) = &self.picker {
             // `Popup Placement="Bottom" VerticalOffset="4"`: `Background.Panel`, radius 8, padding 4.
-            let content = div()
-                .id("start-accent-popup")
-                .occlude()
-                .bg(hsla(p.background_panel))
-                .scaled_border(1.0)
-                .border_color(hsla(p.border))
-                .rounded(px(8.0))
-                .p(px(4.0))
-                .child(view.clone());
+            let border = px(sharex_ui::border::width_at(1.0, window.scale_factor()));
+            let content = sharex_ui::color_picker::popup_box("start-accent-popup", border, view.clone(), p);
             picker = picker.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(3)));
         }
         let lh = Theme::get(cx).line_height;

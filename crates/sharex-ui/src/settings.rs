@@ -1457,15 +1457,12 @@ impl SettingsView {
                                     .offset(gpui::point(px(0.0), px(4.0)))
                                     .snap_to_window_with_margin(px(4.0))
                                     .child(
-                                    div()
-                                        .id(SharedString::from(format!("{key}-color-popup")))
-                                        .occlude()
-                                        .bg(hsla(p.background_panel))
-                                        .scaled_border(1.0)
-                                        .border_color(hsla(p.border))
-                                        .rounded(px(8.0))
-                                        .p(px(4.0))
-                                        .child(picker.clone()),
+                                    crate::color_picker::popup_box(
+                                        SharedString::from(format!("{key}-color-popup")),
+                                        px(crate::border::width_at(1.0, window.scale_factor())),
+                                        picker.clone(),
+                                        &p,
+                                    ),
                                 ),
                             )
                             .with_priority(3),

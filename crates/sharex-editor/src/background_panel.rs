@@ -632,7 +632,7 @@ impl EditorView {
             })
         };
         let picker_popup = |picker: Entity<ColorPicker>| {
-            let content = div().id("bg-color-popup").occlude().bg(hsla(p.background_panel)).border_1().border_color(hsla(p.border)).rounded(px(8.0)).p(px(4.0)).child(picker);
+            let content = sharex_ui::color_picker::popup_box("bg-color-popup", px(1.0), picker, &p);
             Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2))
         };
         let half_hover = |d: gpui::Stateful<gpui::Div>| {
