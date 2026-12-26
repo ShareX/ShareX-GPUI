@@ -4,6 +4,9 @@ use super::OsSecretError;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
+/// The most bytes `secret-tool store` reads: it saves the start of a longer secret and still exits with 0.
+const SECRET_MAX: usize = 8192;
+
 fn is_unavailable_stderr(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("serviceunknown")
@@ -42,6 +45,9 @@ pub fn secret_get(service: &str, account: &str) -> Result<Option<String>, OsSecr
 }
 
 pub fn secret_set(service: &str, account: &str, secret: &str) -> Result<(), OsSecretError> {
+    if secret.len() > SECRET_MAX {
+        return Err(OsSecretError::Unavailable(format!("the secret is too long for secret-tool ({} > {SECRET_MAX} bytes)", secret.len())));
+    }
     let label = format!("{service} ({account})");
     let mut child = Command::new("secret-tool")
         .args(["store", "--label", &label, "service", service, "account", account])
@@ -90,7 +96,13 @@ pub fn secret_delete(service: &str, account: &str) -> Result<(), OsSecretError> 
 
 #[cfg(test)]
 mod tests {
-    use super::{is_unavailable_stderr, nothing_found};
+    use super::{OsSecretError, SECRET_MAX, is_unavailable_stderr, nothing_found, secret_set};
+
+    #[test]
+    fn a_secret_the_tool_would_cut_off_is_refused() {
+        // Refused before the tool is started, so nothing reaches the user's keyring.
+        assert!(matches!(secret_set("ShareX test", "long", &"a".repeat(SECRET_MAX + 1)), Err(OsSecretError::Unavailable(_))));
+    }
 
     #[test]
     fn an_entry_that_is_not_there_is_not_an_error() {
