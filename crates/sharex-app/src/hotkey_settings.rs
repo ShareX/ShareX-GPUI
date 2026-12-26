@@ -432,6 +432,15 @@ impl Focusable for HotkeySettingsWindow {
     }
 }
 
+fn failed_status_text(reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) if !reason.trim().is_empty() => {
+            tr(m::HotkeySettingsWindow_RegistrationFailedWithReason).replace("{0}", reason.trim())
+        }
+        _ => tr(m::HotkeySettingsWindow_RegistrationFailed).to_string(),
+    }
+}
+
 /// What a hotkey row reports to screen readers: an option named after its task, with its hotkey read after it. The
 /// C# rows are named after their type (`HotkeySettingsItem`), which tells nothing. The row the
 /// keyboard is on claims the focus while the list has it (set by the caller).
@@ -661,9 +670,12 @@ impl Render for HotkeySettingsWindow {
             let hotkey_text = hotkey_texts[index].clone();
             let status = crate::hotkeys::status(index, &hk.hotkey_info, job, cx);
             let (status_icon, status_color, status_text) = match status {
-                crate::hotkeys::HotkeyStatus::Registered => (i::CIRCLE_CHECK, p.task_continue_border, tr(m::HotkeySettingsWindow_Registered)),
-                crate::hotkeys::HotkeyStatus::Failed => (i::CIRCLE_X, p.task_cancel_border, tr(m::HotkeySettingsWindow_RegistrationFailed)),
-                crate::hotkeys::HotkeyStatus::NotConfigured => (i::CIRCLE_DASHED, p.text_secondary, tr(m::HotkeySettingsWindow_NotConfigured)),
+                crate::hotkeys::HotkeyStatus::Registered => (i::CIRCLE_CHECK, p.task_continue_border, tr(m::HotkeySettingsWindow_Registered).to_string()),
+                crate::hotkeys::HotkeyStatus::Failed => {
+                    let reason = crate::hotkeys::failure_reason(index, &hk.hotkey_info, job, cx);
+                    (i::CIRCLE_X, p.task_cancel_border, failed_status_text(reason.as_deref()))
+                }
+                crate::hotkeys::HotkeyStatus::NotConfigured => (i::CIRCLE_DASHED, p.text_secondary, tr(m::HotkeySettingsWindow_NotConfigured).to_string()),
             };
             let title = row_title(&hk.task_settings);
             let task_selector = sharex_ui::a11y::name(button_frame(("task", index), &p, false, false), title.clone())
@@ -753,8 +765,7 @@ impl Render for HotkeySettingsWindow {
                             .on_click(cx.listener(move |v, _, _, cx| v.toggle_capture(index, cx))),
                     )
                     .child(
-                        div()
-                            .id(("status", index))
+                        sharex_ui::a11y::name(div().id(("status", index)), status_text.clone())
                             .w(px(32.0))
                             // The column's room beyond the button and the icon, when the heading is the wider.
                             .mr(px(hotkey_trailing))
@@ -1440,5 +1451,15 @@ mod tests {
     #[test]
     fn the_close_shortcut_captured_is_the_w_key() {
         assert_eq!(super::gpui_key_code("w"), Some(super::KEY_W));
+    }
+
+    #[test]
+    fn failed_status_text_includes_reason_when_available() {
+        assert_eq!(super::failed_status_text(None), "Registration failed");
+        assert_eq!(super::failed_status_text(Some("   ")), "Registration failed");
+        assert_eq!(
+            super::failed_status_text(Some("Already in use by another application or hotkey")),
+            "Registration failed: Already in use by another application or hotkey"
+        );
     }
 }

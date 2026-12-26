@@ -36,6 +36,19 @@ fn select_backend(rungs: &[Backend]) -> SelectedBackend {
     SelectedBackend::TriggerOnly
 }
 
+/// Why a hotkey failed to register with the system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HotkeyFailureReason {
+    /// Already registered by another application or by an earlier configured hotkey.
+    AlreadyInUse,
+    /// Key code cannot be mapped for global registration on this platform.
+    UnsupportedKey,
+    /// System permission (such as macOS Accessibility for media keys) is required.
+    PermissionRequired,
+    /// Any other error returned by the platform registration API.
+    SystemError(String),
+}
+
 enum BackendState {
     GlobalHotkey {
         manager: GlobalHotKeyManager,
@@ -43,9 +56,9 @@ enum BackendState {
         registered: HashMap<u32, usize>,
         /// The registered hotkeys, to unregister them.
         active: Vec<HotKey>,
-        /// The indexes of the hotkeys that failed to register (taken by another application, or by an earlier hotkey
-        /// with the same keys).
-        failed: Vec<usize>,
+        /// The indexes of the hotkeys that failed to register and why (taken by another application, by an earlier
+        /// hotkey with the same keys, unsupported on this platform, missing permission, or an OS error).
+        failed: Vec<(usize, HotkeyFailureReason)>,
     },
     Portal {
         handle: PortalHandle,
@@ -374,10 +387,15 @@ pub fn register_all(cx: &mut App) {
                 let Some(hotkey) = to_hotkey(&info) else {
                     if info.is_valid() {
                         log::warn!("hotkey {} has a key that cannot be registered here", info.display());
-                        failed.push(index);
+                        failed.push((index, HotkeyFailureReason::UnsupportedKey));
                     }
                     continue;
                 };
+                if registered.contains_key(&hotkey.id()) {
+                    log::warn!("hotkey {} is already used by another ShareX hotkey", info.display());
+                    failed.push((index, HotkeyFailureReason::AlreadyInUse));
+                    continue;
+                }
                 match manager.register(hotkey) {
                     Ok(()) => {
                         registered.insert(hotkey.id(), index);
@@ -385,8 +403,9 @@ pub fn register_all(cx: &mut App) {
                     }
                     Err(e) => {
                         log::warn!("hotkey {} could not be registered: {e}", info.display());
+                        let reason = classify_error(&e);
                         needs_permission |= needs_permission_for(&e);
-                        failed.push(index);
+                        failed.push((index, reason));
                     }
                 }
             }
@@ -416,7 +435,7 @@ pub fn set_warn_on_failure(warn: bool) {
 }
 
 /// `HotkeyManager.ShowFailedHotkeys`: after registering, a warning lists the hotkeys the system refused, a line each
-/// as `[keys] task`. Only where registration can fail by key (the global hotkey backend); not with `-NoHotkeys`.
+/// as `[keys] task: reason`. Only where registration can fail by key (the global hotkey backend); not with `-NoHotkeys`.
 pub fn show_failed(cx: &mut App) {
     if !WARN_ON_FAILURE.load(std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -428,13 +447,60 @@ pub fn show_failed(cx: &mut App) {
     let hotkeys = &AppState::get(cx).hotkeys.hotkeys;
     let lines: Vec<String> = failed
         .iter()
-        .filter_map(|&index| hotkeys.get(index))
-        .map(|h| format!("[{}] {}", h.hotkey_info.display(), h.task_settings.display_name()))
+        .filter_map(|(index, reason)| {
+            hotkeys.get(*index).map(|h| format_failed_line(&h.hotkey_info.display(), &h.task_settings.display_name(), reason))
+        })
         .collect();
     use sharex_l10n::{main as m, tr};
     let title = format!("ShareX - {}", tr(m::HotkeyManager_ShowFailedHotkeys_Hotkey_registration_failed));
     let message = crate::message_box::MessageBox::new(failed_hotkeys_text(&lines), title, crate::message_box::Buttons::Ok).icon(crate::message_box::Icon::Warning);
     crate::message_box::show(message, None, |_, _, _| {}, cx);
+}
+
+/// Formats a single failed hotkey line for [`show_failed`].
+fn format_failed_line(keys: &str, task: &str, reason: &HotkeyFailureReason) -> String {
+    format!("[{keys}] {task}: {}", format_failure_reason(reason))
+}
+
+/// Classifies a `global_hotkey::Error` into a [`HotkeyFailureReason`].
+fn classify_error(e: &global_hotkey::Error) -> HotkeyFailureReason {
+    match e {
+        global_hotkey::Error::AlreadyRegistered(_) => HotkeyFailureReason::AlreadyInUse,
+        global_hotkey::Error::FailedToWatchMediaKeyEvent => HotkeyFailureReason::PermissionRequired,
+        global_hotkey::Error::FailedToRegister(detail) => HotkeyFailureReason::SystemError(detail.clone()),
+        other => HotkeyFailureReason::SystemError(other.to_string()),
+    }
+}
+
+/// Formats a [`HotkeyFailureReason`] as a localized human-readable message.
+fn format_failure_reason(reason: &HotkeyFailureReason) -> String {
+    use sharex_l10n::{main as m, tr};
+    match reason {
+        HotkeyFailureReason::AlreadyInUse => tr(m::HotkeySettingsWindow_FailureReason_AlreadyInUse).to_string(),
+        HotkeyFailureReason::UnsupportedKey => tr(m::HotkeySettingsWindow_FailureReason_UnsupportedKey).to_string(),
+        HotkeyFailureReason::PermissionRequired => tr(m::HotkeySettingsWindow_FailureReason_PermissionRequired).to_string(),
+        HotkeyFailureReason::SystemError(detail) => {
+            let detail = detail.trim();
+            if detail.is_empty() {
+                tr(m::HotkeySettingsWindow_FailureReason_SystemError).to_string()
+            } else {
+                detail.to_string()
+            }
+        }
+    }
+}
+
+/// Returns the localized registration failure reason for the hotkey at `index`, if it failed.
+pub fn failure_reason(index: usize, info: &HotkeyInfo, job: sharex_core::HotkeyType, cx: &App) -> Option<String> {
+    if status(index, info, job, cx) != HotkeyStatus::Failed {
+        return None;
+    }
+    match cx.try_global::<Hotkeys>().map(|s| &s.backend) {
+        Some(BackendState::GlobalHotkey { failed, .. }) => {
+            failed.iter().find(|(i, _)| *i == index).map(|(_, reason)| format_failure_reason(reason))
+        }
+        _ => None,
+    }
 }
 
 /// The text of [`show_failed`]: "Unable to register hotkey(s):" and the failed hotkeys' `lines`.
@@ -779,5 +845,53 @@ mod tests {
             assert!(entry.hotkey_info.is_valid());
             assert_eq!(to_hotkey(&entry.hotkey_info), Some(HotKey::new(mods, expected_code)));
         }
+    }
+
+    #[test]
+    fn failure_reasons_classify_and_format_cleanly() {
+        let hk = HotKey::new(Some(Modifiers::CONTROL), Code::PrintScreen);
+        assert_eq!(classify_error(&global_hotkey::Error::AlreadyRegistered(hk)), HotkeyFailureReason::AlreadyInUse);
+        assert_eq!(classify_error(&global_hotkey::Error::FailedToWatchMediaKeyEvent), HotkeyFailureReason::PermissionRequired);
+        assert_eq!(
+            classify_error(&global_hotkey::Error::FailedToRegister("grab denied".into())),
+            HotkeyFailureReason::SystemError("grab denied".into())
+        );
+
+        assert_eq!(
+            format_failure_reason(&HotkeyFailureReason::AlreadyInUse),
+            "Already in use by another application or hotkey"
+        );
+        assert_eq!(
+            format_failure_reason(&HotkeyFailureReason::UnsupportedKey),
+            "Key is not supported on this platform"
+        );
+        assert_eq!(
+            format_failure_reason(&HotkeyFailureReason::PermissionRequired),
+            "System permission required"
+        );
+        assert_eq!(format_failure_reason(&HotkeyFailureReason::SystemError("   ".into())), "System error");
+        assert_eq!(format_failure_reason(&HotkeyFailureReason::SystemError("access denied".into())), "access denied");
+
+        assert_eq!(
+            format_failed_line("Print Screen", "Capture entire screen", &HotkeyFailureReason::AlreadyInUse),
+            "[Print Screen] Capture entire screen: Already in use by another application or hotkey"
+        );
+        let warning = failed_hotkeys_text(&[format_failed_line("Pause", "Active window", &HotkeyFailureReason::UnsupportedKey)]);
+        assert!(warning.contains("[Pause] Active window: Key is not supported on this platform"), "{warning}");
+    }
+
+    #[test]
+    fn duplicate_hotkey_id_matches_already_in_use_reason() {
+        let first = HotkeyInfo::new(InputKey::new(44, false, false, false));
+        let second = HotkeyInfo::new(InputKey::new(44, false, false, false));
+        let h1 = to_hotkey(&first).unwrap();
+        let h2 = to_hotkey(&second).unwrap();
+        let mut registered = HashMap::new();
+        registered.insert(h1.id(), 0usize);
+        assert!(registered.contains_key(&h2.id()));
+        assert_eq!(
+            format_failure_reason(&HotkeyFailureReason::AlreadyInUse),
+            "Already in use by another application or hotkey"
+        );
     }
 }
