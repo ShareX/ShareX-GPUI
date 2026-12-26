@@ -20,6 +20,8 @@ const V4L2_CAP_DEVICE_CAPS: u32 = 0x8000_0000;
 const V4L2_BUF_TYPE_VIDEO_CAPTURE: u32 = 1;
 const V4L2_MEMORY_MMAP: u32 = 1;
 const V4L2_FIELD_ANY: u32 = 0;
+/// The driver could not fill the buffer, for example when a part of the picture got lost on its way.
+const V4L2_BUF_FLAG_ERROR: u32 = 0x0000_0040;
 
 const V4L2_PIX_FMT_YUYV: u32 = u32::from_le_bytes(*b"YUYV");
 const V4L2_PIX_FMT_MJPEG: u32 = u32::from_le_bytes(*b"MJPG");
@@ -276,6 +278,7 @@ impl V4l2CameraCapture {
         let worker_stop = Arc::clone(&stop);
         let width = fmt.width;
         let height = fmt.height;
+        let stride = fmt.bytesperline as usize;
         let pixelformat = fmt.pixelformat;
 
         // Convert raw pointers to usize for Send into dedicated owner thread (unmapped on exit).
@@ -314,13 +317,13 @@ impl V4l2CameraCapture {
                         continue;
                     }
 
-                    if let Some(&(ptr, len)) = mapped.get(buf.index as usize) {
+                    if buf.flags & V4L2_BUF_FLAG_ERROR == 0
+                        && let Some(&(ptr, len)) = mapped.get(buf.index as usize)
+                    {
                         let used = (buf.bytesused as usize).min(len);
                         let raw = unsafe { std::slice::from_raw_parts(ptr, used) };
                         let decoded = if pixelformat == V4L2_PIX_FMT_YUYV {
-                            let mut bgra = vec![0u8; (width as usize) * (height as usize) * 4];
-                            yuyv_to_bgra(raw, width, height, &mut bgra);
-                            Some((width, height, bgra))
+                            yuyv_to_bgra(raw, stride, width, height).map(|bgra| (width, height, bgra))
                         } else if pixelformat == V4L2_PIX_FMT_MJPEG {
                             decode_mjpeg_to_bgra(raw)
                         } else {

@@ -419,35 +419,27 @@ pub fn composite_xfixes_cursor_bgra(
     }
 }
 
-/// Converts V4L2 YUYV 4:2:2 (`[Y0, U, Y1, V]`) to packed opaque BGRA8888.
-pub fn yuyv_to_bgra(yuyv: &[u8], width: u32, height: u32, dst_bgra: &mut [u8]) {
-    let pixel_pairs = ((width as usize) * (height as usize)) / 2;
-    let needed_src = pixel_pairs * 4;
-    let needed_dst = pixel_pairs * 8;
-    if yuyv.len() < needed_src || dst_bgra.len() < needed_dst {
-        return;
+/// Converts V4L2 YUYV 4:2:2 (`[Y0, U, Y1, V]`) with rows `stride` bytes apart to packed opaque BGRA8888. `None` when `yuyv`
+/// doesn't hold the whole picture.
+pub fn yuyv_to_bgra(yuyv: &[u8], stride: usize, width: u32, height: u32) -> Option<Vec<u8>> {
+    let (width, height) = (width as usize, height as usize);
+    // A row has whole pairs of pixels.
+    let row = width.div_ceil(2) * 4;
+    let stride = stride.max(row);
+    if width == 0 || height == 0 || yuyv.len() < stride * (height - 1) + row {
+        return None;
     }
-
-    for i in 0..pixel_pairs {
-        let s = i * 4;
-        let y0 = yuyv[s] as i32;
-        let u = yuyv[s + 1] as i32 - 128;
-        let y1 = yuyv[s + 2] as i32;
-        let v = yuyv[s + 3] as i32 - 128;
-
-        let d = i * 8;
-        let (r0, g0, b0) = yuv_to_rgb(y0, u, v);
-        dst_bgra[d] = b0;
-        dst_bgra[d + 1] = g0;
-        dst_bgra[d + 2] = r0;
-        dst_bgra[d + 3] = 255;
-
-        let (r1, g1, b1) = yuv_to_rgb(y1, u, v);
-        dst_bgra[d + 4] = b1;
-        dst_bgra[d + 5] = g1;
-        dst_bgra[d + 6] = r1;
-        dst_bgra[d + 7] = 255;
+    let mut bgra = vec![255u8; width * height * 4];
+    for (src, dst) in yuyv.chunks(stride).zip(bgra.chunks_exact_mut(width * 4)) {
+        for (&[y0, u, y1, v], pixels) in src.as_chunks::<4>().0.iter().zip(dst.chunks_mut(8)) {
+            let (u, v) = (i32::from(u) - 128, i32::from(v) - 128);
+            for (pixel, y) in pixels.as_chunks_mut::<4>().0.iter_mut().zip([y0, y1]) {
+                let (r, g, b) = yuv_to_rgb(i32::from(y), u, v);
+                *pixel = [b, g, r, 255];
+            }
+        }
     }
+    Some(bgra)
 }
 
 #[inline]
@@ -606,13 +598,26 @@ mod tests {
     fn yuyv_to_bgra_converts_neutral_gray_accurately() {
         // Y=128, U=128, V=128 -> neutral gray (~130)
         let yuyv = [128u8, 128, 235, 128]; // 2x1: mid-gray then white
-        let mut dst = vec![0u8; 8];
-        yuyv_to_bgra(&yuyv, 2, 1, &mut dst);
+        let dst = yuyv_to_bgra(&yuyv, 4, 2, 1).unwrap();
         // Pixel 0: gray with R==G==B
         assert_eq!(dst[0], dst[1]);
         assert_eq!(dst[1], dst[2]);
         assert_eq!(dst[3], 255);
         // Pixel 1: Y=235 -> white (255, 255, 255, 255)
         assert_eq!(&dst[4..8], &[255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn yuyv_rows_can_have_unused_bytes_after_them() {
+        let (white, black) = ([235u8, 128, 235, 128], [16u8, 128, 16, 128]);
+        let picture = [white, black, [0; 4], black, white].concat();
+        let rows = yuyv_to_bgra(&picture, 12, 4, 2).unwrap();
+        let shades: Vec<u8> = rows.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
+        assert_eq!(shades, [255, 255, 0, 0, 0, 0, 255, 255]);
+        // A driver that gives no row length has packed rows, and a picture that was cut off is none.
+        assert_eq!(yuyv_to_bgra(&[white, black].concat(), 0, 2, 2).unwrap().len(), 16);
+        assert!(yuyv_to_bgra(&picture[..19], 12, 4, 2).is_none());
+        // The last pixel of an odd row has a pair to itself.
+        assert_eq!(yuyv_to_bgra(&[white, black].concat(), 8, 3, 1).unwrap()[8..], [0, 0, 0, 255]);
     }
 }
