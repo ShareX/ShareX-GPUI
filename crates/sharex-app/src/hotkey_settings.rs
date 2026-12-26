@@ -1172,8 +1172,8 @@ fn gpui_key_code(key: &str) -> Option<i32> {
     Some(code)
 }
 
-/// The Windows key reader: the keys held now, polled, and the presses in the window's messages ([`win_keys::KeyMessages`]).
-/// Polling alone misses a key that is up again before the next poll. Pause always is (the keyboard sends its press and
+/// The Windows key reader: the keys held now, polled, and the presses in the window's messages
+/// ([`win_keys::KeyMessages`]). Polling alone misses a key that is up again before the next poll. Pause always is (the keyboard sends its press and
 /// release together), and so are keys some keyboards send from an Fn layer, often Scroll Lock and Print Screen.
 /// GPUI has no name for those three, so its key events don't report them either.
 #[cfg(windows)]

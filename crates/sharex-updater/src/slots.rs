@@ -295,7 +295,8 @@ impl SlotStore {
     /// The payload of a new version is in place: the slot is now the one that is being tried.
     ///
     /// The new payload goes into the slot that is not the active one, so the running program is never touched.
-    /// `exe_rel_path` is where the program is in the slot when the payload unpacks it beneath a subdirectory (such as `ShareX-*-linux-*/app/sharex`).
+    /// `exe_rel_path` is where the program is in the slot when the payload unpacks it beneath a subdirectory
+    /// (such as `ShareX-*-linux-*/app/sharex`).
     pub fn stage_complete_with_path(
         &self,
         state: &mut SlotState,
