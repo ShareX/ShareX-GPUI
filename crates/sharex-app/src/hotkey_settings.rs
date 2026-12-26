@@ -489,8 +489,8 @@ impl Render for HotkeySettingsWindow {
             let width = self.min_width;
             let viewport = window.viewport_size();
             cx.defer_in(window, move |_, window, _| {
-                // Before the resize, which the old minimum would clamp. Windows only: elsewhere the window keeps the
-                // minimum it opened with, and the toolbar wraps while it is narrower (below).
+                // Before the resize, which the old minimum would clamp. On X11 and macOS the window keeps
+                // the minimum it opened with, and the toolbar wraps while it is narrower (below).
                 sharex_ui::set_min_size(window, width, 480.0);
                 if viewport.width < px(width) && !sharex_ui::size_to_content::is_compositor_sized(window) {
                     sharex_ui::native::resize_window(window, gpui::size(px(width), viewport.height));

@@ -2231,8 +2231,8 @@ pub fn open_settings_window(
 
 /// Follows a change of the settings windows spacing in an open settings window (`Width` and `MinWidth` are
 /// `DynamicResource ShareX.Density.Settings.WindowWidth`): its width and its minimum width move to the new value. GPUI
-/// takes the minimum size only when a window opens, so [`crate::set_min_size`] changes it (Windows only: elsewhere the
-/// window cannot shrink below the width it opened with until it is opened again).
+/// takes the minimum size only when a window opens, so [`crate::set_min_size`] changes it (Windows and Wayland: elsewhere
+/// the window cannot shrink below the width it opened with until it is opened again).
 pub fn follow_window_width(handle: gpui::WindowHandle<SettingsView>, old: &sharex_theme::Density, cx: &mut App) {
     let width = Theme::get(cx).density.settings_window_width;
     if width == old.settings_window_width {
