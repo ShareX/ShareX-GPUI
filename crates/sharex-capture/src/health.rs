@@ -129,10 +129,8 @@ impl ScreenCastCapabilities {
 /// Portal backend configuration read from `portals.conf` and installed `.portal` files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PortalConfigInfo {
-    /// Path to the active `portals.conf` (with `$HOME` shortened to `~`), if one matched.
-    pub config_path: Option<String>,
-    /// `default=...` entry from `[preferred]`, if present.
-    pub default_backends: Vec<String>,
+    /// The `portals.conf` files for the session's desktop, the one that counts most first.
+    pub config_files: Vec<PortalConfigFile>,
     /// Installed `.portal` backend names (file stems, sorted).
     pub installed_backends: Vec<String>,
     /// Resolved backend for `org.freedesktop.impl.portal.Screenshot`.
@@ -143,6 +141,26 @@ pub struct PortalConfigInfo {
     pub global_shortcuts_backend: PortalBackendResolution,
 }
 
+/// A `portals.conf` file that the portal goes by.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PortalConfigFile {
+    /// Its path, with `$HOME` shortened to `~`.
+    pub path: String,
+    /// `default=...` entry from `[preferred]`, if present.
+    pub default_backends: Vec<String>,
+}
+
+/// What made the portal choose a backend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendChoice {
+    /// A `portals.conf` names it, or takes any.
+    Configured,
+    /// Its `.portal` file names the desktop (`UseIn=`).
+    UseIn,
+    /// The GTK backend, which is taken when nothing else is found.
+    LastResort,
+}
+
 /// Which `.portal` backend handles a given portal interface according to `portals.conf` / `.portal` files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum PortalBackendResolution {
@@ -151,7 +169,7 @@ pub enum PortalBackendResolution {
     /// Explicitly disabled via `none` in `portals.conf`.
     Disabled,
     /// Matched an installed `.portal` file by name (e.g. `hyprland`, `kde`, `gnome`, `wlr`).
-    Resolved { backend: String, via_legacy_use_in: bool },
+    Resolved { backend: String, by: BackendChoice },
     /// Configured in `portals.conf`, but none of the listed backends is installed for this interface.
     ConfiguredMissing { configured: Vec<String> },
 }
@@ -350,9 +368,13 @@ fn split_semicolon_list(value: &str) -> Vec<String> {
     value.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
-/// Candidate `portals.conf` paths in the exact precedence order defined by `portals.conf(5)`.
-pub fn portals_conf_candidates(
-    desktop: &str,
+/// The names of a session's desktops (`XDG_CURRENT_DESKTOP`) in lower case, the first one first.
+fn desktop_names(desktop: &str) -> Vec<String> {
+    desktop.split(':').map(str::trim).filter(|s| !s.is_empty()).map(str::to_ascii_lowercase).collect()
+}
+
+/// The folders that can hold a `portals.conf`, in the order defined by `portals.conf(5)`.
+pub fn portals_conf_dirs(
     config_home: Option<&Path>,
     config_dirs: &[PathBuf],
     data_home: Option<&Path>,
@@ -378,94 +400,58 @@ pub fn portals_conf_candidates(
         push_dir(d.join("xdg-desktop-portal"));
     }
     push_dir(PathBuf::from("/usr/share/xdg-desktop-portal"));
-
-    let desktop_names: Vec<String> = desktop
-        .split(':')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_ascii_lowercase())
-        .collect();
-
-    let mut out = Vec::new();
-    for dir in dirs {
-        for name in &desktop_names {
-            out.push(dir.join(format!("{name}-portals.conf")));
-        }
-        out.push(dir.join("portals.conf"));
-    }
-    out
+    dirs
 }
 
-/// Resolves portal backend configuration from an optional matched `portals.conf` and installed `.portal` entries.
-pub fn resolve_portal_config(
-    config_path: Option<String>,
-    conf: Option<&ParsedPortalsConf>,
-    desktop: &str,
-    installed: &[PortalFileEntry],
-) -> PortalConfigInfo {
-    let mut sorted_installed: Vec<&PortalFileEntry> = installed.iter().collect();
-    sorted_installed.sort_by(|a, b| a.name.cmp(&b.name));
+/// The names a `portals.conf` can have for a desktop. Only the first that a folder has counts.
+pub fn portals_conf_names(desktop: &str) -> Vec<String> {
+    desktop_names(desktop).iter().map(|name| format!("{name}-portals.conf")).chain(["portals.conf".into()]).collect()
+}
 
-    let installed_backends = sorted_installed.iter().map(|p| p.name.clone()).collect();
-    let default_backends = conf.map(|c| c.default.clone()).unwrap_or_default();
-
-    let desktop_entries: Vec<String> = desktop
-        .split(':')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_ascii_lowercase())
-        .collect();
+/// Finds the backend of each interface as xdg-desktop-portal does (`xdp_portal_config_find`): by the `portals.conf`
+/// files one after another, then by the desktops that the installed `.portal` files name, and at last the GTK one.
+/// Before version 1.21 it read the first `portals.conf` only.
+pub fn resolve_portal_config(confs: &[(String, ParsedPortalsConf)], desktop: &str, installed: &[PortalFileEntry]) -> PortalConfigInfo {
+    let desktops = desktop_names(desktop);
+    let mut installed_backends: Vec<String> = installed.iter().map(|p| p.name.clone()).collect();
+    installed_backends.sort();
+    // Those for this desktop first.
+    let used_in = |p: &PortalFileEntry, desktop: &str| p.use_in.iter().any(|u| u.eq_ignore_ascii_case(desktop));
+    let mut entries: Vec<&PortalFileEntry> = installed.iter().collect();
+    entries.sort_by_key(|p| (desktops.iter().position(|d| used_in(p, d)).unwrap_or(usize::MAX), &p.name));
 
     let resolve_iface = |impl_iface: &str| -> PortalBackendResolution {
-        if let Some(conf) = conf {
-            let prefs = conf.interfaces.get(impl_iface).unwrap_or(&conf.default);
-            if prefs.is_empty() {
-                return PortalBackendResolution::Unresolved;
+        let able: Vec<&PortalFileEntry> = entries.iter().copied().filter(|p| p.interfaces.iter().any(|i| i == impl_iface)).collect();
+        let resolved = |p: &PortalFileEntry, by| PortalBackendResolution::Resolved { backend: p.name.clone(), by };
+        let mut configured: Vec<String> = Vec::new();
+        for (_, conf) in confs {
+            let own = conf.interfaces.get(impl_iface);
+            if own.unwrap_or(&conf.default).iter().any(|name| name == "none") {
+                return PortalBackendResolution::Disabled;
             }
-            for pref in prefs {
-                if pref.eq_ignore_ascii_case("none") {
-                    return PortalBackendResolution::Disabled;
-                }
-                if pref == "*" {
-                    if let Some(found) = sorted_installed.iter().find(|p| p.interfaces.iter().any(|i| i == impl_iface)) {
-                        return PortalBackendResolution::Resolved {
-                            backend: found.name.clone(),
-                            via_legacy_use_in: false,
-                        };
+            for names in own.into_iter().chain([&conf.default]) {
+                for name in names {
+                    let found = able.iter().find(|p| name == "*" || p.name == *name);
+                    if let Some(found) = found {
+                        return resolved(found, BackendChoice::Configured);
                     }
-                    continue;
-                }
-                if let Some(found) = sorted_installed
-                    .iter()
-                    .find(|p| p.name.eq_ignore_ascii_case(pref) && p.interfaces.iter().any(|i| i == impl_iface))
-                {
-                    return PortalBackendResolution::Resolved {
-                        backend: found.name.clone(),
-                        via_legacy_use_in: false,
-                    };
+                    if !configured.contains(name) {
+                        configured.push(name.clone());
+                    }
                 }
             }
-            return PortalBackendResolution::ConfiguredMissing { configured: prefs.clone() };
         }
-
-        // Legacy fallback when no portals.conf exists: match installed `.portal` files by `UseIn=`.
-        for entry in &desktop_entries {
-            if let Some(found) = sorted_installed.iter().find(|p| {
-                p.interfaces.iter().any(|i| i == impl_iface)
-                    && p.use_in.iter().any(|u| u.eq_ignore_ascii_case(entry))
-            }) {
-                return PortalBackendResolution::Resolved {
-                    backend: found.name.clone(),
-                    via_legacy_use_in: true,
-                };
-            }
+        if let Some(found) = able.iter().find(|p| desktops.iter().any(|d| used_in(p, d))) {
+            return resolved(found, BackendChoice::UseIn);
         }
-        PortalBackendResolution::Unresolved
+        if let Some(gtk) = able.iter().find(|p| p.dbus_name.as_deref() == Some("org.freedesktop.impl.portal.desktop.gtk")) {
+            return resolved(gtk, BackendChoice::LastResort);
+        }
+        if configured.is_empty() { PortalBackendResolution::Unresolved } else { PortalBackendResolution::ConfiguredMissing { configured } }
     };
 
     PortalConfigInfo {
-        config_path,
-        default_backends,
+        config_files: confs.iter().map(|(path, conf)| PortalConfigFile { path: path.clone(), default_backends: conf.default.clone() }).collect(),
         installed_backends,
         screenshot_backend: resolve_iface("org.freedesktop.impl.portal.Screenshot"),
         screencast_backend: resolve_iface("org.freedesktop.impl.portal.ScreenCast"),
@@ -945,33 +931,24 @@ mod linux {
             .or_else(|| home.map(|h| PathBuf::from(h).join(".local/share")));
         let data_dirs = env_paths("XDG_DATA_DIRS", &["/usr/local/share", "/usr/share"]);
 
-        let candidates = portals_conf_candidates(
-            desktop,
-            config_home.as_deref(),
-            &config_dirs,
-            data_home.as_deref(),
-            &data_dirs,
-        );
-        let mut matched_path = None;
-        let mut matched_conf = None;
-        for candidate in candidates {
-            if let Ok(text) = std::fs::read_to_string(&candidate) {
-                matched_path = Some(shorten_home(&candidate.to_string_lossy(), home));
-                matched_conf = Some(parse_portals_conf(&text));
-                break;
-            }
-        }
-
-        let portal_dirs = if let Some(override_dir) = std::env::var_os("XDG_DESKTOP_PORTAL_DIR").filter(|v| !v.is_empty()) {
-            vec![PathBuf::from(override_dir)]
+        // Set, it stands for all of the folders.
+        let (conf_dirs, portal_dirs) = if let Some(only) = std::env::var_os("XDG_DESKTOP_PORTAL_DIR").filter(|v| !v.is_empty()) {
+            (vec![PathBuf::from(&only)], vec![PathBuf::from(only)])
         } else {
-            let mut dirs: Vec<PathBuf> = data_dirs.iter().map(|d| d.join("xdg-desktop-portal/portals")).collect();
+            let mut dirs: Vec<PathBuf> = data_home.iter().chain(&data_dirs).map(|d| d.join("xdg-desktop-portal/portals")).collect();
             let fallback = PathBuf::from("/usr/share/xdg-desktop-portal/portals");
             if !dirs.contains(&fallback) {
                 dirs.push(fallback);
             }
-            dirs
+            (portals_conf_dirs(config_home.as_deref(), &config_dirs, data_home.as_deref(), &data_dirs), dirs)
         };
+        let names = portals_conf_names(desktop);
+        let read_conf = |path: PathBuf| {
+            let conf = parse_portals_conf(&std::fs::read_to_string(&path).ok()?);
+            // Without anything preferred it doesn't count.
+            (conf != ParsedPortalsConf::default()).then(|| (shorten_home(&path.to_string_lossy(), home), conf))
+        };
+        let confs: Vec<(String, ParsedPortalsConf)> = conf_dirs.iter().filter_map(|dir| names.iter().find_map(|name| read_conf(dir.join(name)))).collect();
 
         let mut installed_by_name: BTreeMap<String, PortalFileEntry> = BTreeMap::new();
         for dir in portal_dirs {
@@ -992,7 +969,7 @@ mod linux {
         }
         let installed: Vec<PortalFileEntry> = installed_by_name.into_values().collect();
 
-        resolve_portal_config(matched_path, matched_conf.as_ref(), desktop, &installed)
+        resolve_portal_config(&confs, desktop, &installed)
     }
 }
 
@@ -1032,6 +1009,10 @@ mod tests {
         assert!(screencast_supports_persistence(6));
     }
 
+    fn resolved(backend: &str, by: BackendChoice) -> PortalBackendResolution {
+        PortalBackendResolution::Resolved { backend: backend.into(), by }
+    }
+
     #[test]
     fn portals_conf_and_portal_files_resolve_backends() {
         let conf_text = "\
@@ -1054,16 +1035,11 @@ org.freedesktop.impl.portal.GlobalShortcuts=none
             "[portal]\nDBusName=org.freedesktop.impl.portal.desktop.gtk\nInterfaces=org.freedesktop.impl.portal.FileChooser;\nUseIn=gnome\n",
         );
 
-        let info = resolve_portal_config(Some("~/.config/xdg-desktop-portal/hyprland-portals.conf".into()), Some(&conf), "Hyprland", &[gtk, hypr]);
+        let info = resolve_portal_config(&[("~/.config/xdg-desktop-portal/hyprland-portals.conf".into(), conf)], "Hyprland", &[gtk, hypr]);
+        assert_eq!(info.config_files[0].default_backends, vec!["hyprland", "gtk"]);
         assert_eq!(info.installed_backends, vec!["gtk", "hyprland"]);
-        assert_eq!(
-            info.screenshot_backend,
-            PortalBackendResolution::Resolved { backend: "hyprland".into(), via_legacy_use_in: false }
-        );
-        assert_eq!(
-            info.screencast_backend,
-            PortalBackendResolution::Resolved { backend: "hyprland".into(), via_legacy_use_in: false }
-        );
+        assert_eq!(info.screenshot_backend, resolved("hyprland", BackendChoice::Configured));
+        assert_eq!(info.screencast_backend, resolved("hyprland", BackendChoice::Configured));
         assert_eq!(info.global_shortcuts_backend, PortalBackendResolution::Disabled);
     }
 
@@ -1076,7 +1052,7 @@ org.freedesktop.impl.portal.GlobalShortcuts=none
 
         // Missing configured backend reports ConfiguredMissing.
         let conf = parse_portals_conf("[preferred]\ndefault=wlr;gtk\n");
-        let missing = resolve_portal_config(Some("/etc/xdg-desktop-portal/sway-portals.conf".into()), Some(&conf), "sway", std::slice::from_ref(&kde));
+        let missing = resolve_portal_config(&[("/etc/xdg-desktop-portal/sway-portals.conf".into(), conf)], "sway", std::slice::from_ref(&kde));
         assert_eq!(
             missing.screenshot_backend,
             PortalBackendResolution::ConfiguredMissing { configured: vec!["wlr".into(), "gtk".into()] }
@@ -1084,38 +1060,54 @@ org.freedesktop.impl.portal.GlobalShortcuts=none
 
         // Wildcard `*` picks installed backend.
         let star = parse_portals_conf("[preferred]\ndefault=*\n");
-        let wildcard = resolve_portal_config(Some("/etc/xdg-desktop-portal/portals.conf".into()), Some(&star), "KDE", std::slice::from_ref(&kde));
-        assert_eq!(
-            wildcard.screencast_backend,
-            PortalBackendResolution::Resolved { backend: "kde".into(), via_legacy_use_in: false }
-        );
+        let wildcard = resolve_portal_config(&[("/etc/xdg-desktop-portal/portals.conf".into(), star)], "KDE", std::slice::from_ref(&kde));
+        assert_eq!(wildcard.screencast_backend, resolved("kde", BackendChoice::Configured));
 
         // No portals.conf falls back to UseIn=.
-        let legacy = resolve_portal_config(None, None, "KDE", std::slice::from_ref(&kde));
-        assert_eq!(
-            legacy.screenshot_backend,
-            PortalBackendResolution::Resolved { backend: "kde".into(), via_legacy_use_in: true }
-        );
+        let legacy = resolve_portal_config(&[], "KDE", std::slice::from_ref(&kde));
+        assert_eq!(legacy.screenshot_backend, resolved("kde", BackendChoice::UseIn));
         assert_eq!(legacy.global_shortcuts_backend, PortalBackendResolution::Unresolved);
     }
 
     #[test]
-    fn portals_conf_candidates_follow_spec_precedence() {
-        let candidates = portals_conf_candidates(
-            "Budgie:GNOME",
+    fn a_portals_conf_that_finds_nothing_leaves_it_to_what_comes_after_it() {
+        let backend = |name: &str, interfaces: &[&str], use_in: &str| PortalFileEntry {
+            name: name.into(),
+            dbus_name: Some(format!("org.freedesktop.impl.portal.desktop.{name}")),
+            interfaces: interfaces.iter().map(|i| format!("org.freedesktop.impl.portal.{i}")).collect(),
+            use_in: vec![use_in.into()],
+        };
+        let installed = [backend("gtk", &["Screenshot", "GlobalShortcuts"], "gnome"), backend("hyprland", &["Screenshot", "ScreenCast"], "Hyprland"), backend("alpha", &["Screenshot"], "other")];
+        let find = |confs: &[&str], desktop: &str| {
+            let confs: Vec<_> = confs.iter().enumerate().map(|(n, c)| (n.to_string(), parse_portals_conf(c))).collect();
+            let info = resolve_portal_config(&confs, desktop, &installed);
+            (info.screenshot_backend, info.screencast_backend, info.global_shortcuts_backend)
+        };
+        let own = "[preferred]\norg.freedesktop.impl.portal.Screenshot=wlr\n";
+        let last = resolved("gtk", BackendChoice::LastResort);
+        // The interface's own list, then the default, then the next file, then `UseIn=`, then the GTK backend.
+        let one = find(&["[preferred]\ndefault=hyprland\norg.freedesktop.impl.portal.Screenshot=wlr\n"], "sway");
+        assert_eq!(one, (resolved("hyprland", BackendChoice::Configured), resolved("hyprland", BackendChoice::Configured), last.clone()));
+        assert_eq!(find(&[own, "[preferred]\ndefault=gtk\n"], "sway").0, resolved("gtk", BackendChoice::Configured));
+        assert_eq!(find(&[own], "Hyprland"), (resolved("hyprland", BackendChoice::UseIn), resolved("hyprland", BackendChoice::UseIn), last.clone()));
+        assert_eq!(find(&[own], "sway"), (last, PortalBackendResolution::Unresolved, resolved("gtk", BackendChoice::LastResort)));
+        // Any backend is the desktop's own first.
+        assert_eq!(find(&["[preferred]\ndefault=*\n"], "Hyprland").0, resolved("hyprland", BackendChoice::Configured));
+        assert_eq!(find(&["[preferred]\ndefault=gtk;none\n"], "Hyprland").0, PortalBackendResolution::Disabled);
+    }
+
+    #[test]
+    fn portals_conf_files_follow_spec_precedence() {
+        assert_eq!(portals_conf_names("Budgie:GNOME"), ["budgie-portals.conf", "gnome-portals.conf", "portals.conf"]);
+        let dirs = portals_conf_dirs(
             Some(Path::new("/home/u/.config")),
             &[PathBuf::from("/etc/xdg")],
             Some(Path::new("/home/u/.local/share")),
             &[PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")],
         );
         assert_eq!(
-            &candidates[..4],
-            &[
-                PathBuf::from("/home/u/.config/xdg-desktop-portal/budgie-portals.conf"),
-                PathBuf::from("/home/u/.config/xdg-desktop-portal/gnome-portals.conf"),
-                PathBuf::from("/home/u/.config/xdg-desktop-portal/portals.conf"),
-                PathBuf::from("/etc/xdg/xdg-desktop-portal/budgie-portals.conf"),
-            ]
+            dirs,
+            ["/home/u/.config", "/etc/xdg", "/etc", "/home/u/.local/share", "/usr/local/share", "/usr/share"].map(|d| Path::new(d).join("xdg-desktop-portal"))
         );
     }
 
