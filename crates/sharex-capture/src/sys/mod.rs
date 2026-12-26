@@ -273,7 +273,7 @@ pub(crate) fn compositor_all_windows() -> Option<Vec<crate::WindowInfo>> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{compositor_activate, compositor_all_windows, focus_own_window_by_title, hyprland_focus_available};
+pub(crate) use linux::{compositor_activate, compositor_all_windows, focus_own_main_window_by_title, focus_own_window_by_title, hyprland_focus_available};
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn hyprland_focus_available() -> bool {
@@ -282,6 +282,11 @@ pub(crate) fn hyprland_focus_available() -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn focus_own_window_by_title(_title: &str) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn focus_own_main_window_by_title(_base_title: &str) -> bool {
     false
 }
 

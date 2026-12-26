@@ -853,6 +853,11 @@ pub fn focus_own_window_by_title(title: &str) -> bool {
     sys::focus_own_window_by_title(title)
 }
 
+/// Like [`focus_own_window_by_title`], also accepting the main window's ` - <percentage>%` upload progress suffix.
+pub fn focus_own_main_window_by_title(base_title: &str) -> bool {
+    sys::focus_own_main_window_by_title(base_title)
+}
+
 /// `rect` (desktop pixels) as the screen would show it with the window `handle` in front (#1789): the window with its
 /// sheets, popovers and menus and its shadow, over what is below it, opaque, without the cursor, at `rect`'s size.
 /// macOS only, where the Window Server keeps each window's image, so a window covered by another app's is still

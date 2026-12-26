@@ -112,10 +112,42 @@ fn parse_all_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
 /// Picks the most recently focused window owned by `pid` with the exact non-empty `title`.
 /// Expects `windows` to come from [`all_windows`] (mapped only, ordered by `focusHistoryID`).
 pub(crate) fn select_own_window_handle(windows: &[Window], pid: u32, title: &str) -> Option<u64> {
+    select_own_window_handle_inner(windows, pid, title, false)
+}
+
+/// Like [`select_own_window_handle`], also accepting the main window's ` - <percentage>%` upload progress suffix
+/// (including locale decimal commas) so a changing percentage cannot strand a focus request.
+pub(crate) fn select_own_window_handle_with_progress(windows: &[Window], pid: u32, base_title: &str) -> Option<u64> {
+    select_own_window_handle_inner(windows, pid, base_title, true)
+}
+
+fn select_own_window_handle_inner(windows: &[Window], pid: u32, title: &str, allow_progress: bool) -> Option<u64> {
     if title.is_empty() {
         return None;
     }
-    windows.iter().find(|w| w.pid == pid && w.title == title && w.handle != 0).map(|w| w.handle)
+    windows
+        .iter()
+        .find(|w| w.pid == pid && w.handle != 0 && (w.title == title || (allow_progress && w.title.strip_prefix(title).is_some_and(is_progress_suffix))))
+        .map(|w| w.handle)
+}
+
+fn is_progress_suffix(rest: &str) -> bool {
+    let Some(num) = rest.strip_prefix(" - ").and_then(|r| r.strip_suffix('%')) else {
+        return false;
+    };
+    let (whole, frac) = match num.split_once(['.', ',']) {
+        Some((w, f)) => (w, Some(f)),
+        None => (num, None),
+    };
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    if let Some(f) = frac
+        && (f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    whole.parse::<u32>().is_ok_and(|w| w < 100 || (w == 100 && frac.is_none_or(|f| f.bytes().all(|b| b == b'0'))))
 }
 
 /// Focuses a window by its address, switching to its workspace (`HyprlandDispatcher.Focus`): a Lua configuration
@@ -388,5 +420,43 @@ mod tests {
         );
         let found = parse_all_windows(MONITORS, &clients).unwrap();
         assert_eq!(select_own_window_handle(&found, 7, "ShareX"), Some(0x20));
+    }
+
+    #[test]
+    fn progress_suffix_matcher_accepts_only_valid_upload_percentages() {
+        let win = |pid, title: &str, handle| Window {
+            title: title.into(),
+            class: "ShareX".into(),
+            pid,
+            handle,
+            monitor: "eDP-1".into(),
+            rect: (0.0, 0.0, 800.0, 600.0),
+            monitor_size: (1920.0, 1080.0),
+        };
+        let base = "ShareX Rust 0.5.0 Dev";
+        for ok in [
+            "ShareX Rust 0.5.0 Dev",
+            "ShareX Rust 0.5.0 Dev - 0.0%",
+            "ShareX Rust 0.5.0 Dev - 42.5%",
+            "ShareX Rust 0.5.0 Dev - 42,5%",
+            "ShareX Rust 0.5.0 Dev - 100.0%",
+        ] {
+            let ws = [win(42, ok, 0x77)];
+            assert_eq!(select_own_window_handle_with_progress(&ws, 42, base), Some(0x77), "expected match for {ok}");
+            assert_eq!(select_own_window_handle_with_progress(&ws, 99, base), None, "wrong pid must not match {ok}");
+        }
+        // Exact matcher still rejects progress suffixes (used by settings windows).
+        assert_eq!(select_own_window_handle(&[win(42, "ShareX Rust 0.5.0 Dev - 42.5%", 0x77)], 42, base), None);
+        for bad in [
+            "ShareX Rust 0.5.0 Dev - 100.1%",
+            "ShareX Rust 0.5.0 Dev - 101%",
+            "ShareX Rust 0.5.0 Dev - 42.%",
+            "ShareX Rust 0.5.0 Dev - abc%",
+            "ShareX Rust 0.5.0 Dev - 42.5% extra",
+            "ShareX Rust 0.5.0 Dev - Debug log",
+            "ShareX Toast",
+        ] {
+            assert_eq!(select_own_window_handle_with_progress(&[win(42, bad, 0x77)], 42, base), None, "must reject {bad}");
+        }
     }
 }

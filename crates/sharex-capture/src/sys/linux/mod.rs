@@ -307,13 +307,26 @@ pub(crate) fn hyprland_focus_available() -> bool {
 /// Focuses a mapped Hyprland window owned by this process with the exact non-empty `title`.
 /// Returns `false` outside Hyprland, when no window matches, or when the focus IPC call fails.
 pub(crate) fn focus_own_window_by_title(title: &str) -> bool {
+    focus_own_window(title, false)
+}
+
+/// Like [`focus_own_window_by_title`], also accepting the main window's ` - <percentage>%` progress suffix.
+pub(crate) fn focus_own_main_window_by_title(base_title: &str) -> bool {
+    focus_own_window(base_title, true)
+}
+
+fn focus_own_window(title: &str, allow_progress: bool) -> bool {
     if !hyprland_focus_available() || title.is_empty() {
         return false;
     }
     let Some(windows) = wayland::hyprland_ipc::all_windows() else { return false };
-    let Some(handle) = wayland::hyprland_ipc::select_own_window_handle(&windows, std::process::id(), title) else {
-        return false;
+    let pid = std::process::id();
+    let handle = if allow_progress {
+        wayland::hyprland_ipc::select_own_window_handle_with_progress(&windows, pid, title)
+    } else {
+        wayland::hyprland_ipc::select_own_window_handle(&windows, pid, title)
     };
+    let Some(handle) = handle else { return false };
     compositor_activate(handle).is_some()
 }
 

@@ -628,7 +628,7 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
     #[cfg(test)]
     SHOWN_WITH_TOKEN.with_borrow_mut(|shown| shown.push(activation_token.map(str::to_string)));
     if let Some(handle) = main_window(cx) {
-        let title = crate::progress_ui::shown_title(cx);
+        let base_title = title(cx);
         let token_sent = handle.update(cx, |_, window, cx| {
             recentre_if_off_screen(window, cx);
             crate::platform::show_window(window, cx);
@@ -648,7 +648,7 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
             if !token_sent {
                 // Tray menu clicks and tokenless launches have no xdg-activation token on Wayland, so Hyprland can
                 // ignore activate_window when the window is on another workspace or behind other windows.
-                crate::platform::focus_own_window_in_compositor(title, cx);
+                crate::platform::focus_own_main_window_in_compositor(base_title, cx);
             }
             return Ok(());
         }
