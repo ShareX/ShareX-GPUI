@@ -3,18 +3,19 @@
 //! through [`wayland::ext_copy`] (ext-image-copy-capture, else wlr-screencopy, [`try_direct_wayland_desktop`]) and
 //! chosen monitors through [`wayland::wlr_screencopy`] ([`direct_capture`]). KDE offers neither protocol, so there the
 //! whole desktop comes from KWin's own interface, else from one portal screenshot ([`kde_capture`]). The modules below
-//! are the native backends of R002 P3's capability ladder, one file per rung; the ones that say "Not implemented yet"
-//! are placeholders. `sharex-session` plans the order for the running session (`sharex --diagnose` prints it), but this
+//! are the native backends of R002 P3's capability ladder, one file per rung. `sharex-session` plans the order for the running session (`sharex --diagnose` prints it), but this
 //! crate doesn't read that plan yet: it tries the grabs in this order and falls back to xcap.
 //!
 //! [`geometry`] corrects where xcap puts the monitors.
 //!
 //! | Module | Rung | Sessions |
 //! |---|---|---|
-//! | [`x11`] | `xshm` (plus the EWMH window list), `xgetimage` | X11 |
+//! | [`x11`] | the cursor, the pointer and input; xcap grabs the pixels and lists the windows | X11 |
 //! | [`wayland::ext_copy`] | `ext-image-copy-capture-v1` | any compositor that offers it |
 //! | [`wayland::wlr_screencopy`] | `wlr-screencopy-unstable-v1` | Sway, Hyprland, river, labwc, Wayfire |
 //! | [`wayland::hyprland_ipc`] | Hyprland's IPC socket, for the pointer position and the window list | Hyprland |
+//! | [`wayland::sway_ipc`] | Sway's IPC socket, for the window list | Sway |
+//! | [`wayland::kde_windows`] | a KWin script, for the window list and the active window | KDE Plasma 6 |
 //! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, with a `.desktop` file for this program ([`wayland::kwin_entry`] writes one) |
 //! | [`wayland::xdg_output`] | the registry check that keeps xcap's libwayshot from panicking | Wayland |
 //! | [`wayland::portal`] | xdg-desktop-portal Screenshot, once for all monitors | KDE Plasma, when KWin refuses |

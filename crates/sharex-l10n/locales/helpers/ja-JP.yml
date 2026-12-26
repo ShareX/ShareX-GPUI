@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "明度 %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "カラーモード"
-  ColorPickerWindow_Copy: "コピー"
   ColorPickerWindow_Copy_CMYK: "CMYK をコピー"
   ColorPickerWindow_Copy_HSB: "HSB をコピー"
   ColorPickerWindow_Copy_HSL: "HSL をコピー"

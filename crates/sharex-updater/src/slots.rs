@@ -280,9 +280,7 @@ impl SlotStore {
         result
     }
 
-    /// The payload of a new version is in place: the slot is now the one that is being tried.
-    ///
-    /// The new payload goes into the slot that is not the active one, so the running program is never touched.
+    /// [`Self::stage_complete_with_path`] with the program at the top of the slot.
     #[cfg(test)]
     fn stage_complete(
         &self,
@@ -294,8 +292,11 @@ impl SlotStore {
         self.stage_complete_with_path(state, slot, version, exe_sha256, None)
     }
 
-    /// Like [`Self::stage_complete`], recording a relative executable path inside the slot when the payload
-    /// unpacks the binary beneath a subdirectory (such as `ShareX-*-linux-*/app/sharex`).
+    /// The payload of a new version is in place: the slot is now the one that is being tried.
+    ///
+    /// The new payload goes into the slot that is not the active one, so the running program is never touched.
+    /// `exe_rel_path` is where the program is in the slot when the payload unpacks it beneath a subdirectory
+    /// (such as `ShareX-*-linux-*/app/sharex`).
     pub fn stage_complete_with_path(
         &self,
         state: &mut SlotState,

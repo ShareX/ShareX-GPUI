@@ -37,15 +37,15 @@ pub(crate) fn is_upload_preset(preset: &QuickTaskInfo) -> bool {
         || preset.after_capture_tasks.contains(sharex_core::AfterCaptureTasks::ShowBeforeUploadWindow)
 }
 
-/// The menu's rows: Continue, a separator, the presets (one without after capture tasks is a separator) and a
-/// separator after them when there are any, "Edit this menu...", a separator and Cancel.
+/// [`rows_for`] with the uploads shown.
 #[cfg(test)]
 pub fn rows(presets: &[QuickTaskInfo]) -> Vec<Row> {
     rows_for(presets, false)
 }
 
-/// [`rows`], leaving out upload presets and collapsing any separators they leave stranded when `hide_uploads` is set
-/// ([`crate::upload::uploads_disabled`], D149).
+/// The menu's rows: Continue, a separator, the presets (one without after capture tasks is a separator) and a
+/// separator after them when there are any, "Edit this menu...", a separator and Cancel. `hide_uploads`
+/// ([`crate::upload::uploads_disabled`], D149) leaves out the upload presets and any separators they leave stranded.
 pub(crate) fn rows_for(presets: &[QuickTaskInfo], hide_uploads: bool) -> Vec<Row> {
     let mut rows = vec![Row::Continue, Row::Separator];
     if !hide_uploads {

@@ -102,15 +102,10 @@ pub fn create_thumbnail(source: &RgbaImage, width: u32, height: u32) -> Result<R
     Ok(canvas)
 }
 
-/// `SkiaImageHelpers.SaveJPEG`, the last step of `GenerateThumbnails`: write `image` to `file_path` as
-/// JPEG at `quality`, over whatever is already there (`FileMode.Create`), with 4:2:0 subsampling. The image
-/// is already opaque, flattened onto white by the view model first. The folder is not created, and a missing one is an error,
-/// as the `DirectoryNotFoundException` that stopped the legacy batch. `quality` is clamped to at most 100
-/// like the `Math.Clamp` of `GetJPEGEncoderOptions` (and the encoder lifts 0 to its own minimum of 1).
-pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()> {
-    write_jpeg(file_path, &encode_jpeg(image, quality)?)
-}
-
+/// The encoding of `SkiaImageHelpers.SaveJPEG`, the last step of `GenerateThumbnails`: `image` as a JPEG at `quality`,
+/// with 4:2:0 subsampling. The image is already opaque, flattened onto white by the view model first. `quality` is
+/// clamped to at most 100 like the `Math.Clamp` of `GetJPEGEncoderOptions` (and the encoder lifts 0 to its own minimum
+/// of 1).
 fn encode_jpeg(image: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
     // Math.Clamp(quality, 0, 100); a u8 is never negative, so a minimum of 100 is the whole clamp.
     let quality = quality.min(100);
@@ -118,6 +113,8 @@ fn encode_jpeg(image: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
     jpeg::encode(image, [0, 0, 0], jpeg::Sampling::Halved, quality)
 }
 
+/// Writes a thumbnail over whatever is already there (`FileMode.Create`). The folder is not created, and a missing one is
+/// an error, as the `DirectoryNotFoundException` that stopped the legacy batch.
 fn write_jpeg(file_path: &Path, bytes: &[u8]) -> Result<()> {
     fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
@@ -683,9 +680,7 @@ mod tests {
     /// `SKJpegEncoderDownsample.Downsample420`, Skia's default: the first component is sampled 2x2.
     #[test]
     fn jpegs_halve_the_colour_as_skia_does() {
-        let path = sharex_test_support::temp_path("tools-thumbnail-420.jpg");
-        save_jpeg(&RgbaImage::from_pixel(16, 16, Rgba([200, 30, 30, 255])), &path, 90).unwrap();
-        let bytes = fs::read(&path).unwrap();
+        let bytes = encode_jpeg(&RgbaImage::from_pixel(16, 16, Rgba([200, 30, 30, 255])), 90).unwrap();
         let frame = bytes.windows(2).position(|marker| marker == [0xFF, 0xC0]).unwrap();
         assert_eq!(bytes[frame + 11], 0x22);
     }

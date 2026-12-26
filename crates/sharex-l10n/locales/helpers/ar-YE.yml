@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "السطوع %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "وضع الألوان"
-  ColorPickerWindow_Copy: "نسخ"
   ColorPickerWindow_Copy_CMYK: "نسخ CMYK"
   ColorPickerWindow_Copy_HSB: "نسخ HSB"
   ColorPickerWindow_Copy_HSL: "نسخ HSL"

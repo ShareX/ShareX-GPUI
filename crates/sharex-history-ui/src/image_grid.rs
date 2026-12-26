@@ -14,6 +14,7 @@ use sharex_core::settings::history::ImageHistoryThumbnailHeaderPosition as Heade
 use sharex_core::settings::ImageHistorySettings;
 use sharex_history::{HistoryItem, Wildcard};
 use sharex_icons::app as i;
+use sharex_imaging::preview_size;
 use sharex_l10n::{history as s, tr};
 use sharex_theme::Rgba8;
 use sharex_ui::layout_round::{round, round_up};
@@ -282,16 +283,6 @@ fn show_play_icon(path: &str, has_thumbnail: bool) -> bool {
 fn load_size(width: f32, height: f32, scale: f32) -> (u32, u32) {
     let scale = if scale.is_finite() && scale > 1.0 { scale } else { 1.0 };
     ((width * scale).ceil() as u32, (height * scale).ceil() as u32)
-}
-
-/// The size `BitmapConversionHelpers.CreatePreview` makes of the shell's thumbnail: within `max_w` x `max_h` with
-/// its aspect ratio, never larger, rounded half to even as .NET's `Math.Round`.
-fn preview_size(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
-    if width == 0 || height == 0 {
-        return (1, 1);
-    }
-    let scale = (max_w as f64 / width as f64).min(max_h as f64 / height as f64).min(1.0);
-    (((width as f64 * scale).round_ties_even() as u32).max(1), ((height as f64 * scale).round_ties_even() as u32).max(1))
 }
 
 /// Where a `size` box goes in `space`: centred, on whole device pixels as Avalonia's layout rounding places it. Avalonia

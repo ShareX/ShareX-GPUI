@@ -237,8 +237,7 @@ impl Mask {
         slice_bounds(self.0.width, self.0.height, &self.0.data)
     }
 
-    /// The mask as an alpha-only pixmap (`(0, 0, 0, value)`), which is how Skia draws an `Alpha8` bitmap with a
-    /// default paint.
+    /// The whole mask as [`Mask::to_alpha_pixmap_in`] makes it.
     #[cfg(test)]
     pub(crate) fn to_alpha_pixmap(&self) -> Pixmap {
         let mut pixmap = new_pixmap(self.width(), self.height());
@@ -248,8 +247,9 @@ impl Mask {
         pixmap
     }
 
-    /// The part of [`Mask::to_alpha_pixmap`] inside `area`, and where it lands in an `area`-sized pixmap: drawing it
-    /// there is drawing the whole mask at `(-area.left, -area.top)`, without making a document-sized pixmap for it.
+    /// The part of the mask inside `area` as an alpha-only pixmap (`(0, 0, 0, value)`), which is how Skia draws an
+    /// `Alpha8` bitmap with a default paint, and where it lands in an `area`-sized pixmap: drawing it there is
+    /// drawing the whole mask at `(-area.left, -area.top)`, without making a document-sized pixmap for it.
     pub(crate) fn to_alpha_pixmap_in(&self, area: RectI) -> Option<(Pixmap, i32, i32)> {
         let mut r = area;
         r.intersect(RectI::new(0, 0, self.width(), self.height()));

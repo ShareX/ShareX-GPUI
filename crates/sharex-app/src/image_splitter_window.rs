@@ -160,16 +160,10 @@ impl ImageSplitterWindow {
 
     /// `BrowseOutputFolderAsync`.
     fn browse_output_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().start_folder_opt(sharex_ui::open_dialog::existing_folder(&self.state.output_folder)).title(tr(s::ImageSplitterWindow_Choose_output_folder_dialog)), cx);
-        cx.spawn_in(window, async move |this, cx| {
-            if let Some(folder) = receiver.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.state.output_folder = folder.to_string_lossy().into_owned();
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        crate::image_list::ask_output_folder(s::ImageSplitterWindow_Choose_output_folder_dialog, Path::new(&self.state.output_folder), window, cx, |this, folder, cx| {
+            this.state.output_folder = folder.to_string_lossy().into_owned();
+            cx.notify();
+        });
     }
 
     /// `SplitImageAsync`: splits off the UI thread, then opens the folder of the first piece. A failure is

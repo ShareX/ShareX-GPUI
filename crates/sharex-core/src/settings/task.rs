@@ -674,7 +674,6 @@ impl FFmpegOptions {
     pub const DEVICE_GDI_GRAB: &'static str = "gdigrab";
     pub const DEVICE_DDA_GRAB: &'static str = "ddagrab";
     pub const DEVICE_SCREEN_CAPTURE_RECORDER: &'static str = "screen-capture-recorder";
-    pub const DEVICE_VIRTUAL_AUDIO_CAPTURER: &'static str = "virtual-audio-capturer";
 
     /// `FFmpegOptions.Extension`.
     pub fn extension(&self) -> &'static str {
@@ -2329,7 +2328,7 @@ mod image_capture_tools_tests {
         assert_eq!(serde_json::to_value(&ff).unwrap()["FutureKey"], 123);
 
         ff.video_codec = FFmpegVideoCodec::gif;
-        ff.audio_source = FFmpegOptions::DEVICE_VIRTUAL_AUDIO_CAPTURER.into();
+        ff.audio_source = "virtual-audio-capturer".into();
         assert_eq!(ff.extension(), "gif");
         assert!(ff.is_animated_image());
         assert!(!ff.is_even_size_required());

@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Fényerő %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Színmód"
-  ColorPickerWindow_Copy: "Másolás"
   ColorPickerWindow_Copy_CMYK: "CMYK másolása"
   ColorPickerWindow_Copy_HSB: "HSB másolása"
   ColorPickerWindow_Copy_HSL: "HSL másolása"

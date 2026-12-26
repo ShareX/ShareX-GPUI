@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "亮度 %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "颜色模式"
-  ColorPickerWindow_Copy: "复制"
   ColorPickerWindow_Copy_CMYK: "复制 CMYK"
   ColorPickerWindow_Copy_HSB: "复制 HSB"
   ColorPickerWindow_Copy_HSL: "复制 HSL"

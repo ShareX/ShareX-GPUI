@@ -28,14 +28,15 @@ pub struct EmojiEntry {
 }
 
 impl EmojiEntry {
-    /// How well the entry matches `search`, lower is better, `None` for no match (`GetSearchScore`): 0 the name is
-    /// the search, 1 the name starts with it, 2 a keyword starts with it, 3 the name, group or a keyword contains it.
+    /// [`EmojiEntry::normalized_search_score`] of a search as it is typed.
     #[cfg(test)]
     pub fn search_score(&self, search: &str) -> Option<u8> {
         self.normalized_search_score(&search.trim().to_lowercase())
     }
 
-    /// [`EmojiEntry::search_score`] for a search that is already trimmed and lower case.
+    /// How well the entry matches `search`, which is trimmed and in lower case; lower is better, `None` for no match
+    /// (`GetSearchScore`): 0 the name is the search, 1 the name starts with it, 2 a keyword starts with it, 3 the name,
+    /// group or a keyword contains it.
     fn normalized_search_score(&self, search: &str) -> Option<u8> {
         if search.is_empty() {
             return None;

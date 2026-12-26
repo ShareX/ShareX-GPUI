@@ -489,8 +489,8 @@ impl Render for HotkeySettingsWindow {
             let width = self.min_width;
             let viewport = window.viewport_size();
             cx.defer_in(window, move |_, window, _| {
-                // Before the resize, which the old minimum would clamp. Windows only: elsewhere the window keeps the
-                // minimum it opened with, and the toolbar wraps while it is narrower (below).
+                // Before the resize, which the old minimum would clamp. On X11 and macOS the window keeps
+                // the minimum it opened with, and the toolbar wraps while it is narrower (below).
                 sharex_ui::set_min_size(window, width, 480.0);
                 if viewport.width < px(width) && !sharex_ui::size_to_content::is_compositor_sized(window) {
                     sharex_ui::native::resize_window(window, gpui::size(px(width), viewport.height));
@@ -1172,8 +1172,8 @@ fn gpui_key_code(key: &str) -> Option<i32> {
     Some(code)
 }
 
-/// The Windows key reader: the keys held now, polled, and the presses in the window's messages ([`KeyMessages`]).
-/// Polling alone misses a key that is up again before the next poll. Pause always is (the keyboard sends its press and
+/// The Windows key reader: the keys held now, polled, and the presses in the window's messages
+/// ([`win_keys::KeyMessages`]). Polling alone misses a key that is up again before the next poll. Pause always is (the keyboard sends its press and
 /// release together), and so are keys some keyboards send from an Fn layer, often Scroll Lock and Print Screen.
 /// GPUI has no name for those three, so its key events don't report them either.
 #[cfg(windows)]

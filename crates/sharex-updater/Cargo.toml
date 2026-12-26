@@ -22,6 +22,8 @@ sharex-test-support.workspace = true
 # The owner of the slot root has to be the user that runs the updater, which is read with the effective user of the
 # process. The crate is already in Cargo.lock through sharex-core, so it adds no new packages.
 libc = "0.2"
+# Whether the program runs from an AppImage of its own.
+sharex-session.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Starting the installer of a release (ShellExecuteExW) from a handle that keeps it locked in System32, reading the

@@ -722,7 +722,6 @@ fn capture_signals_from_health(health: &sharex_capture::health::LinuxHealthRepor
         PortalInterfaceStatus::NotChecked => PortalIfaceSignal::NotChecked,
         PortalInterfaceStatus::Present { version } => PortalIfaceSignal::Present(*version),
         PortalInterfaceStatus::Absent => PortalIfaceSignal::Absent,
-        PortalInterfaceStatus::TimedOut => PortalIfaceSignal::Failed("timed out after 2s".into()),
         PortalInterfaceStatus::Failed(err) => PortalIfaceSignal::Failed(err.clone()),
     };
 
@@ -730,7 +729,6 @@ fn capture_signals_from_health(health: &sharex_capture::health::LinuxHealthRepor
         ScreenCastStatus::NotChecked => PortalIfaceSignal::NotChecked,
         ScreenCastStatus::Present(caps) => PortalIfaceSignal::Present(caps.version),
         ScreenCastStatus::Absent => PortalIfaceSignal::Absent,
-        ScreenCastStatus::TimedOut => PortalIfaceSignal::Failed("timed out after 2s".into()),
         ScreenCastStatus::Failed(err) => PortalIfaceSignal::Failed(err.clone()),
     };
 
@@ -876,7 +874,6 @@ fn format_diagnose_report(
                     PortalInterfaceStatus::Present { version: Some(v) } => format!("v{v}"),
                     PortalInterfaceStatus::Present { version: None } => "present (version unknown)".into(),
                     PortalInterfaceStatus::Absent => "not exposed".into(),
-                    PortalInterfaceStatus::TimedOut => "could not check (timed out after 2s)".into(),
                     PortalInterfaceStatus::Failed(err) => format!("could not check ({err})"),
                     PortalInterfaceStatus::NotChecked => "not checked".into(),
                 }
@@ -907,7 +904,6 @@ fn format_diagnose_report(
                     format!("{ver} (sources: {sources}; cursor: {cursor}; remember permission: {persist})")
                 }
                 ScreenCastStatus::Absent => "not exposed".into(),
-                ScreenCastStatus::TimedOut => "could not check (timed out after 2s)".into(),
                 ScreenCastStatus::Failed(err) => format!("could not check ({err})"),
                 ScreenCastStatus::NotChecked => "not checked".into(),
             };
