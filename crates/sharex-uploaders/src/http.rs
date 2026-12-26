@@ -1222,8 +1222,18 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     if bytes.len() as u64 > MAX_RESPONSE {
         anyhow::bail!("Response exceeds maximum allowed size of {MAX_RESPONSE} bytes.");
     }
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let text = response_text(&bytes, info.header("content-type"));
     Ok(ResponseInfo { text, bytes, ..info })
+}
+
+/// `HttpContent.ReadAsStringAsync`: the body's text without its byte order mark, which a script saved with one puts
+/// before a URL or JSON, and as Latin-1 when the type says so and the body is not UTF-8 whatever it says.
+fn response_text(bytes: &[u8], content_type: Option<&str>) -> String {
+    let latin1 = |t: &str| t.to_ascii_lowercase().replace('"', "").contains("charset=iso-8859-1");
+    if content_type.is_some_and(latin1) && std::str::from_utf8(bytes).is_err() {
+        return bytes.iter().map(|&b| char::from(b)).collect();
+    }
+    sharex_core::files::decode_text(bytes)
 }
 
 /// A request of the download helpers, through the job's proxy for this URL. ureq follows redirects here, through the
@@ -2082,6 +2092,15 @@ mod tests {
         let roots = web_roots_and(vec![authority.der().clone(), vec![1, 2, 3].into()]);
         assert_eq!(roots.len(), web + 1);
         assert!(tls_roots().len() >= web);
+    }
+
+    #[test]
+    fn a_reply_is_read_in_its_encoding_without_its_mark() {
+        assert_eq!(response_text(b"\xEF\xBB\xBF{\"url\":\"\xC3\xA9\"}", Some("application/json")), "{\"url\":\"\u{e9}\"}");
+        assert_eq!(response_text(b"\xE9t\xE9", Some("text/html; charset=\"ISO-8859-1\"")), "\u{e9}t\u{e9}");
+        assert_eq!(response_text(b"\xC3\xA9", Some("text/html; charset=iso-8859-1")), "\u{e9}");
+        assert_eq!(response_text(b"\xFF\xFEa\0", None), "a");
+        assert_eq!(response_text(b"\xE9", None), "\u{fffd}");
     }
 
     #[test]
