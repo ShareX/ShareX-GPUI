@@ -169,6 +169,11 @@ pub trait ToolbarHost: 'static + Sized {
         let changes = self.editor_mut().paste_annotation();
         self.apply(changes, window, cx);
     }
+    /// Moves the pointer by desktop pixels: an arrow key with no selected annotation to move, or during a drag, which
+    /// follows the pointer.
+    fn move_pointer(&mut self, dx: i32, dy: i32, _window: &Window) {
+        sharex_capture::move_cursor_by(dx, dy);
+    }
     fn popup(&self) -> Option<Popup>;
     fn set_popup(&mut self, popup: Option<Popup>, cx: &mut Context<Self>);
     /// Opens `popup`, or closes it when it is open.

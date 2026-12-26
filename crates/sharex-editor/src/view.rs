@@ -1984,6 +1984,20 @@ impl ToolbarHost for EditorView {
         }
     }
 
+    /// Only over the canvas or during a drag: with the pointer on a toolbar or in another window, the arrow keys leave
+    /// it alone.
+    fn move_pointer(&mut self, dx: i32, dy: i32, window: &Window) {
+        // The test platform's windows are never hovered.
+        let over_canvas = self.hover_point.is_some() && (cfg!(test) || window.is_window_hovered());
+        if self.context_menu.is_some() || !(over_canvas || self.editor.is_interacting()) {
+            return;
+        }
+        #[cfg(test)]
+        tests::POINTER_MOVES.with_borrow_mut(|moves| moves.push((dx, dy)));
+        #[cfg(not(test))]
+        sharex_capture::move_cursor_by(dx, dy);
+    }
+
     fn popup(&self) -> Option<Popup> {
         self.popup
     }
@@ -2768,6 +2782,11 @@ mod tests {
     use sharex_annotate::{Modifiers, Point as P};
     use std::time::Duration;
 
+    // The pointer moves asked for by the arrow keys, instead of moving the pointer of whoever runs the tests.
+    thread_local! {
+        pub(super) static POINTER_MOVES: std::cell::RefCell<Vec<(i32, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     #[test]
     fn task_buttons_draw_white_modern_icons_in_every_pack() {
         use sharex_icons::{app, svg_source, IconPack};
@@ -2860,6 +2879,52 @@ mod tests {
             assert_eq!(key(v, "shift-delete").0, 0);
             v.paste_annotation(window, cx);
             assert_eq!(v.editor.selected().map(|a| a.start.x), Some(80.0));
+        });
+    }
+
+    /// ShareX/ShareX#9497: the arrow keys place the pointer before a crop or shape is started and while it is dragged.
+    #[gpui::test]
+    fn the_arrow_keys_move_the_pointer_without_a_selection_and_during_a_drag(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            let mut key = |v: &mut EditorView, keys: &'static str| {
+                let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                v.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                POINTER_MOVES.take()
+            };
+            let start = |v: &EditorView| v.editor.document.annotations[0].start.x;
+            v.hover_point = Some(P::new(200.0, 200.0));
+            // The selected rectangle moves, not the pointer.
+            assert_eq!((key(v, "right"), start(v)), (vec![], 51.0));
+
+            // Nothing selected: the pointer moves, over the canvas and with nothing open over it.
+            v.editor.set_tool(EditorTool::Crop);
+            v.editor.select(None);
+            assert_eq!(key(v, "left"), [(-1, 0)]);
+            assert_eq!(key(v, "shift-down"), [(0, 10)]);
+            v.popup = Some(Popup::TextColor);
+            assert_eq!(key(v, "up"), []);
+            v.popup = None;
+            v.context_menu = Some(Point::default());
+            assert_eq!(key(v, "up"), []);
+            v.context_menu = None;
+            v.hover_point = None;
+            assert_eq!(key(v, "up"), []);
+
+            // A crop being dragged follows the pointer, wherever it is.
+            v.editor.press(P::new(200.0, 100.0), Modifiers::default());
+            v.editor.drag(P::new(300.0, 200.0), Modifiers::default());
+            assert_eq!(key(v, "up"), [(0, -1)]);
+            assert!(v.editor.is_interacting());
+            v.editor.cancel_interaction();
+
+            // So does a shape being dragged, though it is selected.
+            v.editor.set_tool(EditorTool::Rectangle);
+            v.editor.press(P::new(200.0, 200.0), Modifiers::default());
+            v.editor.drag(P::new(250.0, 250.0), Modifiers::default());
+            assert!(v.editor.selected().is_some());
+            assert_eq!(key(v, "shift-right"), [(10, 0)]);
+            assert_eq!(start(v), 51.0);
         });
     }
 

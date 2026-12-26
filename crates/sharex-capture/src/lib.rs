@@ -887,7 +887,7 @@ pub fn pointer_state() -> Option<((i32, i32), u8)> {
     sys::pointer_state()
 }
 
-/// Moves the pointer to a desktop pixel, where the platform allows it (Region Capture's arrow keys).
+/// Moves the pointer to a desktop pixel, where the platform allows it: only Windows so far.
 pub fn set_cursor_position(x: i32, y: i32) -> bool {
     #[cfg(target_os = "windows")]
     {
@@ -898,6 +898,12 @@ pub fn set_cursor_position(x: i32, y: i32) -> bool {
         let _ = (x, y);
         false
     }
+}
+
+/// Moves the pointer by desktop pixels from where it is, where the platform allows it (the arrow keys of Region Capture
+/// and the Image Editor).
+pub fn move_cursor_by(dx: i32, dy: i32) -> bool {
+    cursor_position().is_some_and(|(x, y)| set_cursor_position(x + dx, y + dy))
 }
 
 /// Draws `cursor` (straight alpha) over `image` with its top left at (`x`, `y`) in `image`'s pixels, source over
