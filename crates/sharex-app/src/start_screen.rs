@@ -64,7 +64,7 @@ pub enum ThemeChoice {
 impl ThemeChoice {
     pub const ALL: [ThemeChoice; 3] = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark];
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         tr(match self {
             ThemeChoice::System => m::StartScreen_UseSystemSetting,
             ThemeChoice::Light => m::ApplicationSettingsWindow_Light,
@@ -383,9 +383,6 @@ pub struct StartScreen {
     lists: HashMap<&'static str, FocusHandle>,
     on_closed: Rc<RefCell<Option<OnClosed>>>,
     logo: Option<(u32, Arc<RenderImage>)>,
-    /// Each theme's preview, with the scale and accent colours it was drawn for: one each, the old one freed when they
-    /// change (dragging the accent colour changes them on every move).
-    minis: HashMap<u8, ((u32, u32, u32), Arc<RenderImage>)>,
     glyph: Option<(f32, bool, Arc<RenderImage>)>,
     language_open: bool,
     picker: Option<(Entity<ColorPicker>, Subscription)>,
@@ -405,7 +402,6 @@ impl StartScreen {
             lists,
             on_closed,
             logo: None,
-            minis: HashMap::new(),
             glyph: None,
             language_open: false,
             picker: None,
@@ -499,21 +495,6 @@ impl StartScreen {
         self.logo.as_ref().map(|(_, image)| image.clone())
     }
 
-    fn mini(&mut self, choice: ThemeChoice, p: &Palette, window: &mut Window) -> Option<Arc<RenderImage>> {
-        let scale = window.scale_factor();
-        let key = ((scale * 100.0).round() as u32, p.accent_start.to_u32_rgba(), p.accent_end.to_u32_rgba());
-        if let Some((k, image)) = self.minis.get(&(choice as u8))
-            && *k == key
-        {
-            return Some(image.clone());
-        }
-        let image = svg_image(mini_window_svg(choice, p.accent_start, p.accent_end).as_bytes(), MINI_W, MINI_H, scale)?;
-        if let Some((_, old)) = self.minis.insert(choice as u8, (key, image.clone())) {
-            let _ = window.drop_image(old);
-        }
-        Some(image)
-    }
-
     /// Fluent's `ComboBox` `DropDownGlyph`: a 12px wide chevron path in `ComboBoxDropDownGlyphForeground`
     /// (`TextFillColorSecondary`: white at 77% on dark, black at 62% on light).
     fn drop_down_glyph(&mut self, p: &Palette, window: &mut Window) -> Option<Arc<RenderImage>> {
@@ -579,33 +560,8 @@ impl StartScreen {
         el.when(!enabled, |d| d.opacity(0.4))
     }
 
-    fn theme_tiles(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let lh = Theme::get(cx).line_height;
-        let selected = self.selected(Choices::Theme, cx);
-        let items = ThemeChoice::ALL
-            .iter()
-            .enumerate()
-            .map(|(index, choice)| {
-                let image = self.mini(*choice, p, window);
-                let group = SharedString::from(format!("theme-tile-{index}"));
-                div()
-                    .group(group.clone())
-                    .child(
-                        // `Padding="6,6,6,8"` and 6 apart (8,8,8,10 and 8 in the C# window).
-                        tile(group, selected == Some(index), p)
-                            .pt(px(6.0))
-                            .px(px(6.0))
-                            .pb(px(8.0))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(6.0))
-                            .children(image.map(|image| img(ImageSource::Render(image)).w(px(MINI_W)).h(px(MINI_H))))
-                            .child(text_block(13.0, lh).w_full().text_align(TextAlign::Center).text_color(hsla(p.text_secondary)).child(choice.label())),
-                    )
-                    .into_any_element()
-            })
-            .collect();
+    fn theme_tiles(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let items = theme_tiles(theme_choice(&AppState::get(cx).config.theme_options), p.background_panel, p, Theme::get(cx).line_height, window);
         // `UniformGrid Rows="1" ColumnSpacing="12"`.
         self.choices(Choices::Theme, "start-theme", items, true, p, window, cx).gap(px(12.0)).into_any_element()
     }
@@ -1058,6 +1014,62 @@ fn tile(group: SharedString, selected: bool, p: &Palette) -> gpui::Div {
         .group_hover(group, move |s| s.bg(hover))
 }
 
+/// Each theme's preview, with the scale and accent colors it was drawn for: one each, the old one freed when they
+/// change (dragging the accent color changes them on every move).
+type MiniCache = HashMap<u8, ((u32, u32, u32), Arc<RenderImage>)>;
+
+thread_local! {
+    static MINIS: RefCell<MiniCache> = RefCell::new(HashMap::new());
+}
+
+/// The preview of a theme ([`mini_window_svg`]) in the accent colors of `p`, at the window's scale.
+fn mini(choice: ThemeChoice, p: &Palette, window: &mut Window) -> Option<Arc<RenderImage>> {
+    let scale = window.scale_factor();
+    let key = ((scale * 100.0).round() as u32, p.accent_start.to_u32_rgba(), p.accent_end.to_u32_rgba());
+    MINIS.with_borrow_mut(|minis| {
+        if let Some((k, image)) = minis.get(&(choice as u8))
+            && *k == key
+        {
+            return Some(image.clone());
+        }
+        let image = svg_image(mini_window_svg(choice, p.accent_start, p.accent_end).as_bytes(), MINI_W, MINI_H, scale)?;
+        if let Some((_, old)) = minis.insert(choice as u8, (key, image.clone())) {
+            let _ = window.drop_image(old);
+        }
+        Some(image)
+    })
+}
+
+/// The tile of each theme, in the order of [`ThemeChoice::ALL`]: its preview and its name, on `background`. The Theme
+/// page of Application settings shows them too (`crate::app_settings::tiles`).
+pub(crate) fn theme_tiles(selected: ThemeChoice, background: Rgba8, p: &Palette, lh: f32, window: &mut Window) -> Vec<AnyElement> {
+    ThemeChoice::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let image = mini(choice, p, window);
+            let group = SharedString::from(format!("theme-tile-{index}"));
+            div()
+                .group(group.clone())
+                .child(
+                    // `Padding="6,6,6,8"` and 6 apart (8,8,8,10 and 8 in the C# window).
+                    tile(group, selected == choice, p)
+                        .bg(hsla(background))
+                        .pt(px(6.0))
+                        .px(px(6.0))
+                        .pb(px(8.0))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(6.0))
+                        .children(image.map(|image| img(ImageSource::Render(image)).w(px(MINI_W)).h(px(MINI_H))))
+                        .child(text_block(13.0, lh).w_full().text_align(TextAlign::Center).text_color(hsla(p.text_secondary)).child(choice.label())),
+                )
+                .into_any_element()
+        })
+        .collect()
+}
+
 /// The icons on a pack's tile, in two rows: ten commands of the main window's sidebar, the same in each pack so they
 /// can be compared.
 const PACK_TILE_ICONS: [[&str; 5]; 2] = [[i::CAMERA, i::UPLOAD, i::WORKFLOWS, i::WRENCH, i::AFTER_CAPTURE_TASKS], [i::SETTINGS, i::KEYBOARD, i::SCREENSHOTS_FOLDER, i::HISTORY, i::BAR_CHART]];
@@ -1068,7 +1080,7 @@ const VIVID_TILE_ICONS: [[&str; 5]; 2] = [
 ];
 
 /// The tile of each icon pack, in the order of [`IconPack::ALL`]: ten of its icons and its name, on `background`. The
-/// Theme page of Application settings shows them too (`crate::app_settings::icon_pack`).
+/// Theme page of Application settings shows them too (`crate::app_settings::tiles`).
 pub(crate) fn icon_pack_tiles(selected: IconPack, background: Rgba8, p: &Palette, lh: f32) -> Vec<AnyElement> {
     IconPack::ALL
         .into_iter()

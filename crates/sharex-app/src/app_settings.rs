@@ -2,9 +2,9 @@
 
 mod backup;
 pub mod clipboard_formats;
-mod icon_pack;
 mod integration;
 pub mod spacing;
+mod tiles;
 
 use crate::message_box::{Buttons, Icon, MessageBox};
 use crate::state::AppState;
@@ -353,25 +353,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                 Card::new(
                     tr(m::ApplicationSettingsWindow_ApplicationTheme),
                     vec![
-                        Row::check(
-                            tr(m::ApplicationSettingsWindow_FollowSystemTheme),
-                            |cx| AppState::get(cx).config.theme_options.use_system_theme,
-                            |v, cx| {
-                                AppState::get_mut(cx).config.theme_options.use_system_theme = v;
-                                crate::apply_theme(cx);
-                            },
-                        ),
-                        Row::combo(
-                            tr(m::ApplicationSettingsWindow_ThemeLabel),
-                            vec![tr(m::ApplicationSettingsWindow_Dark).into(), tr(m::ApplicationSettingsWindow_Light).into()],
-                            |cx| if AppState::get(cx).config.theme_options.is_dark() { 0 } else { 1 },
-                            |i, cx| {
-                                AppState::get_mut(cx).config.theme_options.theme = if i == 0 { "Dark".into() } else { "Light".into() };
-                                crate::apply_theme(cx);
-                            },
-                        )
-                        .min_width(130.0)
-                        .visible_when(|cx| !AppState::get(cx).config.theme_options.use_system_theme),
+                        tiles::theme_row(),
                         Row::check(
                             tr(m::ApplicationSettingsWindow_FollowSystemAccentColor),
                             |cx| AppState::get(cx).config.theme_options.use_system_accent_color,
@@ -401,7 +383,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                     ],
                 )
                 .spacing(6.0),
-                icon_pack::card(),
+                tiles::icon_pack_card(),
                 spacing::card(),
             ],
         },
