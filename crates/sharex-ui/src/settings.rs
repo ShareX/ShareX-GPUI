@@ -1931,9 +1931,10 @@ impl Render for SettingsView {
                         } else {
                             // `IconPresenter Width="20" Margin="0,0,6,0"` in an `Auto` column: `MeasureCore` rounds the
                             // margin on its own, so the title starts 8 device pixels after the icon at 125%, not 7.5
-                            // (#1436).
+                            // (#1436). The selected page keeps its Vivid icon on the accent fill, so that the icon doesn't
+                            // change as pages are picked (no `Icon::on_accent`).
                             let margin = crate::layout_round::round(6.0, window.scale_factor());
-                            d.child(div().w(px(20.0)).mr(px(margin)).ml(px(indent)).flex().justify_center().child(icon(page.icon, 16.0, if selected { p.accent_foreground } else { p.accent_icon }).on_accent(selected)))
+                            d.child(div().w(px(20.0)).mr(px(margin)).ml(px(indent)).flex().justify_center().child(icon(page.icon, 16.0, if selected { p.accent_foreground } else { p.accent_icon })))
                         }
                     })
                     .child(div().flex_1().whitespace_nowrap().overflow_hidden().text_color(hsla(if selected { p.accent_foreground } else { p.text })).child(page.title.clone()))
