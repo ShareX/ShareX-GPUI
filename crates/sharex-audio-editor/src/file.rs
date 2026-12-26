@@ -28,7 +28,8 @@ pub fn open(path: &Path) -> Result<Project> {
         bail!("the project is damaged");
     }
     // Numbers are never given out twice, also when the file says otherwise.
-    let used = project.sources.iter().map(|s| s.id).chain(project.tracks.iter().map(|t| t.id)).chain(project.clips().map(|c| c.id)).chain(project.markers.iter().map(|m| m.id));
+    let effects = project.clips().map(|c| &c.effects).chain(project.tracks.iter().map(|t| &t.effects)).chain([&project.effects]).flatten().map(|e| e.id);
+    let used = project.sources.iter().map(|s| s.id).chain(project.tracks.iter().map(|t| t.id)).chain(project.clips().map(|c| c.id)).chain(project.markers.iter().map(|m| m.id)).chain(effects);
     project.last_id = used.map(|id| id.0).max().unwrap_or(0).max(project.last_id);
     Ok(project)
 }
@@ -59,5 +60,15 @@ mod tests {
             std::fs::write(&path, damage).unwrap();
             assert!(open(&path).is_err());
         }
+    }
+
+    #[test]
+    fn a_new_number_is_not_one_of_an_effect() {
+        let path = sharex_test_support::temp_dir("audio-project-numbers").join("a.sxae");
+        let mut p = Project::default();
+        let effect = p.add_effect(&crate::edit::Target::Project, crate::effects::Kind::Echo);
+        p.last_id = 0;
+        save(&p, &path).unwrap();
+        assert!(open(&path).unwrap().new_id() > effect);
     }
 }
