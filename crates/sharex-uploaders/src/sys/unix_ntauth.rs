@@ -578,7 +578,10 @@ struct GssBufferDesc {
     value: *mut c_void,
 }
 
-#[repr(C)]
+/// `gss_OID_desc`. Apple's header packs it to 2 bytes for Intel (`#pragma pack(push,2)`), which puts `elements` right
+/// after `length` there.
+#[cfg_attr(not(all(target_os = "macos", target_arch = "x86_64")), repr(C))]
+#[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), repr(C, packed(2)))]
 struct GssOidDesc {
     length: u32,
     elements: *mut c_void,
