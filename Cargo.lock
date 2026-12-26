@@ -8760,9 +8760,12 @@ dependencies = [
 name = "sharex-uploaders"
 version = "0.5.0"
 dependencies = [
+ "aes",
  "anyhow",
  "base64 0.23.1",
+ "cbc",
  "chrono",
+ "des",
  "fancy-regex",
  "fastrand",
  "getrandom 0.4.4",

@@ -277,6 +277,13 @@ pub(crate) fn connect(a: &FtpAccount, options: &TransferOptions, job: &Job) -> R
         FtpError::UnexpectedResponse(_) => tr(s::RemoteTransfer_Login_rejected_reply).replace("{0}", &describe(a, &e)),
         _ => describe(a, &e),
     })?;
+    // As FluentFTP does: IIS reads names in the computer's code page until it is told that they are UTF-8. A server
+    // that does not know the command says so and is used as it is.
+    if let Err(e) = ftp.custom_command("OPTS UTF8 ON", &[Status::CommandOk, Status::CommandNotImplemented])
+        && !matches!(e, FtpError::UnexpectedResponse(_))
+    {
+        return Err(describe(a, &e));
+    }
     if implicit {
         // `into_secure` sends these for explicit TLS; an implicit connection has to say it wants a protected channel.
         ftp.custom_command("PBSZ 0", &[Status::CommandOk]).map_err(|e| describe(a, &e))?;
