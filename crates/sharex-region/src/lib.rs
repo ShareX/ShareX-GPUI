@@ -1196,9 +1196,7 @@ impl RegionCapture {
                         cx.notify();
                         return;
                     }
-                    if let Some((x, y)) = sharex_capture::cursor_position() {
-                        sharex_capture::set_cursor_position(x + dx, y + dy);
-                    }
+                    self.move_pointer(dx, dy, window);
                     return;
                 }
                 "delete" if self.has_any_region() => {
@@ -1519,6 +1517,11 @@ impl ToolbarHost for RegionCapture {
             self.invalidate_layers();
             cx.notify();
         }
+    }
+
+    #[cfg(test)]
+    fn move_pointer(&mut self, dx: i32, dy: i32, _window: &Window) {
+        window_click_tests::POINTER_MOVES.with_borrow_mut(|moves| moves.push((dx, dy)));
     }
 
     fn popup(&self) -> Option<Popup> {
@@ -2682,6 +2685,38 @@ mod window_click_tests {
                 assert_eq!(key(s, "ctrl-z").0, 1);
                 assert_eq!(key(s, "ctrl-shift-z").0, 2);
                 assert_eq!(key(s, "shift-delete").0, 0);
+            })
+            .unwrap();
+    }
+
+    // The pointer moves asked for by the arrow keys, instead of moving the pointer of whoever runs the tests.
+    thread_local! {
+        pub(super) static POINTER_MOVES: std::cell::RefCell<Vec<(i32, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// ShareX/ShareX#9497: the arrow keys place the pointer with the annotation tools too, not only the region tool.
+    #[gpui::test]
+    fn the_arrow_keys_move_the_pointer_with_every_tool(cx: &mut TestAppContext) {
+        let (overlay, _) = open(RegionOptions::default(), cx);
+        overlay
+            .update(cx, |s, window, cx| {
+                s.keyboard_enabled = true;
+                let key = |s: &mut RegionCapture, keys: &'static str, window: &mut Window, cx: &mut Context<RegionCapture>| {
+                    let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                    s.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                    POINTER_MOVES.take()
+                };
+                assert_eq!(key(s, "shift-up", window, cx), [(0, -10)]);
+                s.editor.set_tool(EditorTool::Rectangle);
+                s.activate_annotation_tool(window, cx);
+                assert_eq!(key(s, "left", window, cx), [(-1, 0)]);
+                s.editor.press(sharex_annotate::Point::new(50.0, 50.0), Default::default());
+                s.editor.drag(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                assert_eq!(key(s, "shift-right", window, cx), [(10, 0)]);
+                s.editor.release(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                // The drawn shape is selected and moves instead.
+                assert_eq!(key(s, "down", window, cx), []);
+                assert_eq!(s.editor.selected().map(|a| a.start.y), Some(51.0));
             })
             .unwrap();
     }
