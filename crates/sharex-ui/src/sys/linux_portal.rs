@@ -44,6 +44,13 @@ pub(super) fn filter(t: &FileType) -> FileFilter {
     t.extensions.iter().fold(FileFilter::new(&t.name), |f, e| f.glob(&glob(e)))
 }
 
+/// [`filter`] for files that are there already, whose extensions can be in capitals (`IMG_0001.JPG`): the portal takes
+/// globs by their case, so each letter is written as `[pP]`.
+pub(super) fn any_case_filter(t: &FileType) -> FileFilter {
+    let any_case = |c: char| if c.is_ascii_alphabetic() { format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()) } else { c.into() };
+    t.extensions.iter().fold(FileFilter::new(&t.name), |f, e| f.glob(&glob(e).chars().map(any_case).collect::<String>()))
+}
+
 fn glob(extension: &str) -> String {
     let ext = extension.trim_start_matches('.');
     if ext == "*" || ext.is_empty() { "*".to_owned() } else { format!("*.{ext}") }
@@ -82,6 +89,8 @@ mod tests {
         assert_eq!((jpeg.label(), jpeg.pattern_filters()), ("JPEG", vec!["*.jpg", "*.jpeg"]));
         let all = filter(&FileType::all("All files"));
         assert_eq!(all.pattern_filters(), vec!["*"]);
+        let video = any_case_filter(&FileType::new("Video", &["mp4", ".MOV", "*"]));
+        assert_eq!((video.label(), video.pattern_filters()), ("Video", vec!["*.[mM][pP]4", "*.[mM][oO][vV]", "*"]));
     }
 
     #[test]
