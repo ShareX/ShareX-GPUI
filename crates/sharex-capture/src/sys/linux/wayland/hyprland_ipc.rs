@@ -116,7 +116,7 @@ pub(crate) fn select_own_window_handle(windows: &[Window], pid: u32, title: &str
 }
 
 /// Like [`select_own_window_handle`], also accepting the main window's ` - <percentage>%` upload progress suffix
-/// (including locale decimal commas) so a changing percentage cannot strand a focus request.
+/// (including locale decimal separators such as `,` and `U+066B`) so a changing percentage cannot strand a focus request.
 pub(crate) fn select_own_window_handle_with_progress(windows: &[Window], pid: u32, base_title: &str) -> Option<u64> {
     select_own_window_handle_inner(windows, pid, base_title, true)
 }
@@ -135,7 +135,7 @@ fn is_progress_suffix(rest: &str) -> bool {
     let Some(num) = rest.strip_prefix(" - ").and_then(|r| r.strip_suffix('%')) else {
         return false;
     };
-    let (whole, frac) = match num.split_once(['.', ',']) {
+    let (whole, frac) = match num.split_once(['.', ',', '\u{066B}']) {
         Some((w, f)) => (w, Some(f)),
         None => (num, None),
     };
@@ -439,6 +439,7 @@ mod tests {
             "ShareX Rust 0.5.0 Dev - 0.0%",
             "ShareX Rust 0.5.0 Dev - 42.5%",
             "ShareX Rust 0.5.0 Dev - 42,5%",
+            "ShareX Rust 0.5.0 Dev - 42\u{066B}5%",
             "ShareX Rust 0.5.0 Dev - 100.0%",
         ] {
             let ws = [win(42, ok, 0x77)];
