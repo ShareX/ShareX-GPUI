@@ -69,12 +69,17 @@ impl Platform for PlacingPlatform {
         }
         // On Wayland, GPUI leaves `is_resizable: false` toplevels without equal min/max limits, so tiling compositors
         // (Hyprland/Omarchy) tile fixed-size dialogs instead of floating them. Mirror X11's fixed-size hints by setting
-        // equal `xdg_toplevel` min and max limits before mapping and updating them on every programmatic resize.
-        if !resizable
-            && windowed
-            && let Some(target) = wayland_fixed_size_open(window.as_ref(), bounds.size)
-        {
-            return Ok(Box::new(LinuxWindow { inner: window, backend: WindowBackend::WaylandFixed(target) }));
+        // equal `xdg_toplevel` min and max limits before mapping and updating them on every programmatic resize. Also
+        // track the requested size for all windowed Wayland toplevels so server-side decorated compositors (Hyprland)
+        // that tile a window can be detected without shrinking its surface buffer inside a larger tile.
+        if windowed && let Some(target) = wayland_target(window.as_ref()) {
+            let fixed = !resizable && wayland_set_fixed_size(target, bounds.size);
+            let window_id = handle.window_id();
+            WAYLAND_REQUESTED_SIZES.with(|s| s.borrow_mut().insert(window_id, bounds.size));
+            return Ok(Box::new(LinuxWindow {
+                inner: window,
+                backend: WindowBackend::Wayland { window_id, fixed: fixed.then_some(target) },
+            }));
         }
         Ok(window)
     }
@@ -374,23 +379,43 @@ impl PlatformTextSystem for LeftToRightTextSystem {
     }
 }
 
-/// Gives a Wayland toplevel opened with `is_resizable: false` equal minimum and maximum sizes (`xdg_toplevel.set_min_size`
-/// and `set_max_size`) so tiling compositors (Hyprland, Sway) float it at its requested size rather than tiling it.
-/// Non-toplevels (layer-shell surfaces, popups) return `None`.
-fn wayland_fixed_size_open(
-    window: &dyn PlatformWindow,
-    size: gpui::Size<gpui::Pixels>,
-) -> Option<gpui_platform_linux::external_drop::DropWindow> {
+thread_local! {
+    /// The last logical size ShareX requested for each open windowed Wayland window (on open or via `resize`).
+    /// Used to detect when a server-side decorated tiling compositor (such as Hyprland/Omarchy) has overridden the
+    /// window's size, since `Window::window_decorations()` reports `Decorations::Server` without tiling flags there.
+    static WAYLAND_REQUESTED_SIZES: std::cell::RefCell<std::collections::HashMap<gpui::WindowId, gpui::Size<gpui::Pixels>>> =
+        Default::default();
+}
+
+/// Whether `window` is a server-side decorated Wayland window whose current viewport size diverges from the size
+/// ShareX requested (for example, tiled by Hyprland/Omarchy).
+pub(crate) fn is_wayland_compositor_sized(window: &gpui::Window) -> bool {
+    if !matches!(window.window_decorations(), gpui::Decorations::Server) {
+        return false;
+    }
+    let id = window.window_handle().window_id();
+    let Some(requested) = WAYLAND_REQUESTED_SIZES.with(|s| s.borrow().get(&id).copied()) else {
+        return false;
+    };
+    size_diverged(window.viewport_size(), requested)
+}
+
+/// Whether `viewport` differs from `requested` by more than fractional-scale rounding tolerance (2 logical pixels).
+fn size_diverged(viewport: gpui::Size<gpui::Pixels>, requested: gpui::Size<gpui::Pixels>) -> bool {
+    (f32::from(viewport.width) - f32::from(requested.width)).abs() > 2.0
+        || (f32::from(viewport.height) - f32::from(requested.height)).abs() > 2.0
+}
+
+fn wayland_target(window: &dyn PlatformWindow) -> Option<gpui_platform_linux::external_drop::DropWindow> {
     let raw_window_handle::RawWindowHandle::Wayland(handle) = window.window_handle().ok()?.as_raw() else {
         return None;
     };
-    let target = gpui_platform_linux::external_drop::DropWindow::Wayland(handle.surface.as_ptr() as usize);
-    wayland_set_fixed_size(target, size).then_some(target)
+    Some(gpui_platform_linux::external_drop::DropWindow::Wayland(handle.surface.as_ptr() as usize))
 }
 
 /// Sets both the minimum and maximum size of a Wayland toplevel to `size` (logical pixels). Minimum goes first so
 /// shrinking lowers the floor before maximum follows, and growing raises the floor (clamping maximum up) before
-/// maximum takes the new size.
+/// maximum takes the new size. Non-toplevels (layer-shell surfaces, popups) return `false`.
 fn wayland_set_fixed_size(target: gpui_platform_linux::external_drop::DropWindow, size: gpui::Size<gpui::Pixels>) -> bool {
     gpui_platform_linux::window_size::set_min_size(target, Some(size))
         && gpui_platform_linux::window_size::set_max_size(target, Some(size))
@@ -398,7 +423,7 @@ fn wayland_set_fixed_size(target: gpui_platform_linux::external_drop::DropWindow
 
 enum WindowBackend {
     X11 { id: u32, fixed: bool, own_frame: bool },
-    WaylandFixed(gpui_platform_linux::external_drop::DropWindow),
+    Wayland { window_id: gpui::WindowId, fixed: Option<gpui_platform_linux::external_drop::DropWindow> },
 }
 
 /// A Linux window whose window manager hints ShareX keeps as Avalonia keeps them: GPUI resizes a window with no word
@@ -411,8 +436,9 @@ enum WindowBackend {
 ///   (`crate::own_frame`). Its `_MOTIF_WM_HINTS` then ask for no frame even where GPUI falls back to the window
 ///   manager's (no compositor, or a window manager without `_GTK_FRAME_EXTENTS`), as Avalonia asks for none for a
 ///   window with `WindowDecorations="BorderOnly"` (#1461).
-/// - `WaylandFixed`: Wayland toplevel opened with `is_resizable: false`. Its `xdg_toplevel` minimum and maximum sizes
-///   are kept equal to its size before every resize so tiling compositors float it at its content size.
+/// - `Wayland`: tracks the requested size in [`WAYLAND_REQUESTED_SIZES`] so tiled server-side decorated windows can be
+///   detected; when `fixed` is `Some`, also keeps `xdg_toplevel` minimum and maximum sizes equal to its size before
+///   every resize so tiling compositors float fixed-size dialogs at their content size.
 struct LinuxWindow {
     inner: Box<dyn PlatformWindow>,
     backend: WindowBackend,
@@ -420,8 +446,11 @@ struct LinuxWindow {
 
 impl Drop for LinuxWindow {
     fn drop(&mut self) {
-        if let WindowBackend::X11 { id, .. } = self.backend {
-            super::x11::window_closed(id);
+        match self.backend {
+            WindowBackend::X11 { id, .. } => super::x11::window_closed(id),
+            WindowBackend::Wayland { window_id, .. } => {
+                WAYLAND_REQUESTED_SIZES.with(|s| s.borrow_mut().remove(&window_id));
+            }
         }
     }
 }
@@ -446,8 +475,11 @@ impl PlatformWindow for LinuxWindow {
                 let device = size.to_device_pixels(self.inner.scale_factor());
                 super::x11::fixed_size_resize(id, (device.width.0, device.height.0));
             }
-            WindowBackend::WaylandFixed(target) => {
-                wayland_set_fixed_size(target, size);
+            WindowBackend::Wayland { window_id, fixed } => {
+                WAYLAND_REQUESTED_SIZES.with(|s| s.borrow_mut().insert(window_id, size));
+                if let Some(target) = fixed {
+                    wayland_set_fixed_size(target, size);
+                }
             }
             WindowBackend::X11 { fixed: false, .. } => {}
         }
@@ -820,5 +852,14 @@ mod tests {
         assert_eq!(*order.last().unwrap(), mixed.len() - 1, "ShareX on the right after the Arabic: {order:?}");
         let latin = "Application settings...";
         assert_eq!(indices(&text_system, latin), (0..latin.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn wayland_size_divergence_allows_fractional_rounding_and_detects_tiling() {
+        let requested = gpui::size(gpui::px(700.0), gpui::px(420.0));
+        assert!(!size_diverged(requested, requested));
+        assert!(!size_diverged(gpui::size(gpui::px(701.0), gpui::px(419.5)), requested));
+        assert!(size_diverged(gpui::size(gpui::px(1920.0), gpui::px(1080.0)), requested));
+        assert!(size_diverged(gpui::size(gpui::px(700.0), gpui::px(1080.0)), requested));
     }
 }

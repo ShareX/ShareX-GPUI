@@ -67,7 +67,7 @@ pub fn size_to_content() -> impl IntoElement {
                     if first && recentre(window, f32::from(height - viewport.height), cx) {
                         return;
                     }
-                    window.resize(gpui::size(viewport.width, height))
+                    crate::native::resize_window(window, gpui::size(viewport.width, height))
                 });
             }
         },
