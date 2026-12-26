@@ -4,9 +4,9 @@
 //! ScreenCaptureKit's local-display HDR screenshot is 16-bit half-float RGBA (`RGhA`,
 //! `kCVPixelFormatType_64RGBAHalf`): 1.0 is SDR white and brighter values are the display's
 //! extended range. ShareX has no system tone mapper on macOS, so the frame goes through
-//! [`crate::hdr::convert_to_srgb`] and every pixel of that display is replaced, as on Windows
-//! when WIC is absent. The ScreenCaptureKit calls are in `hdr_capture.rs` (macOS only). This
-//! file is decisions on plain bytes, tested without a display.
+//! [`crate::hdr::convert_to_srgb`] and every pixel of that display is replaced. The
+//! ScreenCaptureKit calls are in `hdr_capture.rs` (macOS only). This file is decisions on
+//! plain bytes, tested without a display.
 
 use crate::PixelRect;
 use crate::hdr::{self, CorrectedOutput, HdrFormat, HdrFrame};
@@ -137,11 +137,10 @@ pub fn corrected_output(tone_mapped: RgbaImage, bounds: PixelRect) -> Option<Cor
             image::imageops::FilterType::Triangle,
         )
     };
-    // No system tone mapper, so no SDR reference: the whole display takes the tone-mapped colour.
+    // The whole display takes the tone-mapped colour.
     Some(CorrectedOutput {
         bounds,
         tone_mapped,
-        reference: None,
     })
 }
 
@@ -288,7 +287,6 @@ mod tests {
         };
         let output = corrected_output(tone, bounds).unwrap();
         assert_eq!(output.bounds, bounds);
-        assert!(output.reference.is_none());
         assert_eq!(output.tone_mapped.dimensions(), (2, 2));
         let mut capture = RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 255]));
         let capture_rect = PixelRect {

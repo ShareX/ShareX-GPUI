@@ -52,8 +52,7 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
 [target.'cfg(target_os = "windows")'.dependencies]
 # Keeps a panic out of the window-message hook in `sys/windows/transitions.rs`.
 sharex-panic.workspace = true
-# HDR screenshot colour correction: DXGI Desktop Duplication of HDR displays, D3D11 to read the frame back, WIC's tone
-# mapper, the SDR white level from the display configuration (the version and features `sharex-record` builds).
-windows = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
-windows-core = "0.101"
+# HDR screenshot colour correction: DXGI Desktop Duplication of HDR displays, D3D11 to read the frame back,
+# the SDR white level from the display configuration (the version and features `sharex-record` builds).
+windows = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
