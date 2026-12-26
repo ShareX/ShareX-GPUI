@@ -1178,7 +1178,8 @@ pub fn build_ffmpeg_args(
         args.extend(split_cli_args(&ffmpeg.user_args));
     }
 
-    if ffmpeg.is_video_source_selected() || !options.is_recording {
+    // A second pass over a recording of sound alone has no video to encode either.
+    if ffmpeg.is_video_source_selected() {
         if options.is_lossless || ffmpeg.video_codec != FFmpegVideoCodec::apng {
             let codec = if options.is_lossless {
                 FFmpegVideoCodec::libx264.name()
@@ -2469,6 +2470,24 @@ mod tests {
             x11_display: Some(":0.0".into()),
             ..FfmpegCommandOptions::default()
         }
+    }
+
+    #[test]
+    fn a_second_pass_over_sound_alone_encodes_no_video() {
+        let mut cmd = base_cmd(CapturePlatform::Windows);
+        cmd.is_recording = false;
+        cmd.input_path = Some(PathBuf::from("in.mp4"));
+        cmd.output_path = PathBuf::from("out.m4a");
+        cmd.ffmpeg.audio_source = "Microphone".into();
+        for codec in [FFmpegVideoCodec::apng, FFmpegVideoCodec::libx264] {
+            cmd.ffmpeg.video_source = String::new();
+            cmd.ffmpeg.video_codec = codec;
+            let args = build_ffmpeg_args(&cmd, false).unwrap();
+            assert!(!args.iter().any(|a| a == "-c:v" || a == "-f"), "{args:?}");
+            assert!(args.iter().any(|a| a == "-c:a"), "{args:?}");
+        }
+        cmd.ffmpeg.video_source = FFmpegOptions::DEVICE_GDI_GRAB.into();
+        assert!(build_ffmpeg_args(&cmd, false).unwrap().iter().any(|a| a == "-c:v"));
     }
 
     #[test]
