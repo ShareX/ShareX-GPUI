@@ -88,10 +88,14 @@ mod tests {
     use russh::keys::HashAlg;
 
     #[test]
-    fn the_key_is_derived_as_openssl_derives_it() {
-        // `openssl enc -aes-256-cbc -md md5 -k pass1 -S 0102030405060708 -P`
-        let key = derive_key(b"pass1", &[1, 2, 3, 4, 5, 6, 7, 8], 32);
-        assert_eq!(crate::crypto::hex_lower(&key), "1f974b0f934e0d4628930c0fc513bd63842d10e6022cae4b03e30b1c06eb4901");
+    fn what_openssl_encrypted_is_decrypted() {
+        // Encrypted with the key that `openssl enc -aes-256-cbc -md md5 -k pass1 -S 0102030405060708 -P` prints. It holds
+        // a text in place of a key.
+        let text = "-----BEGIN EC PRIVATE KEY-----\r\nProc-Type: 4,ENCRYPTED\r\nDEK-Info: AES-256-CBC,01020304050607080910111213141516\r\n\r\n\
+                    H0CBzBFWvskNj/9UW74CeMy4+DSUeb/A\r\nGy+pXTyfGwo=\r\n-----END EC PRIVATE KEY-----\r\n";
+        let decrypted = encrypted_pem(text).unwrap().decrypt(b"pass1").unwrap();
+        let body = base64::engine::general_purpose::STANDARD.decode(decrypted.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(body, b"A key made by OpenSSL");
     }
 
     fn encrypt<E: BlockModeEncrypt + KeyIvInit>(data: &[u8], cipher: &str, key_length: usize, iv: &[u8]) -> String {
