@@ -7,7 +7,7 @@
 //! | GNOME, Cinnamon (Budgie and others on the GNOME schema) | `gsettings get <schema> picture-uri` (`picture-uri-dark` when `color-scheme` is `prefer-dark`), `picture-options` |
 //! | MATE | `gsettings get org.mate.background picture-filename`, `picture-options` |
 //! | Xfce | `xfconf-query -c xfce4-desktop`: the `last-image` / `image-path` properties, workspace 0 first, and `image-style` |
-//! | KDE Plasma | `~/.config/plasma-org.kde.plasma.desktop-appletsrc`, the `[...][Wallpaper][org.kde.image][General]` groups |
+//! | KDE Plasma | `~/.config/plasma-org.kde.plasma.desktop-appletsrc`, the `[...][Wallpaper][org.kde.image][General]` groups; an `Image` that is a folder (Plasma's own wallpapers, which ShareX doesn't read) has a file per screen size in `contents/images` |
 //! | LXQt, LXDE | pcmanfm-qt's and pcmanfm's profile configs under the user's and the system's (`/etc/xdg`) config folders |
 //!
 //! In a Flatpak sandbox a path that is not visible is looked for again under `/run/host` and `/var/run/host`. A JPEG XL
@@ -454,7 +454,7 @@ impl Probe {
             Provider::Xfce => xfce_wallpaper(self)?,
             Provider::Kde => {
                 let config = std::fs::read(kde_config_path()?).ok()?;
-                kde_wallpaper(&String::from_utf8_lossy(&config), |p| resolve_accessible_path(self, p))?
+                kde_wallpaper(&String::from_utf8_lossy(&config), |p| resolve_accessible_path(self, p).or_else(|| resolve_kde_package(self, p)))?
             }
             Provider::Lxqt => pcmanfm_wallpaper(self, "pcmanfm-qt", &["lxqt", "default"], &["settings.conf"])?,
             Provider::Lxde => pcmanfm_wallpaper(self, "pcmanfm", &["LXDE", "default", "lxde"], &["pcmanfm.conf", "desktop-items-0.conf"])?,
@@ -540,6 +540,24 @@ fn resolve_accessible_path(probe: &mut Probe, path: &str) -> Option<String> {
     } else {
         Some(found)
     }
+}
+
+/// The largest image of the KDE wallpaper package (a folder) at `path`, in its light variant.
+fn resolve_kde_package(probe: &mut Probe, path: &str) -> Option<String> {
+    let images = accessible_path_candidates(path).into_iter().map(|c| Path::new(&c).join("contents/images")).find(|d| d.is_dir())?;
+    let names: Vec<String> = std::fs::read_dir(&images).ok()?.flatten().filter(|e| e.path().is_file()).filter_map(|e| e.file_name().into_string().ok()).collect();
+    let largest = largest_package_image(&names)?;
+    resolve_accessible_path(probe, images.join(largest).to_str()?)
+}
+
+/// The file of a KDE wallpaper package for the largest screen. They are named after its size (`5120x2880.png`); one
+/// with another name is taken only when none is.
+pub(crate) fn largest_package_image(names: &[String]) -> Option<&str> {
+    let area = |name: &str| {
+        let (width, height) = dotnet_stem(name).split_once('x')?;
+        Some(u64::from(width.parse::<u32>().ok()?) * u64::from(height.parse::<u32>().ok()?))
+    };
+    names.iter().map(String::as_str).filter(|n| !n.starts_with('.')).max_by_key(|n| (area(n), std::cmp::Reverse(*n)))
 }
 
 /// Serialises conversions, so two lookups never write the same cache file at once (`WallpaperConversionLocks`).
@@ -774,6 +792,26 @@ mod tests {
         assert_eq!(kde_wallpaper(config, exists), Some(("/home/u/Pictures/a b.jpg".to_string(), WallpaperLayout::Fit)));
         assert_eq!(kde_wallpaper("[Containments][1][General]\nImage=/a.png\n", exists), None);
         assert_eq!(kde_wallpaper(config, |_| None), None);
+    }
+
+    #[test]
+    fn a_kde_wallpaper_package_gives_its_largest_image() {
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(largest_package_image(&names(&["1920x1080.png", "5120x2880.png", "1440x2960.png", "readme.txt"])), Some("5120x2880.png"));
+        assert_eq!(largest_package_image(&names(&["b.jpg", ".hidden", "a.jpg"])), Some("a.jpg"));
+        assert_eq!(largest_package_image(&names(&[".directory"])), None);
+
+        // As Plasma saves its own wallpapers: the package's folder, with a fragment for its dark variant.
+        let package = sharex_test_support::temp_dir("kde-wallpaper").join("Next");
+        std::fs::create_dir_all(package.join("contents/images")).unwrap();
+        for name in ["1920x1080.png", "3840x2160.png"] {
+            std::fs::write(package.join("contents/images").join(name), b"x").unwrap();
+        }
+        let path = package.to_str().unwrap();
+        assert_eq!(resolve_accessible_path(&mut Probe::default(), path), None);
+        let image = resolve_kde_package(&mut Probe::default(), path).expect("an image");
+        assert_eq!(Path::new(&image), package.join("contents/images").join("3840x2160.png"));
+        assert_eq!(resolve_kde_package(&mut Probe::default(), "/nowhere"), None);
     }
 
     #[test]
