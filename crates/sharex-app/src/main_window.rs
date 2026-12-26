@@ -628,18 +628,28 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
     #[cfg(test)]
     SHOWN_WITH_TOKEN.with_borrow_mut(|shown| shown.push(activation_token.map(str::to_string)));
     if let Some(handle) = main_window(cx) {
-        let shown = handle.update(cx, |_, window, cx| {
+        let base_title = title(cx);
+        let token_sent = handle.update(cx, |_, window, cx| {
             recentre_if_off_screen(window, cx);
             crate::platform::show_window(window, cx);
-            if let Some(token) = activation_token {
+            let sent = if let Some(token) = activation_token {
                 // After the window is shown, so a window hidden to the tray does not spend the token unmapped. Never the
                 // token itself in the log: it is the compositor's.
                 let sent = sharex_ui::native::activate_with_token(window, token);
                 log::debug!("main window: activation with the second launch's token {}", if sent { "sent" } else { "not sent" });
-            }
+                sent
+            } else {
+                false
+            };
             window.activate_window();
+            sent
         });
-        if shown.is_ok() {
+        if let Ok(token_sent) = token_sent {
+            if !token_sent {
+                // Tray menu clicks and tokenless launches have no xdg-activation token on Wayland, so Hyprland can
+                // ignore activate_window when the window is on another workspace or behind other windows.
+                crate::platform::focus_own_main_window_in_compositor(base_title, cx);
+            }
             return Ok(());
         }
     }

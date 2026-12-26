@@ -81,6 +81,50 @@ pub fn show_window(window: &mut Window, cx: &App) {
     }
 }
 
+/// On Hyprland, focuses our own mapped window with the exact `title` via IPC when a tray menu click or tokenless
+/// activation cannot raise it. Runs off the UI thread with one 50 ms retry for freshly mapped windows.
+/// No-op outside Hyprland.
+pub fn focus_own_window_in_compositor(title: String, cx: &App) {
+    focus_own_window_in_compositor_inner(title, false, cx);
+}
+
+/// Like [`focus_own_window_in_compositor`], matching the main window's stable base title with an optional
+/// ` - <percentage>%` upload progress suffix so a changing percentage cannot strand the request.
+pub fn focus_own_main_window_in_compositor(base_title: String, cx: &App) {
+    focus_own_window_in_compositor_inner(base_title, true, cx);
+}
+
+fn focus_own_window_in_compositor_inner(title: String, allow_progress: bool, cx: &App) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if title.is_empty() || !sharex_capture::hyprland_focus_available() {
+            return;
+        }
+        let executor = cx.background_executor().clone();
+        let focus = move || {
+            if allow_progress {
+                sharex_capture::focus_own_main_window_by_title(&title)
+            } else {
+                sharex_capture::focus_own_window_by_title(&title)
+            }
+        };
+        executor
+            .clone()
+            .spawn(async move {
+                if focus() {
+                    return;
+                }
+                executor.timer(std::time::Duration::from_millis(50)).await;
+                let _ = focus();
+            })
+            .detach();
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        let _ = (title, allow_progress, cx);
+    }
+}
+
 /// Makes a window a plain popup without any frame (GPUI's popups are overlapped windows, which Windows gives a
 /// border), without Windows 11's border, rounded corners and shadow, and brings it to the front. `rect` (desktop
 /// pixels: x, y, width, height) places it exactly; otherwise it stays where its visible frame was. The new frame and
