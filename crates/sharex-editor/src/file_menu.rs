@@ -95,8 +95,10 @@ impl EditorView {
     }
 
     /// Opens the image file `path`, decoded off the UI thread. The start screen closes once it is read; a file that
-    /// can't be read is told about there, or in a notification.
+    /// can't be read is told about there, or in a notification. The last image asked for wins, however long each takes.
     pub(crate) fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.asked += 1;
+        let asked = self.asked;
         let decoded = {
             let path = path.clone();
             sharex_ui::large_stack::spawn_fallible("editor-open-image", move || sharex_imaging::load_image(&path))
@@ -104,6 +106,7 @@ impl EditorView {
         cx.spawn_in(window, async move |this, cx| {
             let decoded = decoded.await;
             let _ = this.update_in(cx, |v, window, cx| match decoded {
+                _ if v.asked != asked => {}
                 Ok(image) => {
                     if v.start_screen_open() {
                         v.modal = None;

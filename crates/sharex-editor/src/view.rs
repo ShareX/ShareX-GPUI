@@ -249,6 +249,8 @@ pub struct EditorView {
     saving: bool,
     /// How many images were loaded, to tell whether a save that ends later was of the image shown now.
     loads: u64,
+    /// Goes up with every image asked for: a file that is read after a later one was asked for is not shown.
+    pub(crate) asked: u64,
     /// The window may close without asking again.
     close_confirmed: bool,
     /// The text box over a text annotation being edited.
@@ -398,6 +400,7 @@ impl EditorView {
             auto_copy: None,
             saving: false,
             loads: 0,
+            asked: 0,
             close_confirmed: false,
             scroll_hover: None,
             scroll_press: None,
@@ -1571,6 +1574,7 @@ impl EditorView {
         let tool = self.editor.tool;
         self.editor = new_editor(image, options);
         self.loads += 1;
+        self.asked += 1;
         self.saved_edits = self.editor.edit_count();
         if let Some(p) = &path {
             self.remember_recent(p);

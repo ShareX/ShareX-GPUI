@@ -224,6 +224,8 @@ pub(crate) struct BackgroundState {
     insets: Option<(sharex_render::ImageKey, (u32, u32, u32, u32))>,
     /// The loaded background picture, by path.
     picture: Option<(String, Option<Arc<image::RgbaImage>>)>,
+    /// Goes up with every picture picked: one that is read after a later one was picked is not used.
+    picked: u64,
     /// The background picture's GPU tiles, with the picture they were made from, whether they hold it repeated for
     /// tiling, and the size of the picture they hold.
     picture_tiles: Option<PictureTiles>,
@@ -472,12 +474,19 @@ impl EditorView {
         let receiver = crate::annotation_canvas::pick_image(tr(s::EditorView_SelectBackgroundImage), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = receiver.await else { return };
+            let Ok(picked) = this.update(cx, |v, _| {
+                v.background.picked += 1;
+                v.background.picked
+            }) else {
+                return;
+            };
             // Decoded off the UI thread; a file that can't be read leaves the background as it is.
             let decoded = {
                 let path = path.clone();
                 sharex_ui::large_stack::spawn_fallible("editor-background-image", move || sharex_imaging::load_image(&path)).await
             };
             let _ = this.update(cx, |v, cx| match decoded {
+                _ if v.background.picked != picked => {}
                 Ok(image) => {
                     let path = path.to_string_lossy().into_owned();
                     v.background.picture = Some((path.clone(), Some(Arc::new(image))));
