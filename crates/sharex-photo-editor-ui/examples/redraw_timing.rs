@@ -1,5 +1,5 @@
 //! Times the canvas's redraw work outside a window: compositing the dirty area and rebuilding the display tiles it
-//! touches (`DocumentView.Update`), after a brush-sized change and after a full invalidation, on a 1920 x 1080 and a
+//! touches (`DocumentView.Update` at 100%), after a brush-sized change and after a full invalidation, on a 1920 x 1080 and a
 //! 4000 x 3000 document with three layers. Uploading the rebuilt tiles to the GPU happens at paint and isn't counted.
 //!
 //! `cargo run -p sharex-photo-editor-ui --example redraw_timing --release`
@@ -23,6 +23,7 @@ fn main() {
         doc.new_layer();
         let mut entry = DocumentEntry::new(doc, 50, None);
         entry.update_display();
+        entry.update_tiles();
         let bounds = entry.doc.bounds();
         let mut small = Vec::new();
         let mut full = Vec::new();
@@ -32,6 +33,7 @@ fn main() {
             entry.display.mark_dirty(Some(RectI::new(x - 22, y - 22, x + 22, y + 22)), bounds);
             let t = Instant::now();
             entry.update_display();
+            entry.update_tiles();
             small.push(t.elapsed().as_secs_f64() * 1000.0);
             let _ = entry.display.take_stale();
         }
@@ -39,6 +41,7 @@ fn main() {
             entry.display.mark_dirty(None, bounds);
             let t = Instant::now();
             entry.update_display();
+            entry.update_tiles();
             full.push(t.elapsed().as_secs_f64() * 1000.0);
             let _ = entry.display.take_stale();
         }
