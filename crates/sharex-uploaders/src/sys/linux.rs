@@ -7,12 +7,22 @@ use std::process::{Command, Stdio};
 /// The most bytes `secret-tool store` reads: it saves the start of a longer secret and still exits with 0.
 const SECRET_MAX: usize = 8192;
 
+/// `secret-tool` with its messages in English, as [`is_unavailable_stderr`] reads them: GLib, which writes most of them,
+/// translates them. Only the language, as another locale would change how it reads its arguments.
+fn secret_tool() -> Command {
+    let mut command = Command::new("secret-tool");
+    command.env("LANGUAGE", "en");
+    command
+}
+
 fn is_unavailable_stderr(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("serviceunknown")
         || lower.contains("namehasnoowner")
         || lower.contains("spawn.servicenotfound")
         || lower.contains("cannot autolaunch d-bus")
+        || lower.contains("cannot spawn a message bus")
+        || lower.contains("could not connect")
         || lower.contains("failed to connect")
         || lower.contains("not provided by any .service files")
 }
@@ -24,7 +34,7 @@ fn nothing_found(code: Option<i32>, stderr: &str) -> bool {
 }
 
 pub fn secret_get(service: &str, account: &str) -> Result<Option<String>, OsSecretError> {
-    let out = Command::new("secret-tool")
+    let out = secret_tool()
         .args(["lookup", "service", service, "account", account])
         .stdin(Stdio::null())
         .output()
@@ -49,7 +59,7 @@ pub fn secret_set(service: &str, account: &str, secret: &str) -> Result<(), OsSe
         return Err(OsSecretError::Unavailable(format!("the secret is too long for secret-tool ({} > {SECRET_MAX} bytes)", secret.len())));
     }
     let label = format!("{service} ({account})");
-    let mut child = Command::new("secret-tool")
+    let mut child = secret_tool()
         .args(["store", "--label", &label, "service", service, "account", account])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -76,7 +86,7 @@ pub fn secret_set(service: &str, account: &str, secret: &str) -> Result<(), OsSe
 }
 
 pub fn secret_delete(service: &str, account: &str) -> Result<(), OsSecretError> {
-    let out = Command::new("secret-tool")
+    let out = secret_tool()
         .args(["clear", "service", service, "account", account])
         .stdin(Stdio::null())
         .output()
@@ -120,6 +130,9 @@ mod tests {
             "GDBus.Error:org.freedesktop.DBus.Error.Spawn.ServiceNotFound: The name org.freedesktop.secrets was not provided by any .service files",
             "Cannot autolaunch D-Bus without X11 $DISPLAY",
             "Failed to connect to bus: No such file or directory",
+            // GLib's own, when nothing listens at the session bus's address.
+            "secret-tool: Could not connect: No such file or directory",
+            "secret-tool: Cannot spawn a message bus without a machine-id: Unable to load /var/lib/dbus/machine-id or /etc/machine-id",
         ] {
             assert!(is_unavailable_stderr(missing), "expected Unavailable for {missing}");
         }
