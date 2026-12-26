@@ -1,4 +1,4 @@
-//! Animated GIF maker (`legacy/ShareX.Tools/Tools/AnimatedGifMaker/AnimatedGifMakerService.cs`): images become the frames
+//! Animated GIF maker (`ShareX.Tools/Tools/AnimatedGifMaker/AnimatedGifMakerService.cs`): images become the frames
 //! of an animated GIF, each fitted to the first image's size, with one delay for every frame and the loop setting.
 //!
 //! Frames go through legacy's adaptive quantizer and GIF writer (`AnimatedGifCreator` with `GIFQuality.Adaptive`), the

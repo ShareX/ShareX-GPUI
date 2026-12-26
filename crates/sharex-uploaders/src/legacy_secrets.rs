@@ -30,7 +30,7 @@ pub const PREFIX: &str = "$DPAPIEncrypted$";
 /// The members of `UploadersConfig.json` that C# saves encrypted (`[JsonEncrypt]`), as the paths to them in the
 /// file. `*` is every item of a list of accounts.
 ///
-/// The list is the C# attributes, not a guess from the names: `legacy/ShareX.UploadersLib/UploadersConfig.cs` (the
+/// The list is the C# attributes, not a guess from the names: `ShareX.UploadersLib/UploadersConfig.cs` (the
 /// members of `UploadersConfig` itself), `FileUploaders/AmazonS3Settings.cs` (`SecretAccessKey`),
 /// `FileUploaders/FTPAccount.cs` (`Password`, `Passphrase`), `FileUploaders/ImgFish.cs` (`APIKey`),
 /// `FileUploaders/Lambda.cs` (`UserAPIKey`), `FileUploaders/LobFile.cs` (`UserAPIKey`),

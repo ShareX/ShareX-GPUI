@@ -1,5 +1,5 @@
 //! The Destination settings window, as the C# app has it
-//! (`legacy/ShareX.UploadersLib/Presentation/DestinationSettings/DestinationSettingsWindow.axaml`): the uploaders in a
+//! (`ShareX.UploadersLib/Presentation/DestinationSettings/DestinationSettingsWindow.axaml`): the uploaders in a
 //! list on the left, grouped as image, text, file uploaders and URL shorteners, and the selected uploader's settings.
 //!
 //! The window edits `AppState::uploaders` (`UploadersConfig`) as it is typed into, and saves `UploadersConfig.json` when

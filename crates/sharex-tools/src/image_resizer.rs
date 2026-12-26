@@ -1,4 +1,4 @@
-//! Image resizer (`legacy/ShareX.Tools/Tools/ImageResizer`): resize images to a given width and height by
+//! Image resizer (`ShareX.Tools/Tools/ImageResizer`): resize images to a given width and height by
 //! filling, fitting or stretching, and write them out as PNG or JPEG with legacy's file name pattern.
 //!
 //! Port of `ImageResizerService` and the file handling of `ImageResizerViewModel`, without the window: the

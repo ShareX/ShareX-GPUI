@@ -1,4 +1,4 @@
-//! Image watermark (`legacy/ShareX.Tools/Tools/ImageWatermark`): stamp a text or an image onto a batch of
+//! Image watermark (`ShareX.Tools/Tools/ImageWatermark`): stamp a text or an image onto a batch of
 //! images at one of nine positions, with a margin, opacity and rotation, and write them out as PNG or JPEG
 //! with legacy's file name pattern.
 //!

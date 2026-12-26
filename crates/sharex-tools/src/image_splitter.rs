@@ -1,8 +1,8 @@
-//! Image splitter (`legacy/ShareX.Tools/Tools/ImageSplitter`): cut an image into a grid of pieces.
+//! Image splitter (`ShareX.Tools/Tools/ImageSplitter`): cut an image into a grid of pieces.
 //!
 //! Only the tool's logic lives here; the window is built on top. The port follows
 //! `ImageSplitterViewModel.SplitImage` (`ImageSplitterViewModel.cs`) and the helper it calls,
-//! `SkiaImageHelpers.SplitImage` (`legacy/ShareX.HelpersLib/Helpers/SkiaImageHelpers.Operations.cs`):
+//! `SkiaImageHelpers.SplitImage` (`ShareX.HelpersLib/Helpers/SkiaImageHelpers.Operations.cs`):
 //!
 //! - Piece sizes are truncated integer division: every piece is `width / columns` by
 //!   `height / rows` pixels, so when the grid does not divide the image evenly the pieces of the

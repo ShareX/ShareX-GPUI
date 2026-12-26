@@ -2970,7 +2970,7 @@ mod tests {
 
     #[test]
     fn advanced_page_has_a_card_per_category_with_the_csharp_titles() {
-        // `BuildAdvancedPage` over `TaskSettingsAdvanced`, read from `legacy/ShareX/TaskSettings.cs` and
+        // `BuildAdvancedPage` over `TaskSettingsAdvanced`, read from `ShareX/TaskSettings.cs` and
         // `GetAdvancedSettingTitle`'s strings in the English catalog: the cards by `[Category]` in the order of their
         // first property, check boxes titled by the property, every other editor in `Row(title + ":", editor)`.
         let expected: Vec<(&str, Vec<&str>)> = vec![

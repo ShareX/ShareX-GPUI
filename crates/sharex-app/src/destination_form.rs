@@ -3,7 +3,7 @@
 //! slice 1); slice 2 renders these fields in a window.
 //!
 //! The rules come from the legacy Avalonia page builder,
-//! `legacy/ShareX.UploadersLib/Presentation/DestinationSettings/DestinationSettingsPageBuilder.cs`: the
+//! `ShareX.UploadersLib/Presentation/DestinationSettings/DestinationSettingsPageBuilder.cs`: the
 //! member's JSON type plays the part of the C# property type (`CreateEditor`), and the object key the part
 //! of the member name (`IsSecret`, `IsAuthenticationMember`, `FormatLabel`). Members the form cannot edit
 //! (objects, mixed arrays) are returned to the caller for its raw JSON editor, the way nested values go

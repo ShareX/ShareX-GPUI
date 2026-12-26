@@ -1,4 +1,4 @@
-//! Directory indexer (`legacy/ShareX.Tools/Tools/DirectoryIndexer`): scan a folder tree and
+//! Directory indexer (`ShareX.Tools/Tools/DirectoryIndexer`): scan a folder tree and
 //! render it as text, HTML, XML or JSON.
 //!
 //! This is the tool's logic only, no window. The port follows `Indexer.cs` and its four
@@ -58,7 +58,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use sharex_l10n::{tools as s, tr};
 
-/// `Links.Website` (`legacy/ShareX.HelpersLib/Links.cs`), where both footers point.
+/// `Links.Website` (`ShareX.HelpersLib/Links.cs`), where both footers point.
 pub const WEBSITE: &str = "https://getsharex.com";
 
 /// The C# app's embedded style sheet (`ShareX.Tools.DirectoryIndexer.IndexerDefault.css`), embedded at compile time.

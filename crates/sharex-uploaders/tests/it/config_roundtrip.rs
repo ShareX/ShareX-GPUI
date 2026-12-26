@@ -33,10 +33,10 @@ fn value(text: &str) -> Value {
 }
 
 // `RecentEffects` and `FavoriteEffects` were added to the fixture's `ImageEditorOptions` to match
-// the current legacy C# writer (legacy/ShareX.ImageEditor/Integration/ImageEditorOptions.cs),
+// the current legacy C# writer (ShareX.ImageEditor/Integration/ImageEditorOptions.cs),
 // which the Rust `EditorOptions` port mirrors. Likewise the top-level `ClipboardContentFormats`
 // (an empty list): the clipboard formats page (PR #372) added it to the Rust port, and the legacy
-// writer (legacy/ShareX/ApplicationConfig.cs) writes it on every save. `QuickTaskPresets` (the C# default presets)
+// writer (ShareX/ApplicationConfig.cs) writes it on every save. `QuickTaskPresets` (the C# default presets)
 // was added when the Quick task menu (#23) made it a typed field; the legacy writer writes it on every save too.
 // `ImageEffectPresets`, `CaptureSettings.FFmpegOptions`, the `CaptureSettings.ScreenRecord*` options, and
 // `ScreenRecordRegion` were added as those fields became typed on the Rust structs, matching the C# writer.

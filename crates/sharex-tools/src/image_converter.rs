@@ -1,4 +1,4 @@
-//! Image converter (`legacy/ShareX.Tools/Tools/ImageConverter`): images to another format, with the
+//! Image converter (`ShareX.Tools/Tools/ImageConverter`): images to another format, with the
 //! encoder options the window offers and legacy's output naming.
 //!
 //! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`, without the

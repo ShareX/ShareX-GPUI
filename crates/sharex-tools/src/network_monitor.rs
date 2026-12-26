@@ -1,4 +1,4 @@
-//! Network monitor (`legacy/ShareX.Tools/Tools/NetworkMonitor`): pings a target every few seconds, keeps the
+//! Network monitor (`ShareX.Tools/Tools/NetworkMonitor`): pings a target every few seconds, keeps the
 //! latency samples and the connected and disconnected events, and writes the events to a log file. This is the
 //! tool's logic only, no window:
 //!

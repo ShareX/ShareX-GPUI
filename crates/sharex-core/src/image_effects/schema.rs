@@ -1,4 +1,4 @@
-// Generated from the C# classes of legacy/ShareX.ImageEffectsLib. Edit it by hand only to follow a change there. The
+// Generated from the C# classes of ShareX.ImageEffectsLib. Edit it by hand only to follow a change there. The
 // image paths are `File` and `Folder` here, with a Browse... button: the C# classes lost the `Editor` attributes that ask
 // for one.
 

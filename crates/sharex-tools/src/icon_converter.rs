@@ -1,4 +1,4 @@
-//! Icon converter (`legacy/ShareX.Tools/Tools/IconConverter`): turn one image into a multi-size `.ico`.
+//! Icon converter (`ShareX.Tools/Tools/IconConverter`): turn one image into a multi-size `.ico`.
 //!
 //! Port of `IconConverterService` (`IconConverterService.cs`) plus the save-name rule of the
 //! window's save dialog (`IconConverterWindow.SaveIconAsync`), without the window or its view

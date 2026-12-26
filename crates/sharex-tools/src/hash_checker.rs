@@ -1,4 +1,4 @@
-//! Hash checker (`legacy/ShareX.Tools/Tools/HashChecker`): the CRC-32, MD5, SHA-1, SHA-256,
+//! Hash checker (`ShareX.Tools/Tools/HashChecker`): the CRC-32, MD5, SHA-1, SHA-256,
 //! SHA-384 and SHA-512 of a file, a piece of text or raw bytes, plus the hash comparison the
 //! window runs. This is the tool's logic only, no window:
 //!

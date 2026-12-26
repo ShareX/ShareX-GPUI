@@ -1,4 +1,4 @@
-//! Image thumbnailer (`legacy/ShareX.Tools/Tools/ImageThumbnailer`): centre-cropped, cover-fitting
+//! Image thumbnailer (`ShareX.Tools/Tools/ImageThumbnailer`): centre-cropped, cover-fitting
 //! thumbnails of images, written as JPEG under legacy's file name pattern.
 //!
 //! Port of `ImageThumbnailerViewModel.GenerateThumbnails` and the `SkiaImageHelpers` it calls —
