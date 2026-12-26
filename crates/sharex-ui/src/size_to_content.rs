@@ -17,11 +17,22 @@ pub enum Placement {
     CenterOwner(Option<(i32, i32, i32, i32)>),
 }
 
+/// Whether the compositor or window manager currently dictates the window's size (maximized, fullscreen, or tiled).
+/// Programmatically shrinking such a window on Wayland shrinks its surface buffer inside a larger compositor tile.
+pub(crate) fn is_compositor_sized(window: &Window) -> bool {
+    window.is_maximized()
+        || window.is_fullscreen()
+        || matches!(window.window_decorations(), gpui::Decorations::Client { tiling } if tiling.is_tiled())
+}
+
 /// The height of a window that sizes to its content (`SizeToContent="Height"`, `CanResize="False"`).
 #[derive(Default)]
 pub struct Fit {
     placed: bool,
     max_height: Option<f32>,
+    /// The last content size `(width, height)` fitted to, so a compositor that overrides the window size (such as a
+    /// tiling window manager) does not trigger repeated resize calls while the content itself has not changed.
+    fitted: Option<(Option<f32>, f32)>,
 }
 
 impl Fit {
@@ -34,9 +45,27 @@ impl Fit {
     /// [`Fit::needs`] for a window that also takes its content's `width` (`SizeToContent="WidthAndHeight"`), when
     /// there is one.
     pub fn needs_size(&self, width: Option<f32>, height: f32, window: &Window) -> bool {
-        let target = self.max_height.map_or(height, |max| height.min(max));
+        if is_compositor_sized(window) {
+            return false;
+        }
         let viewport = window.viewport_size();
-        !self.placed || (f32::from(viewport.height) - target).abs() > 0.5 || width.is_some_and(|w| (f32::from(viewport.width) - w).abs() > 0.5)
+        self.needs_for_viewport(width, height, (f32::from(viewport.width), f32::from(viewport.height)))
+    }
+
+    fn needs_for_viewport(&self, width: Option<f32>, height: f32, viewport: (f32, f32)) -> bool {
+        let target = self.max_height.map_or(height, |max| height.min(max));
+        if self.placed
+            && let Some((last_w, last_h)) = self.fitted
+            && (last_h - target).abs() <= 0.5
+            && match (last_w, width) {
+                (Some(a), Some(b)) => (a - b).abs() <= 0.5,
+                (None, None) => true,
+                _ => false,
+            }
+        {
+            return false;
+        }
+        !self.placed || (viewport.1 - target).abs() > 0.5 || width.is_some_and(|w| (viewport.0 - w).abs() > 0.5)
     }
 }
 
@@ -49,7 +78,11 @@ pub fn fit_window(fit: &RefCell<Fit>, height: f32, placement: Placement, window:
 /// [`fit_window`] that also resizes the window to `width` (its content's natural width), when there is one
 /// (`SizeToContent="WidthAndHeight"`). Once placed, a new size keeps the window's top left corner, as Avalonia's does.
 pub fn fit_window_size(fit: &RefCell<Fit>, width: Option<f32>, height: f32, placement: Placement, window: &mut Window, cx: &mut App) {
+    if is_compositor_sized(window) {
+        return;
+    }
     let viewport = window.viewport_size();
+    let requested_width = width;
     let width = width.unwrap_or(f32::from(viewport.width));
     let mut fit = fit.borrow_mut();
     let first = !fit.placed;
@@ -75,6 +108,7 @@ pub fn fit_window_size(fit: &RefCell<Fit>, width: Option<f32>, height: f32, plac
                 if placed < size.1 {
                     fit.max_height = Some(placed as f32 / scale);
                 }
+                fit.fitted = Some((requested_width, fit.max_height.map_or(height, |max| height.min(max))));
                 return;
             }
         }
@@ -82,6 +116,7 @@ pub fn fit_window_size(fit: &RefCell<Fit>, width: Option<f32>, height: f32, plac
         if let Placement::CenterOwner(Some(owner)) = placement
             && place_over_owner_in_points(owner, (width, height), window, cx)
         {
+            fit.fitted = Some((requested_width, height));
             return;
         }
         let work = window.display(cx).map(|d| d.visible_bounds());
@@ -117,11 +152,13 @@ pub fn fit_window_size(fit: &RefCell<Fit>, width: Option<f32>, height: f32, plac
                 nx = nx.min(wx + ww - new_w).max(wx);
                 ny = ny.min(wy + wh - new_h).max(wy);
             }
+            fit.fitted = Some((requested_width, height));
             set_window_rect(window, (nx, ny, new_w, new_h), cx);
             return;
         }
     }
     let height = fit.max_height.map_or(height, |max| height.min(max));
+    fit.fitted = Some((requested_width, height));
     if (f32::from(viewport.height) - height).abs() > 0.5 || (f32::from(viewport.width) - width).abs() > 0.5 {
         // Where it couldn't be placed by desktop coordinates, the first size keeps it centred where it opened (macOS).
         if first {
@@ -193,4 +230,21 @@ pub fn text_block(size: f32, lh: f32) -> gpui::Div {
 /// [`text_block`]'s line height in logical pixels, a whole number of device pixels.
 pub fn text_block_line(size: f32, lh: f32) -> f32 {
     crate::layout_round::round_up(size * lh, crate::border::scale())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fit;
+
+    #[test]
+    fn compositor_override_does_not_retrigger_fit_for_unchanged_content() {
+        let mut fit = Fit::default();
+        assert!(fit.needs_for_viewport(None, 220.0, (400.0, 300.0)));
+        fit.placed = true;
+        fit.fitted = Some((None, 220.0));
+        // Compositor tiled the window to 1920x1080 while content height stayed 220: do not fight it.
+        assert!(!fit.needs_for_viewport(None, 220.0, (1920.0, 1080.0)));
+        // Content grew (e.g. download progress appeared): fit again.
+        assert!(fit.needs_for_viewport(None, 270.0, (400.0, 220.0)));
+    }
 }

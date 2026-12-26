@@ -49,12 +49,21 @@ pub fn button_for(id: impl Into<ElementId>, content: ButtonContent, enabled: boo
 pub fn size_to_content() -> impl IntoElement {
     gpui::canvas(
         |bounds, window, _| {
+            if crate::size_to_content::is_compositor_sized(window) {
+                return;
+            }
             let viewport = window.viewport_size();
             // Up to whole device pixels: in logical pixels a 297 pixel height at 125% (237.6) went up to 238, 297.5 (#1087).
             let height = px(crate::layout_round::round_up(f32::from(bounds.size.height), window.scale_factor()));
-            let first = FITTED.with(|f| f.borrow_mut().insert(window.window_handle().window_id()));
-            if (viewport.height - height).abs() > px(0.5 / window.scale_factor()) {
+            let tolerance = px(0.5 / window.scale_factor());
+            let previous = FITTED.with(|f| f.borrow_mut().insert(window.window_handle().window_id(), height));
+            let first = previous.is_none();
+            let unchanged = previous.is_some_and(|prev| (prev - height).abs() <= tolerance);
+            if !unchanged && (viewport.height - height).abs() > tolerance {
                 window.on_next_frame(move |window, cx| {
+                    if crate::size_to_content::is_compositor_sized(window) {
+                        return;
+                    }
                     if first && recentre(window, f32::from(height - viewport.height), cx) {
                         return;
                     }
@@ -69,8 +78,8 @@ pub fn size_to_content() -> impl IntoElement {
 }
 
 thread_local! {
-    /// The windows [`size_to_content`] has laid out once.
-    static FITTED: std::cell::RefCell<std::collections::HashSet<gpui::WindowId>> = Default::default();
+    /// The last content height [`size_to_content`] laid out for each window.
+    static FITTED: std::cell::RefCell<std::collections::HashMap<gpui::WindowId, gpui::Pixels>> = Default::default();
 }
 
 /// Grows the window by `grow` pixels (shrinks it when negative) and centres it in its display's work area again
