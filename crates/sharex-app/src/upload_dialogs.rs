@@ -28,7 +28,6 @@ use sharex_uploaders::config::YouTubeVideoPrivacy;
 use sharex_uploaders::{EmailPromptResult, InstancePickerOption, InstancePickerPrompt, Interaction, YouTubeVideoOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -778,12 +777,11 @@ impl Render for UploadDialog {
 /// `InputBoxWindowIntegration.Show(title, inputText, okText, cancelText)` from the UI thread: the input box, then
 /// `done` with the text on OK, or `None` on Cancel, on closing it, or when it could not open.
 pub fn show_input_box(title: &str, default: &str, ok_text: &'static str, cancel_text: &'static str, done: impl FnOnce(Option<String>, &mut App) + 'static, cx: &mut App) {
-    let (reply, answer) = mpsc::sync_channel(1);
+    let (reply, answer) = async_channel::bounded(1);
     let buttons = Some((ok_text, cancel_text));
     open_prompt(PromptRequest::InputBox { title: title.to_string(), default: default.to_string(), buttons, reply }, cx);
-    let wait = cx.background_executor().spawn(async move { answer.recv() });
     cx.spawn(async move |cx| {
-        let value = match wait.await {
+        let value = match answer.recv().await {
             Ok(PromptOutcome::Resolved(value)) => value,
             Ok(PromptOutcome::Unavailable) | Err(_) => None,
         };
@@ -807,30 +805,30 @@ enum PromptRequest {
         default: String,
         /// The OK and Cancel buttons' text when not OK and Cancel (`InputBoxWindowIntegration.Show(okText, cancelText)`).
         buttons: Option<(&'static str, &'static str)>,
-        reply: SyncSender<PromptOutcome<Option<String>>>,
+        reply: async_channel::Sender<PromptOutcome<Option<String>>>,
     },
     Select {
         values: Vec<String>,
-        reply: SyncSender<PromptOutcome<Option<String>>>,
+        reply: async_channel::Sender<PromptOutcome<Option<String>>>,
     },
     OutputBox {
         title: String,
         text: String,
-        reply: SyncSender<PromptOutcome<()>>,
+        reply: async_channel::Sender<PromptOutcome<()>>,
     },
     Email {
         to_email: String,
         subject: String,
         body: String,
-        reply: SyncSender<PromptOutcome<Option<EmailPromptResult>>>,
+        reply: async_channel::Sender<PromptOutcome<Option<EmailPromptResult>>>,
     },
     PickInstance {
         prompt: InstancePickerPrompt,
-        reply: SyncSender<PromptOutcome<Option<String>>>,
+        reply: async_channel::Sender<PromptOutcome<Option<String>>>,
     },
     YouTube {
         options: YouTubeVideoOptions,
-        reply: SyncSender<PromptOutcome<Option<YouTubeVideoOptions>>>,
+        reply: async_channel::Sender<PromptOutcome<Option<YouTubeVideoOptions>>>,
     },
 }
 
@@ -1100,10 +1098,10 @@ impl AppInteraction {
     }
 
     /// Asks with the window of `request` and waits for its answer. `None` when no window can be shown.
-    fn ask<T>(&self, request: impl FnOnce(SyncSender<PromptOutcome<T>>) -> PromptRequest) -> Option<T> {
-        let (reply, answer) = mpsc::sync_channel(1);
+    fn ask<T>(&self, request: impl FnOnce(async_channel::Sender<PromptOutcome<T>>) -> PromptRequest) -> Option<T> {
+        let (reply, answer) = async_channel::bounded(1);
         self.sender.as_ref()?.try_send(request(reply)).ok()?;
-        match answer.recv() {
+        match answer.recv_blocking() {
             Ok(PromptOutcome::Resolved(value)) => Some(value),
             Ok(PromptOutcome::Unavailable) | Err(_) => None,
         }
@@ -1151,11 +1149,11 @@ impl Interaction for AppInteraction {
     }
 }
 
-type ReplySlot<T> = Arc<Mutex<Option<SyncSender<PromptOutcome<T>>>>>;
+type ReplySlot<T> = Arc<Mutex<Option<async_channel::Sender<PromptOutcome<T>>>>>;
 
 fn send_reply<T>(slot: &ReplySlot<T>, outcome: PromptOutcome<T>) {
     if let Some(tx) = slot.lock().unwrap().take() {
-        let _ = tx.send(outcome);
+        let _ = tx.try_send(outcome);
     }
 }
 
@@ -2151,16 +2149,16 @@ mod tests {
         match rx.recv_blocking().unwrap() {
             PromptRequest::YouTube { options, reply } => {
                 assert_eq!(options, asked);
-                reply.send(PromptOutcome::Resolved(Some(chosen.clone()))).unwrap();
+                reply.try_send(PromptOutcome::Resolved(Some(chosen.clone()))).unwrap();
             }
             _ => panic!("expected YouTube"),
         }
         match rx.recv_blocking().unwrap() {
-            PromptRequest::YouTube { reply, .. } => reply.send(PromptOutcome::Resolved(None)).unwrap(),
+            PromptRequest::YouTube { reply, .. } => reply.try_send(PromptOutcome::Resolved(None)).unwrap(),
             _ => panic!("expected YouTube"),
         }
         match rx.recv_blocking().unwrap() {
-            PromptRequest::YouTube { reply, .. } => reply.send(PromptOutcome::Unavailable).unwrap(),
+            PromptRequest::YouTube { reply, .. } => reply.try_send(PromptOutcome::Unavailable).unwrap(),
             _ => panic!("expected YouTube"),
         }
         let (ok, cancelled, unavailable) = worker.join().unwrap();
@@ -2195,7 +2193,7 @@ mod tests {
                 assert_eq!(subject, "Subj");
                 assert_eq!(body, "Body");
                 reply
-                    .send(PromptOutcome::Resolved(Some(EmailPromptResult {
+                    .try_send(PromptOutcome::Resolved(Some(EmailPromptResult {
                         to_email: "next@example.com".into(),
                         subject: "Edited".into(),
                         body: "Edited body".into(),
@@ -2206,13 +2204,13 @@ mod tests {
         }
         match rx.recv_blocking().unwrap() {
             PromptRequest::Email { reply, .. } => {
-                reply.send(PromptOutcome::Resolved(None)).unwrap();
+                reply.try_send(PromptOutcome::Resolved(None)).unwrap();
             }
             _ => panic!("expected Email"),
         }
         match rx.recv_blocking().unwrap() {
             PromptRequest::Email { reply, .. } => {
-                reply.send(PromptOutcome::Unavailable).unwrap();
+                reply.try_send(PromptOutcome::Unavailable).unwrap();
             }
             _ => panic!("expected Email"),
         }
@@ -2253,21 +2251,21 @@ mod tests {
             PromptRequest::InputBox { title, default, reply, .. } => {
                 assert_eq!(title, "Key");
                 assert_eq!(default, "def");
-                reply.send(PromptOutcome::Resolved(Some("custom".into()))).unwrap();
+                reply.try_send(PromptOutcome::Resolved(Some("custom".into()))).unwrap();
             }
             _ => panic!("expected InputBox"),
         }
         // 2. InputBox Cancel -> None
         match rx.recv_blocking().unwrap() {
             PromptRequest::InputBox { reply, .. } => {
-                reply.send(PromptOutcome::Resolved(None)).unwrap();
+                reply.try_send(PromptOutcome::Resolved(None)).unwrap();
             }
             _ => panic!("expected InputBox"),
         }
         // 3. InputBox Unavailable -> fallback to default
         match rx.recv_blocking().unwrap() {
             PromptRequest::InputBox { reply, .. } => {
-                reply.send(PromptOutcome::Unavailable).unwrap();
+                reply.try_send(PromptOutcome::Unavailable).unwrap();
             }
             _ => panic!("expected InputBox"),
         }
@@ -2275,21 +2273,21 @@ mod tests {
         match rx.recv_blocking().unwrap() {
             PromptRequest::Select { values, reply } => {
                 assert_eq!(values, vec!["x", "y"]);
-                reply.send(PromptOutcome::Resolved(Some("y".into()))).unwrap();
+                reply.try_send(PromptOutcome::Resolved(Some("y".into()))).unwrap();
             }
             _ => panic!("expected Select"),
         }
         // 5. Select Cancel -> None
         match rx.recv_blocking().unwrap() {
             PromptRequest::Select { reply, .. } => {
-                reply.send(PromptOutcome::Resolved(None)).unwrap();
+                reply.try_send(PromptOutcome::Resolved(None)).unwrap();
             }
             _ => panic!("expected Select"),
         }
         // 6. Select Unavailable -> fallback to first option
         match rx.recv_blocking().unwrap() {
             PromptRequest::Select { reply, .. } => {
-                reply.send(PromptOutcome::Unavailable).unwrap();
+                reply.try_send(PromptOutcome::Unavailable).unwrap();
             }
             _ => panic!("expected Select"),
         }
@@ -2298,7 +2296,7 @@ mod tests {
             PromptRequest::OutputBox { title, text, reply } => {
                 assert_eq!(title, "Out");
                 assert_eq!(text, "text");
-                reply.send(PromptOutcome::Resolved(())).unwrap();
+                reply.try_send(PromptOutcome::Resolved(())).unwrap();
             }
             _ => panic!("expected OutputBox"),
         }
@@ -2412,7 +2410,7 @@ mod tests {
                 assert_eq!(prompt.target_name, "Broken target");
                 assert_eq!(prompt.reason, "its settings are missing");
                 assert_eq!(prompt.compatible_instances, instances);
-                reply.send(PromptOutcome::Unavailable).unwrap();
+                reply.try_send(PromptOutcome::Unavailable).unwrap();
             }
             _ => panic!("expected PickInstance"),
         }
@@ -2424,14 +2422,14 @@ mod tests {
         // 3. The user confirmed the selected row -> that row's id.
         match rx.recv_blocking().unwrap() {
             PromptRequest::PickInstance { reply, .. } => {
-                reply.send(PromptOutcome::Resolved(Some("id2".into()))).unwrap();
+                reply.try_send(PromptOutcome::Resolved(Some("id2".into()))).unwrap();
             }
             _ => panic!("expected PickInstance"),
         }
         // 4. Cancel -> None.
         match rx.recv_blocking().unwrap() {
             PromptRequest::PickInstance { reply, .. } => {
-                reply.send(PromptOutcome::Resolved(None)).unwrap();
+                reply.try_send(PromptOutcome::Resolved(None)).unwrap();
             }
             _ => panic!("expected PickInstance"),
         }
