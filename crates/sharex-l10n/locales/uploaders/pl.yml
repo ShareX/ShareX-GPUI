@@ -660,7 +660,7 @@ uploaders:
   TextUploadWindow_Enter_or_paste_the_text_you_want_to_upload: "Wprowadź lub wklej tekst do przesłania."
   TextUploadWindow_ShareX_Text_upload: "ShareX - Przesyłanie tekstu"
   TextUploadWindow_Text_upload: "Przesyłanie tekstu"
-  TextUploadWindow_Upload: "Przesyłanie"
+  TextUploadWindow_Upload: "Prześlij"
   URLSharingService_Not_available: "{0}: ta usługa udostępniania adresów URL nie jest jeszcze dostępna w tej wersji."
   URLSharingServices_BingVisualSearch: "Wyszukiwanie wizualne Bing"
   URLSharingServices_CustomURLSharingService: "Niestandardowa usługa udostępniania adresów URL"
