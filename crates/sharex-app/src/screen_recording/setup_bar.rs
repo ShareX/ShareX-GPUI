@@ -115,7 +115,7 @@ impl ScreenRecorderBarSettings {
 
     /// Commits the draft edits to both the active recording snapshot and the persisted task settings: the hotkey whose
     /// own capture or tools settings the recording uses, else the default task settings
-    /// ([`AppState::capture_owner_mut`], [`AppState::tools_owner_mut`]).
+    /// (`AppState::capture_owner_mut`, `AppState::tools_owner_mut`).
     pub fn commit(&self, recording: &mut TaskSettings, state: &mut crate::state::AppState) {
         // The owners first: of a recording that does not know its hotkey, the owner is found by its settings.
         self.apply_capture(state.capture_owner_mut(recording).capture_settings.get_or_insert_with(Default::default));

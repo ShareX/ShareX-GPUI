@@ -407,7 +407,7 @@ pub(crate) struct DirectDesktop {
 }
 
 /// Call once when the app starts. On Linux under KDE Wayland it makes direct screenshots available to an AppImage or
-/// `.tar.gz` install ([`sys::prepare_kde_capture`]); elsewhere it does nothing.
+/// `.tar.gz` install (`sys::prepare_kde_capture`); elsewhere it does nothing.
 pub fn prepare_capture() {
     #[cfg(target_os = "linux")]
     sys::prepare_kde_capture();
