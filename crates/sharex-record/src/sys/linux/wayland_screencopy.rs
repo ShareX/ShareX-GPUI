@@ -342,6 +342,8 @@ struct WaylandState {
     ext_output_source_mgr:
         Option<ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1>,
     outputs: Vec<OutputInfo>,
+    /// Set once the outputs are known: the capture goes on with those, whatever is plugged in later.
+    outputs_known: bool,
     wlr_frame: WlrFrameResult,
     ext_sessions: Vec<ExtSessionState>,
     ext_frame_outcome: ExtFrameOutcome,
@@ -359,6 +361,7 @@ impl WaylandState {
             ext_manager: None,
             ext_output_source_mgr: None,
             outputs: Vec::new(),
+            outputs_known: false,
             wlr_frame: WlrFrameResult::default(),
             ext_sessions: Vec::new(),
             ext_frame_outcome: ExtFrameOutcome::Pending,
@@ -386,7 +389,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                 "wl_shm" => {
                     state.shm = Some(registry.bind(name, version.min(1), qh, ()));
                 }
-                "wl_output" => {
+                "wl_output" if !state.outputs_known => {
                     let wl_output = registry.bind(name, version.min(4), qh, name);
                     state.outputs.push(OutputInfo {
                         name,
@@ -1255,6 +1258,7 @@ fn connect_outputs() -> Result<(Connection, EventQueue<WaylandState>, WaylandSta
         }
     }
     queue.roundtrip(&mut state)?;
+    state.outputs_known = true;
     set_grid_scale(&mut state.outputs);
     Ok((conn, queue, state))
 }
