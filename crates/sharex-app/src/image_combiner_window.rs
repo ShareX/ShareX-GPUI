@@ -29,6 +29,7 @@ use sharex_ui::{fields, flyout::dismiss_layer, hsla, icon, Theme};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
 
 /// `TaskHelpers.OpenImageCombiner(imageFiles, taskSettings)`: opens a new window with `files` already added. The
@@ -307,8 +308,9 @@ impl ImageCombinerWindow {
         }
     }
 
-    /// `RefreshPreviewAsync`: combines the images off the UI thread; a newer refresh wins. Fewer than two images clear
-    /// the preview.
+    /// `RefreshPreviewAsync`: after 100 ms, as the other tools wait, combines the images off the UI thread; a newer
+    /// refresh wins, so a held spinner button doesn't read and combine every image for each step. Fewer than two images
+    /// clear the preview.
     fn refresh_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.preview_version += 1;
         let version = self.preview_version;
@@ -320,6 +322,7 @@ impl ImageCombinerWindow {
         let files = self.list.images.clone();
         let options = combine_options(&self.options);
         self.preview_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
             let preview = sharex_ui::large_stack::spawn_opt("image-combiner-preview", move || {
                 combiner::combine_files(&files, &options).map(|image| {
                     let (w, h) = image.dimensions();
