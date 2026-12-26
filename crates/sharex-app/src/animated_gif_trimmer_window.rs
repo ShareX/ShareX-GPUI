@@ -221,6 +221,8 @@ pub struct GifTrimmerWindow {
     task: TaskSettings,
     document: Option<Arc<GifTrimmerDocument>>,
     state: Option<GifTrimmerState>,
+    /// The trim mode while no GIF is open (`Reencode`), which the next one opens with.
+    reencode: bool,
     input: Option<PathBuf>,
     output: Option<PathBuf>,
     loading: bool,
@@ -278,6 +280,7 @@ impl GifTrimmerWindow {
             task,
             document: None,
             state: None,
+            reencode: false,
             input: None,
             output: None,
             loading: false,
@@ -413,7 +416,11 @@ impl GifTrimmerWindow {
             let document = match result {
                 Ok((document, first)) => {
                     let ok = this.update_in(cx, |this, window, cx| {
-                        this.state = Some(GifTrimmerState::new(&document));
+                        let mut state = GifTrimmerState::new(&document);
+                        if this.reencode {
+                            state.set_reencode();
+                        }
+                        this.state = Some(state);
                         this.document = Some(document.clone());
                         this.preview = first.map(to_render_image);
                         this.sync_fields(window, cx);
@@ -471,7 +478,9 @@ impl GifTrimmerWindow {
         // A frame of the old GIF that is still being made is not shown under the new one.
         self.preview_version.fetch_add(1, Ordering::Relaxed);
         self.document = None;
-        self.state = None;
+        if let Some(state) = self.state.take() {
+            self.reencode = state.reencode();
+        }
         if let Some((old, _)) = self.preview.take() {
             let _ = window.drop_image(old);
         }
@@ -852,7 +861,7 @@ impl GifTrimmerWindow {
 
     /// A trim mode `RadioButton`, its `TextBlock` Normal.
     fn mode_radio(&self, reencode: bool, label: &'static str, enabled: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let checked = self.state.as_ref().is_some_and(|s| s.reencode() == reencode) || (self.state.is_none() && !reencode);
+        let checked = self.state.as_ref().map_or(self.reencode, GifTrimmerState::reencode) == reencode;
         let text = sharex_ui::form::radio_text(sharex_ui::form::RadioContent::TextBlock, enabled, p);
         sharex_ui::a11y::radio_button(div().id(("gtr-mode", reencode as usize)), label, checked)
             .group("gtr-mode")
@@ -867,8 +876,10 @@ impl GifTrimmerWindow {
             .child(label)
             .when(enabled, |d| {
                 d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(s) = this.state.as_mut() {
-                        if reencode { s.set_reencode() } else { s.set_lossless() }
+                    match this.state.as_mut() {
+                        Some(s) if reencode => s.set_reencode(),
+                        Some(s) => s.set_lossless(),
+                        None => this.reencode = reencode,
                     }
                     cx.notify();
                 }))
