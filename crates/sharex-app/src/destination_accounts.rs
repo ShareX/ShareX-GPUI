@@ -207,7 +207,7 @@ fn sanitize_status_text(raw: &str) -> Option<String> {
         return None;
     }
 
-    let without_urls = strip_urls_for_status(first_line);
+    let without_urls = crate::startup_log::strip_urls(first_line, &['\x22', '\'', '<', '>', ')', ']']);
     if has_query_secret_pair(&without_urls) {
         return None;
     }
@@ -238,47 +238,6 @@ fn has_query_secret_pair(line: &str) -> bool {
     ]
     .iter()
     .any(|needle| lower.contains(needle))
-}
-
-fn strip_urls_for_status(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut cursor = 0;
-    while let Some(rel) = line[cursor..].find("://") {
-        let colon = cursor + rel;
-        let scheme_start = line[cursor..colon]
-            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-            .map_or(cursor, |idx| cursor + idx + line[cursor + idx..].chars().next().map_or(1, char::len_utf8));
-        let scheme = &line[scheme_start..colon];
-        let valid_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && (scheme_start == 0 || !line[..scheme_start].ends_with(|c: char| c.is_ascii_alphanumeric()));
-        if !valid_scheme {
-            out.push_str(&line[cursor..colon + 3]);
-            cursor = colon + 3;
-            continue;
-        }
-
-        out.push_str(&line[cursor..colon + 3]);
-        let body_start = colon + 3;
-        let raw_end = line[body_start..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '\x22' | '\'' | '<' | '>' | ')' | ']'))
-            .map_or(line.len(), |end| body_start + end);
-        let raw_span = &line[body_start..raw_end];
-        let trimmed_span = raw_span.trim_end_matches([':', ';', ',', '.']);
-        let suffix = &raw_span[trimmed_span.len()..];
-
-        let without_qf = trimmed_span.split(['?', '#']).next().unwrap_or("");
-        let (authority, path) = match without_qf.find('/') {
-            Some(slash) => (&without_qf[..slash], &without_qf[slash..]),
-            None => (without_qf, ""),
-        };
-        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-        out.push_str(host);
-        out.push_str(path);
-        out.push_str(suffix);
-        cursor = raw_end;
-    }
-    out.push_str(&line[cursor..]);
-    out
 }
 
 pub(crate) fn job(cx: &App, ui: &Entity<DestinationUiState>, page: &'static str) -> Job {

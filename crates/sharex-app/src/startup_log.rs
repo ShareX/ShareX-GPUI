@@ -82,7 +82,7 @@ fn lines(s: &Startup) -> Vec<String> {
 /// Strips URL userinfo, query strings and fragments (`?token=...`, `#...`) and escapes `\r`, `\n` and other control
 /// characters so logged CLI arguments cannot leak URL secrets or inject forged log lines.
 pub(crate) fn sanitize_cli_arg(arg: &str) -> String {
-    let stripped = strip_urls_in_arg(arg);
+    let stripped = strip_urls(arg, &['"', '\'', '<', '>']);
     let mut out = String::with_capacity(stripped.len());
     for ch in stripped.chars() {
         match ch {
@@ -96,40 +96,41 @@ pub(crate) fn sanitize_cli_arg(arg: &str) -> String {
     out
 }
 
-fn strip_urls_in_arg(arg: &str) -> String {
-    let mut out = String::with_capacity(arg.len());
+/// `text` with every URL in it cut to `scheme://host/path`: no user name, password, query string or fragment. A URL ends
+/// at white space or one of `ends`; the punctuation it ends with belongs to the sentence and stays.
+pub(crate) fn strip_urls(text: &str, ends: &[char]) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
-    while let Some(rel) = arg[cursor..].find("://") {
+    while let Some(rel) = text[cursor..].find("://") {
         let colon = cursor + rel;
-        let scheme_start = arg[cursor..colon]
+        let scheme_start = text[cursor..colon]
             .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-            .map_or(cursor, |idx| cursor + idx + arg[cursor + idx..].chars().next().map_or(1, char::len_utf8));
-        let scheme = &arg[scheme_start..colon];
-        let valid_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && (scheme_start == 0 || !arg[..scheme_start].ends_with(|c: char| c.is_ascii_alphanumeric()));
+            .map_or(cursor, |idx| cursor + idx + text[cursor + idx..].chars().next().map_or(1, char::len_utf8));
+        let valid_scheme = text[scheme_start..colon].starts_with(|c: char| c.is_ascii_alphabetic())
+            && !text[..scheme_start].ends_with(|c: char| c.is_ascii_alphanumeric());
+        let body_start = colon + 3;
+        out.push_str(&text[cursor..body_start]);
+        cursor = body_start;
         if !valid_scheme {
-            out.push_str(&arg[cursor..colon + 3]);
-            cursor = colon + 3;
             continue;
         }
 
-        out.push_str(&arg[cursor..colon + 3]);
-        let body_start = colon + 3;
-        let body_end = arg[body_start..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
-            .map_or(arg.len(), |end| body_start + end);
-        let url_body = &arg[body_start..body_end];
-        let without_qf = url_body.split(['?', '#']).next().unwrap_or("");
-        let (authority, path) = match without_qf.find('/') {
-            Some(slash) => (&without_qf[..slash], &without_qf[slash..]),
-            None => (without_qf, ""),
-        };
-        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-        out.push_str(host);
-        out.push_str(path);
+        let body_end = text[body_start..].find(|c: char| c.is_whitespace() || ends.contains(&c)).map_or(text.len(), |end| body_start + end);
+        let body = &text[body_start..body_end];
+        let url = body.trim_end_matches([':', ';', ',', '.']);
+        let authority = url.split(['/', '?', '#']).next().unwrap_or_default();
+        if !authority.contains('@') && authority.contains(':') && url[authority.len()..].contains('@') {
+            // A raw `/`, `?` or `#` in a password ends the authority early (`user:p/ss@host`): show nothing of it.
+            out.push_str("[redacted]");
+        } else {
+            let without_query = url.split(['?', '#']).next().unwrap_or_default();
+            out.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
+            out.push_str(&without_query[authority.len()..]);
+        }
+        out.push_str(&body[url.len()..]);
         cursor = body_end;
     }
-    out.push_str(&arg[cursor..]);
+    out.push_str(&text[cursor..]);
     out
 }
 
@@ -322,6 +323,10 @@ mod tests {
             "--url=http://127.0.0.1:8080/cb"
         );
         assert_eq!(sanitize_cli_arg("/home/user/Screenshot #1.png"), "/home/user/Screenshot #1.png");
+        // A password with an unescaped `/`, `?` or `#` in it, which ends the authority early.
+        for url in ["https://user:pa/ss@example.com/a", "https://user:pa?ss@example.com/a", "https://user:pa#ss@example.com/a"] {
+            assert_eq!(sanitize_cli_arg(url), "https://[redacted]");
+        }
         let injected = sanitize_cli_arg("https://example.com/file.png?token=topsecret\n2026-12-01 INFO forged\rline");
         assert_eq!(injected, "https://example.com/file.png\\n2026-12-01 INFO forged\\rline");
         assert!(!injected.contains('\n') && !injected.contains('\r') && !injected.contains("topsecret"));
