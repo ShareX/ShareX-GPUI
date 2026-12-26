@@ -277,7 +277,7 @@ pub const STANDARD_COLORS: [[u8; 3]; 32] = [
 
 /// .NET's `{0:0.0}`: one decimal, rounded half away from zero.
 pub fn one_decimal(v: f64) -> String {
-    format!("{:.1}", (v * 10.0).round() / 10.0)
+    format!("{:.1}", crate::effects::round_half_up(v, 1))
 }
 
 /// `MyColor.ToString`: every form of the color, as Copy all details copies it (CRLF line ends, as in the C# source), with
@@ -317,6 +317,12 @@ mod tests {
             let back = Hsl::from_rgba(c).to_rgba();
             assert!(c.iter().zip(back).all(|(a, b)| a.abs_diff(b) <= 1), "{c:?} {back:?}");
         }
+    }
+
+    #[test]
+    fn a_half_rounds_up_however_it_is_in_binary() {
+        // (160 - 142) / 160 is 11.25%, a little less in binary.
+        assert!(all_details([160, 41, 142, 255]).contains("CMYK (Cyan, Magenta, Yellow, Key) = 0.0%, 74.4%, 11.3%, 37.3%"));
     }
 
     #[test]
