@@ -455,6 +455,8 @@ impl RecorderBackend for LinuxNativeRecorder {
                 let fps = options.frames_per_second.max(1);
                 let frame_interval = Duration::from_nanos(1_000_000_000 / (fps as u64));
                 let mut bgra = vec![0u8; (pipeline.out_w as usize) * (pipeline.out_h as usize) * 4];
+                // The last frame that was whole: a stop can come while the next one is drawn.
+                let mut recorded = bgra.clone();
                 let mut video_frames: u64 = 0;
                 let mut dropped_video_frames: u64 = 0;
                 let mut next_tick = Instant::now();
@@ -552,7 +554,10 @@ impl RecorderBackend for LinuxNativeRecorder {
 
                     let rel_ns = clock.elapsed_ns();
                     match pipeline.sink.write_bgra(&bgra, pipeline.out_w, rel_ns) {
-                        Ok(true) => video_frames += 1,
+                        Ok(true) => {
+                            video_frames += 1;
+                            std::mem::swap(&mut bgra, &mut recorded);
+                        }
                         Ok(false) => dropped_video_frames += 1,
                         Err(err) => {
                             loop_error = Some(err);
@@ -585,7 +590,7 @@ impl RecorderBackend for LinuxNativeRecorder {
                 }
 
                 if video_frames > 0 && !abort_requested.load(Ordering::Acquire) {
-                    pipeline.sink.fill_until(&bgra, final_duration_ns)?;
+                    pipeline.sink.fill_until(&recorded, final_duration_ns)?;
                 }
                 pipeline
                     .sink
