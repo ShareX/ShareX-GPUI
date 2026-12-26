@@ -8556,6 +8556,8 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "pipewire",
+ "serde",
+ "serde_json",
  "sharex-core",
  "sharex-l10n",
  "sharex-session",

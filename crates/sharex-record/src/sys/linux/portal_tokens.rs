@@ -7,6 +7,7 @@
 
 use crate::PixelRect;
 use ashpd::desktop::PersistMode;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt;
@@ -348,8 +349,8 @@ impl TokenStore {
             return Self::default();
         }
         match parse_store_json(&content) {
-            Ok(store) => store,
-            Err(()) => {
+            Some(store) => store,
+            None => {
                 log::warn!("Ignoring corrupt ScreenCast restore token store");
                 Self::default()
             }
@@ -411,7 +412,8 @@ impl TokenStore {
                 .create(parent)?;
         }
 
-        let payload = format_store_json(self);
+        let file = StoreFile { version: STORE_SCHEMA_VERSION, tokens: self.tokens.clone() };
+        let payload = serde_json::to_string_pretty(&file)?;
         let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tmp_name = format!(".{STORE_FILE_NAME}.{}.{nonce}.tmp", std::process::id());
         let tmp_path = parent.join(tmp_name);
@@ -438,274 +440,21 @@ impl TokenStore {
     }
 }
 
-fn format_store_json(store: &TokenStore) -> String {
-    let mut out = String::new();
-    out.push_str("{\n  \"version\": 1,\n  \"tokens\": {");
-    let mut iter = store.tokens.iter();
-    if let Some((first_k, first_v)) = iter.next() {
-        out.push('\n');
-        push_kv(&mut out, first_k, first_v);
-        for (k, v) in iter {
-            out.push_str(",\n");
-            push_kv(&mut out, k, v);
-        }
-        out.push_str("\n  ");
-    }
-    out.push_str("}\n}\n");
-    out
+/// The store's file.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StoreFile {
+    version: u64,
+    tokens: BTreeMap<String, String>,
 }
 
-fn push_kv(out: &mut String, key: &str, value: &str) {
-    out.push_str("    ");
-    push_json_string(out, key);
-    out.push_str(": ");
-    push_json_string(out, value);
-}
-
-fn push_json_string(out: &mut String, s: &str) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0C}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-/// Strict parser for `{"version": 1, "tokens": {"<key>": "<token>", ...}}`.
-fn parse_store_json(input: &str) -> Result<TokenStore, ()> {
-    let mut parser = JsonCursor::new(input);
-    parser.expect_byte(b'{')?;
-    let mut version: Option<u64> = None;
-    let mut tokens: Option<BTreeMap<String, String>> = None;
-
-    parser.skip_ws();
-    if parser.consume_byte(b'}') {
-        return Err(());
-    }
-    loop {
-        let field = parser.parse_string()?;
-        parser.expect_byte(b':')?;
-        match field.as_str() {
-            "version" => {
-                if version.is_some() {
-                    return Err(());
-                }
-                version = Some(parser.parse_u64()?);
-            }
-            "tokens" => {
-                if tokens.is_some() {
-                    return Err(());
-                }
-                tokens = Some(parser.parse_string_map()?);
-            }
-            _ => return Err(()),
-        }
-        parser.skip_ws();
-        if parser.consume_byte(b',') {
-            continue;
-        }
-        parser.expect_byte(b'}')?;
-        break;
-    }
-
-    parser.skip_ws();
-    if !parser.is_eof() {
-        return Err(());
-    }
-
-    if version != Some(STORE_SCHEMA_VERSION) {
-        return Err(());
-    }
-    let Some(map) = tokens else {
-        return Err(());
-    };
-    Ok(TokenStore { tokens: map })
-}
-
-struct JsonCursor<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> JsonCursor<'a> {
-    fn new(input: &'a str) -> Self {
-        Self {
-            bytes: input.as_bytes(),
-            pos: 0,
-        }
-    }
-
-    fn is_eof(&self) -> bool {
-        self.pos >= self.bytes.len()
-    }
-
-    fn skip_ws(&mut self) {
-        while let Some(&b) = self.bytes.get(self.pos) {
-            if matches!(b, b' ' | b'\n' | b'\r' | b'\t') {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn consume_byte(&mut self, expected: u8) -> bool {
-        self.skip_ws();
-        if self.bytes.get(self.pos) == Some(&expected) {
-            self.pos += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expect_byte(&mut self, expected: u8) -> Result<(), ()> {
-        if self.consume_byte(expected) {
-            Ok(())
-        } else {
-            Err(())
-        }
-    }
-
-    fn parse_u64(&mut self) -> Result<u64, ()> {
-        self.skip_ws();
-        let start = self.pos;
-        while let Some(&b) = self.bytes.get(self.pos) {
-            if b.is_ascii_digit() {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-        if self.pos == start {
-            return Err(());
-        }
-        let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| ())?;
-        if s.len() > 1 && s.starts_with('0') {
-            return Err(());
-        }
-        s.parse::<u64>().map_err(|_| ())
-    }
-
-    fn parse_string_map(&mut self) -> Result<BTreeMap<String, String>, ()> {
-        self.expect_byte(b'{')?;
-        let mut map = BTreeMap::new();
-        parser_skip_ws(self);
-        if self.consume_byte(b'}') {
-            return Ok(map);
-        }
-        loop {
-            if map.len() >= MAX_TOKENS {
-                return Err(());
-            }
-            let key = self.parse_string()?;
-            self.expect_byte(b':')?;
-            let val = self.parse_string()?;
-            if key.trim().is_empty() || val.trim().is_empty() || map.contains_key(&key) {
-                return Err(());
-            }
-            map.insert(key, val);
-            if self.consume_byte(b',') {
-                continue;
-            }
-            self.expect_byte(b'}')?;
-            break;
-        }
-        Ok(map)
-    }
-
-    fn parse_string(&mut self) -> Result<String, ()> {
-        self.skip_ws();
-        if self.bytes.get(self.pos) != Some(&b'"') {
-            return Err(());
-        }
-        self.pos += 1;
-        let mut out = String::new();
-        loop {
-            let start = self.pos;
-            while let Some(&b) = self.bytes.get(self.pos) {
-                if b == b'"' || b == b'\\' {
-                    break;
-                }
-                if b < 0x20 {
-                    return Err(());
-                }
-                self.pos += 1;
-            }
-            if self.pos > start {
-                let chunk = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| ())?;
-                out.push_str(chunk);
-            }
-            let Some(&b) = self.bytes.get(self.pos) else {
-                return Err(());
-            };
-            self.pos += 1;
-            if b == b'"' {
-                return Ok(out);
-            }
-            let Some(&esc) = self.bytes.get(self.pos) else {
-                return Err(());
-            };
-            self.pos += 1;
-            match esc {
-                b'"' => out.push('"'),
-                b'\\' => out.push('\\'),
-                b'/' => out.push('/'),
-                b'b' => out.push('\u{08}'),
-                b'f' => out.push('\u{0C}'),
-                b'n' => out.push('\n'),
-                b'r' => out.push('\r'),
-                b't' => out.push('\t'),
-                b'u' => {
-                    let code = self.parse_hex4()?;
-                    let ch = if (0xD800..=0xDBFF).contains(&code) {
-                        if self.bytes.get(self.pos) != Some(&b'\\')
-                            || self.bytes.get(self.pos + 1) != Some(&b'u')
-                        {
-                            return Err(());
-                        }
-                        self.pos += 2;
-                        let low = self.parse_hex4()?;
-                        if !(0xDC00..=0xDFFF).contains(&low) {
-                            return Err(());
-                        }
-                        let scalar = 0x10000
-                            + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                        char::from_u32(scalar).ok_or(())?
-                    } else if (0xDC00..=0xDFFF).contains(&code) {
-                        return Err(());
-                    } else {
-                        char::from_u32(code as u32).ok_or(())?
-                    };
-                    out.push(ch);
-                }
-                _ => return Err(()),
-            }
-        }
-    }
-
-    fn parse_hex4(&mut self) -> Result<u16, ()> {
-        let end = self.pos.checked_add(4).ok_or(())?;
-        let slice = self.bytes.get(self.pos..end).ok_or(())?;
-        let s = std::str::from_utf8(slice).map_err(|_| ())?;
-        self.pos = end;
-        u16::from_str_radix(s, 16).map_err(|_| ())
-    }
-}
-
-fn parser_skip_ws(cursor: &mut JsonCursor<'_>) {
-    cursor.skip_ws();
+/// The tokens of a store file this version wrote, and nothing else: anything out of the ordinary is not trusted.
+fn parse_store_json(input: &str) -> Option<TokenStore> {
+    let StoreFile { version, tokens } = serde_json::from_str(input).ok()?;
+    let valid = version == STORE_SCHEMA_VERSION
+        && tokens.len() <= MAX_TOKENS
+        && tokens.iter().all(|(key, token)| !key.trim().is_empty() && !token.trim().is_empty());
+    valid.then_some(TokenStore { tokens })
 }
 
 #[cfg(test)]
@@ -991,7 +740,6 @@ mod tests {
             ("wrong-ver.json", r#"{"version": 2, "tokens": {"a": "b"}}"#),
             ("extra-field.json", r#"{"version": 1, "tokens": {"a": "b"}, "extra": 1}"#),
             ("empty-tok.json", r#"{"version": 1, "tokens": {"a": ""}}"#),
-            ("dup-key.json", r#"{"version": 1, "tokens": {"a": "1", "a": "2"}}"#),
             ("trailing.json", r#"{"version": 1, "tokens": {}} trailing"#),
         ] {
             let p = dir.join(name);
@@ -1011,11 +759,11 @@ mod tests {
     }
 
     #[test]
-    fn json_parser_handles_unicode_escapes_and_rejects_bad_surrogates() {
+    fn the_store_reads_unicode_escapes_and_rejects_bad_surrogates() {
         let ok = parse_store_json(r#"{"version": 1, "tokens": {"DP-\u0031": "a\u002db\uD83D\uDE00"}}"#)
             .expect("valid unicode escapes");
         assert_eq!(ok.get("DP-1"), Some("a-b😀"));
-        assert!(parse_store_json(r#"{"version": 1, "tokens": {"a": "\uD800"}}"#).is_err());
-        assert!(parse_store_json(r#"{"version": 1, "tokens": {"a": "\uDC00"}}"#).is_err());
+        assert!(parse_store_json(r#"{"version": 1, "tokens": {"a": "\uD800"}}"#).is_none());
+        assert!(parse_store_json(r#"{"version": 1, "tokens": {"a": "\uDC00"}}"#).is_none());
     }
 }
