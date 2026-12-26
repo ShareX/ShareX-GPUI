@@ -966,7 +966,7 @@ fn new_agent(proxy_url: Option<&str>, follow: bool, timeout: Option<Duration>) -
         builder = builder.timeout(timeout);
     }
     if !follow {
-        // `send` follows the redirect chain itself when a proxy is configured.
+        // `send` follows the redirect chain itself.
         builder = builder.redirects(0);
     }
     let Some(ClientProxy { kind, url, credentials, host, port, resolver }) = proxy_url.map(client_proxy).transpose()?.flatten() else {
@@ -1008,10 +1008,10 @@ fn is_https(address: &str) -> bool {
 }
 
 /// Sends a request. Returns the response, also for non-2xx statuses; `Err` only when no response came.
-/// With a proxy configured the redirect chain is followed here, one request at a time: ureq keeps
-/// both its one proxy and the request headers across redirects, and the proxy decision
-/// (`BypassOnLocal`, the automatic method's scheme-based variable, `NO_PROXY`) has to be made per
-/// request URL. Without one, ureq's own redirect following is used as-is.
+/// The redirect chain is followed here, one request at a time, by the rules of .NET's `RedirectHandler`. ureq's own
+/// redirects never send a body again, so an upload to `http://` failed on a server that answers with a 307 or 308 to
+/// `https://`, and they keep one proxy for the chain, when the proxy decision (`BypassOnLocal`, the automatic method's
+/// scheme-based variable, `NO_PROXY`) has to be made per request URL.
 pub fn send(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
     send_with_timeout(job, method, url, headers, body, None)
 }
@@ -1020,11 +1020,10 @@ pub fn send(job: &Job, method: Method, url: &str, headers: &[(String, String)], 
 /// want). For short calls that must not hang, such as the update check: a server that accepts and never answers ends
 /// in an error after `timeout` instead of holding the thread for ever.
 pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
-    if job.proxy.is_none() {
-        return send_once(job, method, url, headers, body, true, timeout);
-    }
-    // Headers ureq itself drops on a redirect hop: cookies and credentials go to the host they
-    // were meant for, and the next request's length is not this one's.
+    /// `RedirectHandler`'s `MaxAutomaticRedirections`.
+    const MAX_REDIRECTS: usize = 50;
+    // Not on a redirect hop: cookies and credentials go to the host they were meant for, and the next request's
+    // length may not be this one's.
     let stripped: Vec<(String, String)> = headers
         .iter()
         .filter(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("content-length"))
@@ -1032,11 +1031,10 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
         .collect();
     let mut current = url.to_string();
     let mut method = method;
-    let mut body = body;
-    let mut hop_headers = headers;
-    let mut info = send_once(job, method, &current, hop_headers, body, false, timeout)?;
-    for _ in 0..10 {
-        if !(300..399).contains(&info.status) {
+    let mut body = Arc::new(body);
+    let mut info = send_once(job, method, &current, headers, body.clone(), timeout)?;
+    for _ in 0..MAX_REDIRECTS {
+        if !matches!(info.status, 300..=303 | 307 | 308) {
             break;
         }
         // Between the hops a cancelled upload stops, like everywhere else in a job.
@@ -1044,18 +1042,18 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
             anyhow::bail!("cancelled");
         }
         let Some(location) = info.header("location") else { break };
-        // The rules of ureq's own loop: 301/302/303 become GET, 307/308 keep
-        // only the methods that carry no body, and the body is dropped either way, never resent.
-        let next = match info.status {
-            301..=303 => Method::Get,
-            307 | 308 if method == Method::Get => Method::Get,
-            _ => break,
-        };
-        current = resolve_location(&current, location);
-        method = next;
-        hop_headers = &stripped;
-        body = Body::None;
-        info = send_once(job, method, &current, hop_headers, body, false, timeout)?;
+        let next = resolve_location(&current, location);
+        // Only to another web address, and what was sent encrypted is not sent again in the clear.
+        if !(is_https(&next) || is_http(&next) && !is_https(&current)) {
+            break;
+        }
+        // `RequestRequiresForceGet`: a GET without the body. Every other hop sends the same request again.
+        if info.status == 303 || method == Method::Post && info.status < 303 {
+            method = Method::Get;
+            body = Arc::new(Body::None);
+        }
+        current = next;
+        info = send_once(job, method, &current, &stripped, body.clone(), timeout)?;
     }
     Ok(info)
 }
@@ -1078,13 +1076,13 @@ fn response_headers(response: &ureq::Response) -> Vec<(String, String)> {
 
 /// Sends one request on a thread of its own, so that a cancelled job ends at once: ureq blocks while a write or the
 /// server's answer takes its time, without a way to interrupt it. The thread left behind ends with its connection.
-fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, follow: bool, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
+fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Arc<Body>, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
     let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
-    let client = agent(proxy_url.as_deref(), follow, timeout)?;
+    let client = agent(proxy_url.as_deref(), false, timeout)?;
     let (sender, receiver) = std::sync::mpsc::channel();
     let (request_job, url, headers) = (job.clone(), url.to_string(), headers.to_vec());
     std::thread::Builder::new().name("http-request".into()).spawn(move || {
-        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, body));
+        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, &body));
     })?;
     loop {
         match receiver.recv_timeout(Duration::from_millis(50)) {
@@ -1096,7 +1094,7 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
     }
 }
 
-fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
+fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: &Body) -> anyhow::Result<ResponseInfo> {
     if let Some(relay) = &client.relay {
         // An earlier request's failure is not this one's.
         relay.take_failure();
@@ -1148,8 +1146,8 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
                 request = request.set("Content-Type", &ct);
             }
             let total = data.len();
-            let position = position.min(total);
-            let len = len.min(total - position);
+            let position = (*position).min(total);
+            let len = (*len).min(total - position);
             request = request.set("Content-Length", &len.to_string());
             request.send(make(data.range_reader(position, len)?, len, (0, len)).starting_at(position, total))
         }
