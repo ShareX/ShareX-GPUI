@@ -335,7 +335,7 @@ fn open_screen_recording_options(t: Target, window: &mut Window, cx: &mut App) {
 fn enablement(t: Target, cx: &App) -> ScreenRecorderEnablement {
     ScreenRecorderEnablement::from_settings(
         t.overrides("UseDefaultCaptureSettings", cx),
-        &t.shown(cx).capture(),
+        &t.capture(cx),
     )
 }
 
@@ -348,7 +348,7 @@ fn capture_check(
 ) -> Row {
     Row::check(
         tr(label),
-        move |cx| get(&t.shown(cx).capture()),
+        move |cx| get(&t.capture(cx)),
         move |v, cx| {
             t.update(cx, |task, defaults| {
                 update_capture(task, defaults, |c| set(c, v));
@@ -380,7 +380,7 @@ fn capture_number_row(
         let spec = spec_fn(cx).enabled(is_enabled);
         let get_c = get.clone();
         let set_c = set.clone();
-        let get_num: GetNumber = Rc::new(move |cx| get_c(&t.shown(cx).capture()));
+        let get_num: GetNumber = Rc::new(move |cx| get_c(&t.capture(cx)));
         let set_num: SetNumber = Rc::new(move |v, cx| {
             t.update(cx, |task, defaults| {
                 update_capture(task, defaults, |c| set_c(c, v));
@@ -412,7 +412,7 @@ fn device_combo_row(
         let label = tr(kind.label_key());
         // The label keeps its colour while the row is disabled: an Avalonia `TextBlock` has no disabled look.
         let label_fg = p.text;
-        let saved_id = kind.saved_id(&t.shown(cx).capture()).to_string();
+        let saved_id = kind.saved_id(&t.capture(cx)).to_string();
 
         let (choices, is_open) = ui.update(cx, |u, _| {
             if !is_enabled && u.screen_recorder.open_combo == Some(kind) {
@@ -650,7 +650,7 @@ pub(super) fn recording_card_search_terms(highlighter_available: bool) -> Vec<Sh
 /// `BindDisabledTip(control, native, FFmpegRecorderOnly)`: why the FFmpeg recorder's controls are off while the
 /// built-in recorder is on.
 fn ffmpeg_only_tip(t: Target, cx: &App) -> Option<SharedString> {
-    t.shown(cx).capture().screen_record_use_native.then(|| tr(m::TaskSettingsWindow_FFmpegRecorderOnly).into())
+    t.capture(cx).screen_record_use_native.then(|| tr(m::TaskSettingsWindow_FFmpegRecorderOnly).into())
 }
 
 impl Pages {
@@ -746,7 +746,7 @@ impl Pages {
                     tr(m::TaskSettingsWindow_NativeRecorderCamera_Resolution),
                     resolution_options,
                     move |cx| {
-                        let res = t.shown(cx).capture().screen_record_camera_resolution;
+                        let res = t.capture(cx).screen_record_camera_resolution;
                         CAMERA_RESOLUTIONS
                             .iter()
                             .position(|&r| r == res)
@@ -777,7 +777,7 @@ impl Pages {
                     tr(m::TaskSettingsWindow_NativeRecorderCamera_Shape),
                     shape_options,
                     move |cx| {
-                        let shape = t.shown(cx).capture().screen_record_camera_shape;
+                        let shape = t.capture(cx).screen_record_camera_shape;
                         CAMERA_SHAPES.iter().position(|&s| s == shape).unwrap_or(0)
                     },
                     move |idx, cx| {
@@ -795,7 +795,7 @@ impl Pages {
                     tr(m::TaskSettingsWindow_Placement),
                     position_options,
                     move |cx| {
-                        let pos = t.shown(cx).capture().screen_record_camera_position;
+                        let pos = t.capture(cx).screen_record_camera_position;
                         CAMERA_POSITIONS
                             .iter()
                             .position(|&p| p == pos)
