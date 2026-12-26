@@ -14,8 +14,9 @@
 //! Regular (measured with ShareX's own styles, #1049). [`TooltipExt::tip`] is SemiBold, [`TooltipExt::button_tip`]
 //! Regular ([`TipOn`]); [`TooltipStyle::theme`] is the button's and [`TooltipStyle::with_weight`] gives the other.
 //!
-//! What GPUI decides differs from Avalonia: the tooltip is drawn inside its window, where Avalonia
-//! opens a popup window of its own that can reach past the window's edges; the wheel closes it; and moving straight
+//! What GPUI decides differs from Avalonia: the tooltip is drawn inside its window, or on the popup its element is in
+//! where that is drawn past the window ([`crate::dismiss::beyond`]), where Avalonia opens a popup window of its own
+//! that can reach past the window's edges; the wheel closes it; and moving straight
 //! from one control to the next waits the full delay again, where Avalonia shows the next tooltip at once
 //! (`BetweenShowDelay`): GPUI fixes an element's delay when it is drawn and tells it nothing about other tooltips.
 //! A press closes an element's tooltip (GPUI does that) and keeps one that was waiting to open, or one the pointer
