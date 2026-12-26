@@ -1,4 +1,4 @@
-//! Redirects of an upload, followed as .NET's `RedirectHandler` follows them.
+//! Redirects of an upload, followed as .NET's `RedirectHandler` follows them, and requests without a body.
 
 use crate::support::serve_sequence;
 use sharex_uploaders::http::{self, Body, Job, Method, Multipart};
@@ -49,4 +49,14 @@ fn a_redirect_without_an_address_is_the_answer() {
     let (base, _) = serve_sequence(vec![("308 Resume Incomplete", "more")]);
     let response = http::send(&Job::default(), Method::Put, &base, &[], text("chunk")).unwrap();
     assert_eq!((response.status, response.text.as_str()), (308, "more"));
+}
+
+#[test]
+fn a_request_without_a_body_says_so_unless_it_never_has_one() {
+    let (base, recorded) = serve_sequence(vec![("200 OK", ""); 4]);
+    for method in [Method::Post, Method::Put, Method::Get, Method::Delete] {
+        http::send(&Job::default(), method, &base, &[], Body::None).unwrap();
+    }
+    let lengths: Vec<bool> = recorded.lock().unwrap().iter().map(|r| r.contains("Content-Length: 0\r\n")).collect();
+    assert_eq!(lengths, [true, true, false, false]);
 }

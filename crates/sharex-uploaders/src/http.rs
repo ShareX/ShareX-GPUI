@@ -1148,6 +1148,8 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     }
     let make = |inner: Box<dyn Read + Send>, length: u64, counted: (u64, u64)| ProgressReader::new(inner.take(length), job, counted);
     let result = match body {
+        // The length is said to be 0, as .NET says it: IIS and others answer a POST that says nothing with a 411.
+        Body::None if matches!(method, Method::Post | Method::Put | Method::Patch) => request.send_bytes(&[]),
         Body::None => request.call(),
         Body::Bytes(bytes, content_type) => {
             if let Some(ct) = content_type {
