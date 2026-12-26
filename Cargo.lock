@@ -8701,6 +8701,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sharex-session",
  "sharex-test-support",
  "tar",
  "windows-sys 0.101.0",
