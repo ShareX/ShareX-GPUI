@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Parar realce"
   MouseHighlighter_StopAfterRecording: "Parar realce quando a gravação parar"
   MouseHighlighter_Title: "Marcador de mouse"
+  MouseHighlighter_Wayland: "O Wayland não permite que um aplicativo veja o mouse nem desenhe sobre as janelas de outros aplicativos. Funciona no X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automático (recomendado)"
   NetworkMonitorViewModel_Checking: "Verificando..."
   NetworkMonitorViewModel_Connected: "Conectado."

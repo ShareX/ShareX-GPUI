@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Przesyłanie plików"
   MultiUploadConfirmationWindow_Upload: "Przesyłanie"
   PinToScreen: "Przypnij do ekranu"
+  Program_Run_Personal_path_detection_method: "Metoda wykrywania ścieżki osobistej: {0}"
   Program_Run_Unable_to_create_folder_: "Nie można utworzyć folderu:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Nie można uzyskać dostępu do pliku „{0}”.\nUruchom ShareX jako administrator, aby zmienić ścieżkę folderu osobistego."
   QuickTaskMenuEditorWindow_Add: "Dodaj..."

@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Zastavit zvýrazňování"
   MouseHighlighter_StopAfterRecording: "Zastavit zvýrazňování při zastavení nahrávání"
   MouseHighlighter_Title: "Zvýrazňovač myši"
+  MouseHighlighter_Wayland: "Wayland neumožňuje aplikaci sledovat myš ani kreslit přes okna jiných aplikací. Funguje to na X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automaticky (doporučeno)"
   NetworkMonitorViewModel_Checking: "Kontrola..."
   NetworkMonitorViewModel_Connected: "Připojeno."

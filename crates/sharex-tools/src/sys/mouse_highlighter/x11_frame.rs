@@ -3,10 +3,6 @@
 
 use crate::mouse_highlighter::{Button, Rect};
 
-/// Why the X11 highlighter doesn't start on a Wayland session, shown after `MouseHighlighter_StartFailed`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub const WAYLAND_REFUSAL: &str = "Wayland doesn't let an app see the mouse or draw over other apps' windows; it works on X11.";
-
 /// Whether the session is Wayland, where the highlighter refuses to start: GPUI draws on Wayland when `WAYLAND_DISPLAY`
 /// is set and not empty, and Xwayland would show the X11 backend only the pointer over its own windows.
 pub fn is_wayland_session(wayland_display: Option<&std::ffi::OsStr>) -> bool {

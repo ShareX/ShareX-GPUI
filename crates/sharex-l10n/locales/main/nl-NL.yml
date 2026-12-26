@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Bestanden uploaden"
   MultiUploadConfirmationWindow_Upload: "Uploaden"
   PinToScreen: "Vastmaken aan scherm"
+  Program_Run_Personal_path_detection_method: "Detectiemethode voor persoonlijk pad: {0}"
   Program_Run_Unable_to_create_folder_: "Kan de map niet aanmaken:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Kan het bestand ‘{0}’ niet benaderen.\nVoer ShareX uit als beheerder om de persoonlijke map te wijzigen."
   QuickTaskMenuEditorWindow_Add: "Toevoegen..."

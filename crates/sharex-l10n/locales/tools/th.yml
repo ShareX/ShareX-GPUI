@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "หยุดเน้น"
   MouseHighlighter_StopAfterRecording: "หยุดเน้นเมื่อหยุดการบันทึก"
   MouseHighlighter_Title: "ตัวเน้นเมาส์"
+  MouseHighlighter_Wayland: "Wayland ไม่อนุญาตให้แอปมองเห็นเมาส์หรือวาดทับหน้าต่างของแอปอื่น ฟีเจอร์นี้ใช้งานได้บน X11"
   NetworkMonitorViewModel_Automatic_recommended: "อัตโนมัติ (แนะนำ)"
   NetworkMonitorViewModel_Checking: "กำลังตรวจสอบ..."
   NetworkMonitorViewModel_Connected: "เชื่อมต่อแล้ว"

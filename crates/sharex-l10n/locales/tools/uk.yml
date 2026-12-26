@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Зупинити підсвічування"
   MouseHighlighter_StopAfterRecording: "Зупинити підсвічування після зупинення запису"
   MouseHighlighter_Title: "Підсвічування миші"
+  MouseHighlighter_Wayland: "Wayland не дозволяє застосунку бачити мишу або малювати поверх вікон інших застосунків. Це працює в X11."
   NetworkMonitorViewModel_Automatic_recommended: "Автоматично (рекомендовано)"
   NetworkMonitorViewModel_Checking: "Перевірка..."
   NetworkMonitorViewModel_Connected: "Підключено."

@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Fájlok feltöltése"
   MultiUploadConfirmationWindow_Upload: "Feltöltés"
   PinToScreen: "Kitűzés a képernyőre"
+  Program_Run_Personal_path_detection_method: "A személyes útvonal észlelési módja: {0}"
   Program_Run_Unable_to_create_folder_: "Nem sikerült létrehozni a mappát:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Nem sikerült elérni a(z) „{0}” fájlt.\nFuttassa a ShareX-et rendszergazdaként a személyes mappa elérési útjának módosításához."
   QuickTaskMenuEditorWindow_Add: "Hozzáadás..."

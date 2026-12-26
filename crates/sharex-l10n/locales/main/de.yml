@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Dateien hochladen"
   MultiUploadConfirmationWindow_Upload: "Hochladen"
   PinToScreen: "An Bildschirm anheften"
+  Program_Run_Personal_path_detection_method: "Erkennungsmethode für den persönlichen Pfad: {0}"
   Program_Run_Unable_to_create_folder_: "Ordner konnte nicht erstellt werden:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Auf die Datei „{0}“ kann nicht zugegriffen werden.\nBitte starten Sie ShareX als Administrator, um den Pfad des persönlichen Ordners zu ändern."
   QuickTaskMenuEditorWindow_Add: "Hinzufügen..."

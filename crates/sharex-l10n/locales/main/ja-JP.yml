@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - ファイルのアップロード"
   MultiUploadConfirmationWindow_Upload: "アップロード"
   PinToScreen: "画面に固定"
+  Program_Run_Personal_path_detection_method: "個人用パスの検出方法: {0}"
   Program_Run_Unable_to_create_folder_: "フォルダーを作成できません:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "ファイル「{0}」にアクセスできません。\n個人フォルダーパスを変更するには、ShareX を管理者で実行してください。"
   QuickTaskMenuEditorWindow_Add: "追加..."

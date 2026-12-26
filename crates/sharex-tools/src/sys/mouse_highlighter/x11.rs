@@ -36,10 +36,10 @@ use x11rb::wrapper::ConnectionExt as _;
 /// `XIAllMasterDevices`: the master pointer's raw events, whichever device moved it (a mouse, a touchpad, XTEST).
 const ALL_MASTER_DEVICES: u16 = 1;
 
-/// Refuses on a Wayland session ([`x11_frame::is_wayland_session`]).
+/// Refuses on a Wayland session ([`x11_frame::is_wayland_session`]); why is shown after `MouseHighlighter_StartFailed`.
 fn check_session() -> anyhow::Result<()> {
     if x11_frame::is_wayland_session(std::env::var_os("WAYLAND_DISPLAY").as_deref()) {
-        anyhow::bail!(x11_frame::WAYLAND_REFUSAL);
+        anyhow::bail!(sharex_l10n::tr(sharex_l10n::tools::MouseHighlighter_Wayland));
     }
     Ok(())
 }

@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - بارگذاری فایل‌ها"
   MultiUploadConfirmationWindow_Upload: "بارگذاری"
   PinToScreen: "سنجاق به صفحه"
+  Program_Run_Personal_path_detection_method: "روش تشخیص مسیر شخصی: {0}"
   Program_Run_Unable_to_create_folder_: "ایجاد پوشه ممکن نشد:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "دسترسی به فایل «{0}» ممکن نیست.\nلطفاً برای تغییر مسیر پوشه شخصی، ShareX را به‌عنوان مدیر اجرا کنید."
   QuickTaskMenuEditorWindow_Add: "افزودن..."

@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Téléverser des fichiers"
   MultiUploadConfirmationWindow_Upload: "Téléverser"
   PinToScreen: "Épingler à l’écran"
+  Program_Run_Personal_path_detection_method: "Méthode de détection du chemin personnel : {0}"
   Program_Run_Unable_to_create_folder_: "Impossible de créer le dossier :"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Impossible d’accéder au fichier « {0} ».\nVeuillez exécuter ShareX en tant qu’administrateur pour changer le chemin du dossier personnel."
   QuickTaskMenuEditorWindow_Add: "Ajouter..."

@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Stoppa markering"
   MouseHighlighter_StopAfterRecording: "Stoppa markeringen när inspelningen stoppas"
   MouseHighlighter_Title: "Musmarkering"
+  MouseHighlighter_Wayland: "Wayland låter inte en app se musen eller rita över andra appars fönster. Det fungerar på X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatiskt (rekommenderas)"
   NetworkMonitorViewModel_Checking: "Kontrollerar..."
   NetworkMonitorViewModel_Connected: "Ansluten."

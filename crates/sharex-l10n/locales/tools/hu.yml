@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Kiemelés leállítása"
   MouseHighlighter_StopAfterRecording: "Kiemelés leállítása a felvétel leállításakor"
   MouseHighlighter_Title: "Egérkiemelő"
+  MouseHighlighter_Wayland: "A Wayland nem engedi, hogy egy alkalmazás lássa az egeret, vagy más alkalmazások ablakai fölé rajzoljon. X11 alatt működik."
   NetworkMonitorViewModel_Automatic_recommended: "Automatikus (ajánlott)"
   NetworkMonitorViewModel_Checking: "Ellenőrzés..."
   NetworkMonitorViewModel_Connected: "Kapcsolódva."

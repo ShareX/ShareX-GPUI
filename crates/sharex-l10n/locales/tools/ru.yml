@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Остановить подсветку"
   MouseHighlighter_StopAfterRecording: "Остановить подсветку при остановке записи"
   MouseHighlighter_Title: "Подсветка кликов мыши"
+  MouseHighlighter_Wayland: "Wayland не позволяет приложению видеть мышь или рисовать поверх окон других приложений. Это работает в X11."
   NetworkMonitorViewModel_Automatic_recommended: "Автоматически (рекомендуется)"
   NetworkMonitorViewModel_Checking: "Проверка..."
   NetworkMonitorViewModel_Connected: "Подключено."
