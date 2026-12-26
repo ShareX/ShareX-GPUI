@@ -30,6 +30,20 @@ pub fn theme_row() -> Row {
     .search_text(texts)
 }
 
+/// The title over the accent color, as on the start screen, in the style of the card's own title.
+pub fn accent_title() -> Row {
+    Row::Custom(Rc::new(|window, cx| {
+        let theme = Theme::get(cx);
+        let size = theme.density.settings_section_title_font_size;
+        let round = |v: f32| sharex_ui::layout_round::round(v, window.scale_factor());
+        sharex_ui::form::section_title(choices_name(Choices::Accent), &theme.palette)
+            .mt(px(round(10.0)))
+            .text_size(px(size))
+            .line_height(px(sharex_ui::layout_round::round_up(size * theme.line_height, window.scale_factor())))
+            .into_any_element()
+    }))
+}
+
 /// The accent color on one line: the preset swatches, the button of the color picker, and whether to follow the
 /// system's color, which turns the other two off.
 pub fn accent_row() -> Row {
