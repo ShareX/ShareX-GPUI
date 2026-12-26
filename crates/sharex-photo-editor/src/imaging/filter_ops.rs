@@ -629,12 +629,11 @@ pub fn skia_unpremultiply(p: u32) -> Color {
 }
 
 /// `Filters.Pointillize`: antialiased dots in the colours of Crystallize's cells, at random places on the
-/// background colour. tiny-skia draws the dots, where C# uses Skia, so their edges can differ by a level or so.
+/// background colour.
 pub fn pointillize(source: &Pixmap, size: i32, background: Color, seed: i32) -> Pixmap {
     let cells = Px::of(&crystallize(source, size, seed));
     let (width, height) = (source.width() as i32, source.height() as i32);
     let mut result = new_pixmap(width, height);
-    let fill = background.premultiplied();
     let mut random = DotNetRandom::new(seed);
     let count = width * height / (size * size / 2).max(1);
     let dots: Vec<(i32, i32)> = (0..count).map(|_| (random.next_max(width), random.next_max(height))).collect();
@@ -645,18 +644,15 @@ pub fn pointillize(source: &Pixmap, size: i32, background: Color, seed: i32) -> 
     par_chunks_mut(result.data_mut(), stride * rows_per_band, |start, rows| {
         let (first, end) = ((start / stride) as i32, ((start + rows.len()) / stride) as i32);
         let (top, bottom) = ((first - size).max(0), (end + size).min(height));
-        let mut canvas = new_pixmap(width, bottom - top);
-        fill_pixmap(&mut canvas, fill);
+        let mut canvas = sharex_render::sk_canvas::Canvas::new(width as u32, (bottom - top) as u32);
+        canvas.clear([background.r, background.g, background.b, background.a]);
         for &(x, y) in dots.iter().filter(|(_, y)| y + size / 2 + 1 >= first && y - size / 2 - 1 < end) {
             let c = skia_unpremultiply(cells.at(x, y));
-            let mut paint = tiny_skia::Paint::default();
-            paint.set_color_rgba8(c.r, c.g, c.b, c.a);
-            paint.anti_alias = true;
-            if let Some(circle) = tiny_skia::PathBuilder::from_circle(x as f32, (y - top) as f32, size as f32 / 2.0) {
-                canvas.fill_path(&circle, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
-            }
+            let mut dot = sharex_render::sk_path::SkPath::new();
+            dot.add_circle(x as f32, (y - top) as f32, size as f32 / 2.0);
+            canvas.fill_path(&dot, tiny_skia::FillRule::Winding, [c.r, c.g, c.b, c.a], true);
         }
-        rows.copy_from_slice(&canvas.data()[(first - top) as usize * stride..][..rows.len()]);
+        rows.copy_from_slice(canvas.pixels()[((first - top) * width) as usize..].as_flattened().split_at(rows.len()).0);
     });
     result
 }
@@ -986,5 +982,25 @@ mod tests {
         let out = Px::of(&vignette(&white, 1.0, 0.6));
         assert_eq!(out.at(25_000, 0), 0xFFFF_FFFF);
         assert!(out.at(0, 0) & 0xFF < 8 && out.at(49_999, 0) & 0xFF < 8);
+    }
+
+    /// The red of `Filters.Pointillize` at cell size 5 and seed 1 on black, as the C# editor draws it.
+    #[test]
+    fn pointillize_draws_its_dots_as_skia_does() {
+        let mut source = new_pixmap(12, 8);
+        fill_pixmap(&mut source, Color::rgb(255, 100, 0).premultiplied());
+        let out = pointillize(&source, 5, Color::BLACK, 1);
+        let red: Vec<u8> = out.data().iter().step_by(4).copied().collect();
+        #[rustfmt::skip]
+        assert_eq!(red, [
+            255, 255, 255, 255, 112, 32, 111, 127, 32, 0, 0, 0,
+            255, 255, 255, 240, 60, 255, 255, 255, 239, 32, 0, 0,
+            255, 251, 158, 32, 112, 255, 255, 255, 255, 130, 0, 0,
+            255, 255, 239, 60, 183, 255, 255, 255, 255, 246, 32, 0,
+            255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 112, 0,
+            255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 112, 0,
+            255, 255, 255, 255, 255, 255, 255, 255, 255, 240, 32, 0,
+            192, 255, 255, 255, 255, 255, 249, 130, 128, 32, 0, 0,
+        ]);
     }
 }

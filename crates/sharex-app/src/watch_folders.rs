@@ -12,7 +12,7 @@ use sharex_core::settings::TaskSettings;
 use sharex_core::task_helpers::{self, ExistingFile, TaskMetadata};
 use sharex_core::watch_folder::{self, DuplicateEvents, WatchFolderSettings};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Whose settings a folder belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,17 +67,40 @@ pub fn start(cx: &mut App) {
     sync(cx);
 }
 
-/// Whether an event is `FileSystemWatcher.Created`. With `inotify` a file moved into the folder from elsewhere is only the
-/// second half of a rename; `moved_from` keeps the first half, which a rename inside the folder has too.
-fn is_created(kind: EventKind, tracker: Option<usize>, moved_from: &mut Option<usize>, inotify: bool) -> bool {
-    match kind {
-        EventKind::Create(_) => true,
-        EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
-            *moved_from = tracker;
-            false
+/// The first halves of the renames in a folder. A file moved into the folder from elsewhere is only the second half of a
+/// rename on Linux and macOS, while a rename inside the folder has both.
+#[derive(Default)]
+struct Renames {
+    /// `inotify`'s cookie of the last first half.
+    tracker: Option<usize>,
+    /// When FSEvents last reported a name that is gone.
+    gone: Option<Instant>,
+}
+
+impl Renames {
+    /// How soon the second half follows the first with FSEvents, which delivers them together.
+    const PAIR: Duration = Duration::from_millis(100);
+
+    /// Whether an event is `FileSystemWatcher.Created`. FSEvents doesn't tell the halves of a rename apart
+    /// (`RenameMode::Any`): as in .NET, `exists` does, being false for the old name.
+    fn is_created(&mut self, kind: EventKind, tracker: Option<usize>, inotify: bool, now: Instant, exists: impl FnOnce() -> bool) -> bool {
+        match kind {
+            EventKind::Create(_) => true,
+            EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
+                self.tracker = tracker;
+                false
+            }
+            EventKind::Modify(ModifyKind::Name(RenameMode::To)) if inotify => tracker.is_none() || self.tracker != tracker,
+            EventKind::Modify(ModifyKind::Name(RenameMode::Any)) => {
+                if exists() {
+                    self.gone.take().is_none_or(|at| now.duration_since(at) > Self::PAIR)
+                } else {
+                    self.gone = Some(now);
+                    false
+                }
+            }
+            _ => false,
         }
-        EventKind::Modify(ModifyKind::Name(RenameMode::To)) if inotify => tracker.is_none() || *moved_from != tracker,
-        _ => false,
     }
 }
 
@@ -101,11 +124,11 @@ pub fn sync(cx: &mut App) {
             continue;
         }
         let events = state.events.clone();
-        let mut moved_from = None;
+        let mut renames = Renames::default();
         let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
             // `FileSystemWatcher.Created`.
             if let Ok(event) = result
-                && is_created(event.kind, event.attrs.tracker(), &mut moved_from, cfg!(target_os = "linux"))
+                && renames.is_created(event.kind, event.attrs.tracker(), cfg!(target_os = "linux"), Instant::now(), || event.paths.iter().any(|p| p.exists()))
             {
                 for path in event.paths {
                     let _ = events.send_blocking((generation, index, path));
@@ -244,15 +267,33 @@ mod tests {
     #[test]
     fn a_file_moved_in_counts_as_created() {
         let name = |mode| EventKind::Modify(ModifyKind::Name(mode));
-        let mut from = None;
-        assert!(is_created(EventKind::Create(notify::event::CreateKind::File), None, &mut from, false));
+        let now = Instant::now();
+        let mut renames = Renames::default();
+        assert!(renames.is_created(EventKind::Create(notify::event::CreateKind::File), None, false, now, || true));
         // Out of another folder on Linux: only the second half arrives.
-        assert!(is_created(name(RenameMode::To), Some(7), &mut from, true));
+        assert!(renames.is_created(name(RenameMode::To), Some(7), true, now, || true));
         // Renamed inside the folder.
-        assert!(!is_created(name(RenameMode::From), Some(8), &mut from, true));
-        assert!(!is_created(name(RenameMode::To), Some(8), &mut from, true));
+        assert!(!renames.is_created(name(RenameMode::From), Some(8), true, now, || false));
+        assert!(!renames.is_created(name(RenameMode::To), Some(8), true, now, || true));
         // Windows reports a file moved in as created, and this only for a rename.
-        assert!(!is_created(name(RenameMode::To), None, &mut from, false));
+        assert!(!renames.is_created(name(RenameMode::To), None, false, now, || true));
+    }
+
+    #[test]
+    fn a_file_moved_in_on_macos_counts_as_created() {
+        let any = EventKind::Modify(ModifyKind::Name(RenameMode::Any));
+        let now = Instant::now();
+        let mut renames = Renames::default();
+        // Out of another folder: one event, with a name that exists.
+        assert!(renames.is_created(any, None, false, now, || true));
+        // Renamed inside the folder: the old name, then the new one.
+        assert!(!renames.is_created(any, None, false, now, || false));
+        assert!(!renames.is_created(any, None, false, now, || true));
+        // The rename is over, so the next file is a new one.
+        assert!(renames.is_created(any, None, false, now, || true));
+        // One moved out, and later another moved in.
+        assert!(!renames.is_created(any, None, false, now, || false));
+        assert!(renames.is_created(any, None, false, now + Duration::from_secs(1), || true));
     }
 
     #[test]

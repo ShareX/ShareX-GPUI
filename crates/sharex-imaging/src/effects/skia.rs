@@ -104,8 +104,9 @@ pub fn crop_rect(src: &RgbaImage, x: i32, y: i32, w: u32, h: u32) -> RgbaImage {
 }
 
 /// Skia's raster Gaussian (`GaussPass`): three box passes per axis, sized as the SVG `feGaussianBlur` spec
-/// describes; a window of one (sigma below about 0.8) leaves the image as it is. Measured against SkiaSharp: the
-/// impulse responses match exactly. Pixels outside are transparent.
+/// describes, or two wider ones for a sigma above about 135 (`TentPass`); a window of one (sigma below about 0.8)
+/// leaves the image as it is. Measured against SkiaSharp: the impulse responses match exactly. Pixels outside are
+/// transparent.
 pub fn blur_premultiplied(px: &mut [[u8; 4]], w: usize, h: usize, sigma_x: f32, sigma_y: f32) {
     gauss(px, w, h, sigma_x, sigma_y, true);
 }
@@ -130,29 +131,37 @@ fn gauss(px: &mut [[u8; 4]], w: usize, h: usize, sigma_x: f32, sigma_y: f32, pre
     }
 }
 
-/// `calculate_window`: floor(sigma * 3 * sqrt(2 pi) / 4 + 0.5), at least 1.
+/// `calculate_window`: floor(sigma * 3 * sqrt(2 pi) / 4 + 0.5), at least 1. Skia takes no sigma above 532
+/// (`kMaxSigma`).
 fn box_window(sigma: f32) -> usize {
     if !(sigma > 0.0) {
         return 1;
     }
-    ((sigma as f64 * 3.0 * (2.0 * std::f64::consts::PI).sqrt() / 4.0 + 0.5).floor() as usize).max(1)
+    ((sigma.min(532.0) as f64 * 3.0 * (2.0 * std::f64::consts::PI).sqrt() / 4.0 + 0.5).floor() as usize).max(1)
+}
+
+/// The box passes a blur of `sigma` makes, each as the pixels it takes before and after its own.
+fn box_passes(sigma: f32) -> Vec<(usize, usize)> {
+    let window = box_window(sigma);
+    if window < 255 {
+        let r = window / 2;
+        // An even window is two boxes of it, one shifted left and one right, then one of a pixel more, centered.
+        return if window % 2 == 1 { vec![(r, r); 3] } else { vec![(r, r - 1), (r - 1, r), (r, r)] };
+    }
+    // `TentPass`: three sums of a wider window would no longer fit 32 bits.
+    let window = 3 * window / 2;
+    let r = window / 2;
+    if window % 2 == 1 { vec![(r, r); 2] } else { vec![(r, r - 1), (r - 1, r)] }
 }
 
 fn horizontal(px: &mut [[u8; 4]], tmp: &mut [[u8; 4]], w: usize, h: usize, sigma: f32, premultiplied: bool) {
-    let d = box_window(sigma);
-    let r = d / 2;
-    let passes: [(usize, usize); 3] = if d % 2 == 1 {
-        [(r, r), (r, r), (r, r)]
-    } else {
-        // Two boxes of d, one shifted left and one right, then one of d + 1 centered.
-        [(r, r - 1), (r - 1, r), (r, r)]
-    };
+    let passes = box_passes(sigma);
     par_bands(px, tmp, w, h, |src, dst| gauss_row(src, dst, &passes, premultiplied));
     px.copy_from_slice(tmp);
 }
 
-/// The three box passes over one row as one exact convolution, divided and rounded once, as `GaussPass` does.
-fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize); 3], premultiplied: bool) {
+/// The box passes over one row as one exact convolution, divided and rounded once, as `GaussPass` and `TentPass` do.
+fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize)], premultiplied: bool) {
     let w = src.len();
     let left: usize = passes.iter().map(|p| p.0).sum();
     let right: usize = passes.iter().map(|p| p.1).sum();
@@ -190,9 +199,7 @@ fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize); 3],
     // reciprocal, keeping the high half.
     let half = (divisor + 1) >> 1;
     let factor = ((1.0 / divisor as f64) * (1u64 << 32) as f64).round() as u64;
-    // Past a window of 255 the sum of a bright channel no longer fits 32 bits: it is divided as it is.
-    let wide = 255 * divisor + half > u32::MAX as u64;
-    let divide = |v: u64| if wide { (v + half) / divisor } else { (((v + half) & 0xFFFF_FFFF) * factor) >> 32 };
+    let divide = |v: u64| ((v + half) * factor) >> 32;
     for (x, d) in dst.iter_mut().enumerate() {
         let v = a[left + x];
         let alpha = divide(v[3]).min(255) as u8;
@@ -1133,15 +1140,31 @@ mod tests {
     fn a_large_blur_keeps_a_bright_line_bright() {
         let row = [[255u8, 128, 0, 255]; 40];
         for sigma in [100.0f32, 135.0, 136.0, 150.0, 200.0] {
-            // As `horizontal` picks them.
-            let d = box_window(sigma);
-            let r = d / 2;
-            let passes = if d % 2 == 1 { [(r, r); 3] } else { [(r, r - 1), (r - 1, r), (r, r)] };
-            let mut src = vec![row[0]; 3 * d + 40];
+            let passes = box_passes(sigma);
+            let mut src = vec![row[0]; 3 * box_window(sigma) + 40];
             let mut dst = vec![[0u8; 4]; src.len()];
             src[..40].copy_from_slice(&row);
             gauss_row(&src, &mut dst, &passes, true);
             assert_eq!(dst[src.len() / 2], [255, 128, 0, 255], "sigma {sigma}");
+        }
+    }
+
+    /// The alpha a white line of 400 pixels keeps at every 50th one, as SkiaSharp's `CreateBlur` leaves it.
+    #[test]
+    fn a_large_blur_takes_two_wider_boxes() {
+        for (sigma, expected) in [
+            (100.0, [128, 177, 217, 240, 248, 240, 216, 176]),
+            (135.0, [128, 165, 196, 217, 224, 217, 196, 164]),
+            (136.0, [128, 158, 179, 192, 196, 192, 179, 157]),
+            (150.0, [127, 152, 170, 181, 184, 180, 170, 152]),
+            (200.0, [117, 131, 141, 147, 149, 147, 141, 131]),
+            (532.0, [59, 61, 62, 63, 63, 63, 62, 61]),
+            (600.0, [59, 61, 62, 63, 63, 63, 62, 61]),
+        ] {
+            let mut line = vec![[255u8; 4]; 400];
+            blur_premultiplied(&mut line, 400, 1, sigma, 0.0);
+            let alpha: Vec<u8> = line.iter().step_by(50).map(|p| p[3]).collect();
+            assert_eq!(alpha, expected, "sigma {sigma}");
         }
     }
 

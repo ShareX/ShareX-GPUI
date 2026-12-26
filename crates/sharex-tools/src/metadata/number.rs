@@ -1,4 +1,4 @@
-//! The .NET number formats the metadata readers use, in the invariant culture's digits and separators: `N0`, and the
+//! The .NET number formats the metadata readers and the directory indexer use, in the invariant culture's digits and separators: `N0`, and the
 //! custom patterns `0`, `0.##`, `0.###`, `0.0#`, `00.###` and so on (zeros are required digits, `#` optional ones,
 //! a `,` groups the integer part). Rounding is half away from zero from the double's 15 significant digits, as
 //! .NET's custom and fixed formats round.
@@ -9,7 +9,7 @@ pub(super) fn n0(v: u64) -> String {
 }
 
 /// `{v:<spec>}` for a double.
-pub(super) fn fmt(v: f64, spec: &str) -> String {
+pub(crate) fn fmt(v: f64, spec: &str) -> String {
     format_number(v, spec)
 }
 
@@ -50,7 +50,7 @@ fn format_number(v: f64, spec: &str) -> String {
     signed(neg, s)
 }
 
-/// A minus sign only when a non-zero digit is shown (.NET prints `-0.001` as `0` with `0.##`).
+/// A minus sign only when a non-zero digit is shown (.NET writes `-0.001` as `-0` with `0.##`).
 fn signed(neg: bool, s: String) -> String {
     if neg && s.chars().any(|c| c.is_ascii_digit() && c != '0') { format!("-{s}") } else { s }
 }
