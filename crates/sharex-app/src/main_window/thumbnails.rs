@@ -23,6 +23,7 @@ use sharex_core::drawing::DSize;
 use sharex_core::files::{is_image_file, is_text_file, is_video_file};
 use sharex_core::{TaskStatus, ThumbnailTitleLocation, ThumbnailViewClickAction};
 use sharex_icons::app as i;
+pub(crate) use sharex_imaging::preview_size;
 use sharex_l10n::{main as m, tr};
 use sharex_theme::Rgba8;
 use sharex_ui::{hsla, icon, Theme};
@@ -237,16 +238,6 @@ pub(super) fn title_command(task: &TaskItem) -> Option<ClickCommand> {
         Some(url) => Some(ClickCommand::OpenUrl(url.to_string())),
         None => file_path(task).map(|p| ClickCommand::OpenFile(p.into())),
     }
-}
-
-/// The size `BitmapConversionHelpers.CreatePreview` makes of an image in memory: within `max_w` x `max_h` with the
-/// image's aspect ratio, never larger than the image, rounded half to even as .NET's `Math.Round`.
-pub(crate) fn preview_size(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
-    if width == 0 || height == 0 {
-        return (1, 1);
-    }
-    let scale = (max_w as f64 / width as f64).min(max_h as f64 / height as f64).min(1.0);
-    (((width as f64 * scale).round_ties_even() as u32).max(1), ((height as f64 * scale).round_ties_even() as u32).max(1))
 }
 
 /// The size `DecodeToFit` decodes an image file to: the side that fills the box (never larger than the image), and

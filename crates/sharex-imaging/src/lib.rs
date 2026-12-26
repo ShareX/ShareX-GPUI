@@ -40,6 +40,16 @@ pub fn image_size(path: &Path) -> Result<(u32, u32)> {
     Ok(if turned { (h, w) } else { (w, h) })
 }
 
+/// The size `BitmapConversionHelpers.CreatePreview` makes of an image: within `max_w` x `max_h` with the image's aspect
+/// ratio, never larger than the image, rounded half to even as .NET's `Math.Round`.
+pub fn preview_size(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if width == 0 || height == 0 {
+        return (1, 1);
+    }
+    let scale = (max_w as f64 / width as f64).min(max_h as f64 / height as f64).min(1.0);
+    (((width as f64 * scale).round_ties_even() as u32).max(1), ((height as f64 * scale).round_ties_even() as u32).max(1))
+}
+
 /// `Environment.MachineName`: on Windows the computer's NetBIOS name (`COMPUTERNAME`), elsewhere the host name up to
 /// its first dot, as .NET reads it there. Empty when it can't be read. It is in this crate for the Text effect's
 /// computer name; `sharex_core::sys` gives it to the rest of ShareX.
