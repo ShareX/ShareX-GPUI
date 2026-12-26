@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Яркость %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Цветовой режим"
-  ColorPickerWindow_Copy: "Копировать"
   ColorPickerWindow_Copy_CMYK: "Копировать CMYK"
   ColorPickerWindow_Copy_HSB: "Копировать HSB"
   ColorPickerWindow_Copy_HSL: "Копировать HSL"

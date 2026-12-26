@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Luminozitate %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Mod culoare"
-  ColorPickerWindow_Copy: "Copiere"
   ColorPickerWindow_Copy_CMYK: "Copiază CMYK"
   ColorPickerWindow_Copy_HSB: "Copiază HSB"
   ColorPickerWindow_Copy_HSL: "Copiază HSL"

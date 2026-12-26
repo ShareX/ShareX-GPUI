@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "밝기 %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "색상 모드"
-  ColorPickerWindow_Copy: "복사"
   ColorPickerWindow_Copy_CMYK: "CMYK 복사"
   ColorPickerWindow_Copy_HSB: "HSB 복사"
   ColorPickerWindow_Copy_HSL: "HSL 복사"

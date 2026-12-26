@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "चमक %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "रंग मोड"
-  ColorPickerWindow_Copy: "कॉपी करें"
   ColorPickerWindow_Copy_CMYK: "CMYK कॉपी करें"
   ColorPickerWindow_Copy_HSB: "HSB कॉपी करें"
   ColorPickerWindow_Copy_HSL: "HSL कॉपी करें"
