@@ -902,8 +902,8 @@ pub(crate) fn tls_roots() -> rustls::RootCertStore {
     static ROOTS: std::sync::OnceLock<rustls::RootCertStore> = std::sync::OnceLock::new();
     let load = || {
         let system = rustls_native_certs::load_native_certs();
-        for e in &system.errors {
-            log::warn!("reading the system's certificate authorities: {e}");
+        if !system.errors.is_empty() {
+            log::warn!("some of the system's certificate authorities could not be read");
         }
         web_roots_and(system.certs)
     };
