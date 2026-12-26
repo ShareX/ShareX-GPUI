@@ -34,7 +34,7 @@ const PRESET_POPUP: &str = "analyze-image-preset";
 enum InitialInput {
     None,
     File(PathBuf),
-    Image(RgbaImage),
+    Image(Arc<RgbaImage>),
 }
 
 /// `TaskHelpers.AnalyzeImage(taskSettings)`: the window without an image.
@@ -53,7 +53,7 @@ pub fn show(file: Option<PathBuf>, task: &TaskSettings, cx: &mut App) {
 
 /// Opens the Analyze image window directly from an in-memory capture (used in `-sandbox` mode or when no file was
 /// written to disk).
-pub(crate) fn show_image(image: RgbaImage, task: &TaskSettings, cx: &mut App) {
+pub(crate) fn show_image(image: Arc<RgbaImage>, task: &TaskSettings, cx: &mut App) {
     open_with(InitialInput::Image(image), task, cx);
 }
 
@@ -237,7 +237,7 @@ impl AnalyzeImageWindow {
             InitialInput::File(path) => this.load_file(path, |this, _, window, cx| this.initialize(window, cx), window, cx),
             InitialInput::None => cx.defer_in(window, |this, window, cx| this.initialize(window, cx)),
             InitialInput::Image(image) => {
-                this.set_image(None, image, cx);
+                this.set_image(image, cx);
                 cx.defer_in(window, |this, window, cx| this.initialize(window, cx));
             }
         }
@@ -280,9 +280,9 @@ impl AnalyzeImageWindow {
         }
     }
 
-    fn set_image(&mut self, path: Option<PathBuf>, image: RgbaImage, cx: &mut Context<Self>) {
+    fn set_image(&mut self, image: Arc<RgbaImage>, cx: &mut Context<Self>) {
         let render = crate::image_preview::preview_texture(&image);
-        self.set_loaded(Loaded { path, image: Arc::new(image), render }, cx);
+        self.set_loaded(Loaded { path: None, image, render }, cx);
     }
 
     fn set_loaded(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
@@ -337,7 +337,7 @@ impl AnalyzeImageWindow {
                         window.activate_window();
                         let _ = this.update(cx, |this, cx| {
                             if let Some(image) = image {
-                                this.set_image(None, image, cx);
+                                this.set_image(Arc::new(image), cx);
                                 if analyze_after {
                                     this.analyze(window, cx);
                                 }

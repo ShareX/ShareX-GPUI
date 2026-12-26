@@ -117,7 +117,8 @@ pub fn ocr_file(path: PathBuf, task: TaskSettings, cx: &mut App) {
 
 /// `TaskHelpers.OCRImage(bmp, filePath, taskSettings)`: the OCR window, or with `Silent` the text straight to the
 /// clipboard. `on_closed` runs when it is done (the window closed, or the silent text copied), as the task awaits it.
-pub fn ocr_image(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings, on_closed: Option<OnClosed>, cx: &mut App) {
+pub fn ocr_image(image: impl Into<Arc<RgbaImage>>, file_path: Option<PathBuf>, task: TaskSettings, on_closed: Option<OnClosed>, cx: &mut App) {
+    let image = image.into();
     let options = stored_options(&task, cx);
     if options.silent {
         return ocr_silently(image, file_path, task, options, on_closed, cx);
@@ -128,7 +129,7 @@ pub fn ocr_image(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSetting
 }
 
 /// `AsyncOCRImage`: the text in the clipboard (or an empty clipboard), saved beside the file, then the sound.
-fn ocr_silently(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings, options: OcrOptions, on_closed: Option<OnClosed>, cx: &mut App) {
+fn ocr_silently(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, options: OcrOptions, on_closed: Option<OnClosed>, cx: &mut App) {
     let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image));
     cx.spawn(async move |cx| {
         let result = work.await;
@@ -191,7 +192,7 @@ pub(crate) fn update_options(task: &TaskSettings, cx: &mut App, change: impl FnO
 }
 
 /// Opens the window (`ToolsIntegration.ShowOCRWindowAsync`), where it was last, at its last size.
-fn show(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings, on_closed: Option<OnClosed>, cx: &mut App) {
+fn show(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, on_closed: Option<OnClosed>, cx: &mut App) {
     let options = stored_options(&task, cx);
     let ws = &options.window_state;
     let mut window_size = size(px(DEFAULT_SIZE.0), px(DEFAULT_SIZE.1));
@@ -324,7 +325,7 @@ pub struct OcrWindow {
 }
 
 impl OcrWindow {
-    fn new(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings, options: OcrOptions, on_closed: Option<OnClosed>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, options: OcrOptions, on_closed: Option<OnClosed>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx)));
         let service_name = cx.new(|cx| InputState::new(window, cx));
         let service_url = cx.new(|cx| InputState::new(window, cx));
@@ -359,11 +360,11 @@ impl OcrWindow {
         cx.on_release(|this: &mut Self, cx| this.closed(cx)).detach();
         let services = options.service_links.clone();
         let selected_service = (!services.is_empty()).then(|| (options.selected_service_link.max(0) as usize).min(services.len() - 1));
-        let render = sharex_ui::to_render_image(image.clone());
+        let render = sharex_ui::to_render_image((*image).clone());
         Self {
             task,
             file_path,
-            image: Arc::new(image),
+            image,
             render,
             sharp: None,
             sharp_pending: None,

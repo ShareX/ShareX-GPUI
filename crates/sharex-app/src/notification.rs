@@ -1037,7 +1037,7 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
         ToastClickAction::PinToScreen => {
             let task = AppState::get(cx).default_task_settings();
             match (in_memory, file) {
-                (Some(image), _) => crate::pin_to_screen::pin_image((*image).clone(), &task, cx),
+                (Some(image), _) => crate::pin_to_screen::pin_image(image, &task, cx),
                 (None, Some(path)) => crate::pin_to_screen::pin_file(&path, &task, cx),
                 _ => {}
             }
