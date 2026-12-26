@@ -6,7 +6,9 @@ use gpui::component::input::{Input, InputState};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
+use sharex_core::clipboard_read;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
+use sharex_ui::text_undo::SetText as _;
 use sharex_ui::{hsla, icon};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -86,9 +88,21 @@ impl EditorView {
 
     /// Load image from URL: shows the URL box, filled with a URL from the clipboard (`PrepareStartScreenUrlInputAsync`).
     fn start_show_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let clip = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok().filter(|t| is_web_url(t)).map(|t| t.trim().to_string()).unwrap_or_default();
-        let state = cx.new(|cx| InputState::new(window, cx).default_value(clip));
+        let state = cx.new(|cx| InputState::new(window, cx));
         state.update(cx, |st, cx| st.focus(window, cx));
+        // Another program owns the clipboard and may never hand it over, so the UI thread doesn't wait for it.
+        let filled = state.downgrade();
+        cx.spawn_in(window, async move |_, cx| {
+            let text = clipboard_read::read_bounded(|| arboard::Clipboard::new().ok()?.get_text().ok()).await;
+            let Some(url) = text.filter(|t| is_web_url(t)).map(|t| t.trim().to_string()) else { return };
+            // Unless something was typed meanwhile.
+            let _ = cx.update(|window, cx| {
+                if let Some(state) = filled.upgrade().filter(|s| s.read(cx).value().is_empty()) {
+                    state.set_text(url, window, cx);
+                }
+            });
+        })
+        .detach();
         if let Some(s) = self.start_screen_mut() {
             s.url = Some(state);
             s.status = None;
