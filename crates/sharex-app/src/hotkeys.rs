@@ -726,4 +726,58 @@ mod tests {
         assert_eq!(specs[1].index, 1);
         assert_eq!(specs[1].preferred_trigger, "CTRL+F2");
     }
+
+    #[test]
+    fn issue_144_bindings_map_to_expected_hotkeys() {
+        let ps = print_screen(std::env::consts::OS);
+        let cases = [
+            (InputKey::new(145, false, false, false), None, Code::ScrollLock, "Scroll Lock"),
+            (InputKey::new(19, false, false, false), None, Code::Pause, "Pause"),
+            (InputKey::new(44, false, false, false), None, ps, "Print Screen"),
+            (InputKey::new(44, false, false, true), Some(Modifiers::ALT), ps, "Alt + Print Screen"),
+            (InputKey::new(44, true, false, false), Some(Modifiers::CONTROL), ps, "Ctrl + Print Screen"),
+            (
+                InputKey::new(44, true, false, true),
+                Some(Modifiers::CONTROL | Modifiers::ALT),
+                ps,
+                "Ctrl + Alt + Print Screen",
+            ),
+            (InputKey::new(19, true, false, false), Some(Modifiers::CONTROL), Code::Pause, "Ctrl + Pause"),
+        ];
+        for (input, mods, expected_code, label) in cases {
+            let info = HotkeyInfo::new(input);
+            assert!(info.is_valid(), "{label} should be valid");
+            assert_eq!(to_hotkey(&info), Some(HotKey::new(mods, expected_code)), "{label}");
+        }
+    }
+
+    #[test]
+    fn csharp_19_0_2_hotkeys_config_entries_migrate_to_valid_hotkeys() {
+        let ps = print_screen(std::env::consts::OS);
+        let json = r#"{
+            "Hotkeys": [
+                { "HotkeyInfo": { "Hotkey": "Scroll", "Win": false }, "TaskSettings": { "Job": "RectangleRegion" } },
+                { "HotkeyInfo": { "Hotkey": "Pause", "Win": false }, "TaskSettings": { "Job": "ActiveWindow" } },
+                { "HotkeyInfo": { "Hotkey": "PrintScreen", "Win": false }, "TaskSettings": { "Job": "PrintScreen" } },
+                { "HotkeyInfo": { "Hotkey": "PrintScreen, Alt", "Win": false }, "TaskSettings": { "Job": "ActiveWindow" } },
+                { "HotkeyInfo": { "Hotkey": "PrintScreen, Control", "Win": false }, "TaskSettings": { "Job": "RectangleRegion" } },
+                { "HotkeyInfo": { "Hotkey": "PrintScreen, Control, Alt", "Win": false }, "TaskSettings": { "Job": "ScreenRecorder" } }
+            ]
+        }"#;
+        let config: sharex_core::settings::HotkeysConfig = serde_json::from_str(json).expect("deserialize HotkeysConfig");
+        let expected = [
+            (145, None, Code::ScrollLock),
+            (19, None, Code::Pause),
+            (44, None, ps),
+            (44, Some(Modifiers::ALT), ps),
+            (44, Some(Modifiers::CONTROL), ps),
+            (44, Some(Modifiers::CONTROL | Modifiers::ALT), ps),
+        ];
+        assert_eq!(config.hotkeys.len(), expected.len());
+        for (entry, (key_code, mods, expected_code)) in config.hotkeys.iter().zip(expected) {
+            assert_eq!(entry.hotkey_info.hotkey.key_code(), key_code);
+            assert!(entry.hotkey_info.is_valid());
+            assert_eq!(to_hotkey(&entry.hotkey_info), Some(HotKey::new(mods, expected_code)));
+        }
+    }
 }
