@@ -356,7 +356,7 @@ impl Default for ThemeOptions {
             use_system_accent_color: false,
             icon_pack: "Vivid".into(),
             compact_mode: false,
-            always_expand_scroll_bars: false,
+            always_expand_scroll_bars: true,
             sidebar_spacing: None,
             menu_spacing: None,
             tool_menu_spacing: None,
