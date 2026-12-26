@@ -212,11 +212,8 @@ fn display_value(ty: &LibraryType, key: &str, kind: &ParamKind, value: &Value) -
 pub fn dotnet_decimal(v: f64) -> String {
     let text = format!("{:.*e}", 14, v);
     let rounded: f64 = text.parse().unwrap_or(v);
-    let mut s = format!("{rounded}");
-    if s.contains('e') {
-        s = format!("{rounded:.20}").trim_end_matches('0').trim_end_matches('.').to_string();
-    }
-    s
+    // Never in scientific notation, as a decimal's text isn't.
+    rounded.to_string()
 }
 
 /// The effect's values from a recipe: each parameter takes its stored value when the value has the type the C#
