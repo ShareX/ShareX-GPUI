@@ -21,7 +21,7 @@ use pipewire::context::ContextRc;
 use pipewire::keys::{MEDIA_CATEGORY, MEDIA_ROLE, MEDIA_TYPE};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::properties::properties;
-use pipewire::spa::buffer::DataType;
+use pipewire::spa::buffer::{ChunkFlags, DataType};
 use pipewire::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pipewire::spa::param::video::{VideoFormat, VideoInfoRaw};
 use pipewire::spa::param::{ParamType, format_utils};
@@ -617,6 +617,11 @@ fn run_pipewire_video_loop(
             let data0 = &mut datas[0];
             let data_type = data0.type_();
             let chunk = data0.chunk();
+            // The compositor's word for a buffer without a picture: only the cursor moved, or the frame could not be drawn.
+            // What it holds is an older frame or nothing.
+            if chunk.flags().contains(ChunkFlags::CORRUPTED) {
+                return;
+            }
             let offset = chunk.offset() as usize;
             let chunk_size = chunk.size() as usize;
             let raw_stride = chunk.stride();
