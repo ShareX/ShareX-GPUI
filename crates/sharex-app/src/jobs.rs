@@ -444,7 +444,9 @@ pub(crate) fn capture_screen(task: &TaskSettings) -> anyhow::Result<Screenshot> 
     Ok(screenshot)
 }
 
-fn capture_screen_for_region(task: &TaskSettings, show_cursor: bool) -> anyhow::Result<Screenshot> {
+/// [`capture_screen`] for Region Capture's overlay, which draws it, with the cursor in the pixels only when `show_cursor`
+/// (where the compositor draws it).
+pub(crate) fn capture_screen_for_region(task: &TaskSettings, show_cursor: bool) -> anyhow::Result<Screenshot> {
     let mut screenshot = sharex_capture::capture_all_for_region(show_cursor)?;
     if task.capture().hdr_screenshot_color_correction {
         screenshot.correct_hdr();
