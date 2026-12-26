@@ -19,6 +19,9 @@ on:
       - "packaging/licenses/**"
       - scripts/build-release-manifest.py
       - scripts/test-build-release-manifest.py
+      - scripts/build-release-body.py
+      - scripts/test-build-release-body.py
+      - CHANGELOG.md
   pull_request:
     branches: [rust]
     types: [opened, synchronize, reopened, labeled]
@@ -156,6 +159,11 @@ jobs:
       - name: Test the release manifest generator
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/test-build-release-manifest.py
+
+      # release.yml writes RELEASE_BODY.md from CHANGELOG.md with this script; its tests guard the format.
+      - name: Test the release body generator
+        if: runner.os == 'Linux'
+        run: python3 -m unittest scripts/test-build-release-body.py
 
       # --tests --bins: skip compiling examples, which have no tests. --tests takes in the libraries; --lib would fail for a
       # package without one (sharex).
