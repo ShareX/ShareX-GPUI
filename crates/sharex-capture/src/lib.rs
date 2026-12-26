@@ -1249,30 +1249,26 @@ pub fn prewarm_desktop_wallpaper() {
 /// tone-mapped instead of clipped and SDR content has its real brightness ([`hdr`]). Whether anything was corrected;
 /// nothing is on SDR displays and on Linux (Windows and macOS, as in ShareX on Windows).
 pub fn correct_hdr(image: &mut RgbaImage, origin: (i32, i32)) -> bool {
-    let rect = PixelRect { x: origin.0, y: origin.1, width: image.width(), height: image.height() };
-    if rect.width == 0 || rect.height == 0 {
+    if image.width() == 0 || image.height() == 0 {
         return false;
     }
-    let outputs = hdr_outputs(rect);
-    for output in &outputs {
-        hdr::merge(image, rect, output);
-    }
-    !outputs.is_empty()
-}
-
-fn hdr_outputs(rect: PixelRect) -> Vec<hdr::CorrectedOutput> {
     #[cfg(target_os = "windows")]
     {
-        sys::windows::hdr::corrected_outputs(rect)
+        sys::windows::hdr::correct(image, origin)
     }
     #[cfg(target_os = "macos")]
     {
-        sys::macos::hdr_capture::corrected_outputs(rect)
+        let rect = PixelRect { x: origin.0, y: origin.1, width: image.width(), height: image.height() };
+        let outputs = sys::macos::hdr_capture::corrected_outputs(rect);
+        for output in &outputs {
+            hdr::merge(image, rect, output);
+        }
+        !outputs.is_empty()
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = rect;
-        Vec::new()
+        let _ = origin;
+        false
     }
 }
 

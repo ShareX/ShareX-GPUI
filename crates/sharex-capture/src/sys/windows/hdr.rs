@@ -1,21 +1,20 @@
 //! HDR displays' own frames for the screenshot colour correction (`HDRScreenCapture.ApplyColorCorrection`): DXGI
-//! Desktop Duplication of each HDR output the capture crosses, read back through a staging texture, tone-mapped by
-//! Windows' WIC tone mapper where the system has one (Windows 11 24H2 and later), else by ShareX's own curve.
+//! Desktop Duplication of each HDR output the capture crosses, read back through a staging texture and merged into the
+//! capture by [`hdr::correct`]. ShareX tone-maps with Windows' WIC tone mapper where there is one; that alone takes
+//! about 0.3 s on a 4K display and makes highlights darker than the white next to them, so its own curve is used here.
 
-// The COM declarations below keep the SDK's method names.
-#![allow(non_snake_case)]
-
-use crate::hdr::{self, CorrectedOutput, HdrFormat, HdrFrame, Rotation};
+use crate::hdr::{self, HdrDisplay, HdrFormat, HdrFrame, Rotation};
 use crate::PixelRect;
 use super::display_names::{active_paths, source_gdi_name};
 use super::from_wide;
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use image::RgbaImage;
-use std::ffi::c_void;
-use windows::core::{interface, Interface, GUID, HRESULT};
+use std::sync::{Mutex, PoisonError};
+use windows::core::Interface;
 use windows::Win32::Devices::Display::{
     DisplayConfigGetDeviceInfo, DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_SDR_WHITE_LEVEL,
 };
+use windows::Win32::Foundation::LUID;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -30,71 +29,74 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput5, IDXGIOutput6, IDXGIOutputDuplication, IDXGIResource,
     DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTPUT_DESC1,
 };
-use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, GUID_WICPixelFormat32bppR10G10B10A2HDR10, GUID_WICPixelFormat64bppRGBAHalf,
-    IWICBitmapSource, IWICBitmapSource_Impl, IWICImagingFactory, IWICImagingFactory_Impl, WICRect,
-};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 
 const FRAME_ACQUIRE_TIMEOUT_MS: u32 = 500;
 const MAX_FRAME_ACQUIRE_ATTEMPTS: usize = 3;
 
-// The WIC tone mapper is newer than the metadata windows-rs is built from; its interfaces as `wincodec.h` (SDK
-// 10.0.26100) declares them. `IWICImagingFactory2` is declared only for its one method, so the vtable lines up.
-#[interface("7b816b45-1996-4476-b132-de9e247c8af0")]
-unsafe trait IWICImagingFactory2Base: IWICImagingFactory {
-    fn CreateImageEncoder(&self, d2d_device: *mut c_void, encoder: *mut *mut c_void) -> HRESULT;
+/// An adapter's D3D11 device, kept between captures: making one is the slowest step of reading a frame.
+struct Device {
+    adapter: LUID,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
 }
 
-#[interface("489b3d8b-624a-4258-b678-7eece70f299d")]
-unsafe trait IWICImagingFactory3: IWICImagingFactory2Base {
-    fn CreateBitmapToneMapper(&self, tone_mapper: *mut *mut c_void) -> HRESULT;
+// SAFETY: D3D11 objects belong to no thread. The device may be used from any at once; its immediate context from one at
+// a time, which the lock around `DEVICES` sees to.
+unsafe impl Send for Device {}
+
+/// Only adapters with an HDR display have one. Locked for a whole correction: a process can also duplicate a display
+/// only once at a time.
+static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
+
+/// The device of `adapter`: the kept one, or a new one when there is none or it was lost (driver update, GPU reset).
+fn device_for<'a>(devices: &'a mut Vec<Device>, adapter: &IDXGIAdapter1) -> Result<&'a Device> {
+    let luid = unsafe { adapter.GetDesc1() }.context("the adapter's description")?.AdapterLuid;
+    devices.retain(|d| unsafe { d.device.GetDeviceRemovedReason() }.is_ok());
+    let at = match devices.iter().position(|d| d.adapter == luid) {
+        Some(at) => at,
+        None => {
+            let (device, context) = create_device(adapter)?;
+            devices.push(Device { adapter: luid, device, context });
+            devices.len() - 1
+        }
+    };
+    Ok(&devices[at])
 }
 
-#[interface("44728ded-1edf-4fe9-b50b-c89a264c9439")]
-unsafe trait IWICBitmapToneMapper: IWICBitmapSource {
-    fn InitializeForHdrTarget(&self, source: *mut c_void, format: *const GUID, luminance: f32, white_level: f32, mode: i32) -> HRESULT;
-    fn InitializeForSdrTarget(&self, source: *mut c_void, format: *const GUID, mode: i32) -> HRESULT;
-}
-
-/// `WICBitmapToneMappingMode_Default`.
-const TONE_MAPPING_MODE_DEFAULT: i32 = 1;
-
-/// The corrected frames of the HDR displays `rect` crosses. Displays that fail are left out, as ShareX logs and skips
-/// them.
-pub fn corrected_outputs(rect: PixelRect) -> Vec<CorrectedOutput> {
-    let _com = Com::init();
+/// Corrects the parts of `image` (whose top left pixel is at `origin` on the desktop) on HDR displays. Whether any was;
+/// displays that fail are left out, as ShareX logs and skips them.
+pub fn correct(image: &mut RgbaImage, origin: (i32, i32)) -> bool {
+    let rect = PixelRect { x: origin.0, y: origin.1, width: image.width(), height: image.height() };
     // `DuplicateOutput1` answers DXGI_ERROR_UNSUPPORTED to a thread that is not per-monitor DPI aware (v2).
     let _dpi = DpiAware::per_monitor_v2();
-    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return Vec::new() };
-    let mut corrected = Vec::new();
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return false };
+    let mut corrected = false;
     let mut a = 0;
     while let Ok(adapter) = unsafe { factory.EnumAdapters1(a) } {
         a += 1;
-        let mut device: Option<(ID3D11Device, ID3D11DeviceContext)> = None;
         let mut o = 0;
         while let Ok(output) = unsafe { adapter.EnumOutputs(o) } {
             o += 1;
             let Ok(desc) = output.cast::<IDXGIOutput6>().and_then(|o6| unsafe { o6.GetDesc1() }) else { continue };
-            let bounds = output_bounds(&desc);
-            if !is_hdr_output(&desc) || rect.intersect(&bounds).is_none() {
+            if !is_hdr_output(&desc) || rect.intersect(&output_bounds(&desc)).is_none() {
                 continue;
             }
-            if device.is_none() {
-                match create_device(&adapter) {
-                    Ok(d) => device = Some(d),
-                    Err(e) => {
-                        log::warn!("HDR capture: {e:#}");
-                        break;
-                    }
+            let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+            let device = match device_for(&mut devices, &adapter) {
+                Ok(device) => device,
+                Err(e) => {
+                    log::warn!("HDR capture: {e:#}");
+                    break;
                 }
-            }
-            let Some((device, context)) = &device else { break };
-            match capture_output(&output, &desc, device, context) {
-                Ok(Some(c)) => corrected.push(c),
-                Ok(None) => {}
-                Err(e) => log::warn!("HDR capture failed for a display output: {e:#}"),
+            };
+            match correct_output(image, origin, &output, &desc, device) {
+                Ok(done) => corrected |= done,
+                Err(e) => {
+                    log::warn!("HDR capture failed for a display output: {e:#}");
+                    // The next capture starts from a new device, in case this one is what failed.
+                    devices.clear();
+                }
             }
         }
     }
@@ -162,8 +164,54 @@ fn acquire_frame(duplication: &IDXGIOutputDuplication) -> Option<AcquiredFrame<'
     None
 }
 
-/// `CaptureOutput`: the output's frame, converted, or `None` when it has no HDR frame to give.
-fn capture_output(output: &IDXGIOutput, desc: &DXGI_OUTPUT_DESC1, device: &ID3D11Device, context: &ID3D11DeviceContext) -> Result<Option<CorrectedOutput>> {
+/// `CaptureOutput`: corrects `image` from the output's frame; `false` when it has no HDR frame to give.
+fn correct_output(image: &mut RgbaImage, origin: (i32, i32), output: &IDXGIOutput, desc: &DXGI_OUTPUT_DESC1, device: &Device) -> Result<bool> {
+    let Some(shot) = read_output(output, device)? else { return Ok(false) };
+    let display = HdrDisplay {
+        bounds: output_bounds(desc),
+        rotation: match desc.Rotation {
+            DXGI_MODE_ROTATION_ROTATE90 => Rotation::Rotate90,
+            DXGI_MODE_ROTATION_ROTATE180 => Rotation::Rotate180,
+            DXGI_MODE_ROTATION_ROTATE270 => Rotation::Rotate270,
+            _ => Rotation::None,
+        },
+        sdr_white_scale: sdr_white_scale(&from_wide(&desc.DeviceName)),
+        peak_nits: hdr::peak_nits(desc.MaxLuminance),
+    };
+    Ok(hdr::correct(image, origin, &shot.frame(), &display))
+}
+
+/// A frame read back from the GPU, mapped until dropped.
+struct MappedFrame<'a> {
+    context: &'a ID3D11DeviceContext,
+    staging: Option<ID3D11Texture2D>,
+    mapped: D3D11_MAPPED_SUBRESOURCE,
+    width: u32,
+    height: u32,
+    format: HdrFormat,
+}
+
+impl MappedFrame<'_> {
+    fn frame(&self) -> HdrFrame<'_> {
+        let pitch = self.mapped.RowPitch as usize;
+        // SAFETY: the mapped staging texture holds `height` rows `RowPitch` bytes apart until it is unmapped on drop.
+        let data = unsafe { std::slice::from_raw_parts(self.mapped.pData as *const u8, pitch * self.height as usize) };
+        HdrFrame { data, pitch, width: self.width, height: self.height, format: self.format }
+    }
+}
+
+impl Drop for MappedFrame<'_> {
+    fn drop(&mut self) {
+        if let Some(staging) = self.staging.take() {
+            unsafe { self.context.Unmap(&staging, 0) };
+        }
+        // The kept device frees released textures (64 MB for a 4K frame) only when its commands are flushed.
+        unsafe { self.context.Flush() };
+    }
+}
+
+/// The output's frame, or `None` when it has no HDR frame to give.
+fn read_output<'a>(output: &IDXGIOutput, Device { device, context, .. }: &'a Device) -> Result<Option<MappedFrame<'a>>> {
     let output5: IDXGIOutput5 = output.cast().context("IDXGIOutput5")?;
     let formats: [DXGI_FORMAT; 3] = [DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM];
     let duplication = unsafe { output5.DuplicateOutput1(device, 0, &formats) }.context("DuplicateOutput1")?;
@@ -189,70 +237,7 @@ fn capture_output(output: &IDXGIOutput, desc: &DXGI_OUTPUT_DESC1, device: &ID3D1
     unsafe { context.CopyResource(&staging, &texture) };
     let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
     unsafe { context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.context("mapping the frame")?;
-    let (width, height, pitch) = (tex_desc.Width, tex_desc.Height, mapped.RowPitch as usize);
-    // SAFETY: the mapped staging texture holds `height` rows `RowPitch` bytes apart until it is unmapped below.
-    let data = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, pitch * height as usize) };
-    let hdr_frame = HdrFrame { data, pitch, width, height, format };
-    let converted = if hdr_frame.is_complete() {
-        let white = sdr_white_scale(&from_wide(&desc.DeviceName));
-        let (tone_mapped, reference) = match wic_tone_map(&hdr_frame) {
-            Ok(tone) => (tone, Some(hdr::convert_to_sdr_reference(&hdr_frame, white))),
-            Err(e) => {
-                log::debug!("the WIC tone mapper is not available ({e:#}); using ShareX's own curve");
-                (hdr::convert_to_srgb(&hdr_frame, white, hdr::peak_nits(desc.MaxLuminance)), None)
-            }
-        };
-        Some((tone_mapped, reference))
-    } else {
-        None
-    };
-    unsafe { context.Unmap(&staging, 0) };
-    drop(frame);
-    let Some((tone_mapped, reference)) = converted else { return Ok(None) };
-    let rotation = match desc.Rotation {
-        DXGI_MODE_ROTATION_ROTATE90 => Rotation::Rotate90,
-        DXGI_MODE_ROTATION_ROTATE180 => Rotation::Rotate180,
-        DXGI_MODE_ROTATION_ROTATE270 => Rotation::Rotate270,
-        _ => Rotation::None,
-    };
-    let tone_mapped = hdr::rotate(tone_mapped, rotation);
-    let reference = reference.map(|r| hdr::rotate(r, rotation));
-    let bounds = output_bounds(desc);
-    if tone_mapped.dimensions() != (bounds.width, bounds.height) {
-        return Ok(None);
-    }
-    Ok(Some(CorrectedOutput { bounds, tone_mapped, reference }))
-}
-
-/// `ConvertWithWindowsToneMapper`: WIC's tone mapper to 8-bit sRGB.
-fn wic_tone_map(frame: &HdrFrame) -> Result<RgbaImage> {
-    let source_format = match frame.format {
-        HdrFormat::ScRgb16 => GUID_WICPixelFormat64bppRGBAHalf,
-        HdrFormat::Hdr10 => GUID_WICPixelFormat32bppR10G10B10A2HDR10,
-    };
-    let factory: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.context("the WIC factory")?;
-    let factory3: IWICImagingFactory3 = factory.cast().context("IWICImagingFactory3")?;
-    let size = frame.pitch * frame.height as usize;
-    let source = unsafe { factory.CreateBitmapFromMemory(frame.width, frame.height, &source_format, frame.pitch as u32, &frame.data[..size]) }
-        .context("the WIC source bitmap")?;
-    let mut raw = std::ptr::null_mut();
-    unsafe { factory3.CreateBitmapToneMapper(&mut raw) }.ok().context("CreateBitmapToneMapper")?;
-    anyhow::ensure!(!raw.is_null(), "no tone mapper");
-    // SAFETY: an owned reference the call handed out.
-    let tone_mapper = unsafe { IWICBitmapToneMapper::from_raw(raw) };
-    unsafe { tone_mapper.InitializeForSdrTarget(source.as_raw(), &GUID_WICPixelFormat32bppBGRA, TONE_MAPPING_MODE_DEFAULT) }
-        .ok()
-        .context("InitializeForSdrTarget")?;
-    let source: IWICBitmapSource = tone_mapper.cast().context("the tone mapper's pixels")?;
-    let stride = frame.width * 4;
-    let mut bgra = vec![0u8; stride as usize * frame.height as usize];
-    let rect = WICRect { X: 0, Y: 0, Width: frame.width as i32, Height: frame.height as i32 };
-    unsafe { source.CopyPixels(&rect, stride, &mut bgra) }.context("CopyPixels")?;
-    for px in bgra.as_chunks_mut::<4>().0 {
-        px.swap(0, 2);
-        px[3] = 255;
-    }
-    RgbaImage::from_raw(frame.width, frame.height, bgra).ok_or_else(|| anyhow!("tone-mapped frame size"))
+    Ok(Some(MappedFrame { context, staging: Some(staging), mapped, width: tex_desc.Width, height: tex_desc.Height, format }))
 }
 
 /// `DisplayConfigHelper.GetSdrWhiteScale`: the display's SDR content brightness over 80 nits, or 1.
@@ -290,23 +275,6 @@ impl Drop for DpiAware {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
             unsafe { SetThreadDpiAwarenessContext(self.0) };
-        }
-    }
-}
-
-/// COM on this thread for WIC, undone when dropped if this call set it up.
-struct Com(bool);
-
-impl Com {
-    fn init() -> Com {
-        Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
         }
     }
 }
