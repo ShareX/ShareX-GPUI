@@ -37,6 +37,9 @@ use std::time::Duration;
 const NS_PER_SECOND: i64 = 1_000_000_000;
 const AUDIO_LAG_NS: i64 = 50_000_000;
 const FIRST_FRAME_TIMEOUT_NS: i64 = 10_000_000_000;
+/// How long the other displays of a region get once one has sent a frame, and all of them after the region moved. One
+/// that sends nothing (it is asleep) stays black.
+const OTHER_FRAMES_TIMEOUT_NS: i64 = NS_PER_SECOND;
 
 /// Retained `CVPixelBuffer` delivered by ScreenCaptureKit, safely transferable across threads.
 struct CapturedPixelBuffer {
@@ -143,6 +146,16 @@ impl ActiveStream {
     fn fills(&self, output_width: u32, output_height: u32) -> bool {
         self.crop.is_none_or(|crop| crop.fills(output_width, output_height))
     }
+}
+
+/// Takes over the newest frame of each stream and tells whether every stream has one.
+fn take_frames(streams: &mut [ActiveStream]) -> bool {
+    for active in &mut *streams {
+        if let Some(frame) = active.sink.take_latest_video() {
+            active.last_frame = Some(frame);
+        }
+    }
+    streams.iter().all(|active| active.last_frame.is_some())
 }
 
 struct PreparedSession {
@@ -597,27 +610,26 @@ fn run_recording_loop(
             active.stream.start()?;
         }
 
-        // Wait until at least one video frame arrives before starting the media timeline.
+        // Wait for a video frame from every display of the region before starting the media timeline, so the recording
+        // doesn't begin with a black part.
         let wait_start = RecordingClock::now_ns();
+        let mut first_arrived: Option<i64> = None;
         let first_ts = loop {
             if stop_requested.load(Ordering::Acquire) {
                 bail!("Recording stopped before the first video frame.");
             }
-            for active in &mut session.streams {
+            for active in &session.streams {
                 if let Some(err) = active.sink.take_error() {
                     bail!("ScreenCaptureKit stream failed: {err}");
                 }
-                if let Some(frame) = active.sink.take_latest_video() {
-                    active.last_frame = Some(frame);
-                }
             }
-            if let Some(ts) = session
-                .streams
-                .iter()
-                .filter_map(|s| s.last_frame.as_ref().map(|f| f.timestamp_ns))
-                .next()
-            {
-                break ts;
+            let all_have_frames = take_frames(&mut session.streams);
+            let newest = session.streams.iter().filter_map(|s| s.last_frame.as_ref().map(|f| f.timestamp_ns)).max();
+            if let Some(newest) = newest {
+                let first_arrived = *first_arrived.get_or_insert(newest);
+                if all_have_frames || RecordingClock::now_ns() - first_arrived > OTHER_FRAMES_TIMEOUT_NS {
+                    break newest;
+                }
             }
             if RecordingClock::now_ns() - wait_start > FIRST_FRAME_TIMEOUT_NS {
                 bail!(
@@ -662,11 +674,7 @@ fn run_recording_loop(
 
             if clock.is_paused() {
                 // Drain incoming frames while paused so resume never emits stale pause frames.
-                for active in &mut session.streams {
-                    if let Some(f) = active.sink.take_latest_video() {
-                        active.last_frame = Some(f);
-                    }
-                }
+                take_frames(&mut session.streams);
                 drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns(), false)?;
 
                 let requested = {
@@ -684,6 +692,14 @@ fn run_recording_loop(
                     {
                         retarget_region_streams(&mut session, &options, new_region)?;
                         session.current_region = Some(new_region);
+                        // The new place's frames, while the clock still stands.
+                        let wait_start = RecordingClock::now_ns();
+                        while !take_frames(&mut session.streams)
+                            && !stop_requested.load(Ordering::Acquire)
+                            && RecordingClock::now_ns() - wait_start < OTHER_FRAMES_TIMEOUT_NS
+                        {
+                            thread::sleep(Duration::from_millis(5));
+                        }
                     }
                     let mut ctrl = control.0.lock().unwrap();
                     if ctrl.resume_requested {
@@ -713,11 +729,7 @@ fn run_recording_loop(
                     next_frame = due_frame;
                 }
 
-                for active in &mut session.streams {
-                    if let Some(frame) = active.sink.take_latest_video() {
-                        active.last_frame = Some(frame);
-                    }
-                }
+                take_frames(&mut session.streams);
 
                 let timestamp_ns = next_frame * NS_PER_SECOND / fps;
                 let end_ns = (next_frame + 1) * NS_PER_SECOND / fps;
