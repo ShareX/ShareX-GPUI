@@ -742,7 +742,6 @@ impl EditorView {
                             sharex_ui::slider::Slider::new(("effect-slider", i), v as f32, min as f32, max as f32)
                                 .step(if snap { tick as f32 } else { 0.0 })
                                 .width(250.0)
-                                // A Fluent slider: 15px above and below its 20px thumb row (measured on ShareX: 52px).
                                 // Measured on ShareX: 50px, which with the 24px capsule row gives its 88px rows.
                                 .height(50.0)
                                 .track_height(2.0)
