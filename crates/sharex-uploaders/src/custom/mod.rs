@@ -3,6 +3,7 @@
 
 mod dotnet_regex;
 pub mod jsonpath;
+pub mod lenient_json;
 pub mod syntax;
 pub mod xpath;
 
@@ -498,7 +499,7 @@ impl CustomUploaderItem {
 
     /// Reads a `.sxcu` file or text.
     pub fn from_json(text: &str) -> anyhow::Result<Self> {
-        let mut item: Self = serde_json::from_str(sharex_core::settings::strip_bom(text))?;
+        let mut item: Self = lenient_json::from_str(sharex_core::settings::strip_bom(text))?;
         item.check_backward_compatibility()?;
         Ok(item)
     }

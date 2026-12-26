@@ -213,7 +213,7 @@ impl Parser {
                 if input.is_empty() || path.is_empty() {
                     String::new()
                 } else {
-                    let value: serde_json::Value = serde_json::from_str(&input).map_err(|e| format!("JSON: {e}"))?;
+                    let value: serde_json::Value = super::lenient_json::from_str(&input).map_err(|e| format!("JSON: {e}"))?;
                     super::jsonpath::select(&value, path)?.map(super::jsonpath::to_string).unwrap_or_default()
                 }
             }
@@ -278,6 +278,7 @@ mod tests {
         assert_eq!(r.parse(r#"{regex:href="(?<url>.+?)"|url}"#).unwrap(), "https://q/r");
         let x = with_response("<files><file><url>u1</url></file><file><url>u2</url></file></files>");
         assert_eq!(x.parse("{xml:/files/file[2]/url}").unwrap(), "u2");
+        assert_eq!(with_response("{'url': 'https://q/r',}").parse("{json:url}").unwrap(), "https://q/r");
         assert!(p.parse("{nope}").is_err());
         let f = Parser { file_name: "a b.png".into(), url_encode: true, ..Default::default() };
         assert_eq!(f.parse("{filename}").unwrap(), "a%20b.png");
