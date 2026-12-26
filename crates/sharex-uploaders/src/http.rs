@@ -895,8 +895,30 @@ pub fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// The roots an https proxy's certificate is checked against: the web roots, as for an upload
-/// target's (ureq's own). Tests put their own authority here.
+/// The authorities a server's certificate may come from: the web's, and the ones the operating system trusts, as .NET
+/// reads them. An antivirus that scans https, a company's proxy and a private server each have an authority only the
+/// system knows; the web's are kept because Windows holds only those it has met before.
+pub(crate) fn tls_roots() -> rustls::RootCertStore {
+    static ROOTS: std::sync::OnceLock<rustls::RootCertStore> = std::sync::OnceLock::new();
+    let load = || {
+        let system = rustls_native_certs::load_native_certs();
+        for e in &system.errors {
+            log::warn!("reading the system's certificate authorities: {e}");
+        }
+        web_roots_and(system.certs)
+    };
+    ROOTS.get_or_init(load).clone()
+}
+
+/// The web's authorities and `system`, leaving out what is no authority: a system's store may hold anything.
+fn web_roots_and(system: Vec<rustls::pki_types::CertificateDer<'static>>) -> rustls::RootCertStore {
+    let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    roots.add_parsable_certificates(system);
+    roots
+}
+
+/// The roots an https proxy's certificate is checked against, as for an upload target's. Tests put their own
+/// authority here.
 fn proxy_tls_config() -> Arc<rustls::ClientConfig> {
     #[cfg(test)]
     if let Some(config) = tests::PROXY_TLS.with(|c| c.borrow().clone()) {
@@ -960,7 +982,7 @@ pub(crate) fn user_agent() -> String {
 }
 
 fn new_agent(proxy_url: Option<&str>, follow: bool, timeout: Option<Duration>) -> anyhow::Result<Client> {
-    let mut builder = ureq::AgentBuilder::new().user_agent(&user_agent());
+    let mut builder = ureq::AgentBuilder::new().user_agent(&user_agent()).tls_config(crate::email::default_tls_config());
     if let Some(timeout) = timeout {
         // ureq's overall deadline: connecting, redirects and reading the body all count against it.
         builder = builder.timeout(timeout);
@@ -2047,6 +2069,17 @@ mod tests {
         }
         PROXY_TLS.with(|c| *c.borrow_mut() = None);
         assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn the_systems_authorities_join_the_webs() {
+        let web = webpki_roots::TLS_SERVER_ROOTS.len();
+        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let authority = params.self_signed(&rcgen::KeyPair::generate().unwrap()).unwrap();
+        let roots = web_roots_and(vec![authority.der().clone(), vec![1, 2, 3].into()]);
+        assert_eq!(roots.len(), web + 1);
+        assert!(tls_roots().len() >= web);
     }
 
     #[test]

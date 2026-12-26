@@ -47,7 +47,7 @@ pub struct SmtpConfig {
     pub password: String,
     pub security: SmtpSecurity,
     pub timeout: Duration,
-    /// Optional custom `rustls::ClientConfig` (defaults to WebPKI root certificates).
+    /// Optional custom `rustls::ClientConfig` (defaults to the web's and the system's certificate authorities).
     pub tls_config: Option<Arc<rustls::ClientConfig>>,
 }
 
@@ -642,18 +642,16 @@ impl MaybeTls {
     }
 }
 
+/// The TLS settings of every connection without its own: [`crate::http::tls_roots`] decide who is trusted.
 pub(crate) fn default_tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let roots = rustls::RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
             let provider = crate::http::tls_provider();
             let config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .expect("default rustls protocol versions")
-                .with_root_certificates(roots)
+                .with_root_certificates(crate::http::tls_roots())
                 .with_no_client_auth();
             Arc::new(config)
         })
