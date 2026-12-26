@@ -7,7 +7,7 @@ use sharex_l10n::{Key, photo_editor as s};
 use tiny_skia::Pixmap;
 
 use crate::color::{self, pack};
-use crate::geometry::RectI;
+use crate::geometry::{PointI, RectI};
 use crate::skia::SkBlend;
 
 /// A layer or paint blend mode (`LayerBlendMode`), in the C# declaration order.
@@ -490,10 +490,11 @@ fn dissolve_noise(x: i32, y: i32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
-/// Blends a premultiplied source onto a premultiplied destination with the CPU maths, inside `area`
-/// (`BlendModes.BlendBitmaps`).
-pub fn blend_bitmaps(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlendMode, opacity: f32, mut area: RectI, preserve_alpha: bool) {
-    area.intersect(RectI::new(0, 0, destination.width() as i32, destination.height() as i32));
+/// Blends a premultiplied source onto a premultiplied destination with the CPU maths (`BlendModes.BlendBitmaps`).
+/// `origin` is where their top left pixel is in a full render, for the noise of Dissolve: C# counts from the pixel
+/// itself, so there drawing a part again changes the noise in it.
+pub fn blend_bitmaps(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlendMode, opacity: f32, origin: PointI, preserve_alpha: bool) {
+    let mut area = RectI::new(0, 0, destination.width() as i32, destination.height() as i32);
     area.intersect(RectI::new(0, 0, source.width() as i32, source.height() as i32));
     if area.is_empty() || opacity <= 0.0 {
         return;
@@ -520,7 +521,7 @@ pub fn blend_bitmaps(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlend
             let mut sa = a * opacity;
             let mut pixel_mode = mode;
             if mode == M::Dissolve {
-                sa = if dissolve_noise(x, y) < sa { 1.0 } else { 0.0 };
+                sa = if dissolve_noise(x + origin.x, y + origin.y) < sa { 1.0 } else { 0.0 };
                 pixel_mode = M::Normal;
             }
             let di = (row * dst_stride + x as usize) * 4;

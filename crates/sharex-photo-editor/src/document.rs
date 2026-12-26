@@ -671,6 +671,36 @@ mod tests {
     }
 
     #[test]
+    fn a_dissolved_layer_keeps_its_noise_when_a_part_is_drawn_again() {
+        use crate::blend::LayerBlendMode;
+        use crate::compositor;
+        for (grouped, clipped) in [(false, false), (true, false), (false, true)] {
+            let mut doc = PhotoDocument::new(60, 40);
+            let root = doc.root().id();
+            let mut layer = Layer::raster("paint", crate::surface::Surface::filled(60, 40, crate::color::Color::BLACK), crate::geometry::PointI::new(0, 0));
+            layer.blend_mode = LayerBlendMode::Dissolve;
+            layer.opacity = 0.5;
+            layer.is_clipped = clipped;
+            let parent = if grouped {
+                let mut group = Layer::group("group");
+                group.style = Some(crate::style::LayerStyle { drop_shadow: true, ..Default::default() });
+                let id = group.id();
+                doc.add_to_group(root, group, None);
+                id
+            } else {
+                root
+            };
+            doc.add_to_group(parent, layer, None);
+            let all = compositor::flatten(&doc);
+            for area in [RectI::new(0, 0, 9, 40), RectI::new(7, 5, 31, 22), RectI::new(33, 39, 60, 40)] {
+                let mut again = all.clone();
+                compositor::render(&doc, &mut again, area);
+                assert!(again == all, "{area:?}, grouped {grouped}, clipped {clipped}");
+            }
+        }
+    }
+
+    #[test]
     fn a_hidden_root_hides_every_layer() {
         let mut doc = PhotoDocument::new(4, 4);
         let id = doc.root().children()[0].id();
