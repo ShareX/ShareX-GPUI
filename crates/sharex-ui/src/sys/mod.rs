@@ -348,13 +348,21 @@ pub fn file_thumbnail(path: &std::path::Path, width: u32, height: u32) -> Option
 
 /// Sets the minimum size (logical pixels) of an open window, as Avalonia's `MinWidth` and `MinHeight` can change at any
 /// time. GPUI takes `window_min_size` only when the window opens. Returns whether the platform took it: Windows does
-/// (the window's `WM_GETMINMAXINFO`); X11 and Wayland keep the size the window opened with, as does macOS.
+/// (the window's `WM_GETMINMAXINFO`) and Wayland does (`xdg_toplevel.set_min_size`, through `gpui_linux::window_size`,
+/// #1705); X11 and macOS keep the size the window opened with.
 pub fn set_min_size(window: &gpui::Window, width: f32, height: f32) -> bool {
     #[cfg(windows)]
     {
         windows::set_min_size(window, width, height)
     }
-    #[cfg(not(windows))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        if let Some(target @ gpui_platform_linux::external_drop::DropWindow::Wayland(_)) = linux_drop::drop_window(window) {
+            return gpui_platform_linux::window_size::set_min_size(target, Some(gpui::size(gpui::px(width), gpui::px(height))));
+        }
+        false
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     {
         let _ = (window, width, height);
         false
