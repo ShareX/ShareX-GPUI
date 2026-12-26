@@ -795,7 +795,7 @@ fn run_recording_loop(
         }
 
         if let Some(mut mp4) = session.mp4_writer.take() {
-            mp4.finish()?;
+            mp4.finish(duration_ns)?;
         }
         if let Some(gif) = session.gif_writer.take() {
             let cb = callbacks.clone();
