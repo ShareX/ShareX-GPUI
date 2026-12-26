@@ -842,6 +842,17 @@ pub fn restore_and_activate_window(handle: u64) -> (bool, bool) {
     }
 }
 
+/// Whether the compositor supports focusing one of this process's own windows by exact title over IPC (Hyprland only).
+pub fn hyprland_focus_available() -> bool {
+    sys::hyprland_focus_available()
+}
+
+/// Focuses a mapped window owned by this process with the exact non-empty `title` over Hyprland IPC, switching to its
+/// workspace when needed. Returns `false` outside Hyprland, when no window matches, or when the IPC call fails.
+pub fn focus_own_window_by_title(title: &str) -> bool {
+    sys::focus_own_window_by_title(title)
+}
+
 /// `rect` (desktop pixels) as the screen would show it with the window `handle` in front (#1789): the window with its
 /// sheets, popovers and menus and its shadow, over what is below it, opaque, without the cursor, at `rect`'s size.
 /// macOS only, where the Window Server keeps each window's image, so a window covered by another app's is still

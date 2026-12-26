@@ -324,6 +324,7 @@ pub fn open(cx: &mut App) {
     if let Some(handle) = cx.global::<OpenWindow>().0
         && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
+        crate::platform::focus_own_window_in_compositor(tr(m::CustomUploaderSettingsWindow_Title).to_string(), cx);
         return;
     }
     let Some(opening) = sharex_ui::single_window::begin("custom uploader settings", cx) else { return };

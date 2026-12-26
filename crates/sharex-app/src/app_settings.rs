@@ -728,6 +728,7 @@ pub fn open(cx: &mut App) {
     if let Some(handle) = cx.default_global::<OpenWindow>().0
         && handle.update(cx, |_, window, _| window.activate_window()).is_ok()
     {
+        crate::platform::focus_own_window_in_compositor(tr(m::ApplicationSettingsWindow_WindowTitle).to_string(), cx);
         return;
     }
     let Some(opening) = sharex_ui::single_window::begin("application settings", cx) else { return };

@@ -295,6 +295,28 @@ pub(crate) fn compositor_activate(handle: u64) -> Option<bool> {
     wayland::hyprland_ipc::focus(handle).then_some(false)
 }
 
+fn hyprland_focus_available_for(signature: Option<&std::ffi::OsStr>) -> bool {
+    signature.is_some_and(|s| !s.is_empty())
+}
+
+/// Whether Hyprland's IPC socket is configured in this session.
+pub(crate) fn hyprland_focus_available() -> bool {
+    hyprland_focus_available_for(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref())
+}
+
+/// Focuses a mapped Hyprland window owned by this process with the exact non-empty `title`.
+/// Returns `false` outside Hyprland, when no window matches, or when the focus IPC call fails.
+pub(crate) fn focus_own_window_by_title(title: &str) -> bool {
+    if !hyprland_focus_available() || title.is_empty() {
+        return false;
+    }
+    let Some(windows) = wayland::hyprland_ipc::all_windows() else { return false };
+    let Some(handle) = wayland::hyprland_ipc::select_own_window_handle(&windows, std::process::id(), title) else {
+        return false;
+    };
+    compositor_activate(handle).is_some()
+}
+
 /// `window` in the desktop pixels of `monitors`; `None` when its monitor is not among them.
 fn window_info(w: wayland::hyprland_ipc::Window, monitors: &[MonitorInfo]) -> Option<WindowInfo> {
     let m = monitors.iter().find(|m| m.name == w.monitor)?.bounds;
@@ -524,6 +546,13 @@ mod tests {
         assert_eq!(found.iter().map(|w| (w.title.as_str(), w.pid)).collect::<Vec<_>>(), [("ShareX", own), ("Terminal", own + 1)]);
         assert_eq!(found[0].bounds, PixelRect { x: 265, y: 48, width: 3560, height: 2097 });
         assert!(collect_hyprland_windows(Vec::new(), &[monitor("eDP-1", 0)]).is_some_and(|w| w.is_empty()));
+    }
+
+    #[test]
+    fn hyprland_focus_is_disabled_without_signature() {
+        assert!(!hyprland_focus_available_for(None));
+        assert!(!hyprland_focus_available_for(Some(std::ffi::OsStr::new(""))));
+        assert!(hyprland_focus_available_for(Some(std::ffi::OsStr::new("instance-1"))));
     }
 
     #[test]

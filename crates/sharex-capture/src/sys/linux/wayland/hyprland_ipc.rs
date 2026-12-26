@@ -102,11 +102,20 @@ fn parse_all_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
     let mut found: Vec<(i64, Window)> = clients
         .as_array()?
         .iter()
-        .filter(|c| c["mapped"].as_bool() != Some(false))
+        .filter(|c| c["mapped"].as_bool() == Some(true))
         .filter_map(|c| Some((c["focusHistoryID"].as_i64().unwrap_or(i64::MAX), on_monitor(c, monitors, false)?)))
         .collect();
     found.sort_by_key(|(focus, _)| *focus);
     Some(found.into_iter().map(|(_, w)| w).collect())
+}
+
+/// Picks the most recently focused window owned by `pid` with the exact non-empty `title`.
+/// Expects `windows` to come from [`all_windows`] (mapped only, ordered by `focusHistoryID`).
+pub(crate) fn select_own_window_handle(windows: &[Window], pid: u32, title: &str) -> Option<u64> {
+    if title.is_empty() {
+        return None;
+    }
+    windows.iter().find(|w| w.pid == pid && w.title == title && w.handle != 0).map(|w| w.handle)
 }
 
 /// Focuses a window by its address, switching to its workspace (`HyprlandDispatcher.Focus`): a Lua configuration
@@ -334,13 +343,50 @@ mod tests {
     #[test]
     fn lists_every_mapped_window_for_the_window_menu() {
         let clients = format!(
-            "[{},{},{}]",
+            "[{},{},{},{}]",
             client(r#"{"name":"s22:1"}"#, (-50, 0), (100, 100), 2, ""),
             client(r#"{"name":"s4:4"}"#, (0, 0), (10, 10), 1, ""),
             client(r#"{"name":"s4:4"}"#, (0, 0), (10, 10), 0, "").replace(r#""mapped":true"#, r#""mapped":false"#),
+            client(r#"{"name":"s4:4"}"#, (0, 0), (10, 10), 3, "").replace(r#""mapped":true,"#, ""),
         );
         let found = parse_all_windows(MONITORS, &clients).unwrap();
         assert_eq!(found.iter().map(|w| w.title.as_str()).collect::<Vec<_>>(), ["t1", "t2"]);
         assert_eq!(found[1].rect, (-50.0, 0.0, 100.0, 100.0));
+    }
+
+    #[test]
+    fn selects_only_exact_mapped_window_of_own_process() {
+        let win = |pid, title: &str, handle| Window {
+            title: title.into(),
+            class: "ShareX".into(),
+            pid,
+            handle,
+            monitor: "eDP-1".into(),
+            rect: (0.0, 0.0, 800.0, 600.0),
+            monitor_size: (1920.0, 1080.0),
+        };
+        let windows = [
+            win(99, "ShareX", 0x11),
+            win(42, "ShareX Toast", 0x22),
+            win(42, "sharex", 0x33),
+            win(42, "ShareX", 0),
+            win(42, "ShareX", 0x44),
+            win(42, "ShareX", 0x55),
+        ];
+        assert_eq!(select_own_window_handle(&windows, 42, "ShareX"), Some(0x44));
+        assert_eq!(select_own_window_handle(&windows, 42, "ShareX Settings"), None);
+        assert_eq!(select_own_window_handle(&windows, 42, ""), None);
+        assert_eq!(select_own_window_handle(&windows, 100, "ShareX"), None);
+    }
+
+    #[test]
+    fn parse_all_windows_excludes_unmapped_own_window_before_selection() {
+        let clients = format!(
+            "[{},{}]",
+            client(r#"{"name":"s4:4"}"#, (0, 0), (100, 100), 0, "").replace(r#""mapped":true"#, r#""mapped":false"#).replace(r#""t0""#, r#""ShareX""#).replace(r#""0x1f""#, r#""0x10""#),
+            client(r#"{"name":"s71:2"}"#, (0, 0), (100, 100), 1, "").replace(r#""t1""#, r#""ShareX""#).replace(r#""0x1f""#, r#""0x20""#),
+        );
+        let found = parse_all_windows(MONITORS, &clients).unwrap();
+        assert_eq!(select_own_window_handle(&found, 7, "ShareX"), Some(0x20));
     }
 }
