@@ -1348,8 +1348,10 @@ pub fn download_to_writer(job: &Job, url: &str, headers: &[(String, String)], de
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let status_text = r.status_text().to_string();
-            let mut body = String::new();
-            let _ = r.into_reader().take(64 * 1024).read_to_string(&mut body);
+            // Bytes, not text: `read_to_string` keeps nothing of a reply that is not UTF-8 or is cut inside a character.
+            let mut body = Vec::new();
+            let _ = r.into_reader().take(64 * 1024).read_to_end(&mut body);
+            let body = String::from_utf8_lossy(&body);
             anyhow::bail!("Response status code does not indicate success: {code} ({status_text}).{}{}", if body.trim().is_empty() { "" } else { "\n" }, body.trim());
         }
         Err(e) => {
@@ -2092,6 +2094,14 @@ mod tests {
             }
         });
         (format!("http://127.0.0.1:{}/image.png", addr.port()), handle)
+    }
+
+    #[test]
+    fn a_failed_download_shows_the_reply_even_when_it_is_not_utf_8() {
+        let (url, handle) = serve_http(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 12\r\nConnection: close\r\n\r\nAcc\xe8s denied".to_vec());
+        let err = download_to_writer(&Job::default(), &url, &[], &mut Vec::new()).unwrap_err().to_string();
+        let _ = handle.join();
+        assert_eq!(err, "Response status code does not indicate success: 403 (Forbidden).\nAcc\u{fffd}s denied");
     }
 
     /// A file that shrank after its length was taken ends the request with an error at once, instead of leaving the
