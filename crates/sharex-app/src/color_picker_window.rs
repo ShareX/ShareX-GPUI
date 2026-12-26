@@ -83,7 +83,10 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
         window.set_window_title(title);
         // The text boxes' own menus have the look of the others.
         sharex_ui::text_menu::set_flyout_look(window, cx, true, pe::text_box_flyout_look);
-        cx.new(|cx| ColorPickerWindow::new(task, recent_selected, screen_options, window, cx))
+        let view = cx.new(|cx| ColorPickerWindow::new(task, recent_selected, screen_options, window, cx));
+        // `OnOpened`: a color on the clipboard becomes the current one, red the previous one.
+        view.update(cx, |this, cx| this.pick_from_clipboard(window, cx));
+        view
     });
     sharex_ui::open_detached(opened, "color picker", cx);
 }
@@ -462,12 +465,6 @@ impl ColorPickerWindow {
             _subscriptions: subscriptions,
         };
         this.sync_fields(None, window, cx);
-        // `OnOpened`: a color on the clipboard becomes the current one, red the previous one.
-        if let Some(c) = cx.read_from_clipboard().and_then(|i| i.text()).and_then(|t| cc::parse_color(&t)) {
-            this.previous = this.color;
-            this.has_previous = true;
-            this.set_color(c, window, cx);
-        }
         // Closing adds the color to the recent colors (`Closed`).
         let closing = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
@@ -546,11 +543,16 @@ impl ColorPickerWindow {
         self.previous = old;
     }
 
-    /// `OnClipboardClick`.
+    /// `OnClipboardClick`. Another program owns the clipboard and may never hand it over, so the UI thread doesn't wait
+    /// for it.
     fn pick_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(c) = cx.read_from_clipboard().and_then(|i| i.text()).and_then(|t| cc::parse_color(&t)) {
-            self.pick(c, window, cx);
-        }
+        cx.spawn_in(window, async move |this, cx| {
+            let text = crate::upload_dialogs::clipboard_text().await;
+            if let Some(c) = text.and_then(|t| cc::parse_color(&t)) {
+                let _ = this.update_in(cx, |this, window, cx| this.pick(c, window, cx));
+            }
+        })
+        .detach();
     }
 
     /// `OnPickScreenClick`: the window is minimized while the screen color picker is open, then the color is taken

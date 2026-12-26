@@ -182,7 +182,7 @@ fn title(kind: Kind) -> String {
 
 /// The clipboard's text. Another program owns the clipboard and may never hand it over, so the UI thread doesn't wait
 /// for it.
-async fn clipboard_text() -> Option<String> {
+pub(crate) async fn clipboard_text() -> Option<String> {
     sharex_core::clipboard_read::read_bounded(|| arboard::Clipboard::new().ok()?.get_text().ok()).await.filter(|t| !t.is_empty())
 }
 
