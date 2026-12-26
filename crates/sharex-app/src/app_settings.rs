@@ -354,6 +354,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                     tr(m::ApplicationSettingsWindow_ApplicationTheme),
                     vec![
                         tiles::theme_row(),
+                        tiles::accent_title(),
                         tiles::accent_row(),
                         Row::check(
                             tr(m::ApplicationSettingsWindow_AlwaysExpandScrollBars),
