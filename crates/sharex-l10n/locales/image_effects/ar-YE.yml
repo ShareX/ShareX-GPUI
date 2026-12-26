@@ -315,7 +315,7 @@ image_effects:
   ImageEffectsConfirmationWindow_Title: "ShareX - تأكيد"
   ImageEffectsWindow_Add_effect: "إضافة تأثير"
   ImageEffectsWindow_Apply_failed: "فشل تطبيق التأثيرات."
-  ImageEffectsWindow_Cancel: "الرفع من الحافظة"
+  ImageEffectsWindow_Cancel: "إلغاء"
   ImageEffectsWindow_Clear_confirmation: "هل تريد مسح كل التأثيرات من الإعداد المسبق المحدد؟"
   ImageEffectsWindow_Clear_effects: "مسح التأثيرات"
   ImageEffectsWindow_Close: "إغلاق"

@@ -43,9 +43,61 @@ impl HttpMethod {
     }
 }
 
+/// A text of a `.sxcu` file, or `None` for `null`. ShareX reads a number or `true` where a text belongs as its text, so
+/// hand-written files that say `"expires": 24` work.
+struct WireText(Option<String>);
+
+impl<'de> Deserialize<'de> for WireText {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct TextVisitor;
+        impl serde::de::Visitor<'_> for TextVisitor {
+            type Value = WireText;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a text, a number, a boolean or null")
+            }
+
+            fn visit_unit<E>(self) -> Result<WireText, E> {
+                Ok(WireText(None))
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<WireText, E> {
+                Ok(WireText(Some(v.into())))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<WireText, E> {
+                Ok(WireText(Some(v)))
+            }
+
+            fn visit_bool<E>(self, v: bool) -> Result<WireText, E> {
+                Ok(WireText(Some(v.to_string())))
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<WireText, E> {
+                Ok(WireText(Some(v.to_string())))
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<WireText, E> {
+                Ok(WireText(Some(v.to_string())))
+            }
+
+            fn visit_f64<E>(self, v: f64) -> Result<WireText, E> {
+                Ok(WireText(Some(v.to_string())))
+            }
+        }
+        d.deserialize_any(TextVisitor)
+    }
+}
+
 /// ShareX writes unset text as `null`; read it as an empty string.
 fn null_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+    Ok(WireText::deserialize(d)?.0.unwrap_or_default())
+}
+
+/// The parameters, headers or arguments, with `null` values as empty strings.
+fn text_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<IndexMap<String, String>>, D::Error> {
+    let map = Option::<IndexMap<String, WireText>>::deserialize(d)?;
+    Ok(map.map(|map| map.into_iter().map(|(k, v)| (k, v.0.unwrap_or_default())).collect()))
 }
 
 fn is_empty_map(m: &Option<IndexMap<String, String>>) -> bool {
@@ -122,7 +174,7 @@ impl WireString {
 
 impl<'de> Deserialize<'de> for WireString {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(match Option::<String>::deserialize(d)? {
+        Ok(match WireText::deserialize(d)?.0 {
             Some(s) => Self::Value(s),
             None => Self::Null,
         })
@@ -224,9 +276,12 @@ struct WireCustomUploaderItem {
     request_method: HttpMethod,
     #[serde(rename = "RequestURL")]
     request_url: WireString,
+    #[serde(deserialize_with = "text_map")]
     parameters: Option<IndexMap<String, String>>,
+    #[serde(deserialize_with = "text_map")]
     headers: Option<IndexMap<String, String>>,
     body: WirePresent<CustomUploaderBody>,
+    #[serde(deserialize_with = "text_map")]
     arguments: Option<IndexMap<String, String>>,
     #[serde(deserialize_with = "null_str")]
     file_form_name: String,
@@ -693,6 +748,19 @@ mod tests {
         assert_eq!(replace_ignore_case("none", "", "z"), "none");
         // One pass: text put in for one key is not replaced again by the next.
         assert_eq!(batch_replace_ignore_case("{input}/{FileName}", &[("{input}", "a {filename}"), ("{filename}", "f.txt")]), "a {filename}/f.txt");
+    }
+
+    #[test]
+    fn numbers_booleans_and_null_are_read_as_text() {
+        let item = CustomUploaderItem::from_json(
+            r#"{"Version":"18.0.0","RequestURL":"https://h.com","Headers":{"n":5,"b":true,"z":null},"Arguments":{"f":1.5,"i":-3},"Data":7,"URL":false}"#,
+        )
+        .unwrap();
+        let pairs = |map: &Option<IndexMap<String, String>>| map.iter().flatten().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+        assert_eq!(pairs(&item.headers), "n=5 b=true z=");
+        assert_eq!(pairs(&item.arguments), "f=1.5 i=-3");
+        assert_eq!((item.data.as_str(), item.url.as_str()), ("7", "false"));
+        assert!(CustomUploaderItem::from_json(r#"{"Version":"18.0.0","Data":{"a":1}}"#).is_err());
     }
 
     #[test]

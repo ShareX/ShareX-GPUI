@@ -895,8 +895,30 @@ pub fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// The roots an https proxy's certificate is checked against: the web roots, as for an upload
-/// target's (ureq's own). Tests put their own authority here.
+/// The authorities a server's certificate may come from: the web's, and the ones the operating system trusts, as .NET
+/// reads them. An antivirus that scans https, a company's proxy and a private server each have an authority only the
+/// system knows; the web's are kept because Windows holds only those it has met before.
+pub(crate) fn tls_roots() -> rustls::RootCertStore {
+    static ROOTS: std::sync::OnceLock<rustls::RootCertStore> = std::sync::OnceLock::new();
+    let load = || {
+        let system = rustls_native_certs::load_native_certs();
+        if !system.errors.is_empty() {
+            log::warn!("some of the system's certificate authorities could not be read");
+        }
+        web_roots_and(system.certs)
+    };
+    ROOTS.get_or_init(load).clone()
+}
+
+/// The web's authorities and `system`, leaving out what is no authority: a system's store may hold anything.
+fn web_roots_and(system: Vec<rustls::pki_types::CertificateDer<'static>>) -> rustls::RootCertStore {
+    let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    roots.add_parsable_certificates(system);
+    roots
+}
+
+/// The roots an https proxy's certificate is checked against, as for an upload target's. Tests put their own
+/// authority here.
 fn proxy_tls_config() -> Arc<rustls::ClientConfig> {
     #[cfg(test)]
     if let Some(config) = tests::PROXY_TLS.with(|c| c.borrow().clone()) {
@@ -960,13 +982,13 @@ pub(crate) fn user_agent() -> String {
 }
 
 fn new_agent(proxy_url: Option<&str>, follow: bool, timeout: Option<Duration>) -> anyhow::Result<Client> {
-    let mut builder = ureq::AgentBuilder::new().user_agent(&user_agent());
+    let mut builder = ureq::AgentBuilder::new().user_agent(&user_agent()).tls_config(crate::email::default_tls_config());
     if let Some(timeout) = timeout {
         // ureq's overall deadline: connecting, redirects and reading the body all count against it.
         builder = builder.timeout(timeout);
     }
     if !follow {
-        // `send` follows the redirect chain itself when a proxy is configured.
+        // `send` follows the redirect chain itself.
         builder = builder.redirects(0);
     }
     let Some(ClientProxy { kind, url, credentials, host, port, resolver }) = proxy_url.map(client_proxy).transpose()?.flatten() else {
@@ -1008,10 +1030,10 @@ fn is_https(address: &str) -> bool {
 }
 
 /// Sends a request. Returns the response, also for non-2xx statuses; `Err` only when no response came.
-/// With a proxy configured the redirect chain is followed here, one request at a time: ureq keeps
-/// both its one proxy and the request headers across redirects, and the proxy decision
-/// (`BypassOnLocal`, the automatic method's scheme-based variable, `NO_PROXY`) has to be made per
-/// request URL. Without one, ureq's own redirect following is used as-is.
+/// The redirect chain is followed here, one request at a time, by the rules of .NET's `RedirectHandler`. ureq's own
+/// redirects never send a body again, so an upload to `http://` failed on a server that answers with a 307 or 308 to
+/// `https://`, and they keep one proxy for the chain, when the proxy decision (`BypassOnLocal`, the automatic method's
+/// scheme-based variable, `NO_PROXY`) has to be made per request URL.
 pub fn send(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
     send_with_timeout(job, method, url, headers, body, None)
 }
@@ -1020,11 +1042,10 @@ pub fn send(job: &Job, method: Method, url: &str, headers: &[(String, String)], 
 /// want). For short calls that must not hang, such as the update check: a server that accepts and never answers ends
 /// in an error after `timeout` instead of holding the thread for ever.
 pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
-    if job.proxy.is_none() {
-        return send_once(job, method, url, headers, body, true, timeout);
-    }
-    // Headers ureq itself drops on a redirect hop: cookies and credentials go to the host they
-    // were meant for, and the next request's length is not this one's.
+    /// `RedirectHandler`'s `MaxAutomaticRedirections`.
+    const MAX_REDIRECTS: usize = 50;
+    // Not on a redirect hop: cookies and credentials go to the host they were meant for, and the next request's
+    // length may not be this one's.
     let stripped: Vec<(String, String)> = headers
         .iter()
         .filter(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("content-length"))
@@ -1032,11 +1053,10 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
         .collect();
     let mut current = url.to_string();
     let mut method = method;
-    let mut body = body;
-    let mut hop_headers = headers;
-    let mut info = send_once(job, method, &current, hop_headers, body, false, timeout)?;
-    for _ in 0..10 {
-        if !(300..399).contains(&info.status) {
+    let mut body = Arc::new(body);
+    let mut info = send_once(job, method, &current, headers, body.clone(), timeout)?;
+    for _ in 0..MAX_REDIRECTS {
+        if !matches!(info.status, 300..=303 | 307 | 308) {
             break;
         }
         // Between the hops a cancelled upload stops, like everywhere else in a job.
@@ -1044,18 +1064,18 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
             anyhow::bail!("cancelled");
         }
         let Some(location) = info.header("location") else { break };
-        // The rules of ureq's own loop: 301/302/303 become GET, 307/308 keep
-        // only the methods that carry no body, and the body is dropped either way, never resent.
-        let next = match info.status {
-            301..=303 => Method::Get,
-            307 | 308 if method == Method::Get => Method::Get,
-            _ => break,
-        };
-        current = resolve_location(&current, location);
-        method = next;
-        hop_headers = &stripped;
-        body = Body::None;
-        info = send_once(job, method, &current, hop_headers, body, false, timeout)?;
+        let next = resolve_location(&current, location);
+        // Only to another web address, and what was sent encrypted is not sent again in the clear.
+        if !(is_https(&next) || is_http(&next) && !is_https(&current)) {
+            break;
+        }
+        // `RequestRequiresForceGet`: a GET without the body. Every other hop sends the same request again.
+        if info.status == 303 || method == Method::Post && info.status < 303 {
+            method = Method::Get;
+            body = Arc::new(Body::None);
+        }
+        current = next;
+        info = send_once(job, method, &current, &stripped, body.clone(), timeout)?;
     }
     Ok(info)
 }
@@ -1078,13 +1098,13 @@ fn response_headers(response: &ureq::Response) -> Vec<(String, String)> {
 
 /// Sends one request on a thread of its own, so that a cancelled job ends at once: ureq blocks while a write or the
 /// server's answer takes its time, without a way to interrupt it. The thread left behind ends with its connection.
-fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, follow: bool, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
+fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Arc<Body>, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
     let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
-    let client = agent(proxy_url.as_deref(), follow, timeout)?;
+    let client = agent(proxy_url.as_deref(), false, timeout)?;
     let (sender, receiver) = std::sync::mpsc::channel();
     let (request_job, url, headers) = (job.clone(), url.to_string(), headers.to_vec());
     std::thread::Builder::new().name("http-request".into()).spawn(move || {
-        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, body));
+        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, &body));
     })?;
     loop {
         match receiver.recv_timeout(Duration::from_millis(50)) {
@@ -1096,7 +1116,7 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
     }
 }
 
-fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
+fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: &Body) -> anyhow::Result<ResponseInfo> {
     if let Some(relay) = &client.relay {
         // An earlier request's failure is not this one's.
         relay.take_failure();
@@ -1128,16 +1148,18 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     }
     let make = |inner: Box<dyn Read + Send>, length: u64, counted: (u64, u64)| ProgressReader::new(inner.take(length), job, counted);
     let result = match body {
+        // The length is said to be 0, as .NET says it: IIS and others answer a POST that says nothing with a 411.
+        Body::None if matches!(method, Method::Post | Method::Put | Method::Patch) => request.send_bytes(&[]),
         Body::None => request.call(),
         Body::Bytes(bytes, content_type) => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
-            request.send_bytes(&bytes)
+            request.send_bytes(bytes)
         }
         Body::Stream { data, content_type } => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
             let len = data.len();
             request = request.set("Content-Length", &len.to_string());
@@ -1145,11 +1167,11 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
         }
         Body::StreamRange { data, content_type, position, len } => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
             let total = data.len();
-            let position = position.min(total);
-            let len = len.min(total - position);
+            let position = (*position).min(total);
+            let len = (*len).min(total - position);
             request = request.set("Content-Length", &len.to_string());
             request.send(make(data.range_reader(position, len)?, len, (0, len)).starting_at(position, total))
         }
@@ -1162,7 +1184,7 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
             request.send(make(Box::new(reader), h + d + t, (h, h + d)))
         }
         Body::MultipartRelated { boundary, metadata_json, data, file_content_type } => {
-            let (head, tail) = multipart_related_parts(&boundary, &metadata_json, &file_content_type);
+            let (head, tail) = multipart_related_parts(boundary, metadata_json, file_content_type);
             let (h, d, t) = (head.len() as u64, data.len(), tail.len() as u64);
             request = request
                 .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
@@ -1200,8 +1222,18 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     if bytes.len() as u64 > MAX_RESPONSE {
         anyhow::bail!("Response exceeds maximum allowed size of {MAX_RESPONSE} bytes.");
     }
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let text = response_text(&bytes, info.header("content-type"));
     Ok(ResponseInfo { text, bytes, ..info })
+}
+
+/// `HttpContent.ReadAsStringAsync`: the body's text without its byte order mark, which a script saved with one puts
+/// before a URL or JSON, and as Latin-1 when the type says so and the body is not UTF-8 whatever it says.
+fn response_text(bytes: &[u8], content_type: Option<&str>) -> String {
+    let latin1 = |t: &str| t.to_ascii_lowercase().replace('"', "").contains("charset=iso-8859-1");
+    if content_type.is_some_and(latin1) && std::str::from_utf8(bytes).is_err() {
+        return bytes.iter().map(|&b| char::from(b)).collect();
+    }
+    sharex_core::files::decode_text(bytes)
 }
 
 /// A request of the download helpers, through the job's proxy for this URL. ureq follows redirects here, through the
@@ -2049,6 +2081,26 @@ mod tests {
         }
         PROXY_TLS.with(|c| *c.borrow_mut() = None);
         assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn the_systems_authorities_join_the_webs() {
+        let web = webpki_roots::TLS_SERVER_ROOTS.len();
+        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let authority = params.self_signed(&rcgen::KeyPair::generate().unwrap()).unwrap();
+        let roots = web_roots_and(vec![authority.der().clone(), vec![1, 2, 3].into()]);
+        assert_eq!(roots.len(), web + 1);
+        assert!(tls_roots().len() >= web);
+    }
+
+    #[test]
+    fn a_reply_is_read_in_its_encoding_without_its_mark() {
+        assert_eq!(response_text(b"\xEF\xBB\xBF{\"url\":\"\xC3\xA9\"}", Some("application/json")), "{\"url\":\"\u{e9}\"}");
+        assert_eq!(response_text(b"\xE9t\xE9", Some("text/html; charset=\"ISO-8859-1\"")), "\u{e9}t\u{e9}");
+        assert_eq!(response_text(b"\xC3\xA9", Some("text/html; charset=iso-8859-1")), "\u{e9}");
+        assert_eq!(response_text(b"\xFF\xFEa\0", None), "a");
+        assert_eq!(response_text(b"\xE9", None), "\u{fffd}");
     }
 
     #[test]

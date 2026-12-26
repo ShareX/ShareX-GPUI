@@ -119,7 +119,7 @@ uploaders:
   DestinationSettings_Email_or_username: "דוא״ל / שם משתמש:"
   DestinationSettings_Enter_credentials_to_retrieve_API_key: "יש להזין את פרטי החשבון לקבלת מפתח ה-API"
   DestinationSettings_Enter_current_two_factor_authentication_code: "הזן את קוד האימות הדו-שלבי הנוכחי שלך"
-  DestinationSettings_Field_81_Compatibility: "תאימות 81"
+  DestinationSettings_Field_81_Compatibility: "תאימות 8.1"
   DestinationSettings_Field_APIURL: "כתובת URL של API"
   DestinationSettings_Field_API_Hostname: "שם מארח API"
   DestinationSettings_Field_API_Key: "מפתח API"

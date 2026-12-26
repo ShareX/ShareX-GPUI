@@ -18,7 +18,7 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::client::WebPkiServerVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use std::io::Write;
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -444,7 +444,7 @@ fn read_certificates(path: &str) -> Result<Vec<CertificateDer<'static>>, String>
     }
 }
 
-/// The default verifier (the web roots and any authority the account names), plus an exact pin: a server that presents
+/// The default verifier ([`crate::http::tls_roots`] and any authority the account names), plus an exact pin: a server that presents
 /// the very certificate in the account's certificate file is accepted even when webpki would refuse it as a trust anchor
 /// (a self-signed leaf, a common-name-only certificate). Signatures are always checked by the default verifier.
 #[derive(Debug)]
@@ -480,7 +480,7 @@ pub(crate) fn tls_config(account: &FtpAccount) -> Result<Arc<ClientConfig>, Stri
         let config = builder.dangerous().with_custom_certificate_verifier(Arc::new(AcceptAnyCertificate(provider))).with_no_client_auth();
         return Ok(Arc::new(config));
     }
-    let mut roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let mut roots = crate::http::tls_roots();
     let mut pins = Vec::new();
     let location = account.certificate_location().trim();
     if !location.is_empty() {

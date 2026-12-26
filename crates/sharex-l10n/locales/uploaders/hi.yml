@@ -119,7 +119,7 @@ uploaders:
   DestinationSettings_Email_or_username: "ईमेल / उपयोगकर्ता नाम:"
   DestinationSettings_Enter_credentials_to_retrieve_API_key: "API कुंजी प्राप्त करने के लिए खाता क्रेडेंशियल दर्ज करें"
   DestinationSettings_Enter_current_two_factor_authentication_code: "अपना वर्तमान द्वि-कारक प्रमाणीकरण कोड दर्ज करें"
-  DestinationSettings_Field_81_Compatibility: "81 संगतता"
+  DestinationSettings_Field_81_Compatibility: "8.1 संगतता"
   DestinationSettings_Field_APIURL: "API URL"
   DestinationSettings_Field_API_Hostname: "API होस्टनाम"
   DestinationSettings_Field_API_Key: "API कुंजी"

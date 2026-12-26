@@ -260,7 +260,7 @@ photo_editor:
   CropTools_ShowGrid: "إظهار الشبكة"
   CropTools_SwapTip: "تبديل العرض والارتفاع"
   CropTools_WColon: "ع:"
-  DialogBuilder_Cancel: "الرفع من الحافظة"
+  DialogBuilder_Cancel: "إلغاء"
   DialogBuilder_No: "لا"
   DialogBuilder_OK: "موافق"
   DialogBuilder_Yes: "نعم"

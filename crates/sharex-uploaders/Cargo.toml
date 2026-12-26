@@ -20,6 +20,7 @@ md-5.workspace = true
 ureq = { version = "2", features = ["socks-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1.0"
+rustls-native-certs = "0.8"
 mime_guess = "2"
 fancy-regex = "0.21"
 roxmltree = "0.21"
