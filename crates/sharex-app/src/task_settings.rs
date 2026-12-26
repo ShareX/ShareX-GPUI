@@ -1885,43 +1885,28 @@ fn set_canvas_fill_color(task: &mut TaskSettings, defaults: &TaskSettings, color
 }
 
 fn select_custom_region(t: Target, ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
-    let task = t.shown(cx);
-    let mut options = crate::jobs::region_options(&task.capture().region_capture_options);
-    // `GetRectangleRegionAsync`: one rectangle, no annotation tools.
-    options.enable_annotations = false;
-    let editor_options = task.image_editor_options();
-    let screenshot = match sharex_capture::capture_all() {
-        Ok(s) => s,
-        Err(e) => {
-            log::error!("capture failed: {e:#}");
-            return;
-        }
-    };
-    let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
+    let task = t.shown(cx).into_owned();
     let ui = ui.clone();
-    let result = sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
-        if let sharex_region::RegionResult::Captured { rect, .. } = result {
-            let region = DRect {
-                x: rect.x.clamp(-100000, 100000),
-                y: rect.y.clamp(-100000, 100000),
-                width: (rect.width as i32).clamp(0, 100000),
-                height: (rect.height as i32).clamp(0, 100000),
-            };
-            t.update(cx, |task, defaults| {
-                apply_custom_region_selection(task, defaults, region);
-            });
-            ui.update(cx, |u, _| {
-                for key in ["capture-region-x", "capture-region-y", "capture-region-width", "capture-region-height"] {
-                    u.inputs.remove(key);
-                }
-            });
-            crate::main_window::refresh(cx);
-            cx.refresh_windows();
-        }
-    });
-    if let Err(e) = result {
-        log::error!("region selection failed: {e:#}");
-    }
+    let done = move |selection: Option<(image::RgbaImage, (i32, i32))>, cx: &mut App| {
+        let Some((image, (x, y))) = selection else { return };
+        let region = DRect {
+            x: x.clamp(-100000, 100000),
+            y: y.clamp(-100000, 100000),
+            width: (image.width() as i32).clamp(0, 100000),
+            height: (image.height() as i32).clamp(0, 100000),
+        };
+        t.update(cx, |task, defaults| {
+            apply_custom_region_selection(task, defaults, region);
+        });
+        ui.update(cx, |u, _| {
+            for key in ["capture-region-x", "capture-region-y", "capture-region-width", "capture-region-height"] {
+                u.inputs.remove(key);
+            }
+        });
+        crate::main_window::refresh(cx);
+        cx.refresh_windows();
+    };
+    crate::jobs::select_region(&task, Box::new(done), cx);
 }
 
 struct TaskSettingsUiState {
