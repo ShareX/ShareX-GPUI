@@ -543,11 +543,13 @@ impl Translator<'_> {
     /// `i` is at `[`.
     fn class(&mut self) -> Result<()> {
         self.i += 1;
-        self.text("[");
-        if self.peek(0) == Some('^') {
+        // .NET subtracts from what the `^` leaves (`[^a-z-[é]]` is neither a letter nor é), Rust negates what the
+        // subtraction leaves, so the negated part is a class of its own.
+        let negated = self.peek(0) == Some('^');
+        if negated {
             self.i += 1;
-            self.text("^");
         }
+        self.text(if negated { "[[^" } else { "[" });
         let mut first = true;
         // Whether the last item was a single character that a `-` can make a range from, and whether the last item
         // was a range's `-`. .NET takes any other `-` literally (`[\w-.]`, `[%--]`); Rust would read a range or `--`.
@@ -577,15 +579,21 @@ impl Translator<'_> {
             match c {
                 ']' if !first => {
                     self.i += 1;
-                    self.text("]");
+                    self.text(if negated { "]]" } else { "]" });
                     return Ok(());
                 }
                 '\\' => self.escape(true)?,
                 // Subtraction: `[a-z-[aeiou]]`.
                 '-' if !first && self.peek(1) == Some('[') => {
                     self.i += 1;
-                    self.text("--");
+                    self.text(if negated { "]--" } else { "--" });
                     self.class()?;
+                    if self.peek(0) != Some(']') {
+                        return Err("Regex: a subtraction must be the last element in a character class".into());
+                    }
+                    self.i += 1;
+                    self.text("]");
+                    return Ok(());
                 }
                 // Literal in a .NET class, operators or ignored in a Rust one.
                 ']' | '[' | '&' | '~' | '#' | '-' => {
@@ -883,6 +891,8 @@ mod tests {
         assert_eq!(group(r"\P{IsHighSurrogates}", "😀", "").as_deref(), Some("😀"));
         assert_eq!(group(r"a$", "a\n", "").as_deref(), Some("a"));
         assert_eq!(group(r"[a-z-[aeiou]]+", "aebcd", "").as_deref(), Some("bcd"));
+        assert_eq!(group(r"[^a-z-[12]]+", "ae1234!", "").as_deref(), Some("34!"));
+        assert_eq!(group(r"[a-z-[^aeiou-[e]]]+", "bcoaed", "").as_deref(), Some("oae"));
         assert_eq!(group(r"x{,2}", "x{,2}", "").as_deref(), Some("x{,2}"));
         assert_eq!(group(r"(a)?(?(1)b|c)", "c", "").as_deref(), Some("c"));
         assert_eq!(group(r"(a)?(?(1)b|c)", "ab", "").as_deref(), Some("ab"));
@@ -898,6 +908,7 @@ mod tests {
         assert!(error(r"a{2}*").contains("nested quantifier"));
         assert!(DotNetRegex::new(r"a+?").is_ok());
         assert!(error(r"\p{IsNotABlock}").contains("unknown property"));
+        assert!(error(r"[a-z-[a]b]").contains("last element"));
         assert!(error(r"\k<nope>").contains("undefined group name"));
     }
 
