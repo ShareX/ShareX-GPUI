@@ -1153,13 +1153,13 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
         Body::None => request.call(),
         Body::Bytes(bytes, content_type) => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
-            request.send_bytes(&bytes)
+            request.send_bytes(bytes)
         }
         Body::Stream { data, content_type } => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
             let len = data.len();
             request = request.set("Content-Length", &len.to_string());
@@ -1167,7 +1167,7 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
         }
         Body::StreamRange { data, content_type, position, len } => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
             let total = data.len();
             let position = (*position).min(total);
@@ -1184,7 +1184,7 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
             request.send(make(Box::new(reader), h + d + t, (h, h + d)))
         }
         Body::MultipartRelated { boundary, metadata_json, data, file_content_type } => {
-            let (head, tail) = multipart_related_parts(&boundary, &metadata_json, &file_content_type);
+            let (head, tail) = multipart_related_parts(boundary, metadata_json, file_content_type);
             let (h, d, t) = (head.len() as u64, data.len(), tail.len() as u64);
             request = request
                 .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
