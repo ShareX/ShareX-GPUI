@@ -21,6 +21,10 @@ const SCENE_REFERRED_SDR_WHITE_NITS: f32 = 80.0;
 pub const DEFAULT_HDR_PEAK_NITS: f32 = 1000.0;
 /// Where the tone curve starts bending.
 const TONE_MAP_KNEE: f32 = 0.75;
+/// How far above SDR white (1.0) the tone curve takes over in full. Between the two it is blended in: the curve gives
+/// white itself 0.88, so starting it at once put a dark edge around highlights, and greyed a white that rounding in the
+/// frame's format left just above 1.0.
+const TONE_MAP_BLEND: f32 = 0.25;
 /// How far, per channel, the capture may be from the SDR reference and still count as right.
 const SDR_REFERENCE_TOLERANCE: i32 = 4;
 
@@ -155,12 +159,15 @@ pub fn tone_map_shoulder(value: f32, relative_peak: f32) -> f32 {
 }
 
 /// `ToneMapAndCompressGamut`: colours inside SDR stay as they are; brighter ones are tone-mapped by their luminance,
-/// then brought into sRGB towards grey, keeping their luminance and hue direction.
+/// then brought into sRGB towards grey, keeping their luminance and hue direction. Just above SDR white the clipped
+/// colour is blended into that ([`TONE_MAP_BLEND`], not in ShareX), so the result has no step there.
 pub fn tone_map_and_compress_gamut(rgb: [f32; 3], relative_peak: f32) -> [f32; 3] {
     let [mut r, mut g, mut b] = rgb.map(|c| c.max(0.0));
-    if r.max(g).max(b) <= 1.0 {
+    let brightest = r.max(g).max(b);
+    if brightest <= 1.0 {
         return [r, g, b];
     }
+    let clipped = [r.min(1.0), g.min(1.0), b.min(1.0)];
     let luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
     let mapped = tone_map_shoulder(luminance, relative_peak);
     if luminance > 0.00001 {
@@ -173,7 +180,13 @@ pub fn tone_map_and_compress_gamut(rgb: [f32; 3], relative_peak: f32) -> [f32; 3
         let chroma = if maximum > gray { (1.0 - gray) / (maximum - gray) } else { 0.0 };
         (r, g, b) = (gray + (r - gray) * chroma, gray + (g - gray) * chroma, gray + (b - gray) * chroma);
     }
-    [r, g, b]
+    if brightest >= 1.0 + TONE_MAP_BLEND {
+        return [r, g, b];
+    }
+    let t = (brightest - 1.0) / TONE_MAP_BLEND;
+    let weight = t * t * (3.0 - 2.0 * t);
+    let blend = |clipped: f32, mapped: f32| clipped + (mapped - clipped) * weight;
+    [blend(clipped[0], r), blend(clipped[1], g), blend(clipped[2], b)]
 }
 
 /// `GetPeakNits`: the display's peak, or 1000 nits when it reports nothing usable.
@@ -328,6 +341,28 @@ mod tests {
         assert!(r <= 1.0 + 1e-6 && r > g && g > b && b >= 0.0, "{r} {g} {b}");
         assert_eq!(tone_map_shoulder(0.5, 12.5), 0.5);
         assert!((tone_map_shoulder(12.5, 12.5) - 1.0).abs() < 1e-6);
+    }
+
+    /// Just above SDR white there is no step down (ShareX's curve goes from 255 to 241 there): a white that rounding
+    /// left above 1.0 stays white, neighbouring brightnesses stay neighbours, and highlights still have detail.
+    #[test]
+    fn the_curve_starts_without_a_step_at_sdr_white() {
+        for relative_peak in [1.25, 2.0, 5.0, 12.5] {
+            let grey = |v: f32| linear_to_srgb_byte(tone_map_and_compress_gamut([v; 3], relative_peak)[0]);
+            // Half of a 10-bit PQ step around SDR white is about 0.5 %, a half float's less than 0.1 %.
+            for v in [1.0, 1.0005, 1.001, 1.005, 1.01] {
+                assert_eq!(grey(v), 255, "{v} of {relative_peak}");
+            }
+            for (name, colour) in [("grey", [1.0, 1.0, 1.0]), ("yellow", [1.0, 0.8, 0.1]), ("blue", [0.05, 0.1, 1.0])] {
+                let at = |step: i32| tone_map_and_compress_gamut(colour.map(|c| c * (0.9 + step as f32 * 0.001)), relative_peak).map(linear_to_srgb_byte);
+                for step in 0..1000 {
+                    let (a, b) = (at(step), at(step + 1));
+                    assert!(a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2), "{name}, step {step} of {relative_peak}: {a:?} {b:?}");
+                }
+            }
+        }
+        let grey = |v: f32| linear_to_srgb_byte(tone_map_and_compress_gamut([v; 3], 5.0)[0]);
+        assert!((240..255).contains(&grey(1.25)) && grey(1.25) < grey(2.5), "{} {}", grey(1.25), grey(2.5));
     }
 
     #[test]
