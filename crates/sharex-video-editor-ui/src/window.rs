@@ -69,6 +69,8 @@ pub struct VideoEditorWindow {
     importing: usize,
     /// Goes up with every project opened: what was read for the one before is not for this one.
     opened: u64,
+    /// Goes up with every project asked for: one that is read after a later one was asked for is not opened.
+    asked: u64,
     pub(crate) focus: FocusHandle,
     title: String,
 }
@@ -124,6 +126,7 @@ impl VideoEditorWindow {
             export_settings: Default::default(),
             importing: 0,
             opened: 0,
+            asked: 0,
             focus,
             title: String::new(),
         }
@@ -336,7 +339,10 @@ impl VideoEditorWindow {
     }
 
     pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.after_saving(window, cx, |this, _, cx| this.replace_project(Project::default(), None, cx));
+        self.after_saving(window, cx, |this, _, cx| {
+            this.asked += 1;
+            this.replace_project(Project::default(), None, cx);
+        });
     }
 
     pub(crate) fn browse_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -353,6 +359,8 @@ impl VideoEditorWindow {
 
     fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.after_saving(window, cx, move |this, window, cx| {
+            this.asked += 1;
+            let asked = this.asked;
             let before = this.project().clone();
             let (pointers, file) = (this.services.pointer_folder.clone(), path.clone());
             let work = sharex_ui::large_stack::spawn("video-editor-open", move || {
@@ -363,6 +371,7 @@ impl VideoEditorWindow {
             cx.spawn_in(window, async move |this, cx| {
                 let read = work.await.unwrap_or_else(|e| Err(e.into()));
                 let _ = this.update_in(cx, |this, window, cx| match read {
+                    _ if this.asked != asked => {}
                     Ok(project) if Arc::ptr_eq(&before, this.project()) => this.replace_project(project, Some(path), cx),
                     // Something was changed meanwhile.
                     Ok(project) => this.after_saving(window, cx, |this, _, cx| this.replace_project(project, Some(path), cx)),
