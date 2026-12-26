@@ -232,10 +232,12 @@ pub fn mini_window_svg(choice: ThemeChoice, accent_start: Rgba8, accent_end: Rgb
     let body = match choice {
         ThemeChoice::Light => window(false),
         ThemeChoice::Dark => window(true),
-        ThemeChoice::System => format!(r#"{}<g clip-path="url(#split)">{}</g>"#, window(false), window(true)),
+        // The light window ends just past the split: under the whole dark one, it would show through the blended pixels
+        // of its rounded corners. The overlap keeps the background from showing through the split itself.
+        ThemeChoice::System => format!(r#"<g clip-path="url(#light)">{}</g><g clip-path="url(#split)">{}</g>"#, window(false), window(true)),
     };
     format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="186" height="84" viewBox="0 0 186 84"><defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient><clipPath id="frame"><rect width="186" height="84" rx="6"/></clipPath><clipPath id="split"><path d="M140,0 L186,0 L186,84 L98,84 Z"/></clipPath></defs>{body}</svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="186" height="84" viewBox="0 0 186 84"><defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient><clipPath id="frame"><rect width="186" height="84" rx="6"/></clipPath><clipPath id="light"><path d="M0,0 L142,0 L100,84 L0,84 Z"/></clipPath><clipPath id="split"><path d="M140,0 L186,0 L186,84 L98,84 Z"/></clipPath></defs>{body}</svg>"##,
         hex(accent_start),
         hex(accent_end)
     )
@@ -1340,6 +1342,26 @@ mod tests {
             // The accent button.
             let button = at(60, 55);
             assert!(button[2] > 0xD0 && button[0] < 0x20, "{choice:?} button {button:?}");
+        }
+    }
+
+    #[test]
+    fn the_system_previews_dark_side_is_the_dark_previews() {
+        // Its corners too, which the light window under it must not show through.
+        let draw = |choice, scale: f32| {
+            let svg = mini_window_svg(choice, Rgba8::rgb(0x09AAFF), Rgba8::rgb(0x0899E6));
+            sharex_icons::rasterize_svg(svg.as_bytes(), (MINI_W * scale).round() as u32, (MINI_H * scale).round() as u32).unwrap()
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let (system, dark) = (draw(ThemeChoice::System, scale), draw(ThemeChoice::Dark, scale));
+            // Right of the split, which meets the top edge at 140 of 186.
+            let from = (system.width * 145 / 186) as usize * 4;
+            let row = system.width as usize * 4;
+            for (y, (a, b)) in system.rgba.chunks_exact(row).zip(dark.rgba.chunks_exact(row)).enumerate() {
+                // The split's own clip rounds a blended pixel a little differently.
+                let off = a[from..].iter().zip(&b[from..]).map(|(a, b)| a.abs_diff(*b)).max();
+                assert!(off <= Some(8), "row {y} at {scale}: off by {off:?}");
+            }
         }
     }
 
