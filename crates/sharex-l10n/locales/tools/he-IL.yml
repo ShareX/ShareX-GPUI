@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "עצירת ההדגשה"
   MouseHighlighter_StopAfterRecording: "עצירת ההדגשה כשההקלטה נעצרת"
   MouseHighlighter_Title: "מדגיש העכבר"
+  MouseHighlighter_Wayland: "Wayland אינו מאפשר לאפליקציה לראות את העכבר או לצייר מעל חלונות של אפליקציות אחרות. התכונה פועלת ב-X11."
   NetworkMonitorViewModel_Automatic_recommended: "אוטומטי (מומלץ)"
   NetworkMonitorViewModel_Checking: "בודק..."
   NetworkMonitorViewModel_Connected: "מחובר."

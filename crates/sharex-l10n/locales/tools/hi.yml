@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "हाइलाइट करना बंद करें"
   MouseHighlighter_StopAfterRecording: "रिकॉर्डिंग बंद होने पर हाइलाइट करना बंद करें"
   MouseHighlighter_Title: "माउस हाइलाइटर"
+  MouseHighlighter_Wayland: "Wayland किसी ऐप को माउस देखने या दूसरे ऐप्स की विंडो के ऊपर ड्रॉ करने नहीं देता। यह X11 पर काम करता है।"
   NetworkMonitorViewModel_Automatic_recommended: "स्वचालित (अनुशंसित)"
   NetworkMonitorViewModel_Checking: "जाँच जारी है..."
   NetworkMonitorViewModel_Connected: "कनेक्टेड।"

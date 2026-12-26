@@ -13,7 +13,7 @@ use crate::imaging::adjustments;
 use crate::color::{self, round_byte};
 use crate::skia::{SkBlend, draw};
 use crate::document::PhotoDocument;
-use crate::geometry::RectI;
+use crate::geometry::{PointI, RectI};
 use crate::layer::{GroupContent, Layer, LayerContent};
 use crate::surface::{Mask, copy_into, new_pixmap};
 
@@ -31,6 +31,11 @@ impl RenderContext {
     /// `area` of the document.
     fn new(document: &PhotoDocument, area: RectI) -> Self {
         Self { document_width: document.width(), document_height: document.height(), area, full: document.bounds() }
+    }
+
+    /// Where the first pixel of `area` is in a full render.
+    fn origin(&self) -> PointI {
+        PointI::new(self.area.left - self.full.left, self.area.top - self.full.top)
     }
 }
 
@@ -124,7 +129,7 @@ fn render_children(children: &[&Layer], accumulator: &mut Pixmap, context: &Rend
             i = j - 1;
         }
         let mode = if layer.blend_mode == LayerBlendMode::PassThrough { LayerBlendMode::Normal } else { layer.blend_mode };
-        composite(accumulator, &content, mode, layer.opacity);
+        composite(accumulator, &content, mode, layer.opacity, context);
         i += 1;
     }
 }
@@ -163,7 +168,6 @@ fn try_draw_raster_direct(layer: &Layer, accumulator: &mut Pixmap, context: &Ren
 /// (`RenderClippedRun`).
 fn render_clipped_run(clipped: &[&Layer], base_content: &mut Pixmap, context: &RenderContext) {
     let clip_alpha = base_content.clone();
-    let full = RectI::new(0, 0, base_content.width() as i32, base_content.height() as i32);
     for layer in clipped.iter().filter(|l| l.visible) {
         if let LayerContent::Adjustment(adjustment) = &layer.content {
             // An adjustment clipped to a layer applies to the base content.
@@ -172,7 +176,7 @@ fn render_clipped_run(clipped: &[&Layer], base_content: &mut Pixmap, context: &R
         }
         let mut content = render_layer_content(layer, context, true);
         draw(&mut content, &clip_alpha, 0, 0, SkBlend::DstIn, 255);
-        blend::blend_bitmaps(base_content, &content, layer.blend_mode, layer.opacity, full, true);
+        blend::blend_bitmaps(base_content, &content, layer.blend_mode, layer.opacity, context.origin(), true);
     }
 }
 
@@ -180,7 +184,7 @@ fn render_clipped_run(clipped: &[&Layer], base_content: &mut Pixmap, context: &R
 fn render_clipped_to_adjustment(clipped: &[&Layer], target: &mut Pixmap, context: &RenderContext) {
     for layer in clipped.iter().filter(|l| l.visible) {
         let content = render_layer_content(layer, context, true);
-        composite(target, &content, layer.blend_mode, layer.opacity);
+        composite(target, &content, layer.blend_mode, layer.opacity, context);
     }
 }
 
@@ -216,7 +220,7 @@ fn apply_adjustment(layer: &Layer, settings: &AdjustmentSettings, target: &mut P
     if let Some(weight) = weight {
         scale_alpha(&mut adjusted, weight);
     }
-    blend::blend_bitmaps(target, &adjusted, layer.blend_mode, 1.0, full, true);
+    blend::blend_bitmaps(target, &adjusted, layer.blend_mode, 1.0, context.origin(), true);
 }
 
 fn mask_weight(mask: Option<&Mask>, context: &RenderContext, x: i32, y: i32) -> f32 {
@@ -259,16 +263,13 @@ fn scale_alpha(pixmap: &mut Pixmap, weight: impl Fn(i32, i32) -> f32 + Sync) {
 }
 
 /// Draws rendered layer content onto what is below, with Skia where it has the mode (`Composite`).
-fn composite(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlendMode, opacity: f32) {
+fn composite(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlendMode, opacity: f32, context: &RenderContext) {
     if opacity <= 0.0 {
         return;
     }
     match mode.to_skia() {
         Some(blend) => draw(destination, source, 0, 0, blend, paint_alpha(opacity)),
-        None => {
-            let full = RectI::new(0, 0, destination.width() as i32, destination.height() as i32);
-            blend::blend_bitmaps(destination, source, mode, opacity, full, false);
-        }
+        None => blend::blend_bitmaps(destination, source, mode, opacity, context.origin(), false),
     }
 }
 

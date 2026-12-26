@@ -360,7 +360,7 @@ fn run_image_task(
 
     // `TaskHelpers.PinToScreen(Image.Copy(), TaskSettings)`: the task's Pin to screen options, placed by `Placement`.
     if jobs.contains(AfterCaptureTasks::PinToScreen) {
-        crate::pin_to_screen::pin_image((*image).clone(), &task, cx);
+        crate::pin_to_screen::pin_image(image.clone(), &task, cx);
     }
 
     // `TaskHelpers.PrintImage(Image)`.
@@ -1080,7 +1080,7 @@ fn after_actions(
     } else if analyzes_image_in_memory(task.after_capture_job, false)
         && let Some(image) = item.image.clone()
     {
-        crate::analyze_image_window::show_image((*image).clone(), &task, cx);
+        crate::analyze_image_window::show_image(image, &task, cx);
     }
     // `DoOCR`: the OCR window on the task's image (or the silent OCR), which the task waits for before it uploads.
     if task.after_capture_job.contains(AfterCaptureTasks::DoOCR)
@@ -1093,7 +1093,7 @@ fn after_actions(
                 after_ocr(item, encoded, delete_path, metadata, rest, explicit_target, cx);
             }
         });
-        crate::ocr_window::ocr_image((*image).clone(), None, task, Some(on_closed), cx);
+        crate::ocr_window::ocr_image(image, None, task, Some(on_closed), cx);
         return;
     }
     after_ocr(item, encoded, delete_path, metadata, task, explicit_target, cx);

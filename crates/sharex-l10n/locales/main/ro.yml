@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Încărcare fișiere"
   MultiUploadConfirmationWindow_Upload: "Încarcă"
   PinToScreen: "Fixează pe ecran"
+  Program_Run_Personal_path_detection_method: "Metoda de detectare a căii personale: {0}"
   Program_Run_Unable_to_create_folder_: "Nu s-a putut crea folderul:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Nu se poate accesa fișierul „{0}”.\nRulați ShareX ca administrator pentru a schimba calea folderului personal."
   QuickTaskMenuEditorWindow_Add: "Adaugă..."

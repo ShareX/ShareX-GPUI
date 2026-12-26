@@ -149,6 +149,8 @@ pub struct HistoryView {
     /// the elements' ids are (#697, #745); set at each render.
     pub(crate) pointer: Option<gpui::Entity<sharex_ui::list_item::ListPointer>>,
     pub(crate) filter_task: Option<Task<()>>,
+    /// The reload under way.
+    load_task: Option<Task<()>>,
     suppress_filter: bool,
     title: String,
     _subscriptions: Vec<Subscription>,
@@ -415,6 +417,7 @@ impl HistoryView {
             file_drag: Default::default(),
             pointer: None,
             filter_task: None,
+            load_task: None,
             suppress_filter: false,
             title: String::new(),
             _subscriptions: subs,
@@ -473,7 +476,8 @@ impl HistoryView {
             let path = path.clone();
             move || History::open(&path).and_then(|h| h.load())
         });
-        cx.spawn(async move |this, cx| {
+        // A newer reload replaces this one, so a slow read never brings back what was removed since.
+        self.load_task = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 let mut items = match result {
@@ -491,8 +495,7 @@ impl HistoryView {
                 this.loaded = true;
                 this.apply_filter(cx);
             });
-        })
-        .detach();
+        }));
     }
 
     /// The types and hosts the advanced filters offer and the process names the search box suggests, from the items as

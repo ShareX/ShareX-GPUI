@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Interrompi evidenziazione"
   MouseHighlighter_StopAfterRecording: "Interrompi l'evidenziazione al termine della registrazione"
   MouseHighlighter_Title: "Evidenziatore del mouse"
+  MouseHighlighter_Wayland: "Wayland non consente a un'app di vedere il mouse o di disegnare sopra le finestre di altre app. Funziona su X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatico (consigliato)"
   NetworkMonitorViewModel_Checking: "Controllo..."
   NetworkMonitorViewModel_Connected: "Connesso."

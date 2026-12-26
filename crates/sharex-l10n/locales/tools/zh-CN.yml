@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "停止高亮"
   MouseHighlighter_StopAfterRecording: "录制停止时停止高亮"
   MouseHighlighter_Title: "鼠标荧光笔"
+  MouseHighlighter_Wayland: "Wayland 不允许应用获取鼠标状态或在其他应用的窗口上绘制。此功能可在 X11 上使用。"
   NetworkMonitorViewModel_Automatic_recommended: "自动（推荐）"
   NetworkMonitorViewModel_Checking: "正在检查..."
   NetworkMonitorViewModel_Connected: "已连接。"

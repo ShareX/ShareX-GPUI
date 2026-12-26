@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - رفع الملفات"
   MultiUploadConfirmationWindow_Upload: "رفع"
   PinToScreen: "تثبيت على الشاشة"
+  Program_Run_Personal_path_detection_method: "طريقة اكتشاف المسار الشخصي: {0}"
   Program_Run_Unable_to_create_folder_: "تعذر إنشاء المجلد:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "لا يمكن الوصول إلى الملف «{0}».\nيرجى تشغيل ShareX كمسؤول لتغيير مسار المجلد الشخصي."
   QuickTaskMenuEditorWindow_Add: "إضافة..."

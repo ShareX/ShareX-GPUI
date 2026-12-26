@@ -325,6 +325,15 @@ struct ExtSessionState {
     stopped: bool,
 }
 
+impl ExtSessionState {
+    /// The compositor tells its constraints all over again when one of them changes.
+    fn restart_constraints(&mut self) {
+        if std::mem::take(&mut self.constraints_done) {
+            self.shm_formats.clear();
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ExtFrameOutcome {
     Pending,
@@ -342,6 +351,8 @@ struct WaylandState {
     ext_output_source_mgr:
         Option<ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1>,
     outputs: Vec<OutputInfo>,
+    /// Set once the outputs are known: the capture goes on with those, whatever is plugged in later.
+    outputs_known: bool,
     wlr_frame: WlrFrameResult,
     ext_sessions: Vec<ExtSessionState>,
     ext_frame_outcome: ExtFrameOutcome,
@@ -359,6 +370,7 @@ impl WaylandState {
             ext_manager: None,
             ext_output_source_mgr: None,
             outputs: Vec::new(),
+            outputs_known: false,
             wlr_frame: WlrFrameResult::default(),
             ext_sessions: Vec::new(),
             ext_frame_outcome: ExtFrameOutcome::Pending,
@@ -386,7 +398,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                 "wl_shm" => {
                     state.shm = Some(registry.bind(name, version.min(1), qh, ()));
                 }
-                "wl_output" => {
+                "wl_output" if !state.outputs_known => {
                     let wl_output = registry.bind(name, version.min(4), qh, name);
                     state.outputs.push(OutputInfo {
                         name,
@@ -672,12 +684,14 @@ impl Dispatch<ext_image_copy_capture_session_v1::ExtImageCopyCaptureSessionV1, u
         };
         match event {
             ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
+                sess.restart_constraints();
                 sess.width = width;
                 sess.height = height;
             }
             ext_image_copy_capture_session_v1::Event::ShmFormat {
                 format: WEnum::Value(fmt),
             } => {
+                sess.restart_constraints();
                 sess.shm_formats.push(fmt);
             }
             ext_image_copy_capture_session_v1::Event::Done => {
@@ -876,6 +890,13 @@ impl WaylandScreencopyCapturer {
             let (out_rect, resampled, transform) = (output.physical_rect(), output.resampled(), output.transform);
 
             for _attempt in 0..2 {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                while !self.state.ext_sessions[sess_idx].constraints_done
+                    && !self.state.ext_sessions[sess_idx].stopped
+                    && Instant::now() < deadline
+                {
+                    dispatch_with_timeout(&self.conn, &mut self.queue, &mut self.state, 20)?;
+                }
                 let s_state = &self.state.ext_sessions[sess_idx];
                 if s_state.stopped {
                     bail!("ext-image-copy-capture session was stopped by compositor.");
@@ -1255,6 +1276,7 @@ fn connect_outputs() -> Result<(Connection, EventQueue<WaylandState>, WaylandSta
         }
     }
     queue.roundtrip(&mut state)?;
+    state.outputs_known = true;
     set_grid_scale(&mut state.outputs);
     Ok((conn, queue, state))
 }

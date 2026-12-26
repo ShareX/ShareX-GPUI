@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Unggah file"
   MultiUploadConfirmationWindow_Upload: "Unggah"
   PinToScreen: "Sematkan ke layar"
+  Program_Run_Personal_path_detection_method: "Metode deteksi jalur pribadi: {0}"
   Program_Run_Unable_to_create_folder_: "Gagal membuat folder:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Tidak bisa mengakses file \"{0}\".\nJalankan ShareX sebagai administrator untuk mengubah jalur folder pribadi."
   QuickTaskMenuEditorWindow_Add: "Tambahkan..."

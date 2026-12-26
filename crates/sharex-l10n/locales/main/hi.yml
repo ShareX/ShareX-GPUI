@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - फ़ाइलें अपलोड करें"
   MultiUploadConfirmationWindow_Upload: "अपलोड करें"
   PinToScreen: "स्क्रीन पर पिन करें"
+  Program_Run_Personal_path_detection_method: "व्यक्तिगत पथ पहचानने का तरीका: {0}"
   Program_Run_Unable_to_create_folder_: "फ़ोल्डर नहीं बनाया जा सका:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "फ़ाइल “{0}” तक पहुँच नहीं है।\nव्यक्तिगत फ़ोल्डर पथ बदलने के लिए ShareX को व्यवस्थापक के रूप में चलाएँ।"
   QuickTaskMenuEditorWindow_Add: "जोड़ें..."

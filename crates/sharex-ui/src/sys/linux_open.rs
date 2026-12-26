@@ -4,7 +4,7 @@
 //! is sent, so the portal's own button text stays (#1046). Like GPUI's picker, it opens over the active ShareX window.
 //! When the portal can't be asked, GPUI's picker opens instead, which reports what is missing.
 
-use super::linux_portal::{file_uri_path, filter, owner_identifier};
+use super::linux_portal::{any_case_filter, file_uri_path, owner_identifier};
 use crate::open_dialog::{OpenOptions, OpenReceiver};
 use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest};
 use ashpd::WindowIdentifier;
@@ -45,7 +45,7 @@ fn filters(options: &OpenOptions) -> Vec<FileFilter> {
     if options.folders {
         Vec::new()
     } else {
-        options.file_types.iter().map(filter).collect()
+        options.file_types.iter().map(any_case_filter).collect()
     }
 }
 
@@ -101,7 +101,7 @@ mod tests {
         let images = OpenOptions::file().file_types(vec![FileType::new("Images", &["png", "jpg"]), FileType::all("All")]);
         let f = filters(&images);
         assert_eq!(f.iter().map(|f| f.label()).collect::<Vec<_>>(), ["Images", "All"]);
-        assert_eq!(f[0].pattern_filters(), ["*.png", "*.jpg"]);
+        assert_eq!(f[0].pattern_filters(), ["*.[pP][nN][gG]", "*.[jJ][pP][gG]"]);
         assert!(filters(&OpenOptions::file()).is_empty());
         assert!(filters(&OpenOptions::folder().file_types(vec![FileType::new("PNG", &["png"])])).is_empty());
     }

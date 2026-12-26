@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "توقف هایلایت"
   MouseHighlighter_StopAfterRecording: "توقف هایلایت هنگام توقف ضبط"
   MouseHighlighter_Title: "هایلایتر ماوس"
+  MouseHighlighter_Wayland: "Wayland اجازه نمی‌دهد برنامه‌ای ماوس را ببیند یا روی پنجره‌های برنامه‌های دیگر ترسیم کند. این قابلیت روی X11 کار می‌کند."
   NetworkMonitorViewModel_Automatic_recommended: "خودکار (پیشنهادشده)"
   NetworkMonitorViewModel_Checking: "در حال بررسی..."
   NetworkMonitorViewModel_Connected: "متصل."

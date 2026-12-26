@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Berhenti menyorot"
   MouseHighlighter_StopAfterRecording: "Berhenti menyorot saat perekaman berhenti"
   MouseHighlighter_Title: "Penyorot mouse"
+  MouseHighlighter_Wayland: "Wayland tidak mengizinkan aplikasi melihat mouse atau menggambar di atas jendela aplikasi lain. Fitur ini berfungsi di X11."
   NetworkMonitorViewModel_Automatic_recommended: "Otomatis (disarankan)"
   NetworkMonitorViewModel_Checking: "Memeriksa..."
   NetworkMonitorViewModel_Connected: "Terhubung."

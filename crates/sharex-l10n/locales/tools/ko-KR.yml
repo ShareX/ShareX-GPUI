@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "강조 표시 중지"
   MouseHighlighter_StopAfterRecording: "녹화가 중지되면 강조 표시 중지"
   MouseHighlighter_Title: "마우스 클릭 강조 표시"
+  MouseHighlighter_Wayland: "Wayland에서는 앱이 마우스를 감지하거나 다른 앱의 창 위에 그릴 수 없습니다. X11에서는 작동합니다."
   NetworkMonitorViewModel_Automatic_recommended: "자동(권장)"
   NetworkMonitorViewModel_Checking: "확인 중..."
   NetworkMonitorViewModel_Connected: "연결됨."

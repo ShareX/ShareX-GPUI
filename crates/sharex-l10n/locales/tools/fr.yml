@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Arrêter le surlignage"
   MouseHighlighter_StopAfterRecording: "Arrêter le surlignage à la fin de l’enregistrement"
   MouseHighlighter_Title: "Surligneur de souris"
+  MouseHighlighter_Wayland: "Wayland ne permet pas à une application de voir la souris ni de dessiner par-dessus les fenêtres des autres applications. Cela fonctionne sous X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatique (recommandé)"
   NetworkMonitorViewModel_Checking: "Vérification..."
   NetworkMonitorViewModel_Connected: "Connecté."

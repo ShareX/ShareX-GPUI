@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Zatrzymaj podświetlanie"
   MouseHighlighter_StopAfterRecording: "Zatrzymaj podświetlanie po zakończeniu nagrywania"
   MouseHighlighter_Title: "Podświetlanie kliknięć myszy"
+  MouseHighlighter_Wayland: "Wayland nie pozwala aplikacji śledzić myszy ani rysować nad oknami innych aplikacji. Działa to w X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatycznie (zalecane)"
   NetworkMonitorViewModel_Checking: "Sprawdzanie..."
   NetworkMonitorViewModel_Connected: "Połączono."

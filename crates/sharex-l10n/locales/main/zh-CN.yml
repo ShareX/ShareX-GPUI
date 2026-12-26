@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - 上传文件"
   MultiUploadConfirmationWindow_Upload: "上传"
   PinToScreen: "固定到屏幕"
+  Program_Run_Personal_path_detection_method: "个人路径检测方式：{0}"
   Program_Run_Unable_to_create_folder_: "无法创建文件夹："
   Program_WritePersonalPathConfig_Cant_access_to_file: "无法访问文件“{0}”。\n请以管理员身份运行 ShareX 以更改个人文件夹路径。"
   QuickTaskMenuEditorWindow_Add: "添加..."

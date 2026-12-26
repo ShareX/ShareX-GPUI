@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Vurgulamayı durdur"
   MouseHighlighter_StopAfterRecording: "Kayıt durduğunda vurgulamayı durdur"
   MouseHighlighter_Title: "Fare vurgulayıcı"
+  MouseHighlighter_Wayland: "Wayland, bir uygulamanın fareyi görmesine veya diğer uygulamaların pencerelerinin üzerine çizim yapmasına izin vermez. X11'de çalışır."
   NetworkMonitorViewModel_Automatic_recommended: "Otomatik (önerilen)"
   NetworkMonitorViewModel_Checking: "Denetleniyor..."
   NetworkMonitorViewModel_Connected: "Bağlı."

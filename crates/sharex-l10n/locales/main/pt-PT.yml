@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Carregar ficheiros"
   MultiUploadConfirmationWindow_Upload: "Carregar"
   PinToScreen: "Fixar no ecrã"
+  Program_Run_Personal_path_detection_method: "Método de deteção do caminho pessoal: {0}"
   Program_Run_Unable_to_create_folder_: "Não foi possível criar a pasta:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Não foi possível aceder ao ficheiro \"{0}\".\nExecute o ShareX como administrador para alterar o caminho da pasta pessoal."
   QuickTaskMenuEditorWindow_Add: "Adicionar..."

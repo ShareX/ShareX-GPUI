@@ -28,9 +28,11 @@ GLOBAL_FILES = {
     "crates/profile_dirs.rs",
 }
 GLOBAL_DIRS = (".cargo/",)
-# Files, or folders ending in `/`, that a package reads outside its own folder (`include_str!`).
+# Files, or folders ending in `/`, that a package or its tests read outside its own folder.
 READ_BY = {
     "scripts/api-keys-env.ps1": "sharex-uploaders",
+    # Its tests hold the names of the release files to the ones installed copies ask for.
+    ".github/workflows/release.yml": "sharex-updater",
     "crates/sharex-native-messaging-host/assets/": "sharex-app",
 }
 # Its tests hold the source of the other crates to the UI's rules (crates/sharex-ui/tests), also of the crates that

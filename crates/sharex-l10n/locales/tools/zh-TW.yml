@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "停止醒目提示"
   MouseHighlighter_StopAfterRecording: "錄製停止時停止醒目提示"
   MouseHighlighter_Title: "滑鼠螢光筆"
+  MouseHighlighter_Wayland: "Wayland 不允許應用程式取得滑鼠狀態或在其他應用程式的視窗上繪製。此功能可在 X11 上使用。"
   NetworkMonitorViewModel_Automatic_recommended: "自動（建議）"
   NetworkMonitorViewModel_Checking: "正在檢查..."
   NetworkMonitorViewModel_Connected: "已連線。"

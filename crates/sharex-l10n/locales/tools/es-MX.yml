@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Dejar de resaltar"
   MouseHighlighter_StopAfterRecording: "Dejar de resaltar cuando se detenga la grabación"
   MouseHighlighter_Title: "Resaltador del mouse"
+  MouseHighlighter_Wayland: "Wayland no permite que una aplicación vea el mouse ni dibuje sobre las ventanas de otras aplicaciones. Funciona en X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automático (recomendado)"
   NetworkMonitorViewModel_Checking: "Comprobando..."
   NetworkMonitorViewModel_Connected: "Conectado."

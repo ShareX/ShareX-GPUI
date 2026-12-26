@@ -458,6 +458,7 @@ tools:
   MouseHighlighter_Stop: "Stop highlighting"
   MouseHighlighter_StopAfterRecording: "Stop highlighting when recording stops"
   MouseHighlighter_Title: "Mouse highlighter"
+  MouseHighlighter_Wayland: "Wayland doesn't let an app see the mouse or draw over other apps' windows. It works on X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatic (recommended)"
   NetworkMonitorViewModel_Checking: "Checking..."
   NetworkMonitorViewModel_Connected: "Connected."

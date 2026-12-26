@@ -700,7 +700,8 @@ impl StartupError {
                     folder.display()
                 );
                 if let Some(method) = detection_method.as_deref().filter(|m| !m.is_empty()) {
-                    text.push_str(&format!("Personal path detection method: {method}\n"));
+                    text.push_str(&tr(m::Program_Run_Personal_path_detection_method).replace("{0}", method));
+                    text.push('\n');
                 }
                 text.push('\n');
                 if *access_blocked {

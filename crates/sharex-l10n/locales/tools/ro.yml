@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Oprește evidențierea"
   MouseHighlighter_StopAfterRecording: "Oprește evidențierea la oprirea înregistrării"
   MouseHighlighter_Title: "Evidențiator pentru mouse"
+  MouseHighlighter_Wayland: "Wayland nu permite unei aplicații să vadă mouse-ul sau să deseneze peste ferestrele altor aplicații. Funcționează pe X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automat (recomandat)"
   NetworkMonitorViewModel_Checking: "Se verifică..."
   NetworkMonitorViewModel_Connected: "Conectat."

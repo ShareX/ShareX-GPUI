@@ -766,7 +766,7 @@ fn format_diagnose_report(
     methods: &[sharex_session::CaptureMethodCheck],
 ) -> String {
     use sharex_capture::health::{
-        KdeEntryProbe, PortalBackendResolution, PortalInterfaceStatus, PortalServiceStatus, ScreenCastStatus, WaylandProbe,
+        BackendChoice, KdeEntryProbe, PortalBackendResolution, PortalInterfaceStatus, PortalServiceStatus, ScreenCastStatus, WaylandProbe,
         WindowListSource, decode_cursor_modes, decode_source_types,
     };
     use std::fmt::Write as _;
@@ -912,21 +912,21 @@ fn format_diagnose_report(
         }
 
         let cfg = &health.portal.config;
-        let config_line = match &cfg.config_path {
-            Some(path) if !cfg.default_backends.is_empty() => {
-                format!("{path} (default: {})", cfg.default_backends.join(", "))
-            }
-            Some(path) => path.clone(),
-            None => "none found (falls back to .portal UseIn matching)".to_string(),
-        };
-        let _ = writeln!(out, "  Config file:      {config_line}");
+        if cfg.config_files.is_empty() {
+            let _ = writeln!(out, "  Config file:      none found (falls back to .portal UseIn matching)");
+        }
+        for file in &cfg.config_files {
+            let default = if file.default_backends.is_empty() { String::new() } else { format!(" (default: {})", file.default_backends.join(", ")) };
+            let _ = writeln!(out, "  Config file:      {}{default}", file.path);
+        }
 
         let format_res = |res: &PortalBackendResolution| -> String {
             match res {
-                PortalBackendResolution::Resolved { backend, via_legacy_use_in: false } => backend.clone(),
-                PortalBackendResolution::Resolved { backend, via_legacy_use_in: true } => {
-                    format!("{backend} (via UseIn)")
-                }
+                PortalBackendResolution::Resolved { backend, by } => match by {
+                    BackendChoice::Configured => backend.clone(),
+                    BackendChoice::UseIn => format!("{backend} (via UseIn)"),
+                    BackendChoice::LastResort => format!("{backend} (last resort)"),
+                },
                 PortalBackendResolution::Disabled => "disabled (none)".into(),
                 PortalBackendResolution::ConfiguredMissing { configured } => {
                     format!("missing (configured: {})", configured.join(", "))
@@ -1313,7 +1313,7 @@ mod tests {
     #[test]
     fn diagnose_report_formats_wayland_portal_kwin_timeout_missing_and_old_portal() {
         use sharex_capture::health::{
-            KdeEntryProbe, KwinProbe, LinuxHealthReport, PortalBackendResolution, PortalConfigInfo, PortalInterfaceStatus,
+            BackendChoice, KdeEntryProbe, KwinProbe, LinuxHealthReport, PortalBackendResolution, PortalConfigFile, PortalConfigInfo, PortalInterfaceStatus,
             PortalProbe, PortalServiceStatus, ScreenCastCapabilities, ScreenCastStatus, WaylandGlobal, WaylandProbe,
             WindowListSource,
         };
@@ -1347,21 +1347,11 @@ mod tests {
                 }),
                 global_shortcuts: PortalInterfaceStatus::Present { version: Some(1) },
                 config: PortalConfigInfo {
-                    config_path: Some("~/.config/xdg-desktop-portal/hyprland-portals.conf".into()),
-                    default_backends: vec!["hyprland".into(), "gtk".into()],
+                    config_files: vec![PortalConfigFile { path: "~/.config/xdg-desktop-portal/hyprland-portals.conf".into(), default_backends: vec!["hyprland".into(), "gtk".into()] }],
                     installed_backends: vec!["gtk".into(), "hyprland".into()],
-                    screenshot_backend: PortalBackendResolution::Resolved {
-                        backend: "hyprland".into(),
-                        via_legacy_use_in: false,
-                    },
-                    screencast_backend: PortalBackendResolution::Resolved {
-                        backend: "hyprland".into(),
-                        via_legacy_use_in: false,
-                    },
-                    global_shortcuts_backend: PortalBackendResolution::Resolved {
-                        backend: "hyprland".into(),
-                        via_legacy_use_in: false,
-                    },
+                    screenshot_backend: PortalBackendResolution::Resolved { backend: "hyprland".into(), by: BackendChoice::Configured },
+                    screencast_backend: PortalBackendResolution::Resolved { backend: "hyprland".into(), by: BackendChoice::Configured },
+                    global_shortcuts_backend: PortalBackendResolution::Resolved { backend: "gtk".into(), by: BackendChoice::LastResort },
                 },
             },
             ..Default::default()
@@ -1376,7 +1366,8 @@ mod tests {
         assert!(report.contains("Globals:     4 offered"), "{report}");
         assert!(report.contains("ext_image_copy_capture_manager_v1 (v1)"), "{report}");
         assert!(report.contains("sources: monitor, window, virtual; cursor: hidden, embedded; remember permission: yes"), "{report}");
-        assert!(report.contains("~/.config/xdg-desktop-portal/hyprland-portals.conf"), "{report}");
+        assert!(report.contains("~/.config/xdg-desktop-portal/hyprland-portals.conf (default: hyprland, gtk)"), "{report}");
+        assert!(report.contains("ScreenCast=hyprland, GlobalShortcuts=gtk (last resort)"), "{report}");
         assert!(report.contains("ext-image-copy-capture"), "{report}");
         assert!(report.contains("permission not tested"), "{report}");
         assert!(!report.contains("not probed yet"), "{report}");

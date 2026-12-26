@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Stop fremhævning"
   MouseHighlighter_StopAfterRecording: "Stop fremhævningen, når optagelsen stopper"
   MouseHighlighter_Title: "Musefremhævning"
+  MouseHighlighter_Wayland: "Wayland lader ikke en app se musen eller tegne oven på andre apps vinduer. Det virker på X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatisk (anbefalet)"
   NetworkMonitorViewModel_Checking: "Kontrollerer..."
   NetworkMonitorViewModel_Connected: "Forbundet."

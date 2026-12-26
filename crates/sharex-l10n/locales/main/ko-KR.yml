@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - 파일 업로드"
   MultiUploadConfirmationWindow_Upload: "업로드"
   PinToScreen: "화면에 고정"
+  Program_Run_Personal_path_detection_method: "개인 경로 감지 방법: {0}"
   Program_Run_Unable_to_create_folder_: "폴더를 만들 수 없습니다:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "\"{0}\" 파일에 접근할 수 없습니다.\n개인 폴더 경로를 변경하려면 ShareX를 관리자 권한으로 실행하세요."
   QuickTaskMenuEditorWindow_Add: "추가..."

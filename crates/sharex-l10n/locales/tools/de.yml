@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Hervorhebung stoppen"
   MouseHighlighter_StopAfterRecording: "Hervorhebung beim Ende der Aufzeichnung stoppen"
   MouseHighlighter_Title: "Mausklick-Hervorhebung"
+  MouseHighlighter_Wayland: "Wayland erlaubt es einer App nicht, die Maus zu verfolgen oder über Fenster anderer Apps zu zeichnen. Unter X11 funktioniert es."
   NetworkMonitorViewModel_Automatic_recommended: "Automatisch (empfohlen)"
   NetworkMonitorViewModel_Checking: "Wird geprüft..."
   NetworkMonitorViewModel_Connected: "Verbunden."

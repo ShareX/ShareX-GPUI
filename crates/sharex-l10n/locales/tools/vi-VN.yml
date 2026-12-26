@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Dừng tô sáng"
   MouseHighlighter_StopAfterRecording: "Dừng tô sáng khi dừng quay"
   MouseHighlighter_Title: "Công cụ tô sáng chuột"
+  MouseHighlighter_Wayland: "Wayland không cho phép ứng dụng nhìn thấy chuột hoặc vẽ lên cửa sổ của ứng dụng khác. Tính năng này hoạt động trên X11."
   NetworkMonitorViewModel_Automatic_recommended: "Tự động (khuyến nghị)"
   NetworkMonitorViewModel_Checking: "Đang kiểm tra..."
   NetworkMonitorViewModel_Connected: "Đã kết nối."

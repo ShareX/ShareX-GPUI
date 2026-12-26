@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "إيقاف التمييز"
   MouseHighlighter_StopAfterRecording: "إيقاف التمييز عند توقف التسجيل"
   MouseHighlighter_Title: "أداة تمييز الماوس"
+  MouseHighlighter_Wayland: "لا يسمح Wayland لأي تطبيق برؤية الماوس أو الرسم فوق نوافذ التطبيقات الأخرى. تعمل هذه الميزة على X11."
   NetworkMonitorViewModel_Automatic_recommended: "تلقائي (موصى به)"
   NetworkMonitorViewModel_Checking: "جارٍ التحقق..."
   NetworkMonitorViewModel_Connected: "متصل."

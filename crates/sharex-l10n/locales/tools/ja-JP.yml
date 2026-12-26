@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "ハイライトを停止"
   MouseHighlighter_StopAfterRecording: "録画の停止時にハイライトを停止"
   MouseHighlighter_Title: "マウスハイライター"
+  MouseHighlighter_Wayland: "Wayland では、アプリがマウスを検出したり、他のアプリのウィンドウの上に描画したりできません。X11 では動作します。"
   NetworkMonitorViewModel_Automatic_recommended: "自動 (推奨)"
   NetworkMonitorViewModel_Checking: "確認中..."
   NetworkMonitorViewModel_Connected: "接続済み。"

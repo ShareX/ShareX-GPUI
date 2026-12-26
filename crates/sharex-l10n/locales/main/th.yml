@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - อัปโหลดไฟล์"
   MultiUploadConfirmationWindow_Upload: "อัปโหลด"
   PinToScreen: "ปักหมุดบนหน้าจอ"
+  Program_Run_Personal_path_detection_method: "วิธีตรวจหาเส้นทางส่วนตัว: {0}"
   Program_Run_Unable_to_create_folder_: "สร้างโฟลเดอร์ไม่สำเร็จ:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "ไม่สามารถเข้าถึงไฟล์ \"{0}\" ได้\nโปรดเรียกใช้ ShareX ในฐานะผู้ดูแลระบบเพื่อเปลี่ยนเส้นทางโฟลเดอร์ส่วนบุคคล"
   QuickTaskMenuEditorWindow_Add: "เพิ่ม..."

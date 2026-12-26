@@ -884,6 +884,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Tải tệp lên"
   MultiUploadConfirmationWindow_Upload: "Tải lên"
   PinToScreen: "Ghim lên màn hình"
+  Program_Run_Personal_path_detection_method: "Phương pháp phát hiện đường dẫn cá nhân: {0}"
   Program_Run_Unable_to_create_folder_: "Không thể tạo thư mục:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Không thể truy cập tệp \"{0}\".\nVui lòng chạy ShareX với quyền quản trị viên để thay đổi đường dẫn thư mục cá nhân."
   QuickTaskMenuEditorWindow_Add: "Thêm..."

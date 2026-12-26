@@ -167,7 +167,8 @@ fn options_saver(task: &TaskSettings) -> OptionsSaver {
 
 /// `PinToScreenManager.Pin` with the task's options: pins `image`; `location` puts the image's top left corner there
 /// (a region from the screen), otherwise it goes to `Placement` on the monitor under the pointer.
-pub fn pin(image: RgbaImage, location: Option<(i32, i32)>, task: &TaskSettings, cx: &mut App) {
+pub fn pin(image: impl Into<Arc<RgbaImage>>, location: Option<(i32, i32)>, task: &TaskSettings, cx: &mut App) {
+    let image = image.into();
     let options = options_of(task);
     let save_options = options_saver(task);
     if image.width() == 0 || image.height() == 0 {
@@ -316,11 +317,11 @@ pub struct PinnedImage {
 }
 
 impl PinnedImage {
-    fn new(original: RgbaImage, options: PinToScreenOptions, save_options: OptionsSaver, scaling: f32) -> Self {
+    fn new(original: Arc<RgbaImage>, options: PinToScreenOptions, save_options: OptionsSaver, scaling: f32) -> Self {
         let scale = clamp_scale(options.initial_scale);
         let opacity = clamp_opacity(options.initial_opacity);
         let mut view = Self {
-            original: Arc::new(original),
+            original,
             options,
             save_options,
             scale,
@@ -742,7 +743,7 @@ fn options_of(task: &TaskSettings) -> PinToScreenOptions {
 }
 
 /// `TaskHelpers.PinToScreen(Image)`.
-pub fn pin_image(image: RgbaImage, task: &TaskSettings, cx: &mut App) {
+pub fn pin_image(image: impl Into<Arc<RgbaImage>>, task: &TaskSettings, cx: &mut App) {
     pin(image, None, task, cx);
 }
 

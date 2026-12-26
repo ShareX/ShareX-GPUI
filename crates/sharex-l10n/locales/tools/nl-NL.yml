@@ -456,6 +456,7 @@ tools:
   MouseHighlighter_Stop: "Markeren stoppen"
   MouseHighlighter_StopAfterRecording: "Markeren stoppen wanneer de opname stopt"
   MouseHighlighter_Title: "Muisklikmarkering"
+  MouseHighlighter_Wayland: "Wayland staat niet toe dat een app de muis ziet of over vensters van andere apps tekent. Het werkt op X11."
   NetworkMonitorViewModel_Automatic_recommended: "Automatisch (aanbevolen)"
   NetworkMonitorViewModel_Checking: "Controleren..."
   NetworkMonitorViewModel_Connected: "Verbonden."

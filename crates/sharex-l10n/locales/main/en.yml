@@ -904,6 +904,7 @@ main:
   MultiUploadConfirmationWindow_Title: "ShareX - Upload files"
   MultiUploadConfirmationWindow_Upload: "Upload"
   PinToScreen: "Pin to screen"
+  Program_Run_Personal_path_detection_method: "Personal path detection method: {0}"
   Program_Run_Unable_to_create_folder_: "Unable to create folder:"
   Program_WritePersonalPathConfig_Cant_access_to_file: "Can't access to \"{0}\" file.\nPlease run ShareX as administrator to change personal folder path."
   QuickTaskMenuEditorWindow_Add: "Add..."
