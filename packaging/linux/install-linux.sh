@@ -256,7 +256,7 @@ else
     cp -a "$build_out/Models" "$staging/app/Models"
   else
     mkdir -p "$staging/app/Models"
-    for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
+    for model in PP-OCRv6_small_det PP-OCRv6_small_rec cyrillic_PP-OCRv5_mobile_rec korean_PP-OCRv5_mobile_rec; do
       mkdir -p "$staging/app/Models/$model"
       cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$staging/app/Models/$model/"
       cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$staging/app/Models/$model/"

@@ -8458,6 +8458,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "image",
+ "log",
  "ort",
  "sharex-l10n",
  "sharex-onnx",

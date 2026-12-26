@@ -142,7 +142,7 @@ if [ -d "$build_out/Models" ]; then
   cp -a "$build_out/Models" "$app/Contents/Resources/Models"
 else
   mkdir -p "$app/Contents/Resources/Models"
-  for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
+  for model in PP-OCRv6_small_det PP-OCRv6_small_rec cyrillic_PP-OCRv5_mobile_rec korean_PP-OCRv5_mobile_rec; do
     mkdir -p "$app/Contents/Resources/Models/$model"
     cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$app/Contents/Resources/Models/$model/"
     cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$app/Contents/Resources/Models/$model/"

@@ -17,6 +17,64 @@ const MAX_INPUT_WIDTH: usize = 3200;
 const VERTICAL_TEXT_RATIO: f32 = 1.5;
 const MEAN: [f32; 3] = [0.5; 3];
 const STD: [f32; 3] = [0.5; 3];
+/// Neighbouring characters are at most about a line height apart, a space between them included. A longer stretch with
+/// nothing read in it, in line heights, may be a word the model has no letters for.
+const UNREAD_STRETCH: f32 = 1.0;
+/// A letter read with less confidence than this may be one of a script the model does not know.
+const SURE_SCORE: f32 = 0.9;
+
+/// A character read in a line.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ReadChar {
+    pub text: String,
+    pub score: f32,
+    /// Its distance from the start of the line, in line heights, so readings of different models can be compared.
+    pub position: f32,
+}
+
+impl ReadChar {
+    pub fn is_space(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+}
+
+/// What a model reads in a line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Reading {
+    pub chars: Vec<ReadChar>,
+    /// The length of the line, in line heights.
+    pub length: f32,
+}
+
+impl Reading {
+    pub fn text(&self) -> String {
+        self.chars.iter().map(|c| c.text.as_str()).collect()
+    }
+
+    pub fn score(&self) -> f32 {
+        if self.chars.is_empty() { 0.0 } else { self.chars.iter().map(|c| c.score).sum::<f32>() / self.chars.len() as f32 }
+    }
+
+    /// Makes one space of several in a row.
+    pub fn join_spaces(&mut self) {
+        self.chars.dedup_by(|c, last| c.is_space() && last.is_space());
+    }
+
+    /// Whether a model of another script may read more of the line.
+    pub fn may_miss_text(&self) -> bool {
+        if self.chars.iter().all(ReadChar::is_space) {
+            return true;
+        }
+        let is_unsure = |c: &ReadChar| c.score < SURE_SCORE && c.text.chars().any(char::is_alphabetic);
+        let mut read = 0.0f32;
+        let mut unread = 0.0f32;
+        for c in self.chars.iter().filter(|c| !c.is_space()) {
+            unread = unread.max(c.position - read);
+            read = c.position;
+        }
+        unread.max(self.length - read) > UNREAD_STRETCH || self.chars.iter().any(is_unsure)
+    }
+}
 
 pub(crate) struct TextRecognizer {
     session: Session,
@@ -57,9 +115,9 @@ impl TextRecognizer {
         Ok(Self { session, input_height: dimension(1, 48), min_input_width: dimension(2, 320), characters })
     }
 
-    pub fn recognize(&mut self, image: &BgrImage, boxes: &[[Point; 4]]) -> anyhow::Result<Vec<(String, f32)>> {
+    pub fn recognize(&mut self, image: &BgrImage, boxes: &[[Point; 4]]) -> anyhow::Result<Vec<Reading>> {
         let lines: Vec<LineImage> = boxes.iter().map(line_image).collect();
-        let mut results = vec![(String::new(), 0.0); boxes.len()];
+        let mut results = vec![Reading::default(); boxes.len()];
         // Lines of similar width are batched together so less of each batch is padding.
         let mut order: Vec<usize> = (0..lines.len()).collect();
         order.sort_by(|&a, &b| lines[a].aspect_ratio.total_cmp(&lines[b].aspect_ratio));
@@ -69,7 +127,7 @@ impl TextRecognizer {
         Ok(results)
     }
 
-    fn recognize_batch(&mut self, image: &BgrImage, lines: &[LineImage], batch: &[usize], results: &mut [(String, f32)]) -> anyhow::Result<()> {
+    fn recognize_batch(&mut self, image: &BgrImage, lines: &[LineImage], batch: &[usize], results: &mut [Reading]) -> anyhow::Result<()> {
         let height = self.input_height;
         let max_aspect_ratio = batch.iter().map(|&i| lines[i].aspect_ratio).fold(self.min_input_width as f32 / height as f32, f32::max);
         let input_width = ((height as f32 * max_aspect_ratio) as usize).min(MAX_INPUT_WIDTH);
@@ -93,19 +151,22 @@ impl TextRecognizer {
         }
         for (i, &line_index) in batch.iter().enumerate() {
             let start = i * steps * classes;
-            results[line_index] = decode(&self.characters, &probabilities[start..start + steps * classes], steps, classes);
+            let steps_per_height = height as f32 * steps as f32 / input_width as f32;
+            results[line_index] = Reading {
+                chars: decode(&self.characters, &probabilities[start..start + steps * classes], steps, classes, steps_per_height),
+                // The rest of the row is padding, up to the batch's longest line.
+                length: lines[line_index].aspect_ratio.min(input_width as f32 / height as f32),
+            };
         }
         Ok(())
     }
 }
 
 /// Greedy CTC decoding: take the likeliest class at each step, merge repeats, drop blanks.
-fn decode(characters: &[String], probabilities: &[f32], steps: usize, classes: usize) -> (String, f32) {
-    let mut text = String::new();
-    let mut score_sum = 0.0f32;
-    let mut score_count = 0usize;
+fn decode(characters: &[String], probabilities: &[f32], steps: usize, classes: usize, steps_per_height: f32) -> Vec<ReadChar> {
+    let mut chars = Vec::new();
     let mut previous = usize::MAX;
-    for step in probabilities.chunks_exact(classes).take(steps) {
+    for (position, step) in probabilities.chunks_exact(classes).take(steps).enumerate() {
         let mut best = 0;
         for c in 1..classes {
             if step[c] > step[best] {
@@ -113,13 +174,15 @@ fn decode(characters: &[String], probabilities: &[f32], steps: usize, classes: u
             }
         }
         if best != 0 && best != previous && best < characters.len() {
-            text.push_str(&characters[best]);
-            score_sum += step[best];
-            score_count += 1;
+            chars.push(ReadChar {
+                text: characters[best].clone(),
+                score: step[best],
+                position: position as f32 / steps_per_height,
+            });
         }
         previous = best;
     }
-    (text, if score_count > 0 { score_sum / score_count as f32 } else { 0.0 })
+    chars
 }
 
 fn line_image(corners: &[Point; 4]) -> LineImage {
@@ -135,6 +198,32 @@ fn line_image(corners: &[Point; 4]) -> LineImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeats_are_merged_and_blanks_dropped() {
+        let characters = ["", "a", " "].map(str::to_owned);
+        let classes = [1, 1, 0, 1, 2, 1];
+        let probabilities: Vec<f32> =
+            classes.iter().flat_map(|&best| (0..3).map(move |c| if c == best { 1.0 } else { 0.0 })).collect();
+        let reading = Reading { chars: decode(&characters, &probabilities, 6, 3, 2.0), length: 3.0 };
+        assert_eq!((reading.text().as_str(), reading.score()), ("aa a", 1.0));
+        assert_eq!(reading.chars.iter().map(|c| c.position).collect::<Vec<_>>(), [0.0, 1.5, 2.0, 2.5]);
+    }
+
+    #[test]
+    fn a_line_with_an_unread_stretch_may_miss_text() {
+        let line = |chars: &[(&str, f32)], length: f32, score: f32| Reading {
+            chars: chars.iter().map(|&(text, position)| ReadChar { text: text.into(), score, position }).collect(),
+            length,
+        };
+        let read = [("a", 0.3), ("b", 0.8), (" ", 1.2), ("c", 1.8)];
+        assert!(!line(&read, 2.0, 1.0).may_miss_text());
+        assert!(line(&read, 2.0, 0.6).may_miss_text(), "not sure");
+        assert!(line(&read, 5.0, 1.0).may_miss_text(), "nothing read at the end");
+        assert!(line(&[("a", 0.3), (" ", 1.5), ("b", 2.5)], 3.0, 1.0).may_miss_text(), "a space is not text");
+        assert!(line(&[], 2.0, 0.0).may_miss_text());
+        assert!(line(&[], 1.0, 0.0).may_miss_text(), "one letter");
+    }
 
     #[test]
     fn tall_boxes_are_read_turned() {

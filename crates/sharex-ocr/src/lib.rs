@@ -1,6 +1,7 @@
 //! Offline OCR with the PaddleOCR PP-OCRv6 models (`ShareX.OCR`): a detection model finds the text lines and a
-//! recognition model reads each one. The models are multilingual, so there is no language to choose. They run on ONNX
-//! Runtime on the CPU, as the C# engine does (it ships the DirectML build but adds no execution provider).
+//! recognition model reads each one. It reads Latin, Chinese and Japanese; lines in a script it has no letters for are
+//! read by that script's own model ([`scripts`]), so there is no language to choose. They run on ONNX Runtime on the
+//! CPU, as the C# engine does (it ships the DirectML build but adds no execution provider).
 //!
 //! No window here: the OCR tool and the OCR after capture task use [`recognize`] off the UI thread.
 
@@ -9,6 +10,7 @@ mod detector;
 mod geometry;
 mod recognizer;
 mod result;
+mod scripts;
 mod sys;
 mod tensor;
 
@@ -22,7 +24,9 @@ pub use geometry::{Point, Rect};
 pub use result::{OcrResult, OcrTextLine, OcrTextRegion};
 
 use detector::TextDetector;
-use recognizer::TextRecognizer;
+use recognizer::{Reading, TextRecognizer};
+use scripts::ScriptModel;
+use tensor::BgrImage;
 
 /// Models in the order they are preferred, the biggest and most accurate first. The small models ship with ShareX; a
 /// user who downloads the medium models into the models folder gets them instead. The tiny models are used only when
@@ -46,6 +50,7 @@ pub const DEFAULT_MIN_SCORE: f32 = 0.5;
 pub struct OcrEngine {
     detector: TextDetector,
     recognizer: TextRecognizer,
+    script_models: Vec<ScriptModel>,
     detection_model_folder: PathBuf,
 }
 
@@ -62,7 +67,7 @@ impl OcrEngine {
         let recognition_model_folder = find_model_folder(models_folder, &RECOGNITION_MODEL_NAMES, BUILT_IN_RECOGNITION_MODEL_NAME);
         let detector = TextDetector::new(environment, &detection_model_folder)?;
         let recognizer = TextRecognizer::new(environment, &recognition_model_folder)?;
-        Ok(Self { detector, recognizer, detection_model_folder })
+        Ok(Self { detector, recognizer, script_models: ScriptModel::installed(models_folder), detection_model_folder })
     }
 
     /// The folder of the detection model in use.
@@ -79,16 +84,49 @@ impl OcrEngine {
         if boxes.is_empty() {
             return Ok(OcrResult::default());
         }
-        let texts = self.recognizer.recognize(&source, &boxes)?;
+        let mut readings = self.recognizer.recognize(&source, &boxes)?;
+        self.read_other_scripts(&source, &boxes, &mut readings);
         let regions = boxes
             .into_iter()
-            .zip(texts)
-            .filter_map(|(points, (text, score))| {
+            .zip(readings)
+            .filter_map(|(points, reading)| {
+                let (text, score) = (reading.text(), reading.score());
                 let text = text.trim();
                 (!text.is_empty() && score >= min_score).then(|| OcrTextRegion::new(points, text.to_owned(), score))
             })
             .collect();
         Ok(OcrResult::new(regions))
+    }
+
+    /// Reads the lines the main model may have missed text in with the models of the other scripts, until nothing is
+    /// missed. A model that fails is not used again: the text read without it is still worth having.
+    fn read_other_scripts(&mut self, source: &BgrImage, boxes: &[[Point; 4]], readings: &mut [Reading]) {
+        let mut changed = vec![false; readings.len()];
+        self.script_models.retain_mut(|model| {
+            let missed: Vec<usize> = (0..readings.len()).filter(|&i| readings[i].may_miss_text()).collect();
+            if missed.is_empty() {
+                return true;
+            }
+            let missed_boxes: Vec<[Point; 4]> = missed.iter().map(|&i| boxes[i]).collect();
+            let found = sharex_onnx::environment()
+                .and_then(|environment| model.recognizer(environment)?.recognize(source, &missed_boxes));
+            match found {
+                Ok(found) => {
+                    for (i, reading) in missed.into_iter().zip(found) {
+                        changed[i] |= model.fill_in(&mut readings[i], reading);
+                    }
+                    true
+                }
+                Err(e) => {
+                    log::warn!("the {} text recognition model can't be used: {e:#}", model.name());
+                    false
+                }
+            }
+        });
+        // Only now: a word that a later model puts between two spaces needs both.
+        for (reading, _) in readings.iter_mut().zip(changed).filter(|(_, changed)| *changed) {
+            reading.join_spaces();
+        }
     }
 }
 
@@ -177,15 +215,18 @@ fn recognize_with(models_folder: &Path, image: &RgbaImage) -> anyhow::Result<Ocr
 /// Returns the first model in the list that has both its files. When none does, the built-in one is returned, so
 /// loading it reports that model as missing.
 fn find_model_folder(models_folder: &Path, model_names: &[&str], built_in_model_name: &str) -> PathBuf {
-    for name in model_names {
-        for folder_name in [name.to_string(), format!("{name}{DOWNLOAD_FOLDER_SUFFIX}")] {
-            let folder = models_folder.join(folder_name);
-            if folder.join(MODEL_FILE_NAME).is_file() && folder.join(CONFIG_FILE_NAME).is_file() {
-                return folder;
-            }
-        }
-    }
-    models_folder.join(built_in_model_name)
+    model_names
+        .iter()
+        .find_map(|name| installed_model_folder(models_folder, name))
+        .unwrap_or_else(|| models_folder.join(built_in_model_name))
+}
+
+/// The folder of a model, when it has both its files.
+pub(crate) fn installed_model_folder(models_folder: &Path, name: &str) -> Option<PathBuf> {
+    [name.to_owned(), format!("{name}{DOWNLOAD_FOLDER_SUFFIX}")]
+        .into_iter()
+        .map(|folder_name| models_folder.join(folder_name))
+        .find(|folder| folder.join(MODEL_FILE_NAME).is_file() && folder.join(CONFIG_FILE_NAME).is_file())
 }
 
 pub(crate) fn model_path(model_folder: &Path) -> anyhow::Result<PathBuf> {

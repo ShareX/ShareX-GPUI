@@ -86,7 +86,8 @@ OTHER = (
     ),
     (
         "PaddleOCR models (Models/)",
-        "The OCR models PP-OCRv6_small_det and PP-OCRv6_small_rec, https://github.com/PaddlePaddle/PaddleOCR",
+        "The OCR models PP-OCRv6_small_det, PP-OCRv6_small_rec, cyrillic_PP-OCRv5_mobile_rec and "
+        "korean_PP-OCRv5_mobile_rec, https://github.com/PaddlePaddle/PaddleOCR",
         "packaging/licenses/PaddleOCR.txt",
     ),
     (
