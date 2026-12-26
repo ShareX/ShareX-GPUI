@@ -22,6 +22,7 @@ use sharex_ui::controls::{text_button_frame, ButtonContent};
 use sharex_ui::fields::{input, watermark};
 use sharex_ui::form::check_box;
 use sharex_ui::scroll_bar::ScrollBarExt;
+use sharex_ui::text_undo::SetText as _;
 use sharex_ui::{accent_gradient, content_text, hsla, icon, Theme};
 use sharex_uploaders::config::YouTubeVideoPrivacy;
 use sharex_uploaders::{EmailPromptResult, InstancePickerOption, InstancePickerPrompt, Interaction, YouTubeVideoOptions};
@@ -135,8 +136,8 @@ enum Submission {
 }
 
 /// The URL the URL dialogs start with: the clipboard text, trimmed, when `URLHelpers.IsValidURL` accepts it.
-fn initial_url(clipboard: Option<&str>) -> Option<String> {
-    clipboard.map(str::trim).filter(|t| crate::upload_jobs::is_url(t)).map(str::to_string)
+fn initial_url(clipboard: &str) -> Option<String> {
+    Some(clipboard.trim()).filter(|t| crate::upload_jobs::is_url(t)).map(str::to_string)
 }
 
 /// `URLInputValidation.IsSupported` on the trimmed box: whether the action button is enabled.
@@ -179,8 +180,28 @@ fn title(kind: Kind) -> String {
     }
 }
 
-fn clipboard_text() -> Option<String> {
-    arboard::Clipboard::new().ok()?.get_text().ok().filter(|t| !t.is_empty())
+/// The clipboard's text. Another program owns the clipboard and may never hand it over, so the UI thread doesn't wait
+/// for it.
+async fn clipboard_text() -> Option<String> {
+    sharex_core::clipboard_read::read_bounded(|| arboard::Clipboard::new().ok()?.get_text().ok()).await.filter(|t| !t.is_empty())
+}
+
+/// Puts the clipboard's text, as `take` gives it, into a dialog's text box and selects it, unless something was typed
+/// meanwhile. `$box` is an `InputState` or a `TextareaState`.
+macro_rules! fill_from_clipboard {
+    ($box:expr, $take:expr, $window:expr, $cx:expr) => {{
+        let state = $box.downgrade();
+        $cx.spawn_in($window, async move |_, cx| {
+            let Some(text) = clipboard_text().await.and_then($take) else { return };
+            let _ = cx.update(|window, cx| {
+                if let Some(state) = state.upgrade().filter(|s| s.read(cx).value().is_empty()) {
+                    state.set_text(text, window, cx);
+                    state.update(cx, |s, cx| s.select_all(window, cx));
+                }
+            });
+        })
+        .detach();
+    }};
 }
 
 /// The clipboard's content for the content viewer.
@@ -263,37 +284,32 @@ impl UploadDialog {
         let mut text = None;
         match kind {
             Kind::ShortenUrl | Kind::UploadUrl => {
-                // `URLHelpers.IsValidURL` decides whether the clipboard text is taken.
-                let initial = initial_url(clipboard_text().as_deref());
-                let state = cx.new(|cx| InputState::new(window, cx).default_value(initial.clone().unwrap_or_default()));
+                let state = cx.new(|cx| InputState::new(window, cx));
                 subs.push(cx.subscribe_in(&state, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
                     InputEvent::Change => cx.notify(),
                     InputEvent::PressEnter { .. } => this.submit(window, cx),
                     _ => {}
                 }));
+                // `URLHelpers.IsValidURL` decides whether the clipboard text is taken.
+                fill_from_clipboard!(state, |text: String| initial_url(&text), window, cx);
                 let s = state.clone();
-                let select = initial.is_some();
-                window.on_next_frame(move |window, cx| {
-                    s.update(cx, |s, cx| {
-                        s.focus(window, cx);
-                        if select {
-                            s.select_all(window, cx);
-                        }
-                    });
-                });
+                window.on_next_frame(move |window, cx| s.update(cx, |s, cx| s.focus(window, cx)));
                 url = Some(state);
             }
             Kind::Text => {
                 // The caller's text, else the clipboard's.
-                let initial = content.filter(|c| !c.is_empty()).or_else(clipboard_text);
+                let initial = content.filter(|c| !c.is_empty());
                 let state = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(initial.clone().unwrap_or_default())));
                 subs.push(cx.subscribe(&state, |_: &mut Self, _, e: &InputEvent, cx| {
                     if matches!(e, InputEvent::Change) {
                         cx.notify();
                     }
                 }));
-                let s = state.clone();
                 let select = initial.is_some();
+                if !select {
+                    fill_from_clipboard!(state, Some, window, cx);
+                }
+                let s = state.clone();
                 window.on_next_frame(move |window, cx| {
                     s.update(cx, |s, cx| {
                         s.focus(window, cx);
@@ -1972,12 +1988,11 @@ mod tests {
 
     #[test]
     fn url_dialogs_start_with_a_valid_clipboard_url_only() {
-        assert_eq!(initial_url(Some("  https://example.com/a  \n")), Some("https://example.com/a".into()));
-        assert_eq!(initial_url(Some("ftp://example.com/a")), Some("ftp://example.com/a".into()));
-        assert_eq!(initial_url(Some("just some text")), None);
-        assert_eq!(initial_url(Some("https://has space.com")), None);
-        assert_eq!(initial_url(Some("")), None);
-        assert_eq!(initial_url(None), None);
+        assert_eq!(initial_url("  https://example.com/a  \n"), Some("https://example.com/a".into()));
+        assert_eq!(initial_url("ftp://example.com/a"), Some("ftp://example.com/a".into()));
+        assert_eq!(initial_url("just some text"), None);
+        assert_eq!(initial_url("https://has space.com"), None);
+        assert_eq!(initial_url(""), None);
     }
 
     #[test]
