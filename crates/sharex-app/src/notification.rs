@@ -1116,7 +1116,10 @@ struct CardLayout {
 fn card_layout(config: &NotificationConfig, body_lines: impl FnOnce(f32) -> usize) -> CardLayout {
     if let Some(image) = &config.image {
         let (w, h) = preview_size((image.width(), image.height()), config.size);
-        return CardLayout { width: w + 2.0, height: h + 2.0, preview: Some((w, h)), text: None };
+        let width = w + 2.0;
+        let bar_height = ButtonBar::new((width, 0.0), config.visible_buttons().len(), config.button_size()).height;
+        let height = (h + 2.0).max(bar_height + 2.0);
+        return CardLayout { width, height, preview: Some((w, h)), text: None };
     }
     let width = text_card_width(config.size.0);
     let lines = if config.text.trim().is_empty() { 0 } else { body_lines(body_wrap_width(width)) };
@@ -2120,6 +2123,7 @@ impl Render for NotificationWindow {
         let layout = self.layout;
         let (card_w, card_h) = card_size(&layout, self.layout_scale);
         let has_image = self.preview.is_some();
+        let extra_image_height = layout.preview.is_some_and(|(_, h)| card_h > h + 2.0);
         let show_buttons = self.hovered && !self.config.visible_buttons().is_empty();
         let mut card = div()
             .id("notification-card")
@@ -2130,7 +2134,7 @@ impl Render for NotificationWindow {
             .scaled_border(1.0)
             .border_color(hsla(p.accent_border))
             .overflow_hidden()
-            .when(!has_image, |d| d.bg(hsla(self.config.background_color)))
+            .when(!has_image || extra_image_height, |d| d.bg(hsla(self.config.background_color)))
             .shadow(vec![sharex_ui::shadow::from_avalonia(shadow_scale, 0.0, 0.0, SHADOW_BLUR, 0.0, Rgba8::argb(0x80000000))])
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.on_card_pointer(Pointer::Hover(*hovered), cx)))
             .when(crate::platform::paint_hover_is_stale(), |d| d.on_mouse_move(cx.listener(|this, _, _, cx| this.on_card_pointer(Pointer::Moved, cx))));
@@ -2140,9 +2144,15 @@ impl Render for NotificationWindow {
                 .on_mouse_up(button, cx.listener(move |this, _, window, cx| this.on_card_up(button, window, cx)));
         }
         let card = match (&self.preview, layout.preview) {
-            (Some(preview), Some((w, h))) => card
-                .child(img(ImageSource::Render(preview.clone())).w(px(w)).h(px(h)).rounded(px(3.0)))
-                .when(self.hovered, |d| d.children(self.image_caption(cx))),
+            (Some(preview), Some((w, h))) => {
+                let preview = img(ImageSource::Render(preview.clone())).w(px(w)).h(px(h)).rounded(px(3.0));
+                let preview = if extra_image_height {
+                    div().size_full().flex().items_center().justify_center().child(preview).into_any_element()
+                } else {
+                    preview.into_any_element()
+                };
+                card.child(preview).when(self.hovered, |d| d.children(self.image_caption(cx)))
+            }
             _ => card.child(self.text_content(&p, cx)),
         };
         let card = card.when(show_buttons, |d| d.children(self.action_buttons(&p, cx)));
@@ -2357,6 +2367,27 @@ mod tests {
         assert_eq!(add(&[Upload, OpenFolder]), vec![Upload, OpenFolder, CopyFilePath]);
         assert_eq!(add(&[CopyFilePath, Upload]), vec![CopyFilePath, Upload]);
         assert!(add(&[]).is_empty());
+    }
+
+    #[test]
+    fn short_image_card_grows_for_wrapped_action_buttons() {
+        let g = general();
+        let path = std::env::temp_dir().join(format!("sharex-toast-wrap-{}.png", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let mut c = NotificationConfig::from_general(&g).with_click_actions(&g);
+        c.image = Some(Arc::new(image::RgbaImage::new(200, 54)));
+        c.file_path = Some(path.clone());
+        let layout = card_layout(&c, |_| unreachable!("an image notification has no text layout"));
+        let bar = ButtonBar::new((layout.width, layout.height), c.visible_buttons().len(), c.button_size());
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(layout.width, 202.0);
+        assert_eq!(bar.buttons.len(), 5);
+        assert_eq!(bar.height, 104.0);
+        assert_eq!(layout.height, 106.0);
+        for &(x, y) in &bar.buttons {
+            assert!(x >= 1.0 && x + bar.size <= layout.width - 1.0, "button x={x} outside card width {}", layout.width);
+            assert!(y >= 1.0 && y + bar.size <= layout.height - 1.0, "button y={y} outside card height {}", layout.height);
+        }
     }
 
     #[test]
