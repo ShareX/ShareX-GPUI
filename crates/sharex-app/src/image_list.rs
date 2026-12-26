@@ -7,12 +7,36 @@ use gpui::{
     ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
 };
 use sharex_icons::app as i;
-use sharex_l10n::{main as m, tools as s, tr};
+use sharex_l10n::{main as m, tools as s, tr, Key};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::scroll_bar::ScrollBarExt;
-use sharex_ui::{combo, dialog, hsla, icon};
+use sharex_ui::{combo, dialog, hsla, icon, open_dialog};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+/// Add: asks for image files with a dialog titled `title`, and hands `add` the ones chosen.
+pub(crate) fn ask_images<V: 'static>(title: Key, window: &mut Window, cx: &mut Context<V>, add: impl FnOnce(&mut V, Vec<PathBuf>, &mut Window, &mut Context<V>) + 'static) {
+    let receiver = open_dialog::prompt_for_paths(open_dialog::OpenOptions::file().file_types(open_dialog::image_all_types()).multiple(true).title(tr(title)), cx);
+    cx.spawn_in(window, async move |this, cx| {
+        if let Some(paths) = receiver.await {
+            let _ = this.update_in(cx, |this, window, cx| add(this, paths, window, cx));
+        }
+    })
+    .detach();
+}
+
+/// Browse: asks for the output folder with a dialog titled `title`, starting in `current` when it exists, and hands `set`
+/// the one chosen.
+pub(crate) fn ask_output_folder<V: 'static>(title: Key, current: &Path, window: &mut Window, cx: &mut Context<V>, set: impl FnOnce(&mut V, PathBuf, &mut Context<V>) + 'static) {
+    let options = open_dialog::OpenOptions::folder().start_folder_opt(open_dialog::existing_folder(current)).title(tr(title));
+    let receiver = open_dialog::prompt_for_path(options, cx);
+    cx.spawn_in(window, async move |this, cx| {
+        if let Some(folder) = receiver.await {
+            let _ = this.update(cx, |this, cx| set(this, folder, cx));
+        }
+    })
+    .detach();
+}
 
 /// The image list and its selection (`Images`, `SelectedImage` and the ListBox's multiple selection).
 #[derive(Clone, Debug, Default, PartialEq)]
