@@ -155,17 +155,21 @@ fn selective_color(image: &RgbaImage, light: [u8; 3], dark: [u8; 3], palette_siz
             palette.push((key, color));
         }
     }
-    let mut px = crate::filters::lock(image);
-    for c in px.iter_mut() {
-        let b = perceived_brightness([c[0], c[1], c[2]]);
+    // The color for each brightness, found once rather than for every pixel.
+    let nearest: [[u8; 3]; 256] = std::array::from_fn(|b| {
         // `Aggregate` keeps the current entry only when it is strictly closer, so a tie goes to the later one.
         let mut best = palette[0];
         for &next in &palette[1..] {
-            if (best.0 - b).abs() >= (next.0 - b).abs() {
+            if (best.0 - b as i32).abs() >= (next.0 - b as i32).abs() {
                 best = next;
             }
         }
-        c[..3].copy_from_slice(&best.1);
+        best.1
+    });
+    let mut px = crate::filters::lock(image);
+    for c in px.iter_mut() {
+        let b = perceived_brightness([c[0], c[1], c[2]]).clamp(0, 255) as usize;
+        c[..3].copy_from_slice(&nearest[b]);
     }
     crate::filters::unlock(image.width(), image.height(), px)
 }
