@@ -10,7 +10,7 @@ mod asf;
 mod image;
 mod iso;
 mod matroska;
-mod number;
+pub(crate) mod number;
 mod riff;
 mod stream;
 mod strip;
