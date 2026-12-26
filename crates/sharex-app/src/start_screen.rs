@@ -107,7 +107,7 @@ pub const DEFAULT_ACCENT: &str = "#09AAFF";
 /// `StartScreenViewModel.AccentOptions`: the default accent first, so a fresh install starts with it selected.
 pub const ACCENT_PRESETS: [&str; 8] = [DEFAULT_ACCENT, "#6366F1", "#8B5CF6", "#EC4899", "#EF4444", "#F97316", "#10B981", "#64748B"];
 
-fn preset(i: usize) -> Rgba8 {
+pub(crate) fn preset(i: usize) -> Rgba8 {
     Rgba8::parse(ACCENT_PRESETS[i]).expect("preset colors parse")
 }
 
@@ -571,28 +571,7 @@ impl StartScreen {
         let can_edit = !options.use_system_accent_color;
         let follow = options.use_system_accent_color;
         let color = accent_color(options);
-        let selected = selected_accent(options);
-        let control_border = hsla(p.control_border);
-        let items = (0..ACCENT_PRESETS.len())
-            .map(|index| {
-                let is_selected = selected == Some(index);
-                let group = SharedString::from(format!("accent-{index}"));
-                // `Border.swatch`: 34x34, radius 17, a 2px border (`Text` when selected, `Control.Border` on hover)
-                // around a 24px circle.
-                div()
-                    .group(group.clone())
-                    .size(px(34.0))
-                    .rounded(px(17.0))
-                    .scaled_border(2.0)
-                    .border_color(if is_selected { hsla(p.text) } else { gpui::transparent_black() })
-                    .when(!is_selected && can_edit, |d| d.group_hover(group, move |s| s.border_color(control_border)))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(px(24.0)).rounded_full().bg(hsla(preset(index))))
-                    .into_any_element()
-            })
-            .collect();
+        let items = accent_swatches(selected_accent(options), can_edit, p);
         let swatches = self.choices(Choices::Accent, "start-accent-swatches", items, can_edit, p, window, cx).gap(px(2.0));
 
         let picker_open = self.picker.is_some();
@@ -1012,6 +991,32 @@ fn tile(group: SharedString, selected: bool, p: &Palette) -> gpui::Div {
         .when(!selected, |d| d.scaled_border(1.0).border_color(hsla(p.border)))
         .when(selected, |d| d.scaled_border(2.0).border_color(hsla(p.accent_border)).m(px(-sharex_ui::layout_round::round(1.0, sharex_ui::border::scale()))))
         .group_hover(group, move |s| s.bg(hover))
+}
+
+/// The swatch of each accent color in [`ACCENT_PRESETS`]. The Theme page of Application settings shows them too
+/// (`crate::app_settings::tiles`).
+pub(crate) fn accent_swatches(selected: Option<usize>, enabled: bool, p: &Palette) -> Vec<AnyElement> {
+    let control_border = hsla(p.control_border);
+    (0..ACCENT_PRESETS.len())
+        .map(|index| {
+            let is_selected = selected == Some(index);
+            let group = SharedString::from(format!("accent-{index}"));
+            // `Border.swatch`: 34x34, radius 17, a 2px border (`Text` when selected, `Control.Border` on hover)
+            // around a 24px circle.
+            div()
+                .group(group.clone())
+                .size(px(34.0))
+                .rounded(px(17.0))
+                .scaled_border(2.0)
+                .border_color(if is_selected { hsla(p.text) } else { gpui::transparent_black() })
+                .when(!is_selected && enabled, |d| d.group_hover(group, move |s| s.border_color(control_border)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(24.0)).rounded_full().bg(hsla(preset(index))))
+                .into_any_element()
+        })
+        .collect()
 }
 
 /// Each theme's preview, with the scale and accent colors it was drawn for: one each, the old one freed when they

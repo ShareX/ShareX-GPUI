@@ -71,8 +71,11 @@ pub enum Row {
     /// A button showing the current value that opens a menu (`TaskMenu`, `TaskFlagsMenu`, `DestinationMenu`).
     Menu { label: Option<SharedString>, icon: Get<&'static str>, text: Get<SharedString>, menu: Rc<dyn Fn(&App) -> Vec<crate::flyout::FlyoutEntry>>, min_width: f32, context: bool, enabled: Option<Get<bool>> },
     /// A color (`ColorPickerDropdown`): a button with a swatch that opens the color picker under it. Changes apply
-    /// live.
-    Color { label: Option<SharedString>, get: Get<Rgba8>, set: Set<Rgba8>, enabled: Option<Get<bool>> },
+    /// live. `show_label`: the label is drawn before the button; without it, it still names the button
+    /// ([`Row::without_label`]).
+    Color { label: Option<SharedString>, show_label: bool, get: Get<Rgba8>, set: Set<Rgba8>, enabled: Option<Get<bool>> },
+    /// Several rows on one line, 8 apart, with the last one at the right end ([`Row::inline`]).
+    Inline(Vec<Row>),
     /// A row shown only while `visible` is true (`IsVisible` bindings).
     Visible { visible: Get<bool>, row: Box<Row> },
     /// A row with the text it shows that the settings search can't read from it ([`Row::search_text`]).
@@ -310,7 +313,21 @@ impl Row {
     }
 
     pub fn color(label: impl Into<SharedString>, get: impl Fn(&App) -> Rgba8 + 'static, set: impl Fn(Rgba8, &mut App) + 'static) -> Self {
-        Row::Color { label: Some(label.into()), get: Rc::new(get), set: Rc::new(set), enabled: None }
+        Row::Color { label: Some(label.into()), show_label: true, get: Rc::new(get), set: Rc::new(set), enabled: None }
+    }
+
+    /// Leaves out a [`Row::color`]'s label, which still names its button for screen readers and the settings search.
+    pub fn without_label(mut self) -> Self {
+        if let Row::Color { show_label, .. } = &mut self {
+            *show_label = false;
+        }
+        self
+    }
+
+    /// `rows` on one line, 8 apart, with the last one at the right end. The last one has the space the others leave, so
+    /// one with long text has to wrap it.
+    pub fn inline(rows: Vec<Row>) -> Self {
+        Row::Inline(rows)
     }
 
     /// Shows the row only while `visible` is true (`IsVisible` bindings).
@@ -399,6 +416,7 @@ impl Row {
             | Row::Color { enabled, .. }
             | Row::TextButtons { enabled, .. } => *enabled = Some(when),
             Row::Visible { row, .. } | Row::Searched { row, .. } | Row::Tip { row, .. } => row.set_enabled(when),
+            Row::Inline(rows) => rows.iter_mut().for_each(|row| row.set_enabled(when.clone())),
             Row::Hint(_) | Row::Custom(_) | Row::LabeledCustom { .. } => {}
         }
     }
@@ -453,6 +471,7 @@ impl Row {
                 out.extend(texts.iter().map(|t| t.to_string()));
                 return row.search_texts(cx, out);
             }
+            Row::Inline(rows) => return rows.iter().for_each(|row| row.search_texts(cx, out)),
             _ => {}
         }
         out.extend(self.label().map(str::to_string));
@@ -1385,7 +1404,7 @@ impl SettingsView {
                 }
                 labeled(label, wrapper.into_any_element(), false)
             }
-            Row::Color { label, get, set, enabled } => {
+            Row::Color { label, show_label, get, set, enabled } => {
                 let color = get(cx);
                 let enabled = enabled.as_ref().is_none_or(|e| e(cx));
                 let mut open = self.open_color.as_ref().is_some_and(|(k, _, _)| *k == key);
@@ -1453,7 +1472,15 @@ impl SettingsView {
                         ),
                     );
                 }
-                labeled(label, wrapper.into_any_element(), false)
+                if *show_label { labeled(label, wrapper.into_any_element(), false) } else { wrapper.into_any_element() }
+            }
+            Row::Inline(rows) => {
+                let mut line = div().flex().items_center().gap(px(8.0));
+                for (index, row) in rows.iter().enumerate() {
+                    let control = self.row(format!("{key}-{index}"), row, label_width, window, cx);
+                    line = line.child(if index + 1 == rows.len() { div().flex_1().min_w_0().flex().justify_end().child(control) } else { div().flex_none().child(control) });
+                }
+                line.into_any_element()
             }
             Row::Visible { row, .. } | Row::Searched { row, .. } => self.row(key, row, label_width, window, cx),
             this_row @ Row::Tip { text, when, row, .. } => {
@@ -2518,6 +2545,18 @@ mod tests {
         cx.update(|cx| assert!(!row.is_enabled(cx)));
         // Other rows take no reset button.
         assert!(matches!(Row::number("n", 0.0, 1.0, |_| 0.0, |_, _| {}).reset("Reset", |_, _| {}), Row::Number { .. }));
+    }
+
+    #[gpui::test]
+    fn an_inline_row_is_searched_and_enabled_as_its_rows_are(cx: &mut gpui::TestAppContext) {
+        let color = Row::color("Accent color:", |_| Rgba8::rgb(0), |_, _| {}).without_label();
+        assert_eq!(color.control_name(), "Accent color:", "the label left out still names the button");
+        let row = Row::inline(vec![color, Row::check("Follow", |_| false, |_, _| {})]);
+        let mut texts = Vec::new();
+        row.search_texts(None, &mut texts);
+        assert_eq!(texts, ["Accent color:", "Follow"]);
+        let Row::Inline(rows) = row.enabled_when(|_| false) else { panic!("an inline row") };
+        cx.update(|cx| assert!(rows.iter().all(|row| !row.is_enabled(cx))));
     }
 
     #[test]

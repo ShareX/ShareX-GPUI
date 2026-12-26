@@ -354,24 +354,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                     tr(m::ApplicationSettingsWindow_ApplicationTheme),
                     vec![
                         tiles::theme_row(),
-                        Row::check(
-                            tr(m::ApplicationSettingsWindow_FollowSystemAccentColor),
-                            |cx| AppState::get(cx).config.theme_options.use_system_accent_color,
-                            |v, cx| {
-                                AppState::get_mut(cx).config.theme_options.use_system_accent_color = v;
-                                crate::apply_theme(cx);
-                            },
-                        ),
-                        Row::color(
-                            tr(m::ApplicationSettingsWindow_AccentColorLabel),
-                            |cx| sharex_theme::accent_color(&AppState::get(cx).config.theme_options.accent_color_hex),
-                            |c, cx| {
-                                // `AccentColor`'s setter: `#AARRGGBB`.
-                                AppState::get_mut(cx).config.theme_options.accent_color_hex = c.to_hex_argb();
-                                crate::apply_theme(cx);
-                            },
-                        )
-                        .visible_when(|cx| !AppState::get(cx).config.theme_options.use_system_accent_color),
+                        tiles::accent_row(),
                         Row::check(
                             tr(m::ApplicationSettingsWindow_AlwaysExpandScrollBars),
                             |cx| AppState::get(cx).config.theme_options.always_expand_scroll_bars,
