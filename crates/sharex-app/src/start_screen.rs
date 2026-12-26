@@ -1251,7 +1251,7 @@ mod tests {
     #[test]
     fn icon_pack_and_spacing() {
         let mut o = ThemeOptions::default();
-        assert_eq!(icon_pack(&o), IconPack::Modern);
+        assert_eq!(icon_pack(&o), IconPack::Vivid);
         assert!(set_icon_pack(&mut o, IconPack::Legacy));
         assert_eq!(o.icon_pack, "Legacy");
         assert!(set_icon_pack(&mut o, IconPack::Vivid));
@@ -1295,7 +1295,7 @@ mod tests {
         let dark = choice_a11y(Choices::Theme, 2, true, true);
         assert_eq!((dark.name.as_ref(), dark.index, dark.selected, dark.focused), (tr(m::ApplicationSettingsWindow_Dark), 2, true, true));
         assert_eq!(choice_a11y(Choices::Accent, 0, false, true).name.as_ref(), DEFAULT_ACCENT);
-        assert_eq!(choice_a11y(Choices::IconPack, 1, false, true).name.as_ref(), tr(m::ApplicationSettingsWindow_IconPackVivid));
+        assert_eq!(choice_a11y(Choices::IconPack, 0, false, true).name.as_ref(), tr(m::ApplicationSettingsWindow_IconPackVivid));
         assert_eq!(choice_a11y(Choices::Spacing, 0, false, true).name.as_ref(), tr(m::StartScreen_Spacious));
         // Only the selected choice claims the focus, and only while its list has the keyboard.
         assert!(!choice_a11y(Choices::Theme, 1, false, true).focused);

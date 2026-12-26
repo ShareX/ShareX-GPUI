@@ -26,14 +26,14 @@ include!(concat!(env!("OUT_DIR"), "/icon_files.rs"));
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum IconPack {
     #[default]
-    Modern,
     Vivid,
+    Modern,
     Legacy,
 }
 
 impl IconPack {
     /// The packs in the order they are offered.
-    pub const ALL: [Self; 3] = [Self::Modern, Self::Vivid, Self::Legacy];
+    pub const ALL: [Self; 3] = [Self::Vivid, Self::Modern, Self::Legacy];
 
     /// The pack's name in the settings file.
     pub fn name(self) -> &'static str {
@@ -44,7 +44,7 @@ impl IconPack {
         }
     }
 
-    /// The pack the settings file names, in any case; Modern for a name it doesn't know.
+    /// The pack the settings file names, in any case; Vivid for a name it doesn't know.
     pub fn from_name(name: &str) -> Self {
         Self::ALL.into_iter().find(|pack| pack.name().eq_ignore_ascii_case(name)).unwrap_or_default()
     }
@@ -231,7 +231,7 @@ mod tests {
             assert_eq!(IconPack::from_name(pack.name()), pack);
             assert_eq!(IconPack::from_name(&pack.name().to_uppercase()), pack);
         }
-        assert_eq!(IconPack::from_name("Other"), IconPack::Modern);
+        assert_eq!(IconPack::from_name("Other"), IconPack::Vivid);
     }
 
     #[test]

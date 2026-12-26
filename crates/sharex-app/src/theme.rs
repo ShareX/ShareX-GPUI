@@ -218,7 +218,7 @@ mod tests {
     fn defaults_are_dark_with_the_default_accent() {
         let (p, pack) = resolve(&options(), || panic!("not following the system"), || panic!("not following the system"));
         assert_eq!(p, Palette::dark());
-        assert_eq!(pack, IconPack::Modern);
+        assert_eq!(pack, IconPack::Vivid);
     }
 
     #[test]
