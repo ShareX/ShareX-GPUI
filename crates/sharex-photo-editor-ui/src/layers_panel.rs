@@ -866,21 +866,7 @@ impl PhotoEditorWindow {
         } else {
             return;
         };
-        self.layer_outcome(outcome, window, cx);
-    }
-
-    /// What a layer command of the core did: a message, or the canvas redrawn after the recorded state.
-    fn layer_outcome(&mut self, outcome: CommandOutcome, window: &mut Window, cx: &mut Context<Self>) {
-        match outcome {
-            CommandOutcome::Message(key) => self.show_message(tr(key).to_string(), window, cx),
-            CommandOutcome::Committed(_) => {
-                if let Some(entry) = self.active_entry() {
-                    entry.doc.invalidate(None);
-                }
-            }
-            CommandOutcome::Nothing => {}
-        }
-        cx.notify();
+        self.outcome(outcome, window, cx);
     }
 
     /// `ShowContextMenu` at the pointer: the layer commands, each enabled as the command is.
@@ -1132,7 +1118,7 @@ fn layer_row(
                     let mode = if e.modifiers.shift { SelectionMode::Add } else if e.modifiers.alt { SelectionMode::Subtract } else { SelectionMode::Replace };
                     let Some(entry) = v.active_entry() else { return };
                     let outcome = load_layer_transparency(&mut entry.doc, id, mode);
-                    v.layer_outcome(outcome, window, cx);
+                    v.outcome(outcome, window, cx);
                     return;
                 }
                 // The row hears the press too and selects the layer.

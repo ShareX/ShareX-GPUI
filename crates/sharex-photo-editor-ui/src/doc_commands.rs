@@ -335,7 +335,7 @@ impl PhotoEditorWindow {
 
     /// What a command of the core did: a message shown, or the canvas redrawn after the recorded history state, as
     /// `Commit` redraws (`InvalidateCanvas`).
-    fn outcome(&mut self, outcome: CommandOutcome, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn outcome(&mut self, outcome: CommandOutcome, window: &mut Window, cx: &mut Context<Self>) {
         match outcome {
             CommandOutcome::Message(key) => self.show_message(tr(key).to_string(), window, cx),
             CommandOutcome::Committed(_) => {
