@@ -78,6 +78,20 @@ impl Input {
         (start != NO_PTS).then(|| start as f64 / f64::from(sys::AV_TIME_BASE))
     }
 
+    /// The file's length in seconds, unless it is only a guess from its size.
+    pub fn duration(&self) -> Option<f64> {
+        // SAFETY: an open context.
+        let context = unsafe { self.context.as_ref() };
+        let known = context.duration != NO_PTS && context.duration > 0 && context.duration_estimation_method != sys::AVFMT_DURATION_FROM_BITRATE;
+        known.then(|| context.duration as f64 / f64::from(sys::AV_TIME_BASE))
+    }
+
+    /// Bits a second of the whole file, when FFmpeg knows.
+    pub fn bit_rate(&self) -> Option<u64> {
+        // SAFETY: an open context.
+        u64::try_from(unsafe { self.context.as_ref() }.bit_rate).ok().filter(|&b| b > 0)
+    }
+
     /// The stream FFmpeg takes for the file's main one of `kind`, cover pictures left out.
     pub fn best(&self, kind: Kind) -> Option<&Stream> {
         let media = match kind {
