@@ -85,6 +85,18 @@ impl OcrEngine {
     }
 
     pub fn recognize(&mut self, image: &RgbaImage, min_score: f32) -> anyhow::Result<OcrResult> {
+        self.recognize_trusting(image, min_score, None)
+    }
+
+    /// As [`recognize`](Self::recognize), for a picture the user says is in the language of `trusted`: that model reads
+    /// every line, not only the ones where text may have been missed. It is an error when it can't be used, also when it
+    /// failed before (it is tried again, as its files may have been replaced).
+    pub fn recognize_trusting(
+        &mut self,
+        image: &RgbaImage,
+        min_score: f32,
+        trusted: Option<&DownloadableModel>,
+    ) -> anyhow::Result<OcrResult> {
         if image.width() == 0 || image.height() == 0 {
             return Ok(OcrResult::default());
         }
@@ -94,7 +106,7 @@ impl OcrEngine {
             return Ok(OcrResult::default());
         }
         let mut readings = self.recognizer.recognize(&source, &boxes)?;
-        self.read_other_scripts(&source, &boxes, &mut readings);
+        self.read_other_scripts(&source, &boxes, &mut readings, trusted)?;
         let may_miss_text = readings.iter().any(Reading::may_miss_text);
         let regions = boxes
             .into_iter()
@@ -109,11 +121,28 @@ impl OcrEngine {
     }
 
     /// Reads the lines the main model may have missed text in with the models of the other scripts, until nothing is
-    /// missed. A model that fails is not used again: the text read without it is still worth having.
-    fn read_other_scripts(&mut self, source: &BgrImage, boxes: &[[Point; 4]], readings: &mut [Reading]) {
+    /// missed. The `trusted` model goes first and reads every line. Another model that fails is not used again: the text
+    /// read without it is still worth having.
+    fn read_other_scripts(
+        &mut self,
+        source: &BgrImage,
+        boxes: &[[Point; 4]],
+        readings: &mut [Reading],
+        trusted: Option<&DownloadableModel>,
+    ) -> anyhow::Result<()> {
         let mut changed = vec![false; readings.len()];
-        for model in self.script_models.iter_mut().filter(|model| !model.failed) {
-            let missed: Vec<usize> = (0..readings.len()).filter(|&i| readings[i].may_miss_text()).collect();
+        let is_trusted = |model: &ScriptModel| trusted.is_some_and(|trusted| trusted.name == model.name());
+        if let Some(trusted) = trusted
+            && !self.script_models.iter().any(&is_trusted)
+        {
+            bail!("the {} text recognition model is not installed", trusted.name);
+        }
+        let mut models: Vec<&mut ScriptModel> =
+            self.script_models.iter_mut().filter(|model| !model.failed || is_trusted(model)).collect();
+        models.sort_by_key(|model| !is_trusted(model));
+        for model in models {
+            let every_line = is_trusted(model);
+            let missed: Vec<usize> = (0..readings.len()).filter(|&i| every_line || readings[i].may_miss_text()).collect();
             if missed.is_empty() {
                 continue;
             }
@@ -122,13 +151,18 @@ impl OcrEngine {
                 .and_then(|environment| model.recognizer(environment)?.recognize(source, &missed_boxes));
             match found {
                 Ok(found) => {
+                    model.failed = false;
                     for (i, reading) in missed.into_iter().zip(found) {
                         changed[i] |= model.fill_in(&mut readings[i], reading);
                     }
                 }
                 Err(e) => {
                     log::warn!("the {} text recognition model can't be used: {e:#}", model.name());
-                    model.failed = true;
+                    model.fail();
+                    if every_line {
+                        let folder = model.folder().display().to_string();
+                        return Err(e.context(sharex_l10n::tr(sharex_l10n::tools::OCR_ChosenModelFailed).replace("{0}", &folder)));
+                    }
                 }
             }
         }
@@ -136,6 +170,7 @@ impl OcrEngine {
         for (reading, _) in readings.iter_mut().zip(changed).filter(|(_, changed)| *changed) {
             reading.join_spaces();
         }
+        Ok(())
     }
 }
 
@@ -209,7 +244,12 @@ fn is_loaded() -> bool {
 /// models load and the image is read, so call it off the UI thread. The engine is freed afterwards unless an
 /// [`EngineHold`] keeps it.
 pub fn recognize(image: &RgbaImage, downloaded_models: &Path) -> anyhow::Result<OcrResult> {
-    recognize_with(&OcrEngine::default_models_folder(), downloaded_models, image)
+    recognize_with(&OcrEngine::default_models_folder(), downloaded_models, image, None)
+}
+
+/// [`recognize`] for a picture in the language of `trusted` ([`OcrEngine::recognize_trusting`]).
+pub fn recognize_trusting(image: &RgbaImage, downloaded_models: &Path, trusted: &DownloadableModel) -> anyhow::Result<OcrResult> {
+    recognize_with(&OcrEngine::default_models_folder(), downloaded_models, image, Some(trusted))
 }
 
 /// The downloadable models that neither the application's models folder nor `downloaded_models` has.
@@ -218,7 +258,12 @@ pub fn missing_models(downloaded_models: &Path) -> Vec<&'static DownloadableMode
     DOWNLOADABLE_MODELS.into_iter().filter(|model| !folders.iter().any(|folder| model.is_installed(folder))).collect()
 }
 
-fn recognize_with(models_folder: &Path, downloaded_models: &Path, image: &RgbaImage) -> anyhow::Result<OcrResult> {
+fn recognize_with(
+    models_folder: &Path,
+    downloaded_models: &Path,
+    image: &RgbaImage,
+    trusted: Option<&DownloadableModel>,
+) -> anyhow::Result<OcrResult> {
     // Made before the engine's lock is taken and dropped after it is released (locals drop in reverse order).
     let _hold = EngineHold::new();
     let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -227,7 +272,7 @@ fn recognize_with(models_folder: &Path, downloaded_models: &Path, image: &RgbaIm
     }
     let engine = shared.as_mut().expect("loaded above");
     engine.add_script_models(downloaded_models);
-    engine.recognize(image, DEFAULT_MIN_SCORE)
+    engine.recognize_trusting(image, DEFAULT_MIN_SCORE, trusted)
 }
 
 /// Returns the first model in the list that has both its files. When none does, the built-in one is returned, so
@@ -287,21 +332,21 @@ mod tests {
         let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("models");
         let image = RgbaImage::from_pixel(32, 32, image::Rgba([255, 255, 255, 255]));
         // On its own, a recognition frees the engine when it ends.
-        recognize_with(&models, &models, &image).unwrap();
+        recognize_with(&models, &models, &image, None).unwrap();
         assert!(!is_loaded());
         // A hold keeps it for the next one, and the last hold frees it.
         let window = EngineHold::new();
         let other = EngineHold::new();
-        recognize_with(&models, &models, &image).unwrap();
+        recognize_with(&models, &models, &image, None).unwrap();
         assert!(is_loaded());
         drop(window);
-        recognize_with(&models, &models, &image).unwrap();
+        recognize_with(&models, &models, &image, None).unwrap();
         assert!(is_loaded());
         drop(other);
         assert!(!is_loaded());
         // A failed load leaves nothing loaded and no hold behind.
         let none = std::env::temp_dir().join("sharex-ocr-no-models");
-        assert!(recognize_with(&none, &none, &image).is_err());
+        assert!(recognize_with(&none, &none, &image, None).is_err());
         assert!(!is_loaded());
         assert_eq!(*HOLDS.lock().unwrap(), 0);
     }

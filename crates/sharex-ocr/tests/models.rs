@@ -4,7 +4,7 @@ use std::path::Path;
 
 mod support;
 
-use sharex_ocr::{DEFAULT_MIN_SCORE, OcrEngine};
+use sharex_ocr::{DEFAULT_MIN_SCORE, DOWNLOADABLE_MODELS, OcrEngine};
 use support::{engine_with_script_models, script_models_folder};
 
 fn models_folder() -> std::path::PathBuf {
@@ -79,6 +79,20 @@ fn latin_codes_beside_cyrillic_stay_latin() {
     assert_eq!(text, "Status: Готово; ABC-123\nAB123 / готово");
 }
 
+/// A chosen language has its model read every line, which must not spell what is not in its script differently.
+#[test]
+fn a_chosen_language_leaves_the_rest_of_the_text_as_it_is() {
+    let mut engine = engine_with_script_models();
+    for name in ["paragraphs.png", "codes.png", "scripts.png", "short-scripts.png"] {
+        let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap().to_rgba8();
+        let auto = engine.recognize(&image, DEFAULT_MIN_SCORE).unwrap().text(false, false, "\n");
+        for model in DOWNLOADABLE_MODELS {
+            let chosen = engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(model)).unwrap().text(false, false, "\n");
+            assert_eq!(chosen, auto, "{name} read as {}", model.name);
+        }
+    }
+}
+
 #[test]
 fn a_damaged_script_model_does_not_stop_the_others() {
     let root = sharex_test_support::temp_path("ocr-damaged-model");
@@ -99,6 +113,32 @@ fn a_damaged_script_model_does_not_stop_the_others() {
         let text = read_short_scripts(&mut engine);
         assert!(text.contains("Status:") && text.contains("한\n") && text.contains("Ready: 완료"), "{text}");
     }
+    // Asked for by name, the damaged one is an error, also after it has failed before.
+    let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/short-scripts.png")).unwrap().to_rgba8();
+    let [cyrillic, korean] = DOWNLOADABLE_MODELS;
+    for _ in 0..2 {
+        let error = engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).unwrap_err();
+        assert!(error.to_string().contains("cyrillic_PP-OCRv5_mobile_rec"), "{error:#}");
+        assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(korean)).is_ok());
+    }
+    // Replaced files are read again, without a restart.
+    let replaced = "cyrillic_PP-OCRv5_mobile_rec/inference.onnx";
+    std::fs::copy(script_models_folder().join(replaced), root.join(replaced)).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
+
+    // One that loads and then can't read (the detection model in its place) is not kept in memory either.
+    std::fs::copy(root.join("PP-OCRv6_small_det/inference.onnx"), root.join(replaced)).unwrap();
+    let mut engine = OcrEngine::new(&root).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_err());
+    std::fs::copy(script_models_folder().join(replaced), root.join(replaced)).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
+
+    // A good copy in the downloads folder takes the place of a damaged one next to the application.
+    std::fs::write(root.join(replaced), b"damaged").unwrap();
+    let mut engine = OcrEngine::new(&root).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_err());
+    engine.add_script_models(&script_models_folder());
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
 }
 
 #[test]
