@@ -2,7 +2,7 @@
 
 All notable user-facing changes to ShareX GPUI are documented here. Each release section is embedded directly into its GitHub Release description alongside the SHA-256 checksums.
 
-## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26 {#v0.5.0}
+## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26
 
 ### Highlights
 
@@ -15,7 +15,7 @@ All notable user-facing changes to ShareX GPUI are documented here. Each release
 - **Linux & Wayland robustness:** Added KDE Plasma and Sway window listing for region snapping, KDE Wayland active window capture, persistent per-monitor Wayland portal screencast tokens, live desktop health probes in `sharex --diagnose`, and declared the `libEGL` dependency in `.deb` and `.rpm` packages.
 - **Updater, uploaders & fixes:** Switched update verification to GitHub API release digests, prepared updater support for dual Windows release asset names, added full XPath 1.0 support for custom uploaders, added clear GitHub request-limit messages with retry, reviewed translations across all languages, froze the screen while the Screen Color Picker is open so moving content does not shift picked colors, and fixed the stuck capture cursor and short hotkey presses.
 
-## [ShareX 0.4.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.4.1) - 2026-12-20 {#v0.4.1}
+## [ShareX 0.4.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.4.1) - 2026-12-20
 
 > **ShareX GPUI has moved here from `ShareX/ShareX-Canary`.**
 >

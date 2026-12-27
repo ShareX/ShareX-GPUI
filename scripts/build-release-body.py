@@ -41,9 +41,6 @@ def heading_matches_version(line: str, version: str) -> bool:
     if not ver:
         return False
     escaped = re.escape(ver)
-    # Exact anchor match, e.g. `{#v0.5.0}` or `{#0.5.0}`
-    if re.search(rf"\{{#v?{escaped}\}}(?![0-9A-Za-z._-])", title):
-        return True
     # Heading match: `ShareX 0.5.0`, `[ShareX 0.5.0](...)`, `[v0.5.0](...)`, `v0.5.0`, `0.5.0`
     # Never match a pre-release suffix like `0.5.0-rc1` when looking for `0.5.0`.
     pattern = re.compile(
