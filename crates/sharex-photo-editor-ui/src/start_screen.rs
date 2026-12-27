@@ -83,7 +83,7 @@ fn decode(path: &Path, width: u32) -> Option<Arc<RenderImage>> {
         return None;
     }
     let height = ((h as u64 * width as u64 + w as u64 / 2) / w as u64).max(1) as u32;
-    let scaled = image::imageops::resize(&image, width, height, image::imageops::FilterType::Triangle);
+    let scaled = sharex_imaging::resize_filtered(&image, width, height, image::imageops::FilterType::Triangle);
     Some(sharex_ui::to_render_image(scaled))
 }
 

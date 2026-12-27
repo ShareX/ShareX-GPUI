@@ -117,7 +117,7 @@ fn pictures(media: &Media, deliver: &Deliver, asked: &Asked) -> Result<()> {
     let width = (u64::from(media.width) * u64::from(height) / u64::from(media.height.max(1))).clamp(1, 1024) as u32;
     let send = |step, index, bgra| deliver(Preview::Picture { path: media.path.clone(), step, index, image: Image { width, height, bgra } });
     if media.kind == MediaKind::Image {
-        let small = image::imageops::thumbnail(&read_image(&media.path)?, width, height);
+        let small = sharex_imaging::resize_thumbnail(&read_image(&media.path)?, width, height);
         let bgra = small.pixels().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
         send(Time::MAX, 0, bgra);
         return Ok(());

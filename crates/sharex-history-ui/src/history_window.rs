@@ -1150,11 +1150,12 @@ pub(crate) fn show_errors(errors: &[String], cx: &mut gpui::App) {
 }
 
 /// Converts a decoded image for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
-pub(crate) fn decode_preview_image(mut img: image::DynamicImage) -> (Arc<RenderImage>, u32, u32) {
-    if img.width() > 4096 || img.height() > 4096 {
-        img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
+pub(crate) fn decode_preview_image(img: image::DynamicImage) -> (Arc<RenderImage>, u32, u32) {
+    let mut rgba = img.into_rgba8();
+    if rgba.width() > 4096 || rgba.height() > 4096 {
+        let (w, h) = sharex_imaging::preview_size(rgba.width(), rgba.height(), 4096, 4096);
+        rgba = sharex_imaging::resize_filtered(&rgba, w, h, image::imageops::FilterType::Triangle);
     }
-    let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     (sharex_ui::to_render_image(rgba), w, h)
 }

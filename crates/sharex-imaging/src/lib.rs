@@ -227,6 +227,36 @@ pub fn encode(image: &RgbaImage, format: ImageFormat, jpeg_quality: u8) -> Resul
     Ok(out.into_inner())
 }
 
+/// `image::imageops::resize` with the colors weighted by their alpha ([`scale_by_alpha`]).
+pub fn resize_filtered(image: &RgbaImage, width: u32, height: u32, filter: image::imageops::FilterType) -> RgbaImage {
+    scale_by_alpha(image, |image| image::imageops::resize(image, width, height, filter))
+}
+
+/// `image::imageops::thumbnail`, the fast way to make an image much smaller, with the colors weighted by their alpha
+/// ([`scale_by_alpha`]).
+pub fn resize_thumbnail(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    scale_by_alpha(image, |image| image::imageops::thumbnail(image, width, height))
+}
+
+/// The `image` crate's scalers mix the four channels each on its own, so transparent pixels (black, mostly) would darken
+/// what is beside them. Skia scales premultiplied pixels, and so does this.
+fn scale_by_alpha(image: &RgbaImage, scale: impl FnOnce(&RgbaImage) -> RgbaImage) -> RgbaImage {
+    if image.pixels().all(|p| p[3] == 255) {
+        return scale(image);
+    }
+    let mut premultiplied = image.clone();
+    for p in premultiplied.pixels_mut() {
+        let a = u32::from(p[3]);
+        p.0[..3].iter_mut().for_each(|c| *c = ((u32::from(*c) * a + 127) / 255) as u8);
+    }
+    let mut scaled = scale(&premultiplied);
+    for p in scaled.pixels_mut() {
+        let a = u32::from(p[3]);
+        p.0[..3].iter_mut().for_each(|c| *c = if a == 0 { 0 } else { ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8 });
+    }
+    scaled
+}
+
 /// Composites onto an opaque background color.
 pub fn flatten_onto(image: &RgbaImage, background: [u8; 3]) -> image::RgbImage {
     let mut out = image::RgbImage::new(image.width(), image.height());
@@ -284,6 +314,20 @@ mod tests {
         img.put_pixel(1, 1, image::Rgba([10, 20, 30, 40]));
         save_image(&img, &path).unwrap();
         assert_eq!(load_image(&path).unwrap(), img);
+    }
+
+    #[test]
+    fn transparent_pixels_do_not_darken_a_scaled_image() {
+        use image::imageops::FilterType;
+        // A white shape on nothing, its edge inside a pixel of the smaller image.
+        let shape = RgbaImage::from_fn(90, 90, |x, y| if x > 10 && y > 10 { image::Rgba([255; 4]) } else { image::Rgba([0; 4]) });
+        for scaled in [resize_thumbnail(&shape, 20, 20), resize_filtered(&shape, 20, 20, FilterType::Triangle), resize_filtered(&shape, 200, 200, FilterType::CatmullRom)] {
+            assert!(scaled.pixels().any(|p| (1..255).contains(&p[3])));
+            assert!(scaled.pixels().all(|p| p[3] == 0 || p.0[..3] == [255; 3]));
+        }
+        // Without any it is the plain scaler.
+        let opaque = RgbaImage::from_fn(90, 90, |x, y| image::Rgba([x as u8, y as u8, 7, 255]));
+        assert_eq!(resize_thumbnail(&opaque, 20, 20), image::imageops::thumbnail(&opaque, 20, 20));
     }
 
     #[test]

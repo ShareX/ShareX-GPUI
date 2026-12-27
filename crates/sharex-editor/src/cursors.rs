@@ -81,7 +81,7 @@ pub fn preview(t: CursorType, size: u32) -> Option<std::sync::Arc<gpui::RenderIm
                 let fit = (canvas - 4) as f32;
                 let scale = (fit / image.width() as f32).min(fit / image.height() as f32);
                 let (w, h) = (((image.width() as f32 * scale).round() as u32).max(1), ((image.height() as f32 * scale).round() as u32).max(1));
-                let scaled = image::imageops::resize(&image, w, h, image::imageops::FilterType::Triangle);
+                let scaled = sharex_imaging::resize_filtered(&image, w, h, image::imageops::FilterType::Triangle);
                 let mut out = RgbaImage::new(canvas, canvas);
                 image::imageops::overlay(&mut out, &scaled, ((canvas - w) / 2) as i64, ((canvas - h) / 2) as i64);
                 Some(crate::surface::render_image(&out, 0, 0, canvas, canvas))

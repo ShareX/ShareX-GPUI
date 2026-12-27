@@ -628,7 +628,7 @@ impl Compositor {
         if image.width().max(image.height()) > most {
             let by = f64::from(most) / f64::from(image.width().max(image.height()));
             let side = |v: u32| ((f64::from(v) * by) as u32).max(1);
-            image = image::imageops::resize(&image, side(image.width()), side(image.height()), image::imageops::FilterType::Triangle);
+            image = sharex_imaging::resize_filtered(&image, side(image.width()), side(image.height()), image::imageops::FilterType::Triangle);
         }
         let textures = self.image_textures(&image);
         self.images.insert(path.to_path_buf(), textures);

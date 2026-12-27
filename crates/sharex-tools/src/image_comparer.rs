@@ -82,7 +82,7 @@ pub fn preview(image: &RgbaImage) -> RgbaImage {
     if (w, h) == image.dimensions() {
         return image.clone();
     }
-    image::imageops::resize(image, w, h, image::imageops::FilterType::Triangle)
+    sharex_imaging::resize_filtered(image, w, h, image::imageops::FilterType::Triangle)
 }
 
 /// A rectangle in device independent pixels.

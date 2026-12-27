@@ -263,7 +263,7 @@ fn resized(image: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
     if (w, h) == image.dimensions() {
         image.clone()
     } else {
-        image::imageops::thumbnail(image, w, h)
+        sharex_imaging::resize_thumbnail(image, w, h)
     }
 }
 
@@ -430,7 +430,7 @@ fn frame_duration(frame: &image::Frame) -> u32 {
 pub(crate) fn play_animation(path: PathBuf, max_size: u32, tx: async_channel::Sender<(Arc<RenderImage>, u32)>) {
     let send = |image: image::RgbaImage, ms: u32| {
         let (w, h) = preview_size(image.width(), image.height(), max_size, max_size);
-        let image = if (w, h) == image.dimensions() { image } else { image::imageops::resize(&image, w, h, image::imageops::FilterType::Triangle) };
+        let image = if (w, h) == image.dimensions() { image } else { sharex_imaging::resize_filtered(&image, w, h, image::imageops::FilterType::Triangle) };
         tx.send_blocking((to_render_image(image), ms)).is_ok()
     };
     loop {

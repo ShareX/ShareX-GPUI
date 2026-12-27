@@ -1247,7 +1247,7 @@ fn write_thumbnail(image: &image::RgbaImage, path: PathBuf, task: &TaskSettings)
         (tw, th) => (tw as f32 / w).min(th as f32 / h),
     };
     let (nw, nh) = (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1));
-    let thumb = image::imageops::resize(image, nw, nh, image::imageops::FilterType::CatmullRom);
+    let thumb = sharex_imaging::resize_filtered(image, nw, nh, image::imageops::FilterType::CatmullRom);
     match sharex_imaging::encode(&thumb, image::ImageFormat::Jpeg, 90).and_then(|bytes| write_file(&path, &bytes)) {
         Ok(()) => Some(path),
         Err(e) => {
