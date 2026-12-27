@@ -182,6 +182,23 @@ impl Drop for VideoTexturePool {
     }
 }
 
+/// Windows chose an encoder that isn't the graphics card's although one was required.
+#[derive(Debug)]
+struct NoHardwareEncoder(String);
+
+impl std::fmt::Display for NoHardwareEncoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
+             Disable RequireHardwareEncoder to allow Windows software encoding.",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NoHardwareEncoder {}
+
 /// Media Foundation `IMFSinkWriter` H.264/HEVC + 48 kHz stereo AAC MP4 writer.
 pub(crate) struct MediaFoundationWriter {
     writer: IMFSinkWriter,
@@ -213,6 +230,7 @@ impl MediaFoundationWriter {
             options.require_hardware_encoder,
         );
         let mut last_err: Option<anyhow::Error> = None;
+        let mut no_hardware: Option<anyhow::Error> = None;
 
         for (index, attempt) in attempts.iter().copied().enumerate() {
             match Self::try_open(graphics, options, attempt) {
@@ -250,6 +268,10 @@ impl MediaFoundationWriter {
                     }
                     return Ok(writer);
                 }
+                // The card's encoder refused this size and Windows took its own: a padded one may be large enough.
+                Err(err) if err.is::<NoHardwareEncoder>() => {
+                    no_hardware.get_or_insert(err);
+                }
                 Err(err) => {
                     let is_invalid_mt = err.chain().any(|cause| {
                         cause
@@ -268,6 +290,9 @@ impl MediaFoundationWriter {
             }
         }
 
+        if let Some(err) = no_hardware {
+            return Err(err);
+        }
         let detail = last_err
             .map(|e| format!(" Last error: {e:#}"))
             .unwrap_or_default();
@@ -351,11 +376,7 @@ impl MediaFoundationWriter {
         if options.require_hardware_encoder
             && (!encoder.is_hardware_accelerated || !encoder.is_gpu_surface_aware)
         {
-            bail!(
-                "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
-                 Disable RequireHardwareEncoder to allow Windows software encoding.",
-                encoder.name
-            );
+            return Err(NoHardwareEncoder(encoder.name).into());
         }
 
         unsafe { writer.BeginWriting() }.context("IMFSinkWriter::BeginWriting failed")?;
