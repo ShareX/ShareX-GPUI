@@ -48,6 +48,9 @@ const TITLE_HEIGHT: f32 = 18.0;
 const MIN_FRAME_MS: u32 = 20;
 const DEFAULT_FRAME_MS: u32 = 100;
 
+/// Thumbnails kept in memory; the ones out of view are dropped beyond this, and made again when they are scrolled to.
+const MAX_THUMBNAILS: usize = 300;
+
 /// `ShowPlayIcon`'s circle: 50 x 50, `#B8181818`, corner radius 25, with an 18px `#A9A9A9` play icon in it.
 const PLAY_ICON_SIZE: f32 = 50.0;
 const PLAY_ICON_BACKGROUND: u32 = 0xB8181818;
@@ -319,6 +322,8 @@ struct Entry {
 struct Thumbnails {
     entries: HashMap<u64, Entry>,
     stale: Vec<Arc<RenderImage>>,
+    /// The tasks whose cards asked for their thumbnail since the last [`Thumbnails::trim`]: the rows in view.
+    drawn: HashSet<u64>,
 }
 
 /// The state of the thumbnail view.
@@ -352,6 +357,19 @@ impl Thumbnails {
             if let Some(entry) = self.entries.remove(&id) {
                 self.release(entry);
             }
+        }
+    }
+
+    /// Drops the thumbnails the last frame did not draw when there are too many: the list grows with every capture
+    /// while ShareX runs. A video's stays, as it can't be made again once the file is gone.
+    fn trim(&mut self) {
+        let drawn = std::mem::take(&mut self.drawn);
+        if self.entries.len() <= MAX_THUMBNAILS {
+            return;
+        }
+        let hidden: Vec<Entry> = self.entries.extract_if(|id, entry| !drawn.contains(id) && !matches!(entry.source, Source::Shell(_))).map(|(_, entry)| entry).collect();
+        for entry in hidden {
+            self.release(entry);
         }
     }
 }
@@ -465,6 +483,7 @@ impl MainWindow {
 
     /// The thumbnail of a task, at `pixels` device pixels, starting to decode it when there is none yet.
     fn task_thumbnail(&mut self, task: &TaskItem, pixels: (u32, u32), cx: &mut Context<Self>) -> Option<(Arc<RenderImage>, u32, u32)> {
+        self.thumbnails.images.drawn.insert(task.id);
         let exists = self.task_file_exists(task);
         let Some(source) = task_source(task, |_| exists) else {
             // A video file whose file is gone keeps the thumbnail it already decoded (`Refresh` leaves it when the
@@ -596,6 +615,7 @@ impl MainWindow {
             self.selection.keyboard_focus = None;
         }
         self.thumbnails.images.retain(&ids);
+        self.thumbnails.images.trim();
         self.thumbnails.exists.retain(|id, _| ids.contains(id));
         // Gone from the list, or not painted in the last frame (scrolled away).
         if self.thumbnails.hover.as_ref().is_some_and(|h| !ids.contains(&h.id) || !h.painted.replace(false)) {
@@ -962,6 +982,26 @@ mod tests {
         assert_eq!(thumbnail_size(DSize { width: 200, height: 150 }), (200, 150));
         assert_eq!(thumbnail_size(DSize { width: 50, height: 10 }), (96, 72));
         assert_eq!(thumbnail_size(DSize { width: -5, height: 400 }), (96, 400));
+    }
+
+    #[test]
+    fn thumbnails_out_of_view_are_dropped_beyond_the_limit() {
+        let entry = |source| Entry { source, size: (1, 1), thumb: Thumb::Ready(to_render_image(image::RgbaImage::new(1, 1)), 1, 1) };
+        let mut images = Thumbnails::default();
+        for id in 0..MAX_THUMBNAILS as u64 {
+            images.entries.insert(id, entry(Source::Image));
+        }
+        images.drawn = HashSet::from([1, 2]);
+        images.trim();
+        assert_eq!(images.entries.len(), MAX_THUMBNAILS);
+        assert!(images.stale.is_empty() && images.drawn.is_empty());
+        // One more, a video: the ones in view and the video's stay.
+        let video = MAX_THUMBNAILS as u64;
+        images.entries.insert(video, entry(Source::Shell("a.mp4".into())));
+        images.drawn = HashSet::from([1, 2]);
+        images.trim();
+        assert_eq!(images.entries.keys().copied().collect::<HashSet<_>>(), HashSet::from([1, 2, video]));
+        assert_eq!(images.stale.len(), MAX_THUMBNAILS - 2);
     }
 
     #[test]
