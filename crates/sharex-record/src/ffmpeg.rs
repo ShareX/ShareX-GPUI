@@ -241,8 +241,9 @@ pub fn probe_ffmpeg_version(ffmpeg_path: &Path) -> Result<String> {
     }
 }
 
-/// How long the `-thread_queue_size` probe may take before it is given up.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the `-thread_queue_size` probe may take before it is given up. An FFmpeg that was just installed starts slowly
+/// the first time, while the antivirus looks at it, and without an answer the recording can fail.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Whether this FFmpeg refuses `-thread_queue_size` before an input (FFmpeg n9.1 does, taking it for outputs only),
 /// which would fail every recording whose arguments carry it as C# writes them. Asked once per FFmpeg path; a probe
