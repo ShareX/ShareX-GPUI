@@ -317,7 +317,11 @@ fn icon_to_rgba(icon: HICON) -> Option<RgbaImage> {
 
 /// `CaptureHelpers.IsActiveWindowFullscreen`: the foreground window covers its whole monitor, the desktop itself
 /// (`Progman`, `WorkerW`) left out.
-pub fn is_active_window_fullscreen() -> bool {
+pub fn is_active_window_fullscreen() -> Option<bool> {
+    Some(foreground_covers_monitor())
+}
+
+fn foreground_covers_monitor() -> bool {
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let h = unsafe { GetForegroundWindow() };

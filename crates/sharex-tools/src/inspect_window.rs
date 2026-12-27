@@ -115,9 +115,9 @@ pub fn set_top_most(handle: Handle, top_most: bool) -> anyhow::Result<()> {
     crate::sys::inspect_window::set_top_most(handle, top_most)
 }
 
-/// `CaptureHelpers.IsActiveWindowFullscreen`: whether the foreground window covers its monitor (always `false` where
-/// ShareX can't tell, outside Windows).
-pub fn is_active_window_fullscreen() -> bool {
+/// `CaptureHelpers.IsActiveWindowFullscreen`: whether the foreground window covers its monitor. `None` where this
+/// crate can't ask (Wayland, macOS).
+pub fn is_active_window_fullscreen() -> Option<bool> {
     crate::sys::inspect_window::is_active_window_fullscreen()
 }
 

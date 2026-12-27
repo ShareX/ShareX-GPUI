@@ -41,6 +41,7 @@ struct X {
 
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
+        _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
         _NET_CLIENT_LIST_STACKING,
         _NET_WM_NAME,
@@ -48,6 +49,7 @@ x11rb::atom_manager! {
         _NET_WM_ICON,
         _NET_WM_STATE,
         _NET_WM_STATE_ABOVE,
+        _NET_WM_STATE_FULLSCREEN,
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_DESKTOP,
         _NET_WM_WINDOW_TYPE_DOCK,
@@ -280,9 +282,12 @@ pub fn set_opacity(handle: Handle, alpha: u8) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// ShareX reads the foreground window with user32 only.
-pub fn is_active_window_fullscreen() -> bool {
-    false
+/// Whether the active window (`_NET_ACTIVE_WINDOW`) is in the state full screen windows have
+/// (`_NET_WM_STATE_FULLSCREEN`), which the desktop's own window, as large as the screen, isn't. `None` on Wayland.
+pub fn is_active_window_fullscreen() -> Option<bool> {
+    let x = X::connect()?;
+    let active = x.property32(x.root, x.atoms._NET_ACTIVE_WINDOW, 1).first().copied().filter(|&w| w != 0);
+    Some(active.is_some_and(|w| x.property32(w, x.atoms._NET_WM_STATE, 64).contains(&x.atoms._NET_WM_STATE_FULLSCREEN)))
 }
 
 /// A process's name and its executable's file name: `/proc/<pid>/comm`, which the kernel cuts to 15 bytes, or the
