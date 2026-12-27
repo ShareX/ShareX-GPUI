@@ -15,7 +15,6 @@ use crate::remote::{check_account, failure, redact, ConnectionTest, Plan, Remote
 use crate::result::UploadResult;
 use sharex_l10n::{tr, uploaders as s};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::client::WebPkiServerVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
@@ -451,16 +450,16 @@ fn read_certificates(path: &str) -> Result<Vec<CertificateDer<'static>>, String>
     }
 }
 
-/// The default verifier ([`crate::http::tls_roots`] and any authority the account names), plus an exact pin: a server that presents
-/// the very certificate in the account's certificate file is accepted even when webpki would refuse it as a trust anchor
-/// (a self-signed leaf, a common-name-only certificate). Signatures are always checked by the default verifier.
+/// The default check ([`crate::tls::server_check`], with any authority the account names), plus an exact pin: a server that
+/// presents the very certificate in the account's certificate file is accepted even when webpki would refuse it as a trust
+/// anchor (a self-signed leaf, a common-name-only certificate). Signatures are always checked by the default check.
 #[derive(Debug)]
-struct PinnedOrWebPki {
+struct PinnedOrTrusted {
     pins: Vec<CertificateDer<'static>>,
-    inner: Arc<WebPkiServerVerifier>,
+    inner: Arc<dyn ServerCertVerifier>,
 }
 
-impl ServerCertVerifier for PinnedOrWebPki {
+impl ServerCertVerifier for PinnedOrTrusted {
     fn verify_server_cert(&self, end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], name: &ServerName<'_>, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
         if self.pins.iter().any(|p| p.as_ref() == end_entity.as_ref()) {
             return Ok(ServerCertVerified::assertion());
@@ -497,8 +496,8 @@ pub(crate) fn tls_config(account: &FtpAccount) -> Result<Arc<ClientConfig>, Stri
             pins.push(cert);
         }
     }
-    let inner = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider).build().map_err(|e| tr(s::RemoteTransfer_Certificate_settings_unusable).replace("{0}", &e.to_string()))?;
-    let config = builder.dangerous().with_custom_certificate_verifier(Arc::new(PinnedOrWebPki { pins, inner })).with_no_client_auth();
+    let inner = crate::tls::server_check(roots).map_err(|e| tr(s::RemoteTransfer_Certificate_settings_unusable).replace("{0}", &e))?;
+    let config = builder.dangerous().with_custom_certificate_verifier(Arc::new(PinnedOrTrusted { pins, inner })).with_no_client_auth();
     Ok(Arc::new(config))
 }
 
