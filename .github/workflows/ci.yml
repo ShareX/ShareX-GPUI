@@ -139,7 +139,7 @@ jobs:
             ~/.cache/sharex-build
             ~/Library/Caches/sharex-build
             ~/AppData/Local/sharex-build
-          key: pinned-libraries-${{ runner.os }}-${{ hashFiles('crates/sharex-onnx/build.rs', 'crates/sharex-ffmpeg/build.rs', 'crates/sharex-ocr/src/downloads.rs') }}
+          key: pinned-libraries-${{ runner.os }}-${{ hashFiles('crates/sharex-onnx/build.rs', 'crates/sharex-ffmpeg/build.rs', 'crates/sharex-ffmpeg/homebrew.rs', 'crates/sharex-ocr/src/downloads.rs') }}
           restore-keys: |
             pinned-libraries-${{ runner.os }}-
 
