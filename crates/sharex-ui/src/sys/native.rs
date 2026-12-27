@@ -683,6 +683,18 @@ pub fn title_bar_height() -> f32 {
     0.0
 }
 
+/// How much of the top of a display its camera housing hides (the notch of a MacBook), in points: `display` is its
+/// `CGDirectDisplayID`. 0 on the other platforms.
+pub fn obscured_top(display: u32) -> f32 {
+    #[cfg(target_os = "macos")]
+    return super::macos_window::obscured_top(display.into());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = display;
+        0.0
+    }
+}
+
 /// Moves a window's frame, title bar included, so its top left corner is at `(x, y)` in the coordinates of
 /// `Window::bounds` ([`owner_rect`]), as GPUI's own `setFrameTopLeftPoint:` places a window it opens. Only macOS has
 /// this ([`OWNER_RECT_IN_POINTS`]), as GPUI there can't move a window it has opened. The move happens on the main

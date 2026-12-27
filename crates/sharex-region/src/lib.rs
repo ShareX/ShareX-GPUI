@@ -1950,7 +1950,7 @@ impl RegionCapture {
     }
 
     /// `UpdateToolbarPosition`: the saved position when it is on a monitor, else the top centre of the monitor at
-    /// `desktop`.
+    /// `desktop`, below the camera housing of a MacBook, which would hide the middle of the toolbar.
     fn update_toolbar_position(&mut self, desktop: (i32, i32)) {
         if let Some(saved) = self.options.toolbar_position
             && self.monitor_at(saved).is_some()
@@ -1959,8 +1959,10 @@ impl RegionCapture {
             return;
         }
         if let Some(i) = self.monitor_at(desktop) {
-            let b = self.monitors[i].bounds;
-            self.toolbar_anchor = (b.x as f64 + b.width as f64 / 2.0, b.y as f64);
+            let m = &self.monitors[i];
+            let b = m.bounds;
+            let obscured = sharex_ui::native::obscured_top(m.id) * m.pixels_per_point();
+            self.toolbar_anchor = (b.x as f64 + b.width as f64 / 2.0, b.y as f64 + obscured.ceil() as f64);
         }
     }
 

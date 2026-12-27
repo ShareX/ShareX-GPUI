@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplication, NSFloatingWindowLevel, NSNormalWindowLevel, NSWindow, NSWindowAnimationBehavior, NSWindowLevel, NSWindowOrderingMode, NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSSize};
 
 /// What a titled window's frame adds above its client area, in points: AppKit's frame for a content rectangle with the
 /// style of a ShareX dialog (title, close and minimise buttons), less the rectangle. 0 when AppKit isn't asked from the
@@ -376,7 +376,9 @@ pub(super) fn set_frame_origin(window: &gpui::Window, cx: &gpui::App, x: f64, y:
 pub(super) fn set_frame_origin_on_display(window: &gpui::Window, cx: &gpui::App, x: f64, y: f64, display: u64) -> bool {
     let Some(mtm) = MainThreadMarker::new() else { return false };
     let Some(ns_window) = ns_window(window, mtm) else { return false };
-    let Some(screen) = screen_frame(display) else { return set_frame_origin(window, cx, x, y) };
+    let Some(screen) = screen(display) else { return set_frame_origin(window, cx, x, y) };
+    // SAFETY: `screen` is a live `NSScreen`, on the main thread (`mtm`).
+    let screen: NSRect = unsafe { msg_send![screen, frame] };
     let top_left = NSPoint::new(screen.origin.x + x, screen.origin.y + screen.size.height - y);
     cx.foreground_executor()
         .spawn(async move {
@@ -386,8 +388,26 @@ pub(super) fn set_frame_origin_on_display(window: &gpui::Window, cx: &gpui::App,
     true
 }
 
-/// The frame of the `NSScreen` whose `NSScreenNumber` (its `CGDirectDisplayID`, GPUI's display id) is `display`.
-fn screen_frame(display: u64) -> Option<NSRect> {
+/// How much of the top of the display `display` (its `CGDirectDisplayID`) its camera housing hides, in points
+/// (`safeAreaInsets`, macOS 12 and later): 0 without one, and off the main thread.
+pub(super) fn obscured_top(display: u64) -> f32 {
+    let Some(_mtm) = MainThreadMarker::new() else { return 0.0 };
+    let Some(screen) = screen(display) else { return 0.0 };
+    // SAFETY: `screen` is a live `NSScreen`, on the main thread, asked for the insets only when it has them.
+    let top = unsafe {
+        let has_insets: bool = msg_send![screen, respondsToSelector: sel!(safeAreaInsets)];
+        if !has_insets {
+            return 0.0;
+        }
+        let insets: NSEdgeInsets = msg_send![screen, safeAreaInsets];
+        insets.top
+    };
+    if top.is_finite() { top.max(0.0) as f32 } else { 0.0 }
+}
+
+/// The `NSScreen` whose `NSScreenNumber` (its `CGDirectDisplayID`, GPUI's display id) is `display`. AppKit keeps it
+/// while the main thread's turn lasts.
+fn screen(display: u64) -> Option<*mut AnyObject> {
     // SAFETY: class and instance messages AppKit documents, on the main thread (the caller holds a marker); every
     // object is checked for nil before it is sent anything.
     unsafe {
@@ -412,8 +432,7 @@ fn screen_frame(display: u64) -> Option<NSRect> {
             }
             let number: usize = msg_send![number, unsignedIntegerValue];
             if number as u64 == display {
-                let frame: NSRect = msg_send![screen, frame];
-                return Some(frame);
+                return Some(screen);
             }
         }
     }
