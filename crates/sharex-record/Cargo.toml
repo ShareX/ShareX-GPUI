@@ -32,6 +32,9 @@ sharex-media.workspace = true
 flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
+# The MP4 writer where the graphics adapter has no video support (`mp4.rs`).
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
 windows = { version = "0.101", features = [
     "Foundation",
     "Graphics",

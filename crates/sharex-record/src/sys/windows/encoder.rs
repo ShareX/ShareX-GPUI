@@ -6,7 +6,8 @@ use super::layout::{
     EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts, encoder_takes_size,
     pack_mf_ratio,
 };
-use crate::{GifWriter, RecordingOptions, VideoEncoderInfo};
+use crate::mp4::{Mp4Settings, Mp4Writer, temp_output_path};
+use crate::{AudioMixer, GifWriter, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, bail};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -572,36 +573,73 @@ fn configure_low_latency(transform: &IMFTransform) {
     }
 }
 
-/// Stages GPU BGRA textures to CPU memory and feeds [`crate::GifWriter`].
-pub(crate) struct GifFrameBridge {
-    staging: ID3D11Texture2D,
-    height: u32,
-    writer: Option<GifWriter>,
+/// Writes what is recorded from pictures in the main memory: a GIF, or an MP4 where the graphics adapter has no video
+/// support (a virtual machine, a remote session).
+enum FrameWriter {
+    Gif(GifWriter),
+    Mp4(Mp4Writer),
 }
 
-impl GifFrameBridge {
+/// Stages GPU BGRA textures to CPU memory and feeds a [`FrameWriter`].
+pub(crate) struct FrameBridge {
+    staging: ID3D11Texture2D,
+    width: u32,
+    height: u32,
+    /// An MP4's picture without the padding of the staged rows.
+    packed: Vec<u8>,
+    half_frame_ns: i64,
+    writer: Option<FrameWriter>,
+}
+
+impl FrameBridge {
     pub(crate) fn new(
         graphics: &GraphicsDevice,
         options: &RecordingOptions,
         width: u32,
         height: u32,
+        clock: Arc<RecordingClock>,
+        mixer: Arc<AudioMixer>,
     ) -> Result<Self> {
         let staging = graphics.create_staging_bgra(width, height)?;
-        let writer = GifWriter::new(&options.output_path, width, height)?;
+        let writer = if options.is_gif() {
+            FrameWriter::Gif(GifWriter::new(&options.output_path, width, height)?)
+        } else {
+            let settings = Mp4Settings {
+                width,
+                height,
+                fps: options.frames_per_second.max(1),
+                video_bitrate: options.video_bitrate,
+                audio_bitrate: options.audio_bitrate,
+                require_hardware: options.require_hardware_encoder,
+            };
+            let sound = options.has_audio().then_some((mixer, clock));
+            let temp_path = temp_output_path(&options.output_path);
+            FrameWriter::Mp4(Mp4Writer::start(settings, &[], temp_path, options.output_path.clone(), sound)?)
+        };
         Ok(Self {
             staging,
+            width,
             height,
+            packed: Vec::new(),
+            half_frame_ns: 500_000_000 / i64::from(options.frames_per_second.max(1)),
             writer: Some(writer),
         })
     }
 
+    pub(crate) fn encoder_info(&self) -> VideoEncoderInfo {
+        match &self.writer {
+            Some(FrameWriter::Mp4(mp4)) => mp4.info(),
+            _ => GifWriter::encoder_info(),
+        }
+    }
+
     pub(crate) fn try_write_texture(
-        &self,
+        &mut self,
         graphics: &GraphicsDevice,
         texture: &ID3D11Texture2D,
         timestamp_ns: i64,
     ) -> Result<bool> {
-        let writer = self.writer.as_ref().context("GIF writer already finished")?;
+        let writer = self.writer.as_mut().context("the recording is already finished")?;
         unsafe { graphics.context.CopyResource(&self.staging, texture) };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         unsafe {
@@ -609,15 +647,27 @@ impl GifFrameBridge {
                 .context
                 .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
         }
-        .context("mapping GIF BGRA staging texture")?;
+        .context("mapping BGRA staging texture")?;
 
+        let (packed, row) = (&mut self.packed, self.width as usize * 4);
+        // The middle of the frame: its start, rounded down, counts as the frame before.
+        let shown_ns = timestamp_ns + self.half_frame_ns;
         let write_res = (|| -> Result<bool> {
             let stride = mapped.RowPitch as usize;
             let total_bytes = stride
                 .checked_mul(self.height as usize)
-                .context("GIF mapped slice overflow")?;
+                .context("mapped slice overflow")?;
             let slice = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, total_bytes) };
-            writer.try_write_bgra(slice, stride, timestamp_ns)
+            match writer {
+                FrameWriter::Gif(gif) => gif.try_write_bgra(slice, stride, timestamp_ns),
+                FrameWriter::Mp4(mp4) => {
+                    packed.clear();
+                    for line in slice.chunks_exact(stride) {
+                        packed.extend_from_slice(&line[..row]);
+                    }
+                    mp4.write_bgra(packed, shown_ns)
+                }
+            }
         })();
         unsafe { graphics.context.Unmap(&self.staging, 0) };
         write_res
@@ -629,7 +679,9 @@ impl GifFrameBridge {
         progress: impl FnMut(u8),
         aborted: impl Fn() -> bool,
     ) -> Result<()> {
-        let writer = self.writer.take().context("GIF writer already finalized")?;
-        writer.finish(duration_ns, progress, aborted)
+        match self.writer.take().context("the recording is already finished")? {
+            FrameWriter::Gif(gif) => gif.finish(duration_ns, progress, aborted),
+            FrameWriter::Mp4(mp4) => mp4.finish(aborted()),
+        }
     }
 }

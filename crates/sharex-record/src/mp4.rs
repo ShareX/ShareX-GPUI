@@ -1,4 +1,4 @@
-//! The MP4 of a native Linux recording: H.264 and AAC, encoded with FFmpeg's libraries on a thread of its own.
+//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help: H.264 and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
 //! The first encoder that works is taken, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,
 //! `h264_v4l2m2m`, `libx264`, `libopenh264`. Nothing here is Linux's own, so the tests run everywhere.
@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, s
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// Concrete H.264 video encoder rung selected for Linux MP4 output.
+/// Concrete H.264 video encoder rung selected for the MP4 output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mp4EncoderKind {
     Vaapi { render_device: PathBuf },

@@ -5,12 +5,12 @@ use super::audio::WasapiCapture;
 use super::camera::{CameraCapture, CameraOverlay};
 use super::capture::{GraphicsCapture, get_capture_targets};
 use super::devices::{ComGuard, MfGuard, SteadyTimers};
-use super::encoder::{GifFrameBridge, MediaFoundationWriter, VideoTexturePool};
+use super::encoder::{FrameBridge, MediaFoundationWriter, VideoTexturePool};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice};
 use super::layout::ns_to_hns;
 use crate::audio_mixer::AudioPump;
 use crate::{
-    AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
+    AudioMixer, CameraCaptureInfo, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -367,7 +367,9 @@ fn run_worker(
 
         let graphics = GraphicsDevice::new(targets[0].monitor)?;
 
-        let mut writer = if options.is_gif() {
+        // Without it, an MP4 is encoded from the main memory, as a GIF is.
+        let on_adapter = !options.is_gif() && graphics.has_video();
+        let mut writer = if !on_adapter {
             None
         } else {
             let w = MediaFoundationWriter::create(&graphics, &options, width, height)?;
@@ -385,17 +387,19 @@ fn run_worker(
         let out_h = writer.as_ref().map(|w| w.height).unwrap_or(height);
 
         let mut processor =
-            GpuVideoProcessor::new(&graphics, width, height, fps, !options.is_gif(), out_w, out_h)?;
-        let mut gif_bridge = if options.is_gif() {
-            Some(GifFrameBridge::new(&graphics, &options, width, height)?)
-        } else {
+            GpuVideoProcessor::new(&graphics, width, height, fps, on_adapter, out_w, out_h)?;
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&shared.clock)));
+        let mut bridge = if on_adapter {
             None
+        } else {
+            Some(FrameBridge::new(&graphics, &options, width, height, Arc::clone(&shared.clock), Arc::clone(&mixer))?)
         };
 
         let encoder_info = writer
             .as_ref()
             .map(|w| w.encoder.clone())
-            .unwrap_or_else(GifWriter::encoder_info);
+            .or_else(|| bridge.as_ref().map(|b| b.encoder_info()))
+            .context("the recording has no encoder")?;
         *shared.encoder.lock().unwrap() = Some(encoder_info.clone());
 
         let textures = if let Some(w) = &writer {
@@ -441,7 +445,6 @@ fn run_worker(
             }
         }
 
-        let mixer = Arc::new(AudioMixer::new(Arc::clone(&shared.clock)));
         let mut audio = if options.has_audio() {
             Some(WasapiCapture::new(&options, Arc::clone(&mixer))?)
         } else {
@@ -498,7 +501,7 @@ fn run_worker(
         let mut next_frame: i64 = 0;
         let mut written: u64 = 0;
         let mut dropped: u64 = 0;
-        let mut audio_pump = options.has_audio().then(|| AudioPump::new(Arc::clone(&mixer)));
+        let mut audio_pump = (options.has_audio() && writer.is_some()).then(|| AudioPump::new(Arc::clone(&mixer)));
         let mut discontinuity = false;
         let mut next_camera_ns: i64 = 0;
         let mut last_camera_ns: i64 = 0;
@@ -634,9 +637,9 @@ fn run_worker(
                             }
                         }
 
-                        if let Some(gif) = &gif_bridge {
+                        if let Some(bridge) = &mut bridge {
                             let bgra_tex = processor.get_bgra_frame(camera_overlay.as_ref())?;
-                            if !gif.try_write_texture(&graphics, &bgra_tex, ts_ns)? {
+                            if !bridge.try_write_texture(&graphics, &bgra_tex, ts_ns)? {
                                 dropped += 1;
                                 next_frame += 1;
                                 continue;
@@ -722,13 +725,13 @@ fn run_worker(
         if let Some(w) = &mut writer {
             w.finish()?;
         }
-        if let Some(gif) = &mut gif_bridge {
+        if let Some(bridge) = &mut bridge {
             drop(capture);
             drop(camera);
             drop(camera_overlay);
             let cb_progress = callbacks.clone();
             let abort_flag = Arc::clone(&shared);
-            gif.finish(
+            bridge.finish(
                 duration_ns,
                 move |pct| cb_progress.emit_encoding_progress(pct),
                 move || abort_flag.aborted.load(Ordering::Acquire),
@@ -815,6 +818,32 @@ mod tests {
             assert!(result.video_frames > 0, "{result:?}");
             assert!(std::fs::metadata(&path).unwrap().len() > 0);
         }
+    }
+
+    /// In a virtual machine or a remote session. Run it alone: the switch is the process's.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop"]
+    fn records_without_video_support() {
+        super::super::graphics::WITHOUT_VIDEO.store(true, Ordering::SeqCst);
+        for name in ["software.mp4", "software.gif"] {
+            let path = sharex_test_support::temp_dir("record-software").join(name);
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 402, 300)),
+                capture_system_audio: false,
+                require_hardware_encoder: false,
+                duration: Duration::from_secs(1),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap();
+            assert!(result.video_frames >= 25, "{result:?}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 1000);
+            assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temporary file is left");
+        }
+        super::super::graphics::WITHOUT_VIDEO.store(false, Ordering::SeqCst);
     }
 
     /// Sizes a graphics card's encoder refuses.
