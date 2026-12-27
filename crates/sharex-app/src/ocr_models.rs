@@ -182,10 +182,14 @@ fn fill(model: &DownloadableModel, staging: &Path, cancel: &AtomicBool, received
 
 fn move_into_place(model: &DownloadableModel, staging: &Path, target: &Path) -> anyhow::Result<()> {
     if target.exists() {
-        // An incomplete model is of no use, but anything else there is the user's: then nothing is removed.
+        // An incomplete model is of no use, but anything else there is the user's: then nothing is removed. That
+        // includes a link, which would take the removal into the folder it points to.
+        let metadata = std::fs::symlink_metadata(target).with_context(|| format!("can't replace {}", target.display()))?;
+        ensure!(metadata.is_dir(), "{} is not a folder, move it and try again", target.display());
         for entry in std::fs::read_dir(target).with_context(|| format!("can't replace {}", target.display()))? {
-            let name = entry?.file_name();
-            ensure!(model.files.iter().any(|file| name == file.name), "{} holds other files, move them and try again", target.display());
+            let entry = entry?;
+            let ours = model.files.iter().any(|file| entry.file_name() == file.name) && entry.file_type()?.is_file();
+            ensure!(ours, "{} holds other files, move them and try again", target.display());
         }
         for file in &model.files {
             match std::fs::remove_file(target.join(file.name)) {
@@ -300,6 +304,31 @@ mod tests {
         assert!(root.join(MODEL.name).join("notes.txt").is_file());
         assert_eq!(entries(&root), 1);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nothing_is_removed_from_a_folder_with_a_folder_in_it() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        std::fs::create_dir_all(root.join(MODEL.name).join("inference.yml")).unwrap();
+        std::fs::write(root.join(MODEL.name).join("inference.onnx"), "a").unwrap();
+        assert!(run(&root, &good).is_err());
+        assert_eq!(std::fs::read(root.join(MODEL.name).join("inference.onnx")).unwrap(), b"a");
+        assert_eq!(entries(&root), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_removed_through_a_linked_folder() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        let elsewhere = sharex_test_support::temp_dir("ocr-model-elsewhere");
+        std::fs::write(elsewhere.join("inference.onnx"), "a").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, root.join(MODEL.name)).unwrap();
+        assert!(run(&root, &good).is_err());
+        assert_eq!(std::fs::read(elsewhere.join("inference.onnx")).unwrap(), b"a");
+        assert_eq!(entries(&root), 1);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&elsewhere);
     }
 
     #[test]

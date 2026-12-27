@@ -59,11 +59,11 @@ impl OcrWindow {
             if wanted && !self.text_edited(cx) {
                 self.recognize(window, cx);
             }
-            // Answered once nothing this window could have asked for still runs.
-            let downloads = cx.global::<Downloads>();
-            if !self.languages.missing.iter().any(|model| matches!(downloads.get(model), Some(Download::Running { .. }))) {
-                self.languages.asked = false;
-            }
+        }
+        // Over once nothing this window could have asked for still runs, however it ended.
+        let downloads = cx.global::<Downloads>();
+        if !self.languages.missing.iter().any(|model| matches!(downloads.get(model), Some(Download::Running { .. }))) {
+            self.languages.asked = false;
         }
         cx.notify();
     }
