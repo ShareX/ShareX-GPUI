@@ -560,6 +560,20 @@ struct CursorPlatform {
     inner: Rc<dyn Platform>,
 }
 
+/// Waits up to half a second while another program holds the clipboard, for example a clipboard manager reading the last
+/// copy: GPUI tries once and only logs that it failed.
+fn wait_for_clipboard() {
+    use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
+    for _ in 0..10 {
+        // SAFETY: no pointers are passed, and it is closed only when it was opened here.
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            let _ = unsafe { CloseClipboard() };
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 impl Platform for CursorPlatform {
     fn open_window(&self, handle: AnyWindowHandle, options: WindowParams) -> anyhow::Result<Box<dyn PlatformWindow>> {
         let own_title_bar = options.titlebar.as_ref().is_some_and(|t| t.appears_transparent) && matches!(options.kind, gpui::WindowKind::Normal);
@@ -809,9 +823,11 @@ impl Platform for CursorPlatform {
         self.inner.should_auto_hide_scrollbars()
     }
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
+        wait_for_clipboard();
         self.inner.read_from_clipboard()
     }
     fn write_to_clipboard(&self, item: ClipboardItem) {
+        wait_for_clipboard();
         self.inner.write_to_clipboard(item)
     }
     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
