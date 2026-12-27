@@ -10,7 +10,7 @@ by library, with the library's file name), and update the versions in `build.rs`
 `crates/sharex/build.rs` (`/DELAYLOAD`), `packaging/windows/package-windows.ps1`, `packaging/linux/install-linux.sh` and
 `.github/workflows/release.yml` (the last two also name `avdevice`).
 
-The libraries for macOS are Homebrew's, as BtbN has none. For every new FFmpeg version, also a minor one, update
+The libraries for macOS are Homebrew's, as BtbN has none, and so is the `ffmpeg` program there. For every new FFmpeg version, also a minor one, update
 `homebrew.rs`: the hashes of FFmpeg's and its dependencies' `arm64_sequoia` files from
 <https://formulae.brew.sh/api/formula/ffmpeg.json> and the like, and the libraries' names. The build fails to use a library
 that needs one missing from the list. A newer oldest macOS also goes in `src/load.rs` (`OLDEST_MACOS`).

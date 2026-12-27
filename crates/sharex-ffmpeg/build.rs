@@ -1,7 +1,8 @@
 //! Puts FFmpeg's shared libraries next to the executables, where `src/load.rs` loads them the first time they are used.
 //! They are from the GPL shared build of the FFmpeg release whose `ffmpeg` executable the packages ship
 //! (`.github/workflows/release.yml`, `packaging/linux/install-linux.sh`): move them together, and generate the bindings
-//! again for a new major version (`README.md`). BtbN has none for macOS, where they are Homebrew's (`homebrew.rs`).
+//! again for a new major version (`README.md`). BtbN has none for macOS, where they are Homebrew's, and its `ffmpeg` with
+//! them (`homebrew.rs`).
 //!
 //! The archives are downloaded once into the user's cache folder and checked against their SHA-256 hashes every time the
 //! script runs. When the download is not possible (offline, `CARGO_NET_OFFLINE`, `SHAREX_FFMPEG_SKIP_DOWNLOAD`), the build still
@@ -45,7 +46,7 @@ fn main() {
     }
     let windows = os == "windows";
     let file_name = |(name, major): (&str, u32)| if windows { format!("{name}-{major}.dll") } else { format!("lib{name}.so.{major}") };
-    let names: Vec<String> = if macos { bottled_libraries().map(str::to_owned).collect() } else { LIBRARIES.map(file_name).to_vec() };
+    let names: Vec<String> = if macos { bottled_libraries().chain([PROGRAM]).map(str::to_owned).collect() } else { LIBRARIES.map(file_name).to_vec() };
     // While one is missing the script runs again on every build, so it fills them in once the download works.
     for dir in &profile_dirs {
         for name in &names {
@@ -79,6 +80,10 @@ fn main() {
             }
             let library = dir.join(name);
             report(write_if_changed(bytes, &library), name);
+            if name == PROGRAM {
+                report(make_executable(&library), name);
+                continue;
+            }
             // The test binaries and examples run from folders of their own. The libraries are 190 MB, so those get links.
             for sub in ["deps", "examples"] {
                 let sub = dir.join(sub);
@@ -96,6 +101,16 @@ fn report(result: Result<(), String>, name: &str) {
     if let Err(e) = result {
         println!("cargo:warning={name} could not be copied: {e}");
     }
+}
+
+fn make_executable(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let _ = path;
+    Ok(())
 }
 
 fn link_or_copy(from: &Path, bytes: &[u8], to: &Path) -> Result<(), String> {

@@ -353,6 +353,11 @@ impl FfmpegOptionsModel {
         }
     }
 
+    /// Whether the user's own FFmpeg is used.
+    fn has_custom_path(&self) -> bool {
+        self.options.override_cli_path && !self.options.cli_path.trim().is_empty()
+    }
+
     /// Resets encoding options to defaults while preserving `override_cli_path` and `cli_path`
     /// (`FFmpegOptionsWindow.ResetOptionsAsync`). The video source goes back to the default `gdigrab`, as in C#, which
     /// off Windows is shown and recorded as the session's own default (`effective_video_source`).
@@ -462,6 +467,29 @@ impl FfmpegOptionsModel {
             .position(|d| d.value.eq_ignore_ascii_case(&self.options.audio_source))
             .unwrap_or(0)
     }
+}
+
+/// The encoders that the FFmpeg ShareX comes with on macOS is without.
+const MISSING_VIDEO: &[FFmpegVideoCodec] = if cfg!(target_os = "macos") {
+    &[
+        FFmpegVideoCodec::libxvid,
+        FFmpegVideoCodec::h264_nvenc,
+        FFmpegVideoCodec::hevc_nvenc,
+        FFmpegVideoCodec::h264_amf,
+        FFmpegVideoCodec::hevc_amf,
+        FFmpegVideoCodec::h264_qsv,
+        FFmpegVideoCodec::hevc_qsv,
+        FFmpegVideoCodec::libwebp,
+    ]
+} else {
+    &[]
+};
+const MISSING_AUDIO: &[FFmpegAudioCodec] = if cfg!(target_os = "macos") { &[FFmpegAudioCodec::libvorbis] } else { &[] };
+
+/// The encoders to choose from: all but the `missing` ones, which an FFmpeg of the user's own (`custom`) may have. The one
+/// that is chosen is always there, so settings from another system show what they are.
+fn offered<T: Copy + PartialEq>(all: &[T], missing: &[T], chosen: T, custom: bool) -> Vec<T> {
+    all.iter().copied().filter(|c| custom || *c == chosen || !missing.contains(c)).collect()
 }
 
 /// Human-readable display label for each `FFmpegVideoCodec` (matching `[Description(...)]` in `Enums.cs`).
@@ -1536,7 +1564,10 @@ impl FfmpegOptionsWindow {
 
     fn render_video_tab(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let lh = Theme::get(cx).line_height;
-        let codec_items = labels(FFmpegVideoCodec::ALL, video_codec_label);
+        let chosen = self.model.options.video_codec;
+        let codecs = offered(&FFmpegVideoCodec::ALL, MISSING_VIDEO, chosen, self.model.has_custom_path());
+        let codec_items = codecs.iter().map(|&c| SharedString::from(video_codec_label(c))).collect();
+        let selected = codecs.iter().position(|&c| c == chosen).unwrap_or(0);
         let (summary, hint) = video_codec_description(self.model.options.video_codec);
 
         let left_card = section_card(p, 12.0)
@@ -1549,12 +1580,12 @@ impl FfmpegOptionsWindow {
                 tr(sc::FFmpegOptionsWindow_Video_encoder),
                 "",
                 codec_items,
-                self.model.options.video_codec.index(),
+                selected,
                 true,
                 p,
                 window,
                 cx,
-                |this, i, window, cx| this.set_option(|o| o.video_codec = FFmpegVideoCodec::ALL[i], window, cx),
+                move |this, i, window, cx| this.set_option(|o| o.video_codec = codecs[i], window, cx),
             ))
             .child(
                 info_card(p, None)
@@ -1765,7 +1796,10 @@ impl FfmpegOptionsWindow {
     fn render_audio_tab(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let lh = Theme::get(cx).line_height;
         let enabled = self.model.audio_enabled();
-        let codec_items = labels(FFmpegAudioCodec::ALL, audio_codec_label);
+        let chosen = self.model.options.audio_codec;
+        let codecs = offered(&FFmpegAudioCodec::ALL, MISSING_AUDIO, chosen, self.model.has_custom_path());
+        let codec_items = codecs.iter().map(|&c| SharedString::from(audio_codec_label(c))).collect();
+        let selected = codecs.iter().position(|&c| c == chosen).unwrap_or(0);
 
         let left_card = section_card(p, 12.0)
             .w(px(300.0))
@@ -1777,12 +1811,12 @@ impl FfmpegOptionsWindow {
                 tr(sc::FFmpegOptionsWindow_Audio_encoder),
                 "",
                 codec_items,
-                self.model.options.audio_codec.index(),
+                selected,
                 enabled,
                 p,
                 window,
                 cx,
-                |this, i, window, cx| this.set_option(|o| o.audio_codec = FFmpegAudioCodec::ALL[i], window, cx),
+                move |this, i, window, cx| this.set_option(|o| o.audio_codec = codecs[i], window, cx),
             ))
             .when(!enabled, |card| {
                 card.child(
@@ -2349,5 +2383,16 @@ mod tests {
             let text = tr(key);
             assert!(!text.contains(".exe") && !text.contains("DirectShow"), "{text}");
         }
+    }
+
+    #[test]
+    fn encoders_that_are_missing_are_not_offered() {
+        let missing = [FFmpegVideoCodec::libxvid, FFmpegVideoCodec::libwebp];
+        let offer = |chosen, custom| offered(&FFmpegVideoCodec::ALL, &missing, chosen, custom);
+        assert_eq!(offer(FFmpegVideoCodec::libx264, false).len(), FFmpegVideoCodec::ALL.len() - 2);
+        assert!(!offer(FFmpegVideoCodec::libx264, false).contains(&FFmpegVideoCodec::libwebp));
+        // What the settings have is shown, and an FFmpeg of the user's own may have them all.
+        assert!(offer(FFmpegVideoCodec::libwebp, false).contains(&FFmpegVideoCodec::libwebp));
+        assert_eq!(offer(FFmpegVideoCodec::libx264, true), FFmpegVideoCodec::ALL);
     }
 }
