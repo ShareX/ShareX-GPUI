@@ -288,7 +288,8 @@ impl AudioCaptureStream {
             parec: None,
             worker: Some(worker),
         };
-        match ready_rx.recv_timeout(Duration::from_millis(1200)) {
+        // A Bluetooth headset takes a few seconds to turn its microphone on.
+        match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(started) => started.map(|()| stream),
             Err(_) => bail!("Timed out waiting for PipeWire audio stream to start"),
         }
