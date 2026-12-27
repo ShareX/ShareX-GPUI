@@ -8345,6 +8345,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "rayon",
  "serde_json",
+ "sharex-media",
  "sharex-panic",
  "sharex-test-support",
  "wayland-client",
