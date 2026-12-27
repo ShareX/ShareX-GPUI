@@ -8674,6 +8674,7 @@ dependencies = [
  "sharex-media",
  "sharex-session",
  "sharex-test-support",
+ "tempfile",
  "uuid",
  "wayland-client",
  "wayland-protocols",

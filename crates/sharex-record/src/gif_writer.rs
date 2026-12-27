@@ -17,7 +17,7 @@ use crate::VideoEncoderInfo;
 use quantizer::{AdaptiveGifQuantizer, DitherRows, GifPaletteMapper};
 use anyhow::{Context, Result, bail};
 use std::borrow::Cow;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,16 +30,6 @@ const NS_PER_CENTISECOND: i64 = 10_000_000;
 struct CachedFrame {
     pixels: Vec<u8>,
     timestamp_ns: i64,
-}
-
-struct TempCachePath {
-    path: PathBuf,
-}
-
-impl Drop for TempCachePath {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
 }
 
 struct CacheThreadOutput {
@@ -59,7 +49,6 @@ pub struct GifWriter {
     pool: Arc<Mutex<Vec<Vec<u8>>>>,
     cache_failed: Arc<AtomicBool>,
     worker: Option<JoinHandle<Result<CacheThreadOutput>>>,
-    _temp_guard: TempCachePath,
 }
 
 impl GifWriter {
@@ -85,14 +74,10 @@ impl GifWriter {
         let queue_capacity = (64 * 1024 * 1024 / frame_bytes).clamp(1, 8);
 
         crate::create_parent_dir(&output_path)?;
-        let cache_path = temp_cache_path(&output_path);
-        let cache_file = OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .open(&cache_path)
-            .with_context(|| format!("creating GIF frame cache {}", cache_path.display()))?;
-        let temp_guard = TempCachePath { path: cache_path };
+        // The system deletes it when it is closed (`FileOptions.DeleteOnClose`), also when ShareX crashes or is ended: it can
+        // be gigabytes. It is beside the GIF, as the drive with the temporary folder may not have that much room.
+        let folder = output_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let cache_file = tempfile::tempfile_in(folder).with_context(|| format!("creating GIF frame cache in {}", folder.display()))?;
 
         let (sender, receiver) = mpsc::sync_channel::<CachedFrame>(queue_capacity);
         let pool: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::with_capacity(queue_capacity)));
@@ -121,7 +106,6 @@ impl GifWriter {
             pool,
             cache_failed,
             worker: Some(worker),
-            _temp_guard: temp_guard,
         })
     }
 
@@ -347,17 +331,8 @@ impl Drop for GifWriter {
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
-        // `_temp_guard` removes the temp cache file right after `worker` closes its `File`.
+        // The cache file goes as `worker` closes it.
     }
-}
-
-fn temp_cache_path(output_path: &Path) -> PathBuf {
-    let dir = output_path.parent().unwrap_or_else(|| Path::new("."));
-    let name = output_path
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_else(|| "recording.gif".into());
-    dir.join(format!(".{name}.{}.frames", uuid::Uuid::new_v4().simple()))
 }
 
 fn run_cache_writer(
