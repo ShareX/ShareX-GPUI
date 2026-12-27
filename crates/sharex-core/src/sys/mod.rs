@@ -47,6 +47,12 @@ pub fn documents_dir() -> Option<PathBuf> {
     return dirs::document_dir();
 }
 
+/// The image on the Windows clipboard ([`windows_clipboard::image`]).
+#[cfg(target_os = "windows")]
+pub fn clipboard_image_windows() -> Option<image::RgbaImage> {
+    windows_clipboard::image()
+}
+
 /// `WindowsClipboard.SetImage`: puts `dib` (`CF_DIB`), `png` and `html` (`HTML Format`) on the Windows clipboard.
 #[cfg(windows)]
 pub fn set_clipboard_image_windows(dib: &[u8], png: &[u8], html: Option<&str>) -> std::io::Result<()> {
