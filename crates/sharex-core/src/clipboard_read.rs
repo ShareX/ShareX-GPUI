@@ -16,10 +16,12 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(3);
 /// How many clipboard reader threads live at once. A read that never ends keeps its thread (and its place), so the
 /// cap also stops a stuck owner from piling threads up: further reads give no image at once.
 pub const MAX_READERS: usize = 2;
-/// The most bytes read from a clipboard stream or an image file the clipboard lists.
-pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
-/// The largest width or height of a clipboard image.
-pub const MAX_DIMENSION: u32 = 16_384;
+/// The most bytes read from a clipboard stream or an image file the clipboard lists: an uncompressed screenshot of a few
+/// 4K monitors is 100 MB.
+pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The largest width or height of a clipboard image. A scrolling capture of a long page is tens of thousands of pixels
+/// tall; [`MAX_ALLOC`] is what bounds the size.
+pub const MAX_DIMENSION: u32 = 65_535;
 /// The most memory a decoded clipboard image (or its bitmap) may take.
 pub const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 
@@ -311,6 +313,8 @@ mod tests {
         assert!(rgba_from_raw(5, 0, Vec::new()).is_none());
         assert!(rgba_from_raw(2, 3, vec![0; 23]).is_none());
         assert!(rgba_from_raw(2, 3, vec![0; 25]).is_none());
+        // A long scrolling capture.
+        assert!(rgba_from_raw(8, 40_000, vec![0; 8 * 40_000 * 4]).is_some());
         assert!(rgba_from_raw(MAX_DIMENSION as usize + 1, 1, vec![0; (MAX_DIMENSION as usize + 1) * 4]).is_none());
         assert!(rgba_from_raw(1, MAX_DIMENSION as usize + 1, vec![0; (MAX_DIMENSION as usize + 1) * 4]).is_none());
         assert!(rgba_from_raw(usize::MAX, 1, Vec::new()).is_none());

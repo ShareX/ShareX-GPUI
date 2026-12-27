@@ -33,8 +33,9 @@ pub const TIMEOUT: Duration = Duration::from_secs(2);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum wait for transient `WouldBlock` when connecting as a client-only trigger.
 const TRIGGER_WOULDBLOCK_RETRY: Duration = Duration::from_millis(100);
-/// A message larger than this is refused.
-const MAX_MESSAGE: usize = 64 * 1024;
+/// A message larger than this is refused. A command line can hold hundreds of paths: Windows takes 32,767 characters, which
+/// JSON makes up to six times as many bytes, and Linux 2 MB.
+const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 /// The longest xdg-activation token a request may carry, in bytes. Compositors make tokens of a few dozen characters.
 pub const MAX_ACTIVATION_TOKEN: usize = 512;
 /// Requests handled at the same time; further connections are closed at once, and what they were for is lost. Explorer
@@ -316,7 +317,7 @@ pub fn try_claim_box(path: &Path) -> std::io::Result<Option<std::fs::File>> {
 /// Reads one line, within `deadline` as a whole and at most [`MAX_MESSAGE`] bytes.
 fn read_line(stream: &mut sys::Stream, deadline: Instant) -> Result<String, String> {
     let mut data = Vec::new();
-    let mut chunk = [0u8; 1024];
+    let mut chunk = [0u8; 4096];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -331,9 +332,10 @@ fn read_line(stream: &mut sys::Stream, deadline: Instant) -> Result<String, Stri
         if read == 0 {
             break;
         }
+        let before = data.len();
         data.extend_from_slice(&chunk[..read]);
-        if let Some(end) = data.iter().position(|&b| b == b'\n') {
-            data.truncate(end);
+        if let Some(end) = chunk[..read].iter().position(|&b| b == b'\n') {
+            data.truncate(before + end);
             return String::from_utf8(data).map_err(|_| "not UTF-8".to_string());
         }
         if data.len() > MAX_MESSAGE {

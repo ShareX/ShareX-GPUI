@@ -73,10 +73,20 @@ impl TaskItem {
 /// level and filter, JPEG quality and subsampling, GIF palette, BMP bit depth, WebP), and, with "Use JPEG when larger
 /// than" (`ImageAutoUseJPEG`), as a JPEG on white once it is larger than that many kB: at the JPEG quality, or with
 /// "Auto JPEG quality" the highest of 100, 98, ... 70 that fits.
+///
+/// A long scrolling capture can be taller than a format allows (16,383 pixels in WebP, 65,500 in JPEG): it stays a PNG then
+/// rather than being lost.
 fn prepare_image(image: &image::RgbaImage, settings: &sharex_core::settings::TaskSettingsImage) -> anyhow::Result<sharex_imaging::Encoded> {
     let format = image_format(settings.image_format);
     let options = encoder_options(settings);
-    let bytes = sharex_tools::image_converter::encode_to_vec(image, &options)?;
+    let (bytes, format) = match sharex_tools::image_converter::encode_to_vec(image, &options) {
+        Err(e) if format != image::ImageFormat::Png => {
+            log::warn!("the image becomes a PNG instead: {e:#}");
+            let options = sharex_tools::image_converter::ConvertOptions { format: sharex_tools::image_converter::ImageConverterOutputFormat::Png, ..options };
+            (sharex_tools::image_converter::encode_to_vec(image, &options)?, image::ImageFormat::Png)
+        }
+        result => (result?, format),
+    };
     let limit = u64::try_from(settings.image_auto_use_jpeg_size).unwrap_or(0) * 1000;
     if !(settings.image_auto_use_jpeg && settings.image_format != ImageFormat::JPEG && bytes.len() as u64 > limit) {
         return Ok(sharex_imaging::Encoded { bytes, format });
@@ -85,7 +95,11 @@ fn prepare_image(image: &image::RgbaImage, settings: &sharex_core::settings::Tas
         let options = sharex_tools::image_converter::ConvertOptions { format: sharex_tools::image_converter::ImageConverterOutputFormat::Jpeg, quality, ..options };
         sharex_tools::image_converter::encode_to_vec(image, &options)
     };
-    let bytes = if settings.image_auto_jpeg_quality {
+    let smaller = || -> anyhow::Result<Vec<u8>> {
+        if !settings.image_auto_jpeg_quality {
+            // `ImageJPEGQuality`, also when the format is WebP (whose quality is in `options.quality`).
+            return jpeg(settings.image_jpeg_quality.clamp(0, 100) as u8);
+        }
         // `SaveJPEGAutoQuality(image, limit, 2, 70, 100)`: the last try is kept even when it is still too large.
         let mut bytes = Vec::new();
         for quality in (70..=100u8).rev().step_by(2) {
@@ -94,12 +108,15 @@ fn prepare_image(image: &image::RgbaImage, settings: &sharex_core::settings::Tas
                 break;
             }
         }
-        bytes
-    } else {
-        // `ImageJPEGQuality`, also when the format is WebP (whose quality is in `options.quality`).
-        jpeg(settings.image_jpeg_quality.clamp(0, 100) as u8)?
+        Ok(bytes)
     };
-    Ok(sharex_imaging::Encoded { bytes, format: image::ImageFormat::Jpeg })
+    Ok(match smaller() {
+        Ok(bytes) => sharex_imaging::Encoded { bytes, format: image::ImageFormat::Jpeg },
+        Err(e) => {
+            log::warn!("the image stays as it is instead of a JPEG: {e:#}");
+            sharex_imaging::Encoded { bytes, format }
+        }
+    })
 }
 
 /// The encoder options of `SaveImageAsStream` from the task's image settings. JPEG and the 24-bit PNG and BMP are
@@ -1401,6 +1418,19 @@ mod tests {
         let webp = prepare_image(&image, &TaskSettingsImage { image_format: ImageFormat::WEBP, image_web_p_quality: 10, image_jpeg_quality: 90, image_auto_use_jpeg: true, image_auto_use_jpeg_size: 1, ..Default::default() }).unwrap();
         assert_eq!(webp.format, image::ImageFormat::Jpeg);
         assert_eq!(webp.bytes, fixed.bytes);
+    }
+
+    #[test]
+    fn a_capture_too_tall_for_its_format_is_kept_as_a_png() {
+        use sharex_core::settings::TaskSettingsImage;
+        let settings = |format| TaskSettingsImage { image_format: format, image_auto_use_jpeg_size: 1, ..Default::default() };
+        // Over 1 kB, so a JPEG is wanted, which takes 65,500 rows.
+        let very_tall = noisy(2, 70_000);
+        for format in [ImageFormat::PNG, ImageFormat::JPEG, ImageFormat::WEBP] {
+            assert_eq!(prepare_image(&very_tall, &settings(format)).unwrap().format, image::ImageFormat::Png, "{format:?}");
+        }
+        // WebP takes 16,383 rows, but a JPEG still does.
+        assert_eq!(prepare_image(&noisy(2, 20_000), &settings(ImageFormat::WEBP)).unwrap().format, image::ImageFormat::Jpeg);
     }
 
     #[test]
