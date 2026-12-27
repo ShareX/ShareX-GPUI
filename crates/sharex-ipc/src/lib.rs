@@ -2,15 +2,16 @@
 //! ShareX of a data folder listens on a small local channel; a later launch or trigger client sends its command line to
 //! it and exits, so `sharex -RectangleRegion` or `sharex-trigger -RectangleRegion` runs in the running instance.
 //!
-//! Protocol: one line of JSON per message. Request `{"args":["-RectangleRegion"]}` (the arguments as typed, with paths
-//! that exist relative to the caller's folder made absolute), reply `{"ok":true}` or `{"error":"..."}`, two seconds for the
-//! whole exchange. A request may also carry `"activation_token"`, the xdg-activation token the second launch got from the
-//! compositor (`XDG_ACTIVATION_TOKEN`, Wayland, #1427), so the running instance can bring its window forward with it. The
-//! field is optional in both directions (an old client sends none, an old server ignores it), and the server takes only a
-//! plausible one ([`is_valid_activation_token`]); anything else is dropped, never refused and never logged. The channel is
-//! private to the user (socket 0600 in a 0700 directory, a pipe with a DACL for the user's SID) and named after the user,
-//! the app ([`APP_ID`]) and the personal folder, so a portable install and a normal install run side by side, and so do two
-//! ShareX apps that share a personal folder.
+//! Protocol: one line of JSON per message. Request `{"args":["-RectangleRegion"]}` (the arguments as typed, with paths that
+//! exist relative to the caller's folder made absolute), reply `{"ok":true}` or `{"error":"..."}`, two seconds for the
+//! whole exchange, five for a later launch, as the first may still be starting. A request may also carry
+//! `"activation_token"`, the xdg-activation token the second launch got from the compositor (`XDG_ACTIVATION_TOKEN`,
+//! Wayland, #1427), so the running instance can bring its window forward with it. The field is optional in both directions
+//! (an old client sends none, an old server ignores it), and the server takes only a plausible one
+//! ([`is_valid_activation_token`]); anything else is dropped, never refused and never logged. The channel is private to the
+//! user (socket 0600 in a 0700 directory, a pipe with a DACL for the user's SID) and named after the user, the app
+//! ([`APP_ID`]) and the personal folder, so a portable install and a normal install run side by side, and so do two ShareX
+//! apps that share a personal folder.
 
 pub mod sys;
 
@@ -27,14 +28,18 @@ use std::time::{Duration, Instant};
 pub const APP_ID: &str = "sharex-gpui";
 /// How long the whole exchange may take, for either side.
 pub const TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a later launch waits for a running instance to take its arguments (`SingleInstanceManager.ConnectTimeout`):
+/// it may only be starting itself, which takes a while on a computer that has just started.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum wait for transient `WouldBlock` when connecting as a client-only trigger.
 const TRIGGER_WOULDBLOCK_RETRY: Duration = Duration::from_millis(100);
 /// A message larger than this is refused.
 const MAX_MESSAGE: usize = 64 * 1024;
 /// The longest xdg-activation token a request may carry, in bytes. Compositors make tokens of a few dozen characters.
 pub const MAX_ACTIVATION_TOKEN: usize = 512;
-/// Requests handled at the same time; further connections are closed at once.
-const MAX_HANDLERS: usize = 4;
+/// Requests handled at the same time; further connections are closed at once, and what they were for is lost. Explorer
+/// starts ShareX once for each of up to 15 selected files.
+const MAX_HANDLERS: usize = 32;
 
 /// Where the channel of one instance lives.
 #[derive(Clone, Debug)]
@@ -231,13 +236,13 @@ impl fmt::Display for SendError {
 impl std::error::Error for SendError {}
 
 /// Takes the instance lock, or sends `args` to the instance that holds it. Gives a starting first instance (lock taken, not
-/// listening yet, or its socket not closed to others yet) up to [`TIMEOUT`] to come up.
+/// listening yet, or its socket not closed to others yet) up to five seconds to come up and answer.
 ///
 /// `activation_token` is the second launch's xdg-activation token, if it has one: it goes with the arguments, for the
 /// running instance to bring its window forward with.
 pub fn acquire(loc: &Location, args: &[String], activation_token: Option<&str>) -> Result<Outcome, Error> {
     use std::io::ErrorKind::{ConnectionRefused, NotFound, PermissionDenied, WouldBlock};
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + LAUNCH_TIMEOUT;
     loop {
         match sys::Listener::bind(loc) {
             Ok(Some(listener)) => return Ok(Outcome::First(listener)),
@@ -245,7 +250,7 @@ pub fn acquire(loc: &Location, args: &[String], activation_token: Option<&str>) 
             Err(e) => return Err(Error::Unavailable(e.to_string())),
         }
         match sys::connect(loc) {
-            Ok(stream) => return forward(stream, args, activation_token).map(|()| Outcome::Forwarded).map_err(Error::Failed),
+            Ok(stream) => return forward(stream, args, activation_token, deadline).map(|()| Outcome::Forwarded).map_err(Error::Failed),
             Err(e) if matches!(e.kind(), NotFound | ConnectionRefused | WouldBlock) && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -264,7 +269,7 @@ pub fn send(loc: &Location, args: &[String]) -> Result<(), SendError> {
     let deadline = Instant::now() + TRIGGER_WOULDBLOCK_RETRY;
     loop {
         match sys::connect(loc) {
-            Ok(stream) => return forward(stream, args, None).map_err(SendError::Failed),
+            Ok(stream) => return forward(stream, args, None, Instant::now() + TIMEOUT).map_err(SendError::Failed),
             Err(e) if e.kind() == WouldBlock && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -338,8 +343,8 @@ fn read_line(stream: &mut sys::Stream, deadline: Instant) -> Result<String, Stri
     if data.is_empty() { Err("closed without a message".to_string()) } else { String::from_utf8(data).map_err(|_| "not UTF-8".to_string()) }
 }
 
-/// Sends the request and waits for the reply, at most [`TIMEOUT`] in all.
-fn forward(mut stream: sys::Stream, args: &[String], activation_token: Option<&str>) -> Result<(), String> {
+/// Sends the request and waits for the reply, until `deadline`.
+fn forward(mut stream: sys::Stream, args: &[String], activation_token: Option<&str>, deadline: Instant) -> Result<(), String> {
     let mut line = encode_request(args, activation_token);
     if line.len() > MAX_MESSAGE && activation_token.is_some() {
         // The token is only a help for bringing the window forward: a command line that fits without it still goes.
@@ -348,11 +353,11 @@ fn forward(mut stream: sys::Stream, args: &[String], activation_token: Option<&s
     if line.len() > MAX_MESSAGE {
         return Err("the command line is too long to forward".to_string());
     }
-    let deadline = Instant::now() + TIMEOUT;
+    let left = deadline.saturating_duration_since(Instant::now());
     let (done, result) = mpsc::channel();
     // A thread, so the limit holds whatever the transport does.
     std::thread::spawn(move || {
-        let _ = stream.set_timeout(TIMEOUT);
+        let _ = stream.set_timeout(left);
         let outcome = stream
             .write_all(line.as_bytes())
             .and_then(|()| stream.flush())
@@ -364,7 +369,7 @@ fn forward(mut stream: sys::Stream, args: &[String], activation_token: Option<&s
         let _ = done.send(outcome);
     });
     result
-        .recv_timeout(TIMEOUT + Duration::from_millis(200))
+        .recv_timeout(left + Duration::from_millis(200))
         .unwrap_or_else(|_| Err("the running ShareX did not answer in time".to_string()))
 }
 
@@ -796,7 +801,48 @@ mod tests {
     }
 
     #[test]
-    fn only_a_few_requests_are_handled_at_once() {
+    fn a_launch_waits_for_a_first_instance_that_is_still_starting() {
+        let (loc, _guard) = loc("starting");
+        let Ok(Outcome::First(listener)) = acquire(&loc, &[], None) else { panic!("first") };
+        let (handler, received) = recording();
+        std::thread::scope(|scope| {
+            let launches = ["a.png", "b.png"].map(|file| scope.spawn(|| acquire(&loc, &args(&[file]), None)));
+            std::thread::sleep(TIMEOUT + Duration::from_millis(500));
+            serve(listener, handler);
+            assert!(launches.into_iter().all(|l| matches!(l.join().unwrap(), Ok(Outcome::Forwarded))));
+        });
+        assert_eq!(received.lock().unwrap().len(), 2);
+    }
+
+    /// Explorer starts ShareX once for each of up to 15 selected files.
+    #[test]
+    fn launches_for_many_files_at_once_all_arrive() {
+        const FILES: usize = 15;
+        let (loc, _guard) = loc("many");
+        let Ok(Outcome::First(listener)) = acquire(&loc, &[], None) else { panic!("first") };
+        let (handler, received) = recording();
+        serve(listener, handler);
+        for round in 0..20 {
+            let start = std::sync::Barrier::new(FILES);
+            std::thread::scope(|scope| {
+                for n in 0..FILES {
+                    let (loc, start) = (&loc, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        match acquire(loc, &args(&[&format!("{n}.png")]), None) {
+                            Ok(Outcome::Forwarded) => {}
+                            Ok(Outcome::First(_)) => panic!("round {round}: a second first instance"),
+                            Err(Error::Failed(e) | Error::Unavailable(e)) => panic!("round {round}, file {n}: {e}"),
+                        }
+                    });
+                }
+            });
+            assert_eq!(std::mem::take(&mut *received.lock().unwrap()).len(), FILES);
+        }
+    }
+
+    #[test]
+    fn no_more_requests_than_the_limit_are_handled_at_once() {
         let (loc, _guard) = loc("cap");
         let Ok(Outcome::First(listener)) = acquire(&loc, &[], None) else { panic!("first") };
         let (handler, received) = recording();
