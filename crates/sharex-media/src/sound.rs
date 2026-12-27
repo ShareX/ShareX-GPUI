@@ -97,6 +97,11 @@ impl SoundWriter {
         Ok(Self { encoder, stream, format, settings, size, waiting: Vec::new(), at: 0 })
     }
 
+    /// The stream it writes.
+    pub fn stream(&self) -> usize {
+        self.stream
+    }
+
     /// Adds interleaved samples.
     pub fn write(&mut self, samples: &[f32], output: &mut Output) -> Result<()> {
         self.waiting.extend_from_slice(samples);

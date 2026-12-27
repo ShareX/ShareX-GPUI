@@ -23,7 +23,7 @@ fn trimmer(cx: &mut TestAppContext) -> (Entity<VideoTrimmerWindow>, &mut VisualT
         gpui::component::init(cx);
         Theme::init(cx, sharex_theme::ThemeKind::Dark);
     });
-    let services = VideoTrimmerServices { ffmpeg: Rc::new(|_| None), export: Default::default(), title_icon: None, screen: None };
+    let services = VideoTrimmerServices { export: Default::default(), title_icon: None, screen: None };
     let (view, cx) = cx.add_window_view(|window, cx| VideoTrimmerWindow::new(services, window, cx));
     cx.simulate_resize(size(px(1100.0), px(760.0)));
     draw(cx);

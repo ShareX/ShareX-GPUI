@@ -61,6 +61,16 @@ impl Encoder {
     /// Opens the video encoder `name` (`libx264`, `h264_nvenc`) for a file in `output`'s format. Pictures are BT.709 in the
     /// limited range, and frame `n` has the time `n`.
     pub fn video(name: &str, output: &Output, s: &VideoSettings) -> Result<Self> {
+        Self::open_video(name, output, s, None)
+    }
+
+    /// [`Self::video`] for pictures like `like`: of its size, format, colours and pixel shape, with times in `time_base`.
+    pub fn video_like(name: &str, output: &Output, s: &VideoSettings, like: &Frame, time_base: Rational) -> Result<Self> {
+        let s = VideoSettings { width: like.width(), height: like.height(), format: like.format(), ..s.clone() };
+        Self::open_video(name, output, &s, Some((like, time_base)))
+    }
+
+    fn open_video(name: &str, output: &Output, s: &VideoSettings, like: Option<(&Frame, Rational)>) -> Result<Self> {
         let (encoder, codec) = Self::new(name)?;
         if (name.ends_with("_qsv") || name.ends_with("_vaapi")) && !crate::load::has_va_api() {
             return Err(Error::new(format!("{name} needs VA-API's libraries")));
@@ -81,7 +91,18 @@ impl Encoder {
             (*c).bit_rate = s.bit_rate as i64;
             (*c).gop_size = s.key_interval.max(1) as i32;
             let d = sys::av_pix_fmt_desc_get(s.format);
-            if !d.is_null() && (*d).flags & u64::from(sys::AV_PIX_FMT_FLAG_RGB | sys::AV_PIX_FMT_FLAG_PAL) == 0 {
+            if let Some((frame, time_base)) = like {
+                let f = &*frame.as_ptr();
+                (*c).time_base = time_base.into();
+                if Rational::from(f.sample_aspect_ratio).is_positive() {
+                    (*c).sample_aspect_ratio = f.sample_aspect_ratio;
+                }
+                // RGB's own matrix is none for pictures that were converted from it.
+                (*c).colorspace = if f.colorspace == sys::AVCOL_SPC_RGB { sys::AVCOL_SPC_UNSPECIFIED } else { f.colorspace };
+                (*c).color_primaries = f.color_primaries;
+                (*c).color_trc = f.color_trc;
+                (*c).color_range = f.color_range;
+            } else if !d.is_null() && (*d).flags & u64::from(sys::AV_PIX_FMT_FLAG_RGB | sys::AV_PIX_FMT_FLAG_PAL) == 0 {
                 (*c).colorspace = sys::AVCOL_SPC_BT709;
                 (*c).color_primaries = sys::AVCOL_PRI_BT709;
                 (*c).color_trc = sys::AVCOL_TRC_BT709;
@@ -153,6 +174,8 @@ impl Drop for Encoder {
 pub struct Output {
     context: NonNull<sys::AVFormatContext>,
     begun: bool,
+    /// The last decoding time of each stream that is copied, in its time base.
+    copied: Vec<Option<i64>>,
 }
 
 // SAFETY: the context is used by one thread at a time, through `&mut self`.
@@ -161,15 +184,25 @@ unsafe impl Send for Output {}
 impl Output {
     /// Creates the file in the container `format` (`mp4`).
     pub fn create(path: &Path, format: &str) -> Result<Self> {
+        Self::create_in(path, Some(format))
+    }
+
+    /// Creates the file in the container its extension stands for.
+    pub fn create_by_name(path: &Path) -> Result<Self> {
+        Self::create_in(path, None)
+    }
+
+    fn create_in(path: &Path, format: Option<&str>) -> Result<Self> {
         crate::init()?;
         let url = file_url(path)?;
-        let format = CString::new(format).map_err(|_| Error::new("a format's name has a NUL character"))?;
+        let format = format.map(CString::new).transpose().map_err(|_| Error::new("a format's name has a NUL character"))?;
+        let format = format.as_ref().map_or(ptr::null(), |f| f.as_ptr());
         let mut made = ptr::null_mut();
         // SAFETY: NUL-terminated names; on failure `made` stays null.
         unsafe {
-            check("creating the file", sys::avformat_alloc_output_context2(&mut made, ptr::null(), format.as_ptr(), url.as_ptr()))?;
+            check("creating the file", sys::avformat_alloc_output_context2(&mut made, ptr::null(), format, url.as_ptr()))?;
             let context = NonNull::new(made).ok_or_else(|| Error::new("out of memory"))?;
-            let output = Self { context, begun: false };
+            let output = Self { context, begun: false, copied: Vec::new() };
             check("creating the file", sys::avio_open2(&mut (*context.as_ptr()).pb, url.as_ptr(), sys::AVIO_FLAG_WRITE as i32, ptr::null(), ptr::null_mut()))?;
             Ok(output)
         }
@@ -197,11 +230,62 @@ impl Output {
             check("adding a stream", sys::avcodec_parameters_from_context((*stream).codecpar, c))?;
             (*stream).time_base = (*c).time_base;
             (*stream).avg_frame_rate = (*c).framerate;
+            let aspect = Rational::from((*c).sample_aspect_ratio);
+            if aspect.is_positive() && aspect.num != aspect.den {
+                (*stream).sample_aspect_ratio = (*c).sample_aspect_ratio;
+            }
             // The tag QuickTime and Apple's players know HEVC by.
             if (*(*stream).codecpar).codec_id == sys::AV_CODEC_ID_HEVC {
                 (*(*stream).codecpar).codec_tag = u32::from_le_bytes(*b"hvc1");
             }
             Ok((*stream).index as usize)
+        }
+    }
+
+    /// Adds a stream for the packets of one of `input`'s, which [`Self::copy`] writes as they are, and gives its index.
+    pub fn add_copy(&mut self, input: &Input, stream: usize) -> Result<usize> {
+        let from = input.raw_stream(stream).ok_or_else(|| Error::new("the file has no such stream"))?;
+        // SAFETY: a context that has not begun, and a stream of an open file, whose parameters FFmpeg copies.
+        unsafe {
+            let to = sys::avformat_new_stream(self.context.as_ptr(), ptr::null());
+            if to.is_null() {
+                return Err(Error::new("out of memory"));
+            }
+            check("adding a stream", sys::avcodec_parameters_copy((*to).codecpar, from.codecpar))?;
+            // The name of the codec in the file, when this container knows it by the same or has none for it. Otherwise the
+            // container gives its own.
+            let (id, tag) = ((*from.codecpar).codec_id, (*from.codecpar).codec_tag);
+            let tags = (*self.context.as_ref().oformat).codec_tag;
+            let mut other = 0;
+            let known = tags.is_null() || sys::av_codec_get_id(tags, tag) == id || sys::av_codec_get_tag2(tags, id, &mut other) == 0;
+            (*(*to).codecpar).codec_tag = if known { tag } else { 0 };
+            (*to).time_base = from.time_base;
+            (*to).avg_frame_rate = from.avg_frame_rate;
+            (*to).r_frame_rate = from.r_frame_rate;
+            (*to).sample_aspect_ratio = from.sample_aspect_ratio;
+            Ok((*to).index as usize)
+        }
+    }
+
+    /// Takes over what `input` says about its stream `from` (its language, whether it is the default) for the stream `to`.
+    /// Before [`Self::begin`].
+    pub fn describe(&mut self, to: usize, input: &Input, from: usize) -> Result<()> {
+        let Some(source) = input.raw_stream(from) else { return Ok(()) };
+        // SAFETY: `to` is a stream `add` or `add_copy` gave; FFmpeg copies the entries.
+        unsafe {
+            let stream = *self.context.as_ref().streams.add(to);
+            (*stream).disposition = source.disposition;
+            check("copying the tags", sys::av_dict_copy(&mut (*stream).metadata, input.entries(Some(from)), 0)).map(|_| ())
+        }
+    }
+
+    /// Takes over the file's own tags, except when it was made. Before [`Self::begin`].
+    pub fn copy_file_tags(&mut self, input: &Input) -> Result<()> {
+        // SAFETY: a context that has not begun; FFmpeg copies the entries, and a null value removes one.
+        unsafe {
+            let tags = &mut (*self.context.as_ptr()).metadata;
+            check("copying the tags", sys::av_dict_copy(tags, input.entries(None), 0))?;
+            check("copying the tags", sys::av_dict_set(tags, c"creation_time".as_ptr(), ptr::null(), 0)).map(|_| ())
         }
     }
 
@@ -226,6 +310,27 @@ impl Output {
         check("writing the file", unsafe { sys::avformat_write_header(self.context.as_ptr(), &mut dictionary.0) })?;
         self.begun = true;
         Ok(())
+    }
+
+    /// Writes a packet of a file, whose times are in `time_base`, to `stream`, which is one of [`Self::add_copy`]'s.
+    /// Times that go backwards, which a container refuses, are put right.
+    pub fn copy(&mut self, packet: &mut Packet, stream: usize, time_base: Rational) -> Result<()> {
+        // SAFETY: the stream is one `add_copy` gave.
+        let (to, strict) = unsafe {
+            let c = self.context.as_ref();
+            ((**c.streams.add(stream)).time_base, (*c.oformat).flags & sys::AVFMT_TS_NONSTRICT as i32 == 0)
+        };
+        // SAFETY: a valid packet.
+        unsafe { sys::av_packet_rescale_ts(packet.as_ptr(), time_base.into(), to) };
+        self.copied.resize(self.copied.len().max(stream + 1), None);
+        let shown = packet.time().0;
+        let mut decoded = packet.decode_time().or(shown).unwrap_or(0);
+        if let Some(last) = self.copied[stream] {
+            decoded = decoded.max(last + i64::from(strict));
+        }
+        self.copied[stream] = Some(decoded);
+        packet.set_times(shown.map(|s| s.max(decoded)), decoded);
+        self.write(packet, stream, to.into())
     }
 
     fn write(&mut self, packet: &mut Packet, stream: usize, time_base: Rational) -> Result<()> {

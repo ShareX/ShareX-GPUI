@@ -26,6 +26,18 @@ impl FilterGraph {
         Self::build(c"buffer", &source, c"buffersink", filters)
     }
 
+    /// Filters of pictures like `frame`, whose times are in `time_base`. `aspect` is their pixels' shape when they don't say.
+    pub fn like(frame: &Frame, time_base: Rational, aspect: Rational, filters: &str) -> Result<Self> {
+        // SAFETY: a valid frame.
+        let own = Rational::from(unsafe { (*frame.as_ptr()).sample_aspect_ratio });
+        let aspect = if own.is_positive() { own } else { aspect };
+        let source = format!(
+            "video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}:colorspace={}:range={}",
+            frame.width(), frame.height(), frame.format(), time_base.num, time_base.den, aspect.num, aspect.den, frame.color_space(), frame.color_range(),
+        );
+        Self::build(c"buffer", &source, c"buffersink", filters)
+    }
+
     fn build(source_name: &std::ffi::CStr, source_args: &str, sink_name: &std::ffi::CStr, filters: &str) -> Result<Self> {
         crate::init()?;
         let nul = |_| Error::new("a filter has a NUL character");

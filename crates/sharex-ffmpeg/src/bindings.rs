@@ -2518,6 +2518,7 @@ crate::load::functions! {
     fn avcodec_version() -> c_uint;
     fn avcodec_alloc_context3(codec: *const AVCodec) -> *mut AVCodecContext;
     fn avcodec_free_context(avctx: *mut *mut AVCodecContext);
+    fn avcodec_parameters_copy(dst: *mut AVCodecParameters, src: *const AVCodecParameters) -> c_int;
     fn avcodec_parameters_from_context(par: *mut AVCodecParameters, codec: *const AVCodecContext) -> c_int;
     fn avcodec_parameters_to_context(codec: *mut AVCodecContext, par: *const AVCodecParameters) -> c_int;
     fn avcodec_open2(avctx: *mut AVCodecContext, codec: *const AVCodec, options: *mut *mut AVDictionary) -> c_int;
@@ -2544,6 +2545,8 @@ crate::load::functions! {
     fn avformat_write_header(s: *mut AVFormatContext, options: *mut *mut AVDictionary) -> c_int;
     fn av_interleaved_write_frame(s: *mut AVFormatContext, pkt: *mut AVPacket) -> c_int;
     fn av_write_trailer(s: *mut AVFormatContext) -> c_int;
+    fn av_codec_get_id(tags: *const *const AVCodecTag, tag: c_uint) -> AVCodecID;
+    fn av_codec_get_tag2(tags: *const *const AVCodecTag, id: AVCodecID, tag: *mut c_uint) -> c_int;
     fn av_guess_frame_rate(ctx: *mut AVFormatContext, stream: *mut AVStream, frame: *mut AVFrame) -> AVRational;
   }
   "avfilter-12" avfilter {
