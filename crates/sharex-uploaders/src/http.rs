@@ -1198,7 +1198,7 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     if let Some((name, _)) = headers.iter().find(|(_, v)| !v.bytes().all(|b| b == b'\t' || (0x20..0x7F).contains(&b))) {
         anyhow::bail!(tr(s::Http_Invalid_header_value).replace("{0}", name));
     }
-    let mut request = client.agent.request(method.as_str(), url);
+    let mut request = client.agent.request(method.as_str(), &url::escape_address(url));
     let mut cookie_header = None;
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("cookie") {
@@ -1319,7 +1319,7 @@ fn download(job: &Job, method: &str, url: &str, headers: &[(String, String)], ti
         }
         let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(&current));
         let client = agent(proxy_url.as_deref(), &current, None)?;
-        let mut request = client.agent.request(method, &current);
+        let mut request = client.agent.request(method, &url::escape_address(&current));
         for (k, v) in headers.iter().filter(|(k, _)| hop == 0 || !stays_with_host(k)) {
             request = request.set(k, v);
         }

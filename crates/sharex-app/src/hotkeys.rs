@@ -369,9 +369,10 @@ pub fn init(cx: &mut App) {
 
 /// Whether a hotkey of `job` is registered while hotkeys are `disabled` (`HotkeyManager.RegisterHotkey`): all of them
 /// while they are enabled, only "Disable/enable hotkeys" while they are disabled, so the others' keys are free for other
-/// apps.
+/// apps. One without a task never is, as its keys would do nothing.
 fn registers(job: sharex_core::HotkeyType, disabled: bool) -> bool {
-    !disabled || job == sharex_core::HotkeyType::DisableHotkeys
+    use sharex_core::HotkeyType;
+    job != HotkeyType::None && (!disabled || job == HotkeyType::DisableHotkeys)
 }
 
 /// Registers every valid hotkey (`HotkeyManager.RegisterAllHotkeys`); while hotkeys are disabled, only the one that
@@ -752,6 +753,8 @@ mod tests {
         assert!(super::registers(HotkeyType::RectangleRegion, false));
         assert!(!super::registers(HotkeyType::RectangleRegion, true));
         assert!(super::registers(HotkeyType::DisableHotkeys, true));
+        // A hotkey without a task keeps its keys from no other app.
+        assert!(!super::registers(HotkeyType::None, false) && !super::registers(HotkeyType::None, true));
     }
 
     /// On macOS a Print Screen hotkey registers on F13, where a PC keyboard's Print Screen arrives (D158, #1497).
