@@ -405,3 +405,23 @@ fn pushbullet_url_sharing_sends_basic_auth_link_push() {
     let email = sharex_uploaders::share_url(&Job::default(), &UploadersConfig::default(), "Email", "https://example.com/x", &interaction);
     assert!(email.is_error());
 }
+
+#[test]
+fn a_utf_16_text_file_is_sent_as_utf_8() {
+    let (address, received) = serve_once("{}");
+    let mut config = UploadersConfig::default();
+    config.custom_uploaders_list.push(CustomUploaderItem {
+        version: "18.0.0".into(),
+        destination_type: CustomUploaderDestinationType::TextUploader,
+        request_url: format!("{address}/up"),
+        body: CustomUploaderBody::MultipartFormData,
+        file_form_name: "file".into(),
+        arguments: Some(IndexMap::from([("text".to_string(), "{input}".to_string())])),
+        ..Default::default()
+    });
+    let file = UploadData::from(b"\xFF\xFEh\0i\0".to_vec());
+    let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+    sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), sharex_uploaders::DataKind::Text, file, "a.txt", &interaction);
+    let request = String::from_utf8(received.lock().unwrap().clone()).unwrap();
+    assert_eq!(request.matches("\r\n\r\nhi\r\n").count(), 2, "{request}");
+}

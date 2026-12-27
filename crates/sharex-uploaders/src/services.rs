@@ -16,6 +16,21 @@ fn json(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
 
+/// Whether a flag is set: `true`, or the `"true"` or `1` that some servers write, which Json.NET takes for a `bool`.
+fn is_true(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::String(s) => s.trim().eq_ignore_ascii_case("true"),
+        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
+        _ => false,
+    }
+}
+
+/// An integer, also as text (`"100"`).
+fn integer(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str()?.trim().parse().ok())
+}
+
 /// A non-empty string field of a JSON object.
 pub(crate) fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
@@ -35,7 +50,7 @@ pub fn pomf(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &s
     if send_file(job, &mut result, &upload_url, &[], "files[]", file_name, data, Vec::new())
         && let Some(response) = json(&result.response)
     {
-        let success = response.get("success").and_then(Value::as_bool).unwrap_or(false);
+        let success = response.get("success").is_some_and(is_true);
         if let Some(url) = response.get("files").and_then(|f| f.get(0)).and_then(|f| str_at(f, "url")).filter(|_| success) {
             let result_url = config.pomf_uploader.result_url.clone().unwrap_or_default();
             result.url = if !url::has_prefix(url) && !result_url.is_empty() { url::combine(&url::fix_prefix(&result_url), url) } else { url.to_string() };
@@ -113,7 +128,7 @@ pub fn owncloud(job: &Job, config: &UploadersConfig, data: UploadData, file_name
     if let Some(v) = json(&sr.text) {
         let ocs = v.get("ocs");
         let meta = ocs.and_then(|o| o.get("meta"));
-        let statuscode = meta.and_then(|m| m.get("statuscode")).and_then(Value::as_i64).unwrap_or(0);
+        let statuscode = meta.and_then(|m| m.get("statuscode")).and_then(integer).unwrap_or(0);
         if statuscode == 100 {
             if let Some(mut link) = ocs.and_then(|o| o.get("data")).and_then(|d| str_at(d, "url")).map(str::to_string) {
                 if config.own_cloud_use_preview_links && sharex_core::files::is_image_file(Path::new(&path)) {
@@ -701,7 +716,12 @@ pub fn custom(
     // `CustomTextUploader`: a form data body with no file form name sends the arguments alone, and the text goes where
     // `{input}` is. The image and file uploaders ask for the file form name.
     let arguments_only = kind == CustomUploaderDestinationType::TextUploader && item.body == CustomUploaderBody::MultipartFormData && item.file_form_name.is_empty();
-    let data = if arguments_only { None } else { data };
+    // A text goes out as UTF-8, whatever the encoding of the file it came from.
+    let data = match kind {
+        _ if arguments_only => None,
+        k if k == CustomUploaderDestinationType::TextUploader => Some(UploadData::from(input.input.as_bytes().to_vec())),
+        _ => data,
+    };
     if let Some(response) = item.send(job, &input, data, interaction, &mut result) {
         item.parse_response(&mut result, &response, &input, kind == CustomUploaderDestinationType::URLShortener, interaction);
     }
@@ -722,6 +742,14 @@ pub(crate) fn login_required(service: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_and_numbers_are_read_as_servers_write_them() {
+        use serde_json::json;
+        assert!([json!(true), json!("true"), json!("True"), json!(1)].iter().all(is_true));
+        assert!(![json!(false), json!("false"), json!(0), json!(null), json!("1"), json!([true])].iter().any(is_true));
+        assert_eq!((integer(&json!(100)), integer(&json!("100")), integer(&json!("ok"))), (Some(100), Some(100), None));
+    }
 
     #[test]
     fn a_shared_folder_copy_reports_and_stops() {
