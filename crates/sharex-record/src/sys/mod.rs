@@ -111,6 +111,15 @@ pub(crate) fn open_raw_frame_source(
     }
 }
 
+/// Whether the `ffmpeg` that is packaged beside ShareX starts on this system. On Apple silicon it is Homebrew's, which is
+/// built for macOS 15 (`sharex_ffmpeg::OLDEST_MACOS`), and ShareX runs on older ones too.
+pub(crate) fn packaged_ffmpeg_starts() -> bool {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    return macos::current_macos_version().major >= 15;
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    true
+}
+
 /// Additional system directories searched after `Tools/` and `PATH` when locating `ffmpeg`.
 ///
 /// Apps launched from Finder or the Dock on macOS inherit launchd's default `PATH`

@@ -132,7 +132,8 @@ pub fn default_ffmpeg_path(ffmpeg: &FFmpegOptions) -> PathBuf {
 
 /// Cross-platform FFmpeg binary discovery:
 /// 1. `CLIPath` when `override_cli_path` is enabled and non-empty (expanding folder variables).
-/// 2. `Tools/ffmpeg[.exe]` (or `ffmpeg[.exe]`) inside the personal folder or application folder.
+/// 2. `Tools/ffmpeg[.exe]` (or `ffmpeg[.exe]`) inside the personal folder or application folder, the latter not on a
+///    system too old for the packaged one.
 /// 3. `ffmpeg[.exe]` on `PATH`.
 /// 4. Platform fallback directories from `sys::extra_ffmpeg_search_dirs` (`/opt/homebrew/bin` and
 ///    `/usr/local/bin` on macOS for Finder/Dock launches).
@@ -147,7 +148,7 @@ pub fn resolve_ffmpeg_path(
     resolve_ffmpeg_path_with(
         ffmpeg,
         personal_folder,
-        app_folder,
+        app_folder.filter(|_| crate::sys::packaged_ffmpeg_starts()),
         os,
         path_env.as_deref(),
         |p| p.is_file(),
