@@ -103,7 +103,8 @@ impl Plan {
         let kind = if account.protocol == FtpProtocol::SFTP { NameParserType::Default } else { NameParserType::FilePath };
         let sub = account.sub_folder_path(None, kind);
         let remote_path = crate::url::combine(&sub, file_name);
-        let url = account.uri_path(file_name, Some(&sub))?;
+        // Escaped whole: a `#`, `?` or `%` in the folder's name is part of it.
+        let url = account.uri_path(file_name, Some(&crate::url::url_encode(&sub, true)))?;
         Ok(Self { remote_path, url })
     }
 }
@@ -215,14 +216,14 @@ mod tests {
             let account = FtpAccount {
                 protocol,
                 host: Some("example.com".into()),
-                sub_folder_path: Some("my shots/é".into()),
+                sub_folder_path: Some("my shots/é #1".into()),
                 http_home_path: Some("cdn.example.com".into()),
                 http_home_path_auto_add_sub_folder_path: true,
                 ..Default::default()
             };
             let plan = Plan::new(&account, "a b.png").unwrap();
-            assert_eq!(plan.remote_path, "my shots/é/a b.png");
-            assert_eq!(plan.url.to_lowercase(), "http://cdn.example.com/my%20shots/%c3%a9/a%20b.png", "{protocol:?}");
+            assert_eq!(plan.remote_path, "my shots/é #1/a b.png");
+            assert_eq!(plan.url.to_lowercase(), "http://cdn.example.com/my%20shots/%c3%a9%20%231/a%20b.png", "{protocol:?}");
         }
     }
 }
