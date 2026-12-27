@@ -258,7 +258,7 @@ fn scale_by_alpha(image: &RgbaImage, scale: impl FnOnce(&RgbaImage) -> RgbaImage
     let mut scaled = scale(&premultiplied);
     for p in scaled.pixels_mut() {
         let a = u32::from(p[3]);
-        p.0[..3].iter_mut().for_each(|c| *c = if a == 0 { 0 } else { ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8 });
+        p.0[..3].iter_mut().for_each(|c| *c = (u32::from(*c) * 255 + a / 2).checked_div(a).unwrap_or(0).min(255) as u8);
     }
     scaled
 }
