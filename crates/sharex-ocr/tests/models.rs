@@ -4,7 +4,7 @@ use std::path::Path;
 
 mod support;
 
-use sharex_ocr::{DEFAULT_MIN_SCORE, OcrEngine};
+use sharex_ocr::{DEFAULT_MIN_SCORE, DOWNLOADABLE_MODELS, OcrEngine};
 use support::{engine_with_script_models, script_models_folder};
 
 fn models_folder() -> std::path::PathBuf {
@@ -77,6 +77,20 @@ fn reads_short_words_of_several_scripts_in_a_line() {
 fn latin_codes_beside_cyrillic_stay_latin() {
     let text = read_fixture(&mut engine_with_script_models(), "codes.png");
     assert_eq!(text, "Status: Готово; ABC-123\nAB123 / готово");
+}
+
+/// A chosen language has its model read every line, which must not spell what is not in its script differently.
+#[test]
+fn a_chosen_language_leaves_the_rest_of_the_text_as_it_is() {
+    let mut engine = engine_with_script_models();
+    for name in ["paragraphs.png", "codes.png", "scripts.png", "short-scripts.png"] {
+        let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap().to_rgba8();
+        let auto = engine.recognize(&image, DEFAULT_MIN_SCORE).unwrap().text(false, false, "\n");
+        for model in DOWNLOADABLE_MODELS {
+            let chosen = engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(model)).unwrap().text(false, false, "\n");
+            assert_eq!(chosen, auto, "{name} read as {}", model.name);
+        }
+    }
 }
 
 #[test]
