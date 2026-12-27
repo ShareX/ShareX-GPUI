@@ -420,7 +420,7 @@ impl VideoEditorWindow {
             }
             if kept.size.width > px(26.0) {
                 let color = Rgba8::argb(0xE8FFFFFF);
-                let speed = clip.source().map(|s| s.speed).filter(|s| *s != 1.0).map(|s| format!("{s}×  ")).unwrap_or_default();
+                let speed = clip.source().map(|s| s.speed).filter(|s| *s != 1.0).map(|s| format!("{}×  ", sharex_core::locale::decimal_up_to(s, 2))).unwrap_or_default();
                 // The name stays in sight while its clip runs out on the left.
                 let x = kept.origin.x.max(tracks.origin.x) + px(7.0);
                 text(format!("{speed}{}", self.clip_name(clip)), point(x, place.origin.y), NAME_HEIGHT, 11.0, hsla(color), window, cx);

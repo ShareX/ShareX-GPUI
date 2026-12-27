@@ -282,7 +282,7 @@ pub fn overview_seconds(project: &Project) -> f64 {
     (project.duration().seconds() * 1.05).max(1.0)
 }
 
-/// How long a cut is: `0.27s`, `1.6s`, and from a minute on `01:05.20`.
+/// How long a cut is: `0.27s`, `1.6s` (as the region writes numbers), and from a minute on `01:05.20`.
 fn cut_label(length: Time) -> String {
     let seconds = length.seconds();
     if seconds >= 60.0 {
@@ -452,6 +452,7 @@ mod tests {
     #[test]
     fn a_cut_says_how_long_it_is() {
         for (seconds, label) in [(1.0 / 30.0, "0.03s"), (0.5, "0.50s"), (1.6, "1.6s"), (59.0, "59.0s"), (65.2, "01:05.20")] {
+            let label = if seconds < 60.0 { label.replace('.', &sharex_core::locale::decimal_separator()) } else { label.to_owned() };
             assert_eq!(cut_label(Time::from_seconds(seconds)), label);
         }
     }

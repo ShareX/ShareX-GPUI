@@ -7,6 +7,7 @@ use gpui::{div, prelude::FluentBuilder, px, AnyElement, Context, InteractiveElem
 use sharex_audio_editor::edit::{Selection, Target};
 use sharex_audio_editor::model::{Clip, Id, Track, PITCHES, RATES, SPEEDS, VOLUMES};
 use sharex_audio_editor::time::{format_time, Time};
+use sharex_core::locale::decimal;
 use sharex_icons::app as i;
 use sharex_l10n::{audio_editor as a, image_effects as fx, photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_media_ui::controls::{check_row, panel_strip, row, scrolled, slide, slider, tool_button, Section, Slide};
@@ -121,14 +122,14 @@ impl AudioEditorWindow {
     fn speed_rows(&self, clip: &Clip, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let id = clip.id;
         // The slider goes by doublings, so slower has as much room as faster.
-        let speed = Slide { id: "ae-speed", label: tr(t::MonitorTestWindow_Speed).into(), value: clip.speed.log2(), range: (SPEEDS.0.log2(), SPEEDS.1.log2()), step: 0.01, rest: 0.0, text: format!("{:.2}×", clip.speed) };
+        let speed = Slide { id: "ae-speed", label: tr(t::MonitorTestWindow_Speed).into(), value: clip.speed.log2(), range: (SPEEDS.0.log2(), SPEEDS.1.log2()), step: 0.01, rest: 0.0, text: format!("{}×", decimal(clip.speed, 2)) };
         let speed = slide(speed, sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| {
             let speed = value.exp2();
             // Whole numbers of tenths near them.
             let speed = if (speed * 10.0 - (speed * 10.0).round()).abs() < 0.12 { (speed * 10.0).round() / 10.0 } else { (speed * 100.0).round() / 100.0 };
             this.speed_to(id, speed, cx);
         }), self.committer(cx));
-        let pitch = Slide { id: "ae-pitch", label: tr(a::Pitch).into(), value: clip.pitch, range: PITCHES, step: 0.5, rest: 0.0, text: if clip.pitch == 0.0 { "0.0".into() } else { format!("{:+.1}", clip.pitch) } };
+        let pitch = Slide { id: "ae-pitch", label: tr(a::Pitch).into(), value: clip.pitch, range: PITCHES, step: 0.5, rest: 0.0, text: format!("{}{}", if clip.pitch > 0.0 { "+" } else { "" }, decimal(clip.pitch, 1)) };
         let keep = check_row("ae-keep-pitch", tr(a::KeepPitch), !clip.tape, true, p, cx.listener(move |this, _, _, cx| {
             this.edit(cx, |p| p.clip_mut(id).map(|c| c.tape = !c.tape));
         }));

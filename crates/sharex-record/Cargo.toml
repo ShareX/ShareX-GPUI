@@ -20,6 +20,8 @@ lz4_flex = { version = "0.14", default-features = false, features = ["std", "saf
 anyhow.workspace = true
 log.workspace = true
 uuid.workspace = true
+# The GIF frame cache, a file that the system deletes when it is closed, also after a crash.
+tempfile = "3"
 
 [dev-dependencies]
 sharex-test-support.workspace = true
