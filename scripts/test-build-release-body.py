@@ -22,24 +22,24 @@ SAMPLE_CHANGELOG = """# Changelog
 
 - **Upcoming item:** Not released yet.
 
-## [ShareX 0.5.10](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.10) - 2026-12-30 {#v0.5.10}
+## [ShareX 0.5.10](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.10) - 2026-12-30
 
 ### Highlights
 
 - **Tenth patch:** Should never match 0.5.1.
 
-## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26 {#v0.5.0}
+## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26
 
 ### Highlights
 
 - **Video Editor:** In-process FFmpeg timeline editing and export.
 - **Audio Editor:** Multitrack waveforms and live-preview effects.
 
-## [ShareX 0.5.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0-rc1) - 2026-12-25 {#v0.5.0-rc1}
+## [ShareX 0.5.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0-rc1) - 2026-12-25
 
 * Release candidate bullet without a subheading.
 
-## [ShareX 0.4.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.4.1) - 2026-12-20 {#v0.4.1}
+## [ShareX 0.4.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.4.1) - 2026-12-20
 
 > **ShareX GPUI has moved here from `ShareX/ShareX-Canary`.**
 
@@ -64,7 +64,7 @@ class BuildReleaseBodyTests(unittest.TestCase):
     def test_stable_version_does_not_match_prerelease_heading(self) -> None:
         prerelease_only = """# Changelog
 
-## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31 {#v0.6.0-rc1}
+## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31
 
 * RC only.
 
@@ -74,7 +74,7 @@ class BuildReleaseBodyTests(unittest.TestCase):
 """
         self.assertFalse(
             MOD.heading_matches_version(
-                "## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31 {#v0.6.0-rc1}",
+                "## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31",
                 "0.6.0",
             )
         )

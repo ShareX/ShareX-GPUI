@@ -225,7 +225,7 @@ run_changelog_step() {
       echo "Commit range    : <no prior v* tag found>"
       git --no-pager log -n 30 --no-merges --reverse --date=short --format='  %h | %an | %ad | %s'
     fi
-    echo "Write '## [ShareX ${target_version}](https://github.com/${GH_TARGET_REPO}/releases/tag/v${target_version}) - $(date +%Y-%m-%d) {#v${target_version}}' in $CHANGELOG_PATH."
+    echo "Write '## [ShareX ${target_version}](https://github.com/${GH_TARGET_REPO}/releases/tag/v${target_version}) - $(date +%Y-%m-%d)' in $CHANGELOG_PATH."
     read -r -p "Type 'done' after updating $CHANGELOG_PATH: " response </dev/tty
     if [[ "$response" != "done" ]]; then
       echo "Aborted: changelog step not confirmed."
@@ -239,7 +239,7 @@ run_changelog_step() {
   fi
 
   if ! changelog_has_version_section "$CHANGELOG_PATH" "$target_version"; then
-    echo "Error: $CHANGELOG_PATH has no section for ShareX $target_version / {#v$target_version}." >&2
+    echo "Error: $CHANGELOG_PATH has no section for ShareX $target_version." >&2
     echo "Run $CHANGELOG_SKILL first, or pass --skip-changelog to bypass." >&2
     exit 1
   fi

@@ -33,7 +33,7 @@ Open `CHANGELOG.md`, including uncommitted changes. If `## Unreleased` already h
 Without a draft, use the version the user gave. If they gave none, infer the SemVer bump from Conventional Commits since the last tag (or ask if ambiguous). Use the date the user gave, otherwise today's date.
 
 ```markdown
-## [ShareX 0.5.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.1) - 2026-12-27 {#v0.5.1}
+## [ShareX 0.5.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.1) - 2026-12-27
 
 ### Highlights
 
