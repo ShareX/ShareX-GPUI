@@ -1174,7 +1174,10 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
     let (sender, receiver) = std::sync::mpsc::channel();
     let (request_job, url, headers) = (job.clone(), url.to_string(), headers.to_vec());
     std::thread::Builder::new().name("http-request".into()).spawn(move || {
-        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, &body));
+        let result = send_blocking(&client, &request_job, method, &url, &headers, &body);
+        // Done with the client before the answer is out, so that the next request finds it as this one left it.
+        drop(client);
+        let _ = sender.send(result);
     })?;
     loop {
         match receiver.recv_timeout(Duration::from_millis(50)) {
