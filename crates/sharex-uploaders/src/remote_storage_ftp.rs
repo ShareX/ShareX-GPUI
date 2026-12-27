@@ -7,6 +7,7 @@
 use crate::UploadData;
 use crate::ftp::{FtpAccount, FtpProtocol};
 use crate::ftp_client::{self, describe, Session, StoreError};
+use crate::ftp_listing::{parse_list_line, parse_mlsd_line, Entry, EntryKind};
 use crate::http::Job;
 use crate::remote::{redact, TransferOptions};
 use crate::remote_storage::{
@@ -15,8 +16,6 @@ use crate::remote_storage::{
 };
 use std::io::{Read, Write};
 use std::sync::Mutex;
-use std::time::SystemTime;
-use suppaftp::list::{File as ListEntry, ListParser};
 use suppaftp::FtpError;
 use sharex_l10n::{tr, uploaders as s};
 
@@ -56,54 +55,6 @@ pub(crate) fn file_url(account: &FtpAccount, item: &RemoteStorageItem, parent: &
         return None;
     }
     account.uri_path(&item.name, Some(parent)).ok().filter(|u| !u.is_empty())
-}
-
-/// What a listing line says, `.` and `..` already left out.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Entry {
-    pub name: String,
-    pub kind: EntryKind,
-    pub size: u64,
-    pub modified: Option<chrono::DateTime<chrono::FixedOffset>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EntryKind {
-    File,
-    Directory,
-    Link,
-}
-
-fn entry_from(file: ListEntry) -> Option<Entry> {
-    let name = file.name().to_string();
-    if !is_browsable_name(&name) || name.is_empty() {
-        return None;
-    }
-    let kind = if file.is_directory() {
-        EntryKind::Directory
-    } else if file.is_symlink() {
-        EntryKind::Link
-    } else {
-        EntryKind::File
-    };
-    let modified = file.modified();
-    let modified = (modified != SystemTime::UNIX_EPOCH).then(|| chrono::DateTime::<chrono::Utc>::from(modified).fixed_offset());
-    Some(Entry { name, kind, size: file.size() as u64, modified })
-}
-
-/// An `MLSD` line: the folder's own (`cdir`) and parent (`pdir`) entries are left out.
-pub(crate) fn parse_mlsd_line(line: &str) -> Option<Entry> {
-    let facts = line.split_once("; ").map_or("", |(f, _)| f);
-    let kind = facts.split(';').find_map(|f| f.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case("type")).map(|(_, v)| v.to_ascii_lowercase()));
-    if matches!(kind.as_deref(), Some("cdir" | "pdir")) {
-        return None;
-    }
-    ListParser::parse_mlsd(line).ok().and_then(entry_from)
-}
-
-/// A `LIST` line, in the Unix or the DOS format. Lines that are neither (`total 12`) are left out.
-pub(crate) fn parse_list_line(line: &str) -> Option<ListEntry> {
-    ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()
 }
 
 /// A reply that says the server does not know the command (500 to 504).
@@ -161,7 +112,8 @@ impl FtpStorage {
             }
         }
         let lines = session.ftp.list(Some(remote_path)).map_err(|e| self.fail(&e))?;
-        Ok(lines.iter().filter_map(|l| parse_list_line(l)).filter_map(entry_from).collect())
+        let today = chrono::Utc::now().date_naive();
+        Ok(lines.iter().filter_map(|l| parse_list_line(l, today)).collect())
     }
 
     /// `DeleteDirectory`: everything in the folder, then the folder.
@@ -327,32 +279,5 @@ mod tests {
         let ftps = FtpStorage::new(FtpAccount { protocol: FtpProtocol::FTPS, ..account("  ") }, TransferOptions::default(), false);
         assert_eq!(ftps.display_name(), "FTPS - example.com:2121");
         assert!(!ftps.capabilities().upload);
-    }
-
-    #[test]
-    fn mlsd_lines_leave_out_the_folder_itself_and_its_parent() {
-        assert_eq!(parse_mlsd_line("type=cdir;modify=20260101000000; /pub"), None);
-        assert_eq!(parse_mlsd_line("type=pdir;modify=20260101000000; /"), None);
-        let dir = parse_mlsd_line("type=dir;modify=20260102030405; pics").unwrap();
-        assert_eq!((dir.name.as_str(), dir.kind), ("pics", EntryKind::Directory));
-        assert_eq!(dir.modified.unwrap().to_rfc3339(), "2026-01-02T03:04:05+00:00");
-        let file = parse_mlsd_line("type=file;size=42;modify=20260102030405; a b.png").unwrap();
-        assert_eq!((file.name.as_str(), file.kind, file.size), ("a b.png", EntryKind::File, 42));
-        assert_eq!(parse_mlsd_line("type=link; ln").unwrap().kind, EntryKind::Link);
-        assert_eq!(parse_mlsd_line("type=dir; ..").map(|e| e.name), None);
-    }
-
-    #[test]
-    fn list_lines_in_unix_and_dos_formats_are_read() {
-        let f = entry_from(parse_list_line("-rw-r--r-- 1 user group 1234 Nov 5 13:46 example.txt").unwrap()).unwrap();
-        assert_eq!((f.name.as_str(), f.kind, f.size), ("example.txt", EntryKind::File, 1234));
-        let d = entry_from(parse_list_line("drwxr-xr-x 2 user group 4096 Nov 5 2020 folder").unwrap()).unwrap();
-        assert_eq!(d.kind, EntryKind::Directory);
-        let l = entry_from(parse_list_line("lrwxrwxrwx 1 user group 4 Nov 5 2020 link -> folder").unwrap()).unwrap();
-        assert_eq!(l.kind, EntryKind::Link);
-        let dos = entry_from(parse_list_line("10-19-20  03:19PM       <DIR>          pub").unwrap()).unwrap();
-        assert_eq!((dos.name.as_str(), dos.kind), ("pub", EntryKind::Directory));
-        assert!(parse_list_line("total 12").is_none());
-        assert!(entry_from(parse_list_line("drwxr-xr-x 2 user group 4096 Nov 5 2020 ..").unwrap()).is_none());
     }
 }
