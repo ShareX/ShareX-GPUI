@@ -2213,7 +2213,12 @@ impl FfmpegRecorder {
             [only] => only.clone(),
             _ => {
                 let merged = self.temp_sibling("merged");
-                concat_videos(&self.ffmpeg_path, &self.completed_segments, &merged, true, Some(&self.abort_requested))?;
+                if merged.extension() == Some(OsStr::new("webp")) {
+                    let frame_ms = 1000 / self.options.frames_per_second.max(1);
+                    crate::webp_join::join_animated_webp(&self.completed_segments, &merged, frame_ms)?;
+                } else {
+                    concat_videos(&self.ffmpeg_path, &self.completed_segments, &merged, true, Some(&self.abort_requested))?;
+                }
                 merged
             }
         };

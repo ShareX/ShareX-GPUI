@@ -13,6 +13,7 @@ pub mod gif_writer;
 mod mp4;
 pub mod sound;
 pub mod sys;
+mod webp_join;
 
 pub use audio_mixer::AudioMixer;
 pub use clock::RecordingClock;
