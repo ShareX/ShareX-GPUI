@@ -379,15 +379,29 @@ fn wide(text: &str) -> Vec<u16> {
 
 // --- Regional formats (`CultureInfo.CurrentCulture`), read with the user's default locale ---
 
-/// `GetLocaleInfoEx` with a null locale name, the user's default locale.
+/// `GetLocaleInfoEx` for the user's default locale.
 pub(super) fn locale_info(item: super::LocaleItem) -> Option<String> {
+    locale_text(None, locale_type(item))
+}
+
+/// `GetLocaleInfoEx` for a language's name (`de`, `es-MX`).
+pub(super) fn language_info(language: &str, item: super::LocaleItem) -> Option<String> {
+    locale_text(Some(language), locale_type(item))
+}
+
+/// `LOCALE_SISO639LANGNAME` of the user's default locale.
+pub(super) fn region_language() -> Option<String> {
+    locale_text(None, windows_sys::Win32::Globalization::LOCALE_SISO639LANGNAME)
+}
+
+fn locale_type(item: super::LocaleItem) -> u32 {
     use super::LocaleItem::*;
     use windows_sys::Win32::Globalization::{
-        GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_SABBREVDAYNAME1, LOCALE_SABBREVMONTHNAME1,
+        LOCALE_S1159, LOCALE_S2359, LOCALE_SABBREVDAYNAME1, LOCALE_SABBREVMONTHNAME1,
         LOCALE_SDAYNAME1, LOCALE_SDECIMAL, LOCALE_SLONGDATE, LOCALE_SMONTHNAME1, LOCALE_SSHORTDATE, LOCALE_STHOUSAND,
         LOCALE_STIMEFORMAT,
     };
-    let lc_type = match item {
+    match item {
         DecimalSeparator => LOCALE_SDECIMAL,
         GroupSeparator => LOCALE_STHOUSAND,
         ShortDatePattern => LOCALE_SSHORTDATE,
@@ -400,10 +414,17 @@ pub(super) fn locale_info(item: super::LocaleItem) -> Option<String> {
         AbbreviatedDayName(i) => LOCALE_SABBREVDAYNAME1 + u32::from(i.min(6)),
         MonthName(i) => LOCALE_SMONTHNAME1 + u32::from(i.min(11)),
         AbbreviatedMonthName(i) => LOCALE_SABBREVMONTHNAME1 + u32::from(i.min(11)),
-    };
+    }
+}
+
+/// `GetLocaleInfoEx` for the locale `name`, else for the user's default locale.
+fn locale_text(name: Option<&str>, lc_type: u32) -> Option<String> {
+    use windows_sys::Win32::Globalization::GetLocaleInfoEx;
+    let name = name.map(wide);
+    let name = name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
     let mut buf = [0u16; 128];
-    // SAFETY: the buffer is valid for its length; a null locale name is the user's default locale.
-    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), lc_type, buf.as_mut_ptr(), buf.len() as i32) };
+    // SAFETY: the buffer is valid for its length; the name is NUL-terminated, or null for the user's default locale.
+    let n = unsafe { GetLocaleInfoEx(name, lc_type, buf.as_mut_ptr(), buf.len() as i32) };
     (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
@@ -436,18 +457,19 @@ fn system_time(date: chrono::NaiveDate, time: chrono::NaiveTime) -> windows_sys:
     }
 }
 
-/// `GetDateFormatEx` with the user's default locale: the short date (`DATE_SHORTDATE`) without a picture, else the
-/// picture (`d`, `dd`, `ddd`, `dddd`, `M` .. `MMMM`, `y` .. `yyyy`, quoted text).
-pub(super) fn format_date(date: &chrono::NaiveDate, picture: Option<&str>) -> Option<String> {
+/// `GetDateFormatEx` with the locale of `language`, else the user's default locale: the short date (`DATE_SHORTDATE`)
+/// without a picture, else the picture (`d`, `dd`, `ddd`, `dddd`, `M` .. `MMMM`, `y` .. `yyyy`, quoted text).
+pub(super) fn format_date(date: &chrono::NaiveDate, picture: Option<&str>, language: Option<&str>) -> Option<String> {
     use windows_sys::Win32::Globalization::{DATE_SHORTDATE, GetDateFormatEx};
     let st = system_time(*date, chrono::NaiveTime::MIN);
     let picture = picture.map(wide);
+    let language = language.map(wide);
     let mut buf = [0u16; 256];
-    // SAFETY: the buffer is valid for its length; the picture, when there is one, is NUL-terminated; a null locale
-    // name is the user's default locale.
+    // SAFETY: the buffer is valid for its length; the picture and the language, when there is one, are NUL-terminated;
+    // a null locale name is the user's default locale.
     let n = unsafe {
         GetDateFormatEx(
-            std::ptr::null(),
+            language.as_ref().map_or(std::ptr::null(), |l| l.as_ptr()),
             if picture.is_some() { 0 } else { DATE_SHORTDATE },
             &st,
             picture.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
