@@ -52,6 +52,8 @@ pub enum HotkeyFailureReason {
 enum BackendState {
     GlobalHotkey {
         manager: GlobalHotKeyManager,
+        /// The hotkeys on keys that `manager` can't be given.
+        raw: crate::sys::RawHotkeys,
         /// Registered hotkey ids and the index of their hotkey settings.
         registered: HashMap<u32, usize>,
         /// The registered hotkeys, to unregister them.
@@ -80,7 +82,8 @@ struct Hotkeys {
 
 impl Global for Hotkeys {}
 
-/// Maps a Windows Forms key code to a key code of `global-hotkey`.
+/// Maps a Windows Forms key code to a key code of `global-hotkey`: the keys that every system has. Windows registers the
+/// others by their code (`sys::RawHotkeys`).
 fn code(key: i32) -> Option<Code> {
     use Code::*;
     Some(match key {
@@ -212,6 +215,11 @@ fn to_hotkey(info: &HotkeyInfo) -> Option<HotKey> {
     if !info.is_valid() {
         return None;
     }
+    let mods = modifiers(info);
+    Some(HotKey::new((!mods.is_empty()).then_some(mods), code(info.hotkey.key_code())?))
+}
+
+fn modifiers(info: &HotkeyInfo) -> Modifiers {
     let mut mods = Modifiers::empty();
     if info.hotkey.control() {
         mods |= Modifiers::CONTROL;
@@ -225,7 +233,7 @@ fn to_hotkey(info: &HotkeyInfo) -> Option<HotKey> {
     if info.win {
         mods |= Modifiers::META;
     }
-    Some(HotKey::new((!mods.is_empty()).then_some(mods), code(info.hotkey.key_code())?))
+    mods
 }
 
 /// Builds stable, unique portal shortcut descriptors from the configured hotkeys.
@@ -278,6 +286,7 @@ pub fn init(cx: &mut App) {
             // is registered: the crate keeps the first handler it sees, and an event sent before this (X11 sends from
             // its own thread) would fix it to none, leaving the events in a channel nothing reads.
             let (tx, rx) = async_channel::unbounded::<GlobalHotKeyEvent>();
+            let raw = crate::sys::RawHotkeys::new(tx.clone());
             GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
                 let _ = tx.try_send(event);
             }));
@@ -291,6 +300,7 @@ pub fn init(cx: &mut App) {
             cx.set_global(Hotkeys {
                 backend: BackendState::GlobalHotkey {
                     manager,
+                    raw,
                     registered: HashMap::new(),
                     active: Vec::new(),
                     failed: Vec::new(),
@@ -375,10 +385,11 @@ pub fn register_all(cx: &mut App) {
     }
     let state = cx.global_mut::<Hotkeys>();
     match &mut state.backend {
-        BackendState::GlobalHotkey { manager, registered, active, failed } => {
+        BackendState::GlobalHotkey { manager, raw, registered, active, failed } => {
             for hotkey in std::mem::take(active) {
                 let _ = manager.unregister(hotkey);
             }
+            raw.unregister_all();
             registered.clear();
             failed.clear();
             let mut needs_permission = false;
@@ -386,8 +397,13 @@ pub fn register_all(cx: &mut App) {
                 let info = hk.hotkey_info;
                 let Some(hotkey) = to_hotkey(&info) else {
                     if info.is_valid() {
-                        log::warn!("hotkey {} has a key that cannot be registered here", info.display());
-                        failed.push((index, HotkeyFailureReason::UnsupportedKey));
+                        match raw.register(info.hotkey.key_code(), modifiers(&info)) {
+                            Ok(id) => drop(registered.insert(id, index)),
+                            Err(reason) => {
+                                log::warn!("hotkey {} could not be registered: {reason:?}", info.display());
+                                failed.push((index, reason));
+                            }
+                        }
                     }
                     continue;
                 };
@@ -664,10 +680,11 @@ fn release(cx: &mut App, portal: impl FnOnce(&PortalHandle)) {
     }
     let state = cx.global_mut::<Hotkeys>();
     match &mut state.backend {
-        BackendState::GlobalHotkey { manager, registered, active, .. } => {
+        BackendState::GlobalHotkey { manager, raw, registered, active, .. } => {
             for hotkey in std::mem::take(active) {
                 let _ = manager.unregister(hotkey);
             }
+            raw.unregister_all();
             registered.clear();
         }
         BackendState::Portal { handle, by_id, registered } => {

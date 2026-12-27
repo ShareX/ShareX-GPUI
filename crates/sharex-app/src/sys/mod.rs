@@ -24,6 +24,10 @@ fn reported_accent(native: Option<sharex_theme::Rgba8>) -> sharex_theme::Rgba8 {
 mod windows;
 #[cfg(windows)]
 pub use windows::*;
+#[cfg(windows)]
+mod raw_hotkeys_windows;
+#[cfg(windows)]
+pub use raw_hotkeys_windows::RawHotkeys;
 
 #[cfg(not(windows))]
 mod other;
