@@ -85,7 +85,9 @@ pub fn owncloud(job: &Job, config: &UploadersConfig, data: UploadData, file_name
     }
     let dir = if config.own_cloud_path.is_empty() { "/" } else { config.own_cloud_path.as_str() };
     let path = url::combine(dir, file_name);
-    let encoded_path = url::combine(dir, &url::url_encode(file_name, false));
+    // The folder's other characters are escaped as the request is sent; these two would end the path.
+    let encoded_dir = dir.replace('#', "%23").replace('?', "%3F");
+    let encoded_path = url::combine(&encoded_dir, &url::url_encode(file_name, false));
     let upload_url = url::fix_prefix(&url::combine(&url::combine(&config.own_cloud_host, "remote.php/webdav"), &encoded_path));
     let headers = vec![basic_auth_header(&config.own_cloud_username, &config.own_cloud_password), ("OCS-APIREQUEST".into(), "true".into())];
     let body = Body::Stream { data, content_type: Some(http::mime_type(file_name)) };

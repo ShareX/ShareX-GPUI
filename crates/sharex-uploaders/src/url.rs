@@ -57,6 +57,33 @@ pub fn url_encode_ignore_emoji(text: &str, is_path: bool) -> String {
     out
 }
 
+/// An address as .NET's `Uri` sends it where the `url` crate, which escapes spaces and non-ASCII characters itself, leaves
+/// a character as it is: a `%` that starts no escape, and characters no address may have, which some servers refuse.
+pub fn escape_address(address: &str) -> std::borrow::Cow<'_, str> {
+    let start = address.find("://").map_or(0, |i| i + 3);
+    let start = address[start..].find(['/', '?', '#']).map_or(address.len(), |i| start + i);
+    let (host, rest) = address.split_at(start);
+    let query = rest.find('?').unwrap_or(rest.len());
+    let escape = |i: usize, b: u8| match b {
+        b'%' => !rest.as_bytes().get(i + 1..i + 3).is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)),
+        // In the path it is a `/`.
+        b'\\' => i > query,
+        _ => b"|^`{}\"<>".contains(&b),
+    };
+    if !rest.bytes().enumerate().any(|(i, b)| escape(i, b)) {
+        return address.into();
+    }
+    let mut out = host.to_string();
+    for (i, c) in rest.char_indices() {
+        if c.is_ascii() && escape(i, c as u8) {
+            out.push_str(&format!("%{:02X}", c as u8));
+        } else {
+            out.push(c);
+        }
+    }
+    out.into()
+}
+
 /// `HttpUtility.UrlEncode`: spaces as `+`, lower-case hex, `-_.!*()` kept.
 pub fn form_encode(text: &str) -> String {
     let mut out = String::new();
@@ -275,6 +302,17 @@ fn redacted_authority(rest: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What .NET gives for the same addresses (`new Uri(...).AbsoluteUri`), but for what the `url` crate escapes.
+    #[test]
+    fn an_address_is_escaped_as_dotnet_sends_it() {
+        assert_eq!(escape_address("http://h/100% sure/a%zz/%41?x=5%&y=%4#f%"), "http://h/100%25 sure/a%25zz/%41?x=5%25&y=%254#f%25");
+        assert_eq!(escape_address("http://h/a|b^c`d\"e<f>{g}[h]\\i?q=|{}[]\\'"), "http://h/a%7Cb%5Ec%60d%22e%3Cf%3E%7Bg%7D[h]\\i?q=%7C%7B%7D[]%5C'");
+        // The user's name and password stay as they are, and most addresses do.
+        assert_eq!(escape_address("https://u:p%|@h/é"), "https://u:p%|@h/é");
+        assert!(matches!(escape_address("https://example.com/a%20b?c=d"), std::borrow::Cow::Borrowed(_)));
+        assert_eq!(escape_address("http://h/é%"), "http://h/é%25");
+    }
 
     #[test]
     fn schemes_are_read_in_any_case() {
