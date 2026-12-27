@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Media::MediaFoundation::{
-    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
+    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
     IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager,
     IMFMediaType, IMFSample, IMFSinkWriter, IMFSinkWriterEx, IMFTrackedSample, IMFTransform,
     MF_LOW_LATENCY, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AAC_PAYLOAD_TYPE,
@@ -36,6 +36,7 @@ use windows::Win32::Media::MediaFoundation::{
     MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_HARDWARE_URL_Attribute,
     MFT_FRIENDLY_NAME_Attribute, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
     MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    eAVEncCommonRateControlMode_UnconstrainedVBR,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows_core::{GUID, HRESULT, HSTRING, Interface, Ref, implement};
@@ -182,6 +183,23 @@ impl Drop for VideoTexturePool {
     }
 }
 
+/// Windows chose an encoder that isn't the graphics card's although one was required.
+#[derive(Debug)]
+struct NoHardwareEncoder(String);
+
+impl std::fmt::Display for NoHardwareEncoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
+             Disable RequireHardwareEncoder to allow Windows software encoding.",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NoHardwareEncoder {}
+
 /// Media Foundation `IMFSinkWriter` H.264/HEVC + 48 kHz stereo AAC MP4 writer.
 pub(crate) struct MediaFoundationWriter {
     writer: IMFSinkWriter,
@@ -213,6 +231,7 @@ impl MediaFoundationWriter {
             options.require_hardware_encoder,
         );
         let mut last_err: Option<anyhow::Error> = None;
+        let mut no_hardware: Option<anyhow::Error> = None;
 
         for (index, attempt) in attempts.iter().copied().enumerate() {
             match Self::try_open(graphics, options, attempt) {
@@ -250,6 +269,10 @@ impl MediaFoundationWriter {
                     }
                     return Ok(writer);
                 }
+                // The card's encoder refused this size and Windows took its own: a padded one may be large enough.
+                Err(err) if err.is::<NoHardwareEncoder>() => {
+                    no_hardware.get_or_insert(err);
+                }
                 Err(err) => {
                     let is_invalid_mt = err.chain().any(|cause| {
                         cause
@@ -268,6 +291,9 @@ impl MediaFoundationWriter {
             }
         }
 
+        if let Some(err) = no_hardware {
+            return Err(err);
+        }
         let detail = last_err
             .map(|e| format!(" Last error: {e:#}"))
             .unwrap_or_default();
@@ -351,11 +377,7 @@ impl MediaFoundationWriter {
         if options.require_hardware_encoder
             && (!encoder.is_hardware_accelerated || !encoder.is_gpu_surface_aware)
         {
-            bail!(
-                "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
-                 Disable RequireHardwareEncoder to allow Windows software encoding.",
-                encoder.name
-            );
+            return Err(NoHardwareEncoder(encoder.name).into());
         }
 
         unsafe { writer.BeginWriting() }.context("IMFSinkWriter::BeginWriting failed")?;
@@ -510,6 +532,7 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32, frames_per_s
         if category != MFT_CATEGORY_VIDEO_ENCODER {
             continue;
         }
+        set_variable_bitrate(&transform);
         configure_low_latency(&transform);
         set_keyframe_interval(&transform, frames_per_second * KEYFRAME_SECONDS);
         let attrs = unsafe { transform.GetAttributes() }
@@ -541,6 +564,20 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32, frames_per_s
         ));
     }
     bail!("Media Foundation did not expose the selected video encoder.")
+}
+
+/// The bitrate is what a busy picture may take. AMD's encoder keeps to it whatever is on the screen unless it is told
+/// not to, and filled a still one with nothing: 60 MB a minute.
+fn set_variable_bitrate(transform: &IMFTransform) {
+    let Ok(codec) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    let mode = eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32;
+    if unsafe { codec.IsSupported(&CODECAPI_AVEncCommonRateControlMode) }.is_ok()
+        && let Err(err) = unsafe { codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(mode)) }
+    {
+        log::debug!("setting a variable bitrate: {err}");
+    }
 }
 
 /// How often a player finds a whole frame to start from when it seeks.
