@@ -154,11 +154,15 @@ pub fn xkb_keysym(key: i32) -> Option<&'static str> {
 
 /// Formats a [`HotkeyInfo`] as an XDG Shortcuts specification `preferred_trigger` string
 /// (e.g. `CTRL+SHIFT+F1`, `LOGO+Print`, `a`). Returns `None` for invalid or unmapped keys.
-pub fn xdg_trigger(info: &HotkeyInfo) -> Option<String> {
+///
+/// With `shifted_symbols`, Shift and a digit or punctuation key are the symbol they type (`CTRL+exclam` for
+/// Ctrl+Shift+1). KDE's portal needs that: KGlobalAccel compares the symbol, so Ctrl+Shift+1 never matched there.
+pub fn xdg_trigger(info: &HotkeyInfo, shifted_symbols: bool) -> Option<String> {
     if !info.is_valid() {
         return None;
     }
-    let key = xkb_keysym(info.hotkey.key_code())?;
+    let symbol = (shifted_symbols && info.hotkey.shift()).then(|| shifted_keysym(info.hotkey.key_code())).flatten();
+    let key = symbol.or_else(|| xkb_keysym(info.hotkey.key_code()))?;
     let mut parts: Vec<&str> = Vec::with_capacity(5);
     if info.hotkey.control() {
         parts.push("CTRL");
@@ -166,7 +170,7 @@ pub fn xdg_trigger(info: &HotkeyInfo) -> Option<String> {
     if info.hotkey.alt() {
         parts.push("ALT");
     }
-    if info.hotkey.shift() {
+    if info.hotkey.shift() && symbol.is_none() {
         parts.push("SHIFT");
     }
     if info.win {
@@ -174,6 +178,34 @@ pub fn xdg_trigger(info: &HotkeyInfo) -> Option<String> {
     }
     parts.push(key);
     Some(parts.join("+"))
+}
+
+/// The XKB keysym a digit or punctuation key gives with Shift on the US layout, the layout [`xkb_keysym`] names keys by.
+fn shifted_keysym(key_code: i32) -> Option<&'static str> {
+    Some(match key_code {
+        48 => "parenright",
+        49 => "exclam",
+        50 => "at",
+        51 => "numbersign",
+        52 => "dollar",
+        53 => "percent",
+        54 => "asciicircum",
+        55 => "ampersand",
+        56 => "asterisk",
+        57 => "parenleft",
+        186 => "colon",
+        187 => "plus",
+        188 => "less",
+        189 => "underscore",
+        190 => "greater",
+        191 => "question",
+        192 => "asciitilde",
+        219 => "braceleft",
+        220 => "bar",
+        221 => "braceright",
+        222 => "quotedbl",
+        _ => return None,
+    })
 }
 
 /// Hyprland modifier bitmask matching `hyprctl binds -j`'s `modmask` field.
@@ -401,18 +433,29 @@ mod tests {
     #[test]
     fn xdg_trigger_formats_modifiers_and_xkb_keysyms() {
         let ctrl_shift_f1 = HotkeyInfo { hotkey: InputKey::new(112, true, true, false), win: false };
-        assert_eq!(xdg_trigger(&ctrl_shift_f1).as_deref(), Some("CTRL+SHIFT+F1"));
+        assert_eq!(xdg_trigger(&ctrl_shift_f1, false).as_deref(), Some("CTRL+SHIFT+F1"));
 
         let ctrl_print = HotkeyInfo { hotkey: InputKey::new(44, true, false, false), win: false };
-        assert_eq!(xdg_trigger(&ctrl_print).as_deref(), Some("CTRL+Print"));
+        assert_eq!(xdg_trigger(&ctrl_print, false).as_deref(), Some("CTRL+Print"));
 
         let super_a = HotkeyInfo { hotkey: InputKey::new(65, false, false, false), win: true };
-        assert_eq!(xdg_trigger(&super_a).as_deref(), Some("LOGO+a"));
+        assert_eq!(xdg_trigger(&super_a, false).as_deref(), Some("LOGO+a"));
 
         let all_mods_return = HotkeyInfo { hotkey: InputKey::new(13, true, true, true), win: true };
-        assert_eq!(xdg_trigger(&all_mods_return).as_deref(), Some("CTRL+ALT+SHIFT+LOGO+Return"));
+        assert_eq!(xdg_trigger(&all_mods_return, false).as_deref(), Some("CTRL+ALT+SHIFT+LOGO+Return"));
 
-        assert_eq!(xdg_trigger(&HotkeyInfo::default()), None);
+        assert_eq!(xdg_trigger(&HotkeyInfo::default(), false), None);
+    }
+
+    #[test]
+    fn kde_gets_the_symbol_shift_types() {
+        let trigger = |key, control, shift, kde| xdg_trigger(&HotkeyInfo { hotkey: InputKey::new(key, control, shift, false), win: false }, kde);
+        assert_eq!(trigger(49, true, true, true).as_deref(), Some("CTRL+exclam"));
+        assert_eq!(trigger(187, false, true, true).as_deref(), Some("plus"));
+        // Without Shift, for the other keys and on the other desktops nothing changes.
+        assert_eq!(trigger(49, true, false, true).as_deref(), Some("CTRL+1"));
+        assert_eq!(trigger(112, true, true, true).as_deref(), Some("CTRL+SHIFT+F1"));
+        assert_eq!(trigger(49, true, true, false).as_deref(), Some("CTRL+SHIFT+1"));
     }
 
     #[test]
