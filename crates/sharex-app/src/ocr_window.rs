@@ -367,7 +367,7 @@ impl OcrWindow {
         cx.on_release(|this: &mut Self, cx| this.closed(cx)).detach();
         let services = options.service_links.clone();
         let selected_service = (!services.is_empty()).then(|| (options.selected_service_link.max(0) as usize).min(services.len() - 1));
-        let render = sharex_ui::to_render_image((*image).clone());
+        let render = crate::image_preview::preview_texture(&image);
         Self {
             task,
             file_path,
@@ -624,7 +624,7 @@ impl OcrWindow {
         if image.width() == 0 || image.height() == 0 {
             return;
         }
-        let old = std::mem::replace(&mut self.render, sharex_ui::to_render_image(image.clone()));
+        let old = std::mem::replace(&mut self.render, crate::image_preview::preview_texture(&image));
         for texture in std::iter::once(old).chain(self.sharp.take().map(|(_, sharp)| sharp)) {
             let _ = window.drop_image(texture);
         }
@@ -835,14 +835,12 @@ impl OcrWindow {
 
     /// Enlarged pixels stay sharp so the text looks like the capture; shrinking is smoothed. GPUI draws images with
     /// linear filtering only, so a preview over 100% draws a copy enlarged by a whole factor with nearest neighbour,
-    /// made off the UI thread. Very large images at high zoom stop at [`MAX_SHARP_PIXELS`].
+    /// made off the UI thread ([`sharp_factor`]).
     fn sharp_image(&mut self, scale: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         if scale <= 1.0 {
             return None;
         }
-        let (w, h) = (self.image.width() as u64, self.image.height() as u64);
-        let limit = ((MAX_SHARP_PIXELS as f64 / (w * h) as f64).sqrt().floor() as u32).max(1);
-        let factor = (scale.ceil() as u32).min(limit);
+        let factor = sharp_factor(self.image.dimensions(), scale);
         if factor <= 1 {
             return None;
         }
@@ -880,6 +878,14 @@ impl OcrWindow {
         // The smooth image until the sharp one is ready, or an older sharp one.
         self.sharp.as_ref().map(|(_, image)| image.clone())
     }
+}
+
+/// How many times an image is enlarged for a zoom of `scale`: very large images at high zoom stop at [`MAX_SHARP_PIXELS`]
+/// and at the longest side of a GPU texture, past which nothing is drawn.
+fn sharp_factor((width, height): (u32, u32), scale: f32) -> u32 {
+    let pixels = (MAX_SHARP_PIXELS as f64 / (f64::from(width) * f64::from(height))).sqrt() as u32;
+    let side = crate::image_viewer::model::MAX_TEXTURE_SIDE / width.max(height).max(1);
+    (scale.ceil() as u32).min(pixels).min(side).max(1)
 }
 
 /// The floating toolbar's buttons (`Border.ocr-toolbar Button`): 36 high, padding 14,0, round, no fill at rest.
@@ -1437,5 +1443,20 @@ impl Render for OcrWindow {
                 let editor = self.service_editor(&p, window, cx);
                 d.child(editor)
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zoomed_image_stays_within_a_texture() {
+        assert_eq!(sharp_factor((800, 600), 3.2), 4);
+        assert_eq!(sharp_factor((800, 600), 1.0), 1);
+        // By its pixels, and by its longest side.
+        assert_eq!(sharp_factor((3000, 2000), 8.0), 2);
+        assert_eq!(sharp_factor((200, 6000), 8.0), 2);
+        assert_eq!(sharp_factor((200, 30_000), 8.0), 1);
     }
 }

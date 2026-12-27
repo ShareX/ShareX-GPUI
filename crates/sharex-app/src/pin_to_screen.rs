@@ -278,9 +278,10 @@ fn is_large(size: (i32, i32)) -> bool {
     i64::from(size.0) * i64::from(size.1) > LARGE_IMAGE
 }
 
-/// The image at `size`: smooth with `HighQualityScale`, nearest pixel without.
+/// The image at `size`: smooth with `HighQualityScale`, nearest pixel without. One that a GPU texture can't hold (a long
+/// scrolling capture) is made smaller, and stretched as it is drawn.
 fn scaled_image(original: &RgbaImage, size: (i32, i32), smooth: bool) -> Arc<RenderImage> {
-    let (w, h) = (size.0 as u32, size.1 as u32);
+    let (w, h) = crate::image_viewer::model::texture_size((size.0 as u32, size.1 as u32), (size.0 as f32, size.1 as f32));
     if (w, h) == original.dimensions() {
         return sharex_editor::surface::render_image(original, 0, 0, w, h);
     }
@@ -1036,6 +1037,15 @@ mod tests {
         assert_eq!(clamp_scale(900), 500);
         assert_eq!(clamp_opacity(0), 10);
         assert_eq!(clamp_opacity(150), 100);
+    }
+
+    #[test]
+    fn an_image_a_texture_cannot_hold_is_made_smaller() {
+        let size = |image: &RenderImage| (i32::from(image.size(0).width), i32::from(image.size(0).height));
+        let long = RgbaImage::new(8, 20_000);
+        assert_eq!(size(&scaled_image(&long, (8, 20_000), true)), (6, 16_384));
+        assert_eq!(size(&scaled_image(&long, (4, 10_000), true)), (4, 10_000));
+        assert_eq!(size(&scaled_image(&RgbaImage::new(5, 5_000), (25, 25_000), false)), (16, 16_384));
     }
 
     #[test]
