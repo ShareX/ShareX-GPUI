@@ -1056,17 +1056,19 @@ pub fn exit(cx: &mut App) {
 
 /// `ApplicationLifecycle.OnHotkeyHostClosed` and `CloseSequence`, run as the app stops: after Exit, and when the system
 /// ends the session (Windows: `WM_ENDSESSION`, which GPUI turns into a shutdown, as `MainForm` runs `CloseSequence`):
-/// the running uploads stop, a screen recording is finished and the settings are saved.
+/// the running uploads, conversions and exports stop, a screen recording is finished and the settings are saved.
 fn close_sequence(cx: &mut App) {
     log::info!("ShareX closing.");
     // Told first and waited for last: the settings are saved while the recording is written out.
     let recording = screen_recording::manager::stop_for_exit(cx);
+    sharex_media::save::stop_all();
     upload::stop_all(cx);
     sharex_photo_editor_ui::save_open_settings(cx);
     AppState::get_mut(cx).save();
     if let Some(recording) = recording {
         recording.finish();
     }
+    sharex_media::save::wait_until_stopped();
     tasks::finish_history_writes();
 }
 

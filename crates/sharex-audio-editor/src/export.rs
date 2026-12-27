@@ -6,11 +6,11 @@ use crate::measure::Measures;
 use crate::model::Project;
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, Frame, Input, Output, Resampler};
-use sharex_media::save::{same_file, whole_file};
+use sharex_media::save::{is_cancelled, same_file, whole_file};
 use sharex_media::sound::SoundWriter;
 use sharex_media::time::Time;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub use sharex_media::save::{Outcome, Refused};
@@ -185,7 +185,7 @@ fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measu
 
     let (from, to) = settings.range.unwrap_or((Time::ZERO, project.heard_duration()));
     let (first, last) = (project.sample_at(from), project.sample_at(to));
-    let wanted = || !cancel.load(Ordering::Relaxed);
+    let wanted = || !is_cancelled(cancel);
     let mut engine = Engine::exact(library.clone(), measures.clone(), &wanted);
     let mut resampler = (rate != project.rate).then(|| Resampler::new(rate));
     let mut converted = Vec::new();

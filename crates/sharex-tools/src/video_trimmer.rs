@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use crate::transcode::{frame_length, read, stamp, Job, Look, Pictures, Sound, Temporary, Voice, Written, EVEN};
 use sharex_ffmpeg::{rescale, Input, Kind, Output, Packet, Stream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 /// `FormatTime`: `hh:mm:ss.fff`, with the hours counting past a day. Rounded to the millisecond, so a
 /// frame boundary always prints exactly.
@@ -140,7 +140,7 @@ fn kept_streams(file: &Input, subtitles: bool) -> Result<Vec<Stream>> {
 
 impl Trim<'_> {
     fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        sharex_media::save::is_cancelled(self.cancel)
     }
 
     fn open(&self, subtitles: bool) -> Result<(Input, Vec<Stream>)> {
