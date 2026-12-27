@@ -3,14 +3,15 @@
 //! anything, and never answers a 407; .NET reaches https proxies over TLS and answers a 407 with Negotiate, NTLM,
 //! Digest or Basic, whichever is strongest of what the proxy offers (`AuthenticationHelper`).
 //!
-//! For plain http targets ureq is given the relay as its http proxy, with a random token as its credentials, so no other
-//! program on the computer can use the relay; for https ones [`Tunnel`] opens the tunnel, with the same token. For each connection ureq opens, the relay reads the request (a `CONNECT` for an https
-//! target, an absolute-form request for a plain http one), connects to the real proxy (inside TLS for an https proxy,
-//! with its certificate checked), and sends the request on without credentials. When the proxy answers 407, the
-//! relay answers the challenge on the same connection, or a new one when the proxy closed it, and sends the request
-//! again, with its body, as .NET does. Its last answer goes back to ureq, and from then on bytes pass both ways
-//! untouched: the tunnel for `CONNECT`, the response for a plain request (with `Connection: close`, so ureq opens a
-//! new connection for the next request and each one is signed in).
+//! For plain http targets ureq is given the relay as its http proxy, with a random token as its credentials, so no
+//! other program on the computer can use the relay; for https ones [`Tunnel`] opens the tunnel, with the same token.
+//! For each connection ureq opens, the relay reads the request (a `CONNECT` for an https target, an absolute-form
+//! request for a plain http one), connects to the real proxy (inside TLS for an https proxy, with its certificate
+//! checked), and sends the request on without credentials. When the proxy answers 407, the relay answers the challenge
+//! on the same connection, or a new one when the proxy closed it, and sends the request again, with its body, as .NET
+//! does. Its last answer goes back to ureq, and from then on bytes pass both ways untouched: the tunnel for `CONNECT`,
+//! the response for a plain request (with `Connection: close`, so ureq opens a new connection for the next request and
+//! each one is signed in).
 //!
 //! Once Basic has worked with a proxy, later requests to it send Basic with the request, as ShareX did before it
 //! answered 407s (D190), saving a round trip.
