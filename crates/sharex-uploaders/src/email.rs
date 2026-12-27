@@ -644,7 +644,7 @@ impl MaybeTls {
     }
 }
 
-/// The TLS settings of every connection without its own: [`crate::http::tls_roots`] decide who is trusted.
+/// The TLS settings of every connection without its own: [`crate::http::tls_roots`] and the system decide who is trusted.
 pub(crate) fn default_tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CONFIG
@@ -653,7 +653,8 @@ pub(crate) fn default_tls_config() -> Arc<rustls::ClientConfig> {
             let config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .expect("default rustls protocol versions")
-                .with_root_certificates(crate::http::tls_roots())
+                .dangerous()
+                .with_custom_certificate_verifier(crate::tls::server_check(crate::http::tls_roots()).expect("the web's authorities"))
                 .with_no_client_auth();
             Arc::new(config)
         })

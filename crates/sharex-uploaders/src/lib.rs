@@ -51,6 +51,7 @@ mod ssh_key;
 #[cfg(test)]
 mod test_server;
 pub mod text_hosts;
+mod tls;
 pub mod url;
 pub mod youtube;
 
