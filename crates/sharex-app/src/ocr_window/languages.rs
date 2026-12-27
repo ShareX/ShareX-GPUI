@@ -111,6 +111,15 @@ impl Languages {
     fn is_missing(&self, model: &DownloadableModel) -> bool {
         self.missing.iter().any(|missing| missing.name == model.name)
     }
+
+    /// A retry in a language: the model to read with now, or none when it has to be downloaded first and is waited
+    /// for. Either way a retry asked for before is over, so its download can't replace this one's text later.
+    fn ask(&mut self, index: usize, text: String) -> Option<&'static DownloadableModel> {
+        let model = LANGUAGES[index].model;
+        let missing = self.is_missing(model);
+        self.waiting = missing.then_some((index, text));
+        (!missing).then_some(model)
+    }
 }
 
 impl OcrWindow {
@@ -167,13 +176,12 @@ impl OcrWindow {
 
     fn retry_scan_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.languages.selected;
-        let model = LANGUAGES[index].model;
+        let text = self.text.read(cx).value().to_string();
         self.languages.refresh(cx);
-        if !self.languages.is_missing(model) {
-            self.recognize_in(Some(model), window, cx);
-        } else if !AppState::get(cx).paths.sandbox {
-            self.languages.waiting = Some((index, self.text.read(cx).value().to_string()));
-            ocr_models::start(model, cx);
+        match self.languages.ask(index, text) {
+            Some(model) => self.recognize_in(Some(model), window, cx),
+            None if !AppState::get(cx).paths.sandbox => ocr_models::start(LANGUAGES[index].model, cx),
+            None => {}
         }
         cx.notify();
     }
@@ -317,6 +325,17 @@ mod tests {
         // The one chosen last wins, and one no longer listed is ignored.
         assert_eq!(code("kk", "uk", "uk-UA"), "kk");
         assert_eq!(code("zz", "en", "bg-BG"), "bg");
+    }
+
+    #[test]
+    fn a_newer_retry_replaces_the_one_waiting_for_a_download() {
+        let at = |code| LANGUAGES.iter().position(|language| language.code == code).unwrap();
+        let mut languages =
+            Languages { selected: 0, open: false, more: false, waiting: None, trusted: None, missing: vec![&KOREAN_MODEL], installed: 0 };
+        assert!(languages.ask(at("ko"), "text".into()).is_none());
+        assert_eq!(languages.waiting, Some((at("ko"), "text".into())));
+        assert_eq!(languages.ask(at("ru"), "text".into()).map(|model| model.name), Some(CYRILLIC_MODEL.name));
+        assert_eq!(languages.waiting, None);
     }
 
     #[test]
