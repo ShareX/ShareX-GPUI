@@ -799,7 +799,7 @@ pub struct TaskResult {
 /// `DisableNotificationsOnFullscreen`: a finished or failed task says nothing while a full screen application is in
 /// front.
 fn hidden_on_fullscreen(general: &TaskSettingsGeneral) -> bool {
-    general.disable_notifications_on_fullscreen && sharex_tools::inspect_window::is_active_window_fullscreen()
+    general.disable_notifications_on_fullscreen && crate::platform::is_active_window_fullscreen()
 }
 
 /// Whether the settings allow the completed-task toast. `fullscreen_in_front` is only asked when the setting needs it.
@@ -809,7 +809,7 @@ pub(crate) fn completed_toast_allowed(general: &TaskSettingsGeneral, fullscreen_
 
 /// The notification of a task that completed: the result and the image, with the task's click actions.
 pub fn show_task_completed(general: &TaskSettingsGeneral, result: TaskResult, cx: &mut App) -> bool {
-    if (result.text.is_empty() && result.image.is_none()) || !completed_toast_allowed(general, sharex_tools::inspect_window::is_active_window_fullscreen) {
+    if (result.text.is_empty() && result.image.is_none()) || !completed_toast_allowed(general, crate::platform::is_active_window_fullscreen) {
         return false;
     }
     let mut config = NotificationConfig::from_general(general).with_click_actions(general);

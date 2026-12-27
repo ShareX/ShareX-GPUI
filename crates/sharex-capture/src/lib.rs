@@ -788,9 +788,17 @@ pub fn find_window(title: &str) -> Option<u64> {
     #[cfg(not(target_os = "windows"))]
     {
         let list = all_windows();
-        let needle = title.to_lowercase();
-        list.iter().find(|w| w.title == title).or_else(|| list.iter().find(|w| !w.title.is_empty() && w.title.to_lowercase().contains(&needle))).map(|w| w.handle)
+        title_index(list.iter().map(|w| w.title.as_str()), title).map(|i| list[i].handle)
     }
+}
+
+/// Which of `titles` a window search for `title` finds: the same title, else the first that contains it, ignoring case
+/// in both, as `FindWindow` does on Windows.
+#[cfg(any(not(target_os = "windows"), test))]
+fn title_index<'a>(titles: impl Iterator<Item = &'a str>, title: &str) -> Option<usize> {
+    let needle = title.to_lowercase();
+    let titles: Vec<String> = titles.map(str::to_lowercase).collect();
+    titles.iter().position(|t| *t == needle).or_else(|| titles.iter().position(|t| !t.is_empty() && t.contains(&needle)))
 }
 
 /// Whether the desktop's icons are showing (`DesktopIconManager.AreDesktopIconsVisible`). Windows only: elsewhere
@@ -1312,6 +1320,16 @@ impl Screenshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_found_by_its_title_in_any_case() {
+        let titles = ["", "My notes", "NOTES", "notes and more"];
+        let found = |title| title_index(titles.into_iter(), title);
+        // The same title wins over an earlier one that only contains it.
+        assert_eq!(found("notes"), Some(2));
+        assert_eq!(found("And More"), Some(3));
+        assert_eq!(found("other"), None);
+    }
 
     #[test]
     fn a_cursor_keeps_an_opaque_capture_opaque() {

@@ -236,12 +236,12 @@ fn modifiers(info: &HotkeyInfo) -> Modifiers {
     mods
 }
 
-/// Builds stable, unique portal shortcut descriptors from the configured hotkeys.
-fn build_portal_shortcuts(hotkeys: &[HotkeySettings]) -> Vec<PortalShortcut> {
+/// Builds stable, unique portal shortcut descriptors from the configured hotkeys, for KDE's portal with `kde`.
+fn build_portal_shortcuts(hotkeys: &[HotkeySettings], kde: bool) -> Vec<PortalShortcut> {
     let mut seen_per_job: HashMap<String, usize> = HashMap::new();
     let mut out = Vec::new();
     for (index, hk) in hotkeys.iter().enumerate() {
-        let Some(preferred_trigger) = xdg_trigger(&hk.hotkey_info) else {
+        let Some(preferred_trigger) = xdg_trigger(&hk.hotkey_info, kde) else {
             continue;
         };
         let job_name = format!("{:?}", hk.task_settings.job);
@@ -384,6 +384,7 @@ pub fn register_all(cx: &mut App) {
         return;
     }
     let state = cx.global_mut::<Hotkeys>();
+    let kde = state.compositor == Compositor::Kde;
     match &mut state.backend {
         BackendState::GlobalHotkey { manager, raw, registered, active, failed } => {
             for hotkey in std::mem::take(active) {
@@ -431,7 +432,7 @@ pub fn register_all(cx: &mut App) {
             }
         }
         BackendState::Portal { handle, by_id, .. } => {
-            let specs = build_portal_shortcuts(&hotkeys);
+            let specs = build_portal_shortcuts(&hotkeys, kde);
             by_id.clear();
             for spec in &specs {
                 by_id.insert(spec.id.clone(), spec.index);
@@ -632,7 +633,7 @@ fn trigger_index(index: usize, cx: &mut App) {
     state.last_trigger = Some(now);
     // `DisableHotkeysOnFullscreen`: nothing while a full screen application (a game, a video) is in front. The press
     // still counts for the repeat limit, as the host checks the limit before `HotkeyManager` sees the press.
-    if fullscreen_blocks && sharex_tools::inspect_window::is_active_window_fullscreen() {
+    if fullscreen_blocks && crate::platform::is_active_window_fullscreen() {
         return;
     }
     sharex_capture::profile::start("hotkey received");
@@ -798,7 +799,7 @@ mod tests {
         let h2 = HotkeySettings::new(HotkeyType::RectangleRegion, InputKey::new(113, true, false, false));
         let h3 = HotkeySettings::new(HotkeyType::PrintScreen, InputKey::NONE);
 
-        let specs = build_portal_shortcuts(&[h1, h2, h3]);
+        let specs = build_portal_shortcuts(&[h1, h2, h3], false);
         assert_eq!(specs.len(), 2);
         assert_eq!(specs[0].id, "sharex-RectangleRegion");
         assert_eq!(specs[0].index, 0);

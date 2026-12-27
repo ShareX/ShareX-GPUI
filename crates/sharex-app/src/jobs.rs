@@ -330,7 +330,8 @@ impl HiddenDesktopIcons {
     /// `CaptureAutoHideDesktopIcons`: hides the icons when they are visible, unless a full screen application is in
     /// front. `None` when they were left as they are.
     fn hide() -> Option<Self> {
-        (!sharex_tools::inspect_window::is_active_window_fullscreen() && sharex_capture::desktop_icons_visible() && sharex_capture::set_desktop_icons_visible(false))
+        // The icons first: where there are none, the active window isn't looked for at every capture.
+        (sharex_capture::desktop_icons_visible() && !crate::platform::is_active_window_fullscreen() && sharex_capture::set_desktop_icons_visible(false))
             .then_some(Self)
     }
 }

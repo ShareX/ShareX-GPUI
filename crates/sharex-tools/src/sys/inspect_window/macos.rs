@@ -88,9 +88,9 @@ pub fn set_opacity(_handle: Handle, _alpha: u8) -> anyhow::Result<()> {
     anyhow::bail!("macOS does not let one application change another application's window opacity")
 }
 
-/// ShareX reads the foreground window with user32 only.
-pub fn is_active_window_fullscreen() -> bool {
-    false
+/// The app compares the active window with the screens itself.
+pub fn is_active_window_fullscreen() -> Option<bool> {
+    None
 }
 
 #[cfg(test)]

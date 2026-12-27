@@ -89,6 +89,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSView",
     "NSWindow",
 ] }
+# The colour space of a window that shows the frozen screen (`sys/macos_window.rs`).
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CGColorSpace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
     "alloc",

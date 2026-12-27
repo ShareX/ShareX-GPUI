@@ -250,13 +250,14 @@ pub(crate) fn wayland_monitors() -> anyhow::Result<Vec<MonitorInfo>> {
     wayland::xdg_output::outputs_without_xcap()
 }
 
-/// The focused window from Hyprland or KDE and its client area: `Some(None)` when there is none, `None` elsewhere or when
-/// the compositor does not answer, for the caller to ask xcap.
+/// The focused window from Hyprland, KDE or Sway and its client area: `Some(None)` when there is none, `None`
+/// elsewhere or when the compositor does not answer, for the caller to ask xcap.
 pub(crate) fn compositor_active_window() -> Option<Option<(WindowInfo, PixelRect)>> {
     let active = match window_list_source() {
         WindowListSource::Hyprland => wayland::hyprland_ipc::active_window()?.into_iter().collect(),
         WindowListSource::Kde => wayland::kde_windows::active_window()?,
-        WindowListSource::Sway | WindowListSource::X11 => return None,
+        WindowListSource::Sway => wayland::sway_ipc::active_window()?.into_iter().collect(),
+        WindowListSource::X11 => return None,
     };
 
     if active.is_empty() {
@@ -268,7 +269,7 @@ pub(crate) fn compositor_active_window() -> Option<Option<(WindowInfo, PixelRect
     Some(with_client_area(found))
 }
 
-/// The window that comes first and its client area, which comes second. Hyprland only reports the whole window.
+/// The window that comes first and its client area, which comes second. Hyprland and Sway only report the whole window.
 fn with_client_area(found: Vec<WindowInfo>) -> Option<(WindowInfo, PixelRect)> {
     let mut found = found.into_iter();
     let window = found.next()?;

@@ -505,13 +505,8 @@ impl RecorderBackend for LinuxNativeRecorder {
                             {
                                 break;
                             }
-                            if video_frames > 0 {
-                                // The desktop's own Stop sharing, or a window that closed: what is recorded is kept.
-                                log::warn!("the recording ended early: {err:#}");
-                                callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
-                            } else {
-                                loop_error = Some(err);
-                            }
+                            // Such as the desktop's own Stop sharing, or a window that closed.
+                            loop_error = Some(err);
                             break;
                         }
                     }
@@ -583,6 +578,13 @@ impl RecorderBackend for LinuxNativeRecorder {
                     .as_ref()
                     .map_or(0, |m| m.discontinuities());
 
+                // What is recorded until an error is kept.
+                if video_frames > 0
+                    && let Some(err) = loop_error.take()
+                {
+                    log::warn!("the recording ended early: {err:#}");
+                    callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
+                }
                 if let Some(err) = loop_error {
                     abort_requested.store(true, Ordering::Release);
                     let _ = pipeline.sink.finish(final_duration_ns, &callbacks, &abort_requested);
