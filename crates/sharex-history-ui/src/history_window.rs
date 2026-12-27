@@ -1150,28 +1150,24 @@ pub(crate) fn show_errors(errors: &[String], cx: &mut gpui::App) {
 }
 
 /// Converts a decoded image for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
-pub(crate) fn decode_preview_image(mut img: image::DynamicImage) -> (Arc<RenderImage>, u32, u32) {
-    if img.width() > 4096 || img.height() > 4096 {
-        img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
+pub(crate) fn decode_preview_image(mut rgba: image::RgbaImage) -> (Arc<RenderImage>, u32, u32) {
+    if rgba.width() > 4096 || rgba.height() > 4096 {
+        let (w, h) = sharex_imaging::preview_size(rgba.width(), rgba.height(), 4096, 4096);
+        rgba = sharex_imaging::resize_filtered(&rgba, w, h, image::imageops::FilterType::Triangle);
     }
-    let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     (sharex_ui::to_render_image(rgba), w, h)
 }
 
-/// Loads an image file for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
+/// Loads an image file for the preview by what is in it, whatever its extension says, scaled down to at most 4096 pixels on
+/// a side, as a GPUI image.
 fn load_preview(path: &std::path::Path) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    Ok(decode_preview_image(open_image(path)?))
-}
-
-/// Opens an image by what is in the file, whatever its extension says (`new Bitmap(path)`).
-pub(crate) fn open_image(path: &std::path::Path) -> anyhow::Result<image::DynamicImage> {
-    Ok(image::ImageReader::open(path)?.with_guessed_format()?.decode()?)
+    Ok(decode_preview_image(sharex_imaging::load_image(path)?))
 }
 
 /// Decodes in-memory image bytes for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
 pub(crate) fn load_preview_bytes(bytes: &[u8]) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    Ok(decode_preview_image(image::load_from_memory(bytes)?))
+    Ok(decode_preview_image(sharex_imaging::load_image_from_memory(bytes)?))
 }
 
 /// The date and time column (`{0:g}`).
@@ -2018,8 +2014,8 @@ mod tests {
     fn an_image_opens_by_its_content() {
         let path = sharex_test_support::temp_path("history-content.png");
         image::RgbImage::new(4, 3).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
-        let image = super::open_image(&path).unwrap();
-        assert_eq!((image.width(), image.height()), (4, 3));
+        let (_, width, height) = super::load_preview(&path).unwrap();
+        assert_eq!((width, height), (4, 3));
     }
 
     #[test]

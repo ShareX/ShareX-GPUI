@@ -531,10 +531,10 @@ impl RemoteStorageBrowserWindow {
                 if data.is_empty() {
                     return Ok(None);
                 }
-                Ok(match image::load_from_memory(&data) {
-                    Ok(image) => Some(Arc::new(image.into_rgba8())),
+                Ok(match sharex_imaging::load_image_from_memory(&data) {
+                    Ok(image) => Some(Arc::new(image)),
                     Err(e) => {
-                        log::warn!("the remote image {} could not be decoded: {e}", item.name);
+                        log::warn!("the remote image {} could not be decoded: {e:#}", item.name);
                         None
                     }
                 })

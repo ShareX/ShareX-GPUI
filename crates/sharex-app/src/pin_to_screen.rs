@@ -285,7 +285,7 @@ fn scaled_image(original: &RgbaImage, size: (i32, i32), smooth: bool) -> Arc<Ren
         return sharex_editor::surface::render_image(original, 0, 0, w, h);
     }
     let filter = if smooth { image::imageops::FilterType::CatmullRom } else { image::imageops::FilterType::Nearest };
-    sharex_editor::surface::render_image(&image::imageops::resize(original, w, h, filter), 0, 0, w, h)
+    sharex_editor::surface::render_image(&sharex_imaging::resize_filtered(original, w, h, filter), 0, 0, w, h)
 }
 
 pub struct PinnedImage {

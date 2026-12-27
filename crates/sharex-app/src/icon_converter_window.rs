@@ -124,7 +124,7 @@ fn decode(path: PathBuf) -> Option<Loaded> {
     let preview_image = if w.max(h) > PREVIEW_MAX {
         let scale = PREVIEW_MAX as f32 / w.max(h) as f32;
         let (pw, ph) = (((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1));
-        scaled = image::imageops::resize(&source, pw, ph, image::imageops::FilterType::Triangle);
+        scaled = sharex_imaging::resize_filtered(&source, pw, ph, image::imageops::FilterType::Triangle);
         &scaled
     } else {
         &source

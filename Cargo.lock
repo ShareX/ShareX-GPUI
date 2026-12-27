@@ -8628,6 +8628,7 @@ dependencies = [
  "log",
  "sharex-core",
  "sharex-icons",
+ "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
  "sharex-photo-editor",

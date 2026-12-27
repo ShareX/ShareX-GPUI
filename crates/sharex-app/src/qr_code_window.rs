@@ -341,7 +341,7 @@ pub(crate) fn save_qr(text: &str, size: u32, path: &std::path::Path) -> anyhow::
     if is_svg {
         std::fs::write(path, svg(&image))?;
     } else {
-        sharex_imaging::save_image(&image, path)?;
+        sharex_tools::image_converter::save_image(&image, path)?;
     }
     Ok(())
 }

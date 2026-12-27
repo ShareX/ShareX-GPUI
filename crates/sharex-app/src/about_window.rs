@@ -136,7 +136,7 @@ pub(crate) fn logo(size: u32) -> Option<Arc<RenderImage>> {
     let resized = if image.dimensions() == (size, size) {
         image
     } else {
-        image::imageops::resize(&image, size, size, image::imageops::FilterType::Lanczos3)
+        sharex_imaging::resize_filtered(&image, size, size, image::imageops::FilterType::Lanczos3)
     };
     Some(sharex_editor::surface::render_image(&resized, 0, 0, size, size))
 }

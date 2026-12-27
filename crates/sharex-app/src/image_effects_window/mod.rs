@@ -859,7 +859,7 @@ impl ImageEffectsWindow {
                 path.set_file_name(name);
             }
             let target = path.clone();
-            let saved = sharex_ui::large_stack::spawn_fallible("image-effects-save", move || sharex_imaging::save_image(&image, &target)).await;
+            let saved = sharex_ui::large_stack::spawn_fallible("image-effects-save", move || sharex_tools::image_converter::save_image(&image, &target)).await;
             let _ = this.update(cx, |this, cx| {
                 match saved {
                     Ok(()) => {

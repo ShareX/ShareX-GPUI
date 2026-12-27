@@ -77,13 +77,13 @@ impl Thumbnails {
 
 fn decode(path: &Path, width: u32) -> Option<Arc<RenderImage>> {
     // By what the file holds, as opening it does: a PNG saved as `.jpg` has a thumbnail too.
-    let image = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.into_rgba8();
+    let image = sharex_imaging::decode_oriented(image::ImageReader::open(path).ok()?.with_guessed_format().ok()?, true).ok()?;
     let (w, h) = image.dimensions();
     if w == 0 || h == 0 {
         return None;
     }
     let height = ((h as u64 * width as u64 + w as u64 / 2) / w as u64).max(1) as u32;
-    let scaled = image::imageops::resize(&image, width, height, image::imageops::FilterType::Triangle);
+    let scaled = sharex_imaging::resize_filtered(&image, width, height, image::imageops::FilterType::Triangle);
     Some(sharex_ui::to_render_image(scaled))
 }
 

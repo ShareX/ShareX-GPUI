@@ -1199,7 +1199,7 @@ fn save_image_creating_folder(image: &image::RgbaImage, path: &std::path::Path) 
     if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
         std::fs::create_dir_all(folder)?;
     }
-    sharex_imaging::save_image(image, path)
+    sharex_tools::image_converter::save_image(image, path)
 }
 
 /// Saves the editor's image off the UI thread (a 4K JPEG takes about 290 ms to encode; measured, dev profile), and shows

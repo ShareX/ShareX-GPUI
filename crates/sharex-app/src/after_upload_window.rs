@@ -349,7 +349,7 @@ impl AfterUploadWindow {
                     }
                     let job = sharex_uploaders::Job { proxy, ..Default::default() };
                     let bytes = sharex_uploaders::http::download_bytes(&job, &url, MAX_PREVIEW_BYTES).map_err(|e| log::warn!("downloading the After upload preview failed: {}", sharex_uploaders::http::log_line(&format!("{e:#}")))).ok()?;
-                    image::load_from_memory(&bytes).ok().map(|i| Arc::new(i.into_rgba8()))
+                    sharex_imaging::load_image_from_memory(&bytes).ok().map(Arc::new)
                 });
                 image.map(PreviewImage::new)
             })

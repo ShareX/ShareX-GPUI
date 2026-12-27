@@ -11,6 +11,7 @@ gpui.workspace = true
 sharex-photo-editor.workspace = true
 sharex-core.workspace = true
 sharex-icons.workspace = true
+sharex-imaging.workspace = true
 sharex-l10n.workspace = true
 sharex-theme.workspace = true
 sharex-ui.workspace = true

@@ -4,6 +4,7 @@ use crate::library::Sound;
 use crate::model::Source;
 use anyhow::{Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, Output};
+use sharex_media::save::{is_cancelled, Unfinished};
 use sharex_media::sound::SoundWriter;
 use sharex_media::time::Time;
 use sharex_record::sound::SoundCapture;
@@ -100,7 +101,7 @@ impl Recorder {
 
     /// Ends the recording. It is [`Phase::Done`] a moment later.
     pub fn stop(&self) {
-        self.shared.stop.store(true, Ordering::Release);
+        self.shared.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -161,8 +162,10 @@ impl Capture for Tone {
     }
 }
 
-/// Records until it is stopped. Gives why it stopped by itself, if it did.
+/// Records until it is stopped, or ShareX closes, which waits for the file to be whole. Gives why it stopped by itself, if
+/// it did.
 fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Capture>>, notify: &dyn Fn()) -> Result<Option<String>> {
+    let _unfinished = Unfinished::new();
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).with_context(|| format!("{} can't be made", folder.display()))?;
     }
@@ -187,7 +190,7 @@ fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Ca
         };
         loop {
             let reason = capture.failure();
-            if capture.is_over() || shared.stop.load(Ordering::Acquire) {
+            if capture.is_over() || is_cancelled(&shared.stop) {
                 capture.finish(&mut samples);
                 keep(&mut samples)?;
                 return Ok(reason);

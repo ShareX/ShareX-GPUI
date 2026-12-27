@@ -1216,7 +1216,7 @@ fn encode_as(image: &image::RgbaImage, settings: &sharex_core::settings::TaskSet
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, bytes));
+    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| sharex_imaging::write_file(path, bytes));
     task_helpers::path_settled(path);
     Ok(result?)
 }
@@ -1247,7 +1247,7 @@ fn write_thumbnail(image: &image::RgbaImage, path: PathBuf, task: &TaskSettings)
         (tw, th) => (tw as f32 / w).min(th as f32 / h),
     };
     let (nw, nh) = (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1));
-    let thumb = image::imageops::resize(image, nw, nh, image::imageops::FilterType::CatmullRom);
+    let thumb = sharex_imaging::resize_filtered(image, nw, nh, image::imageops::FilterType::CatmullRom);
     match sharex_imaging::encode(&thumb, image::ImageFormat::Jpeg, 90).and_then(|bytes| write_file(&path, &bytes)) {
         Ok(()) => Some(path),
         Err(e) => {
