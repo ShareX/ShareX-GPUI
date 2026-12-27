@@ -3,8 +3,8 @@
 //! anything, and never answers a 407; .NET reaches https proxies over TLS and answers a 407 with Negotiate, NTLM,
 //! Digest or Basic, whichever is strongest of what the proxy offers (`AuthenticationHelper`).
 //!
-//! ureq is given the relay as its http proxy, with a random token as its credentials, so no other program on the
-//! computer can use the relay. For each connection ureq opens, the relay reads the request (a `CONNECT` for an https
+//! For plain http targets ureq is given the relay as its http proxy, with a random token as its credentials, so no other
+//! program on the computer can use the relay; for https ones [`Tunnel`] opens the tunnel, with the same token. For each connection ureq opens, the relay reads the request (a `CONNECT` for an https
 //! target, an absolute-form request for a plain http one), connects to the real proxy (inside TLS for an https proxy,
 //! with its certificate checked), and sends the request on without credentials. When the proxy answers 407, the
 //! relay answers the challenge on the same connection, or a new one when the proxy closed it, and sends the request
@@ -120,6 +120,56 @@ impl Drop for ProxyRelay {
         self.closed.store(true, Ordering::SeqCst);
         // Wakes the listener so it sees the flag and stops.
         let _ = TcpStream::connect_timeout(&self.address, Duration::from_secs(1));
+    }
+}
+
+/// The way of an https request through the relay: ureq connects to it as if it were the server, and the tunnel is opened
+/// here before the TLS handshake. Given the relay as its proxy, ureq writes the whole URL in the request line of a
+/// request inside the tunnel too, which is only for the proxy (RFC 9112 3.2.2): some servers do not find such a path.
+#[derive(Clone)]
+pub(crate) struct Tunnel {
+    pub(crate) relay: Arc<ProxyRelay>,
+    pub(crate) tls: Arc<dyn ureq::TlsConnector>,
+}
+
+thread_local! {
+    /// The `host:port` ureq resolved last: it connects to it next, on the same thread.
+    static TUNNEL_TARGET: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+impl ureq::Resolver for Tunnel {
+    fn resolve(&self, target: &str) -> std::io::Result<Vec<SocketAddr>> {
+        TUNNEL_TARGET.set(target.to_string());
+        Ok(vec![self.relay.address])
+    }
+}
+
+impl ureq::TlsConnector for Tunnel {
+    fn connect(&self, host: &str, mut io: Box<dyn ureq::ReadWrite>) -> Result<Box<dyn ureq::ReadWrite>, ureq::Error> {
+        let target = TUNNEL_TARGET.take();
+        let request = format!(
+            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nUser-Agent: {}\r\nProxy-Authorization: {}\r\n\r\n",
+            crate::http::user_agent(),
+            self.relay.authorization()
+        );
+        io.write_all(request.as_bytes())?;
+        io.flush()?;
+        // A byte at a time, so that nothing after the answer is taken from the handshake.
+        let mut answer = Vec::new();
+        let mut byte = [0];
+        while !answer.ends_with(b"\r\n\r\n") {
+            if answer.len() > MAX_HEAD {
+                return Err(std::io::Error::other("the proxy's answer is too long").into());
+            }
+            io.read_exact(&mut byte)?;
+            answer.push(byte[0]);
+        }
+        let answer = String::from_utf8_lossy(&answer);
+        let status = answer.lines().next().unwrap_or_default();
+        if !status.split(' ').nth(1).is_some_and(|code| code.starts_with('2')) {
+            return Err(std::io::Error::other(format!("the proxy did not open a tunnel: {status}")).into());
+        }
+        self.tls.connect(host, io)
     }
 }
 
@@ -900,6 +950,30 @@ pub(crate) mod tests {
         let response = send(&job(port, "", ""), Method::Get, "http://192.0.2.1:9/x", &[], Body::None).unwrap();
         assert_eq!(response.status, 407);
         assert_eq!(lock(&seen).len(), 1);
+    }
+
+    #[test]
+    fn a_request_inside_the_tunnel_has_only_the_path() {
+        /// Leaves the tunnel as it is, so that the fake proxy can read what goes through it.
+        struct Plain;
+        impl ureq::TlsConnector for Plain {
+            fn connect(&self, _: &str, io: Box<dyn ureq::ReadWrite>) -> Result<Box<dyn ureq::ReadWrite>, ureq::Error> {
+                Ok(io)
+            }
+        }
+        let (port, seen) = fake_proxy(|request, _: &mut ()| match request.first_line().starts_with("CONNECT ") {
+            true => ("HTTP/1.1 200 Connection established\r\n\r\n".into(), false),
+            false => (ok("done"), false),
+        });
+        let relay = ProxyRelay::start(Upstream { host: "127.0.0.1".into(), port, tls: None, credentials: None }, None).unwrap();
+        let tunnel = Tunnel { relay, tls: Arc::new(Plain) };
+        let agent = ureq::AgentBuilder::new().resolver(tunnel.clone()).tls_connector(Arc::new(tunnel)).build();
+        for path in ["/a?b=1", "/c"] {
+            assert_eq!(agent.get(&format!("https://192.0.2.1{path}")).call().unwrap().into_string().unwrap(), "done");
+        }
+        let lines: Vec<String> = lock(&seen).iter().map(|r| r.first_line().to_string()).collect();
+        // The second request goes through the same tunnel.
+        assert_eq!(lines, ["CONNECT 192.0.2.1:443 HTTP/1.1", "GET /a?b=1 HTTP/1.1", "GET /c HTTP/1.1"]);
     }
 
     #[test]
