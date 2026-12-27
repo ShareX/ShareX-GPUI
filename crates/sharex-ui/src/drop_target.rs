@@ -147,7 +147,7 @@ pub enum BitmapFormat {
 }
 
 /// The largest width or height of a dropped image (matches `sharex_core::clipboard_read::MAX_DIMENSION`).
-const MAX_DROP_DIMENSION: u32 = 16_384;
+const MAX_DROP_DIMENSION: u32 = 65_535;
 /// The most memory a decoded dropped image may take (matches `sharex_core::clipboard_read::MAX_ALLOC`).
 const MAX_DROP_ALLOC: u64 = 512 * 1024 * 1024;
 
@@ -374,14 +374,14 @@ mod tests {
 
     #[test]
     fn an_encoded_bitmap_over_the_dimension_or_rgba_limit_is_rejected() {
-        // Wider than 16,384 px: rejected from the PNG header.
+        // Wider than the limit: rejected from the PNG header.
         let wide = png(MAX_DROP_DIMENSION + 1, 1, [1, 2, 3, 255]);
         assert_eq!(bitmap(BitmapFormat::Encoded, wide).decode(), None);
 
         // 16,384 x 16,384 grayscale PNG header (within max_image_width/height, but RGBA would be 1 GiB > 512 MiB).
         let mut ihdr = Vec::with_capacity(13);
-        ihdr.extend_from_slice(&MAX_DROP_DIMENSION.to_be_bytes());
-        ihdr.extend_from_slice(&MAX_DROP_DIMENSION.to_be_bytes());
+        ihdr.extend_from_slice(&16_384u32.to_be_bytes());
+        ihdr.extend_from_slice(&16_384u32.to_be_bytes());
         ihdr.extend_from_slice(&[8, 0, 0, 0, 0]); // 8-bit grayscale
         let crc = |chunk_type: &[u8; 4], data: &[u8]| -> u32 {
             let mut c = 0xffff_ffffu32;
