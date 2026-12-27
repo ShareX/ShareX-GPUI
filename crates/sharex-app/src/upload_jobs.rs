@@ -116,8 +116,7 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
 /// The image of a file being uploaded, for its thumbnail in the task list, read as its content says (as the bytes
 /// were before files were streamed): a file whose extension is not its format still shows.
 pub(crate) fn thumbnail_image(path: &std::path::Path) -> Option<Arc<image::RgbaImage>> {
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    Some(Arc::new(reader.decode().ok()?.into_rgba8()))
+    sharex_imaging::load_image(path).ok().map(Arc::new)
 }
 
 /// The upload of a file that exists. `original` is the file an action replaced: the task keeps its name with the new
@@ -824,7 +823,7 @@ fn decode_data_url_image(url: &str) -> Option<image::RgbaImage> {
         return None;
     }
     let bytes = decode_base64(payload)?;
-    image::load_from_memory(&bytes).ok().map(|img| img.into_rgba8())
+    sharex_imaging::load_image_from_memory(&bytes).ok()
 }
 
 /// Base64 as a data URL carries it: line breaks in it are skipped, and the padding may be left out.

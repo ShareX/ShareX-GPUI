@@ -305,7 +305,7 @@ fn to_render_image(rgba: image::RgbaImage) -> (Arc<RenderImage>, u32, u32) {
 
 /// Decodes a thumbnail that fits `width` x `height` pixels, as a GPUI image.
 fn load_thumbnail(path: &std::path::Path, width: u32, height: u32) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    let img = crate::history_window::open_image(path)?.into_rgba8();
+    let img = sharex_imaging::load_image(path)?;
     let (w, h) = preview_size(img.width(), img.height(), width, height);
     let img = if w < img.width() || h < img.height() { sharex_imaging::resize_thumbnail(&img, w, h) } else { img };
     Ok(to_render_image(img))

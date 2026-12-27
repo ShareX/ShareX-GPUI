@@ -29,6 +29,12 @@ pub fn load_image(path: &Path) -> Result<RgbaImage> {
     decode_oriented(reader, rotate_by_exif_orientation()).with_context(|| format!("decoding {}", path.display()))
 }
 
+/// [`load_image`] from the bytes of a file (`SkiaImageHelpers.Decode`).
+pub fn load_image_from_memory(bytes: &[u8]) -> Result<RgbaImage> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    Ok(decode_oriented(reader, rotate_by_exif_orientation())?)
+}
+
 /// The size [`load_image`] gives the image of a file, read without decoding its pixels.
 pub fn image_size(path: &Path) -> Result<(u32, u32)> {
     use image::metadata::Orientation::{Rotate270, Rotate270FlipH, Rotate90, Rotate90FlipH};
@@ -356,6 +362,7 @@ mod tests {
         let read = |rotate| decode_oriented(image::ImageReader::new(std::io::Cursor::new(&jpeg)).with_guessed_format().unwrap(), rotate).unwrap();
         assert_eq!(read(true).dimensions(), (2, 4));
         assert_eq!(read(false).dimensions(), (4, 2));
+        assert_eq!(load_image_from_memory(&jpeg).unwrap(), read(rotate_by_exif_orientation()));
     }
 
     fn expected_srgb_pixel(src_profile: &moxcms::ColorProfile, rgba: [u8; 4]) -> [u8; 4] {
