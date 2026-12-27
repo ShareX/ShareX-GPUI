@@ -189,7 +189,11 @@ pub fn html_fragment(html: &str) -> String {
     format!("{header}{start_html}{start_fragment}{html}{end_fragment}{end_html}")
 }
 
+/// `CopyText`: an empty text leaves the clipboard as it is.
 pub fn copy_text(text: &str) -> anyhow::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
     with_clipboard(|c| c.set_text(text.to_string()))
 }
 
