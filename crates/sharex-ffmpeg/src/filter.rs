@@ -19,30 +19,44 @@ impl FilterGraph {
     /// Filters of interleaved 32-bit float stereo sound at `rate`; what comes out has the same format.
     pub fn audio(rate: u32, filters: &str) -> Result<Self> {
         let source = format!("time_base=1/{rate}:sample_rate={rate}:sample_fmt=flt:channel_layout=stereo");
-        Self::build(c"abuffer", &source, c"abuffersink", None, &format!("{filters},aformat=sample_fmts=flt:sample_rates={rate}:channel_layouts=stereo"))
+        Self::build(c"abuffer", &source, c"abuffersink", None, ptr::null_mut(), &format!("{filters},aformat=sample_fmts=flt:sample_rates={rate}:channel_layouts=stereo"))
     }
 
     /// Filters of `width` x `height` pictures in `format`.
     pub fn video(format: sys::AVPixelFormat, width: u32, height: u32, frame_rate: Rational, filters: &str) -> Result<Self> {
         let source = format!("video_size={width}x{height}:pix_fmt={format}:time_base={}/{}:pixel_aspect=1/1", frame_rate.den, frame_rate.num);
-        Self::build(c"buffer", &source, c"buffersink", None, filters)
+        Self::build(c"buffer", &source, c"buffersink", None, ptr::null_mut(), filters)
     }
 
     /// Filters of pictures like `frame`, whose times are in `time_base`. `aspect` is their pixels' shape when they don't say.
     pub fn like(frame: &Frame, time_base: Rational, aspect: Rational, filters: &str) -> Result<Self> {
-        Self::build(c"buffer", &Self::source_like(frame, time_base, aspect), c"buffersink", None, filters)
+        Self::build(c"buffer", &Self::source_like(frame, time_base, aspect), c"buffersink", None, ptr::null_mut(), filters)
     }
 
     /// [`Self::like`], with the picture of a palette as a second input: the filters call them `[in]` and `[palette]`.
     pub fn like_with_palette(frame: &Frame, time_base: Rational, aspect: Rational, palette: &Frame, filters: &str) -> Result<Self> {
         let second = Self::source_like(palette, time_base, Rational::new(1, 1));
-        let graph = Self::build(c"buffer", &Self::source_like(frame, time_base, aspect), c"buffersink", Some(&second), filters)?;
+        let graph = Self::build(c"buffer", &Self::source_like(frame, time_base, aspect), c"buffersink", Some(&second), ptr::null_mut(), filters)?;
         // SAFETY: a built graph and a valid frame, which FFmpeg takes its own reference to; null ends the input.
         unsafe {
             check("filtering", sys::av_buffersrc_add_frame_flags(graph.palette, palette.as_ptr(), sys::AV_BUFFERSRC_FLAG_KEEP_REF))?;
             check("filtering", sys::av_buffersrc_add_frame_flags(graph.palette, ptr::null_mut(), 0))?;
         }
         Ok(graph)
+    }
+
+    /// [`Self::like`], with filters that work on `device`, which is still the caller's.
+    ///
+    /// # Safety
+    /// `device` is one FFmpeg made (`av_hwdevice_ctx_create`).
+    pub(crate) unsafe fn like_on(frame: &Frame, time_base: Rational, device: *mut sys::AVBufferRef, filters: &str) -> Result<Self> {
+        Self::build(c"buffer", &Self::source_like(frame, time_base, Rational::new(1, 1)), c"buffersink", None, device, filters)
+    }
+
+    /// The graphics card's memory that the pictures come out in, which stays the graph's. Null when they are in the computer's.
+    pub(crate) fn frames(&self) -> *mut sys::AVBufferRef {
+        // SAFETY: a built graph.
+        unsafe { sys::av_buffersink_get_hw_frames_ctx(self.sink) }
     }
 
     fn source_like(frame: &Frame, time_base: Rational, aspect: Rational) -> String {
@@ -61,7 +75,7 @@ impl FilterGraph {
         unsafe { sys::av_buffersink_get_time_base(self.sink) }.into()
     }
 
-    fn build(source_name: &std::ffi::CStr, source_args: &str, sink_name: &std::ffi::CStr, palette: Option<&str>, filters: &str) -> Result<Self> {
+    fn build(source_name: &std::ffi::CStr, source_args: &str, sink_name: &std::ffi::CStr, palette: Option<&str>, device: *mut sys::AVBufferRef, filters: &str) -> Result<Self> {
         crate::init()?;
         let nul = |_| Error::new("a filter has a NUL character");
         let (source_args, filters) = (CString::new(source_args).map_err(nul)?, CString::new(filters).map_err(nul)?);
@@ -94,6 +108,11 @@ impl FilterGraph {
             }
             let mut inputs = Ends::new(c"out", graph.sink)?;
             check("reading the filters", sys::avfilter_graph_parse_ptr(graph.graph, filters.as_ptr(), &mut inputs.0, &mut outputs.0, ptr::null_mut()))?;
+            if !device.is_null() {
+                for i in 0..(*graph.graph).nb_filters as usize {
+                    (**(*graph.graph).filters.add(i)).hw_device_ctx = sys::av_buffer_ref(device);
+                }
+            }
             check("joining the filters", sys::avfilter_graph_config(graph.graph, ptr::null_mut()))?;
             Ok(graph)
         }

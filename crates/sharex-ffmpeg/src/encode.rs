@@ -1,6 +1,6 @@
 use crate::error::{check, AGAIN, END};
 use crate::input::{file_url, Dictionary};
-use crate::{sys, Error, Frame, Input, Packet, Rational, Result};
+use crate::{sys, Error, Frame, Input, Packet, Rational, Result, Upload};
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr::{self, NonNull};
@@ -63,16 +63,21 @@ impl Encoder {
     /// Opens the video encoder `name` (`libx264`, `h264_nvenc`) for a file in `output`'s format. Pictures are BT.709 in the
     /// limited range, and frame `n` has the time `n`.
     pub fn video(name: &str, output: &Output, s: &VideoSettings) -> Result<Self> {
-        Self::open_video(name, output, s, None)
+        Self::open_video(name, output, s, None, None)
+    }
+
+    /// [`Self::video`] for pictures that `upload` has put in a graphics card's memory (`h264_vaapi`).
+    pub fn video_uploaded(name: &str, output: &Output, s: &VideoSettings, upload: &Upload) -> Result<Self> {
+        Self::open_video(name, output, &VideoSettings { format: sys::AV_PIX_FMT_VAAPI, ..s.clone() }, None, Some(upload))
     }
 
     /// [`Self::video`] for pictures like `like`: of its size, format, colours and pixel shape, with times in `time_base`.
     pub fn video_like(name: &str, output: &Output, s: &VideoSettings, like: &Frame, time_base: Rational) -> Result<Self> {
         let s = VideoSettings { width: like.width(), height: like.height(), format: like.format(), ..s.clone() };
-        Self::open_video(name, output, &s, Some((like, time_base)))
+        Self::open_video(name, output, &s, Some((like, time_base)), None)
     }
 
-    fn open_video(name: &str, output: &Output, s: &VideoSettings, like: Option<(&Frame, Rational)>) -> Result<Self> {
+    fn open_video(name: &str, output: &Output, s: &VideoSettings, like: Option<(&Frame, Rational)>, upload: Option<&Upload>) -> Result<Self> {
         let (encoder, codec) = Self::new(name)?;
         if (name.ends_with("_qsv") || name.ends_with("_vaapi")) && !crate::load::has_va_api() {
             return Err(Error::new(format!("{name} needs VA-API's libraries")));
@@ -90,6 +95,10 @@ impl Encoder {
             (*c).framerate = s.frame_rate.into();
             (*c).sample_aspect_ratio = Rational::new(1, 1).into();
             (*c).pix_fmt = s.format;
+            if let Some(upload) = upload {
+                // The encoder frees this reference with itself.
+                (*c).hw_frames_ctx = sys::av_buffer_ref(upload.frames());
+            }
             (*c).bit_rate = s.bit_rate as i64;
             if s.key_interval > 0 {
                 (*c).gop_size = s.key_interval as i32;
@@ -249,6 +258,16 @@ impl Output {
             check("creating the file", sys::avio_open2(&mut (*context.as_ptr()).pb, url.as_ptr(), sys::AVIO_FLAG_WRITE as i32, ptr::null(), ptr::null_mut()))?;
             Ok(output)
         }
+    }
+
+    /// A container that is written nowhere, to try an encoder with.
+    pub fn nowhere() -> Result<Self> {
+        crate::init()?;
+        let mut made = ptr::null_mut();
+        // SAFETY: a NUL-terminated name; on failure `made` stays null. This container has no file to open.
+        check("making a container", unsafe { sys::avformat_alloc_output_context2(&mut made, ptr::null(), c"null".as_ptr(), ptr::null()) })?;
+        let context = NonNull::new(made).ok_or_else(|| Error::new("out of memory"))?;
+        Ok(Self { context, begun: false, copied: Vec::new() })
     }
 
     /// FFmpeg's name of the container (`mp4`).

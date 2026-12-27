@@ -2488,6 +2488,8 @@ crate::load::functions! {
     fn av_frame_get_buffer(frame: *mut AVFrame, align: c_int) -> c_int;
     fn av_frame_make_writable(frame: *mut AVFrame) -> c_int;
     fn av_frame_copy_props(dst: *mut AVFrame, src: *const AVFrame) -> c_int;
+    fn av_buffer_ref(buf: *const AVBufferRef) -> *mut AVBufferRef;
+    fn av_buffer_unref(buf: *mut *mut AVBufferRef);
     fn av_hwdevice_ctx_create(device_ctx: *mut *mut AVBufferRef, type_: AVHWDeviceType, device: *const c_char, opts: *mut AVDictionary, flags: c_int) -> c_int;
     fn av_hwframe_transfer_data(dst: *mut AVFrame, src: *const AVFrame, flags: c_int) -> c_int;
     fn av_display_rotation_get(matrix: *const i32) -> f64;
@@ -2566,6 +2568,7 @@ crate::load::functions! {
     fn avfilter_inout_free(inout: *mut *mut AVFilterInOut);
     fn avfilter_graph_parse_ptr(graph: *mut AVFilterGraph, filters: *const c_char, inputs: *mut *mut AVFilterInOut, outputs: *mut *mut AVFilterInOut, log_ctx: *mut c_void) -> c_int;
     fn av_buffersrc_add_frame_flags(buffer_src: *mut AVFilterContext, frame: *mut AVFrame, flags: c_int) -> c_int;
+    fn av_buffersink_get_hw_frames_ctx(ctx: *const AVFilterContext) -> *mut AVBufferRef;
     fn av_buffersink_get_time_base(ctx: *const AVFilterContext) -> AVRational;
     fn av_buffersink_get_frame(ctx: *mut AVFilterContext, frame: *mut AVFrame) -> c_int;
   }
