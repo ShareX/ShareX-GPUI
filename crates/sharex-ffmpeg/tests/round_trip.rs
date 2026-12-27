@@ -147,7 +147,8 @@ fn a_written_file_reads_back() {
 /// Three seconds of silence, then two of noise: an encoder that spends its bits as they are needed makes the first part small.
 fn write_uneven(path: &Path, format: &str, codec: &str, options: &[(&str, &str)]) {
     let mut output = Output::create(path, format).unwrap();
-    let mut audio = Encoder::audio(codec, &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 128_000, ..Default::default() }).unwrap();
+    let samples_as = if codec == "libopus" { sys::AV_SAMPLE_FMT_FLT } else { sys::AV_SAMPLE_FMT_FLTP };
+    let mut audio = Encoder::audio(codec, &output, samples_as, AudioSettings { sample_rate: RATE, bit_rate: 128_000, ..Default::default() }).unwrap();
     let stream = output.add(&audio).unwrap();
     output.begin(options).unwrap();
     let size = audio.frame_size().unwrap();
@@ -159,7 +160,7 @@ fn write_uneven(path: &Path, format: &str, codec: &str, options: &[(&str, &str)]
                 if block * size < RATE as usize * 3 { 0.0 } else { (seed >> 8) as f32 / (1 << 24) as f32 - 0.5 }
             })
             .collect();
-        let mut frame = Frame::audio(sys::AV_SAMPLE_FMT_FLTP, RATE, size).unwrap();
+        let mut frame = Frame::audio(samples_as, RATE, size).unwrap();
         frame.fill(&samples);
         frame.set_pts((block * size) as i64);
         audio.encode(Some(&frame), &mut output, stream).unwrap();
@@ -173,7 +174,7 @@ fn the_length_is_found_when_the_file_does_not_say() {
     if !available() {
         return;
     }
-    for (name, format, codec, options) in [("a.aac", "adts", "aac", &[][..]), ("a.webm", "webm", "libvorbis", &[("live", "1")][..]), ("a.m4a", "ipod", "aac", &[][..])] {
+    for (name, format, codec, options) in [("a.aac", "adts", "aac", &[][..]), ("a.webm", "webm", "libopus", &[("live", "1")][..]), ("a.m4a", "ipod", "aac", &[][..])] {
         let path = file(name);
         write_uneven(&path, format, codec, options);
         let mut input = Input::open(&path).unwrap();
