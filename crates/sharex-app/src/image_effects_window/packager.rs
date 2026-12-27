@@ -110,11 +110,8 @@ impl PackagerWindow {
         let receiver = sharex_ui::save_dialog::prompt_for_new_path(&start, name.as_deref(), &[sharex_ui::save_dialog::FileType::new(tr(s::ImageEffectPackagerWindow_File_type), &["sxie"])], cx);
         let state = self.package.clone();
         cx.spawn_in(window, async move |_, cx| {
-            if let Ok(Ok(Some(mut path))) = receiver.await {
-                // `DefaultExtension = "sxie"`.
-                if path.extension().is_none() {
-                    path.set_extension("sxie");
-                }
+            if let Ok(Ok(Some(path))) = receiver.await {
+                let path = sharex_ui::save_dialog::with_default_extension(path, "sxie");
                 let _ = cx.update(|window, cx| state.set_text(path.to_string_lossy().into_owned(), window, cx));
             }
         })

@@ -32,11 +32,8 @@ pub fn asks_quality(path: &Path) -> bool {
 /// A picked name without an extension gets the default type's (the dialog's first file type: the project format for a
 /// layered document, else PNG), as the system's save dialog adds the selected type's.
 pub fn with_extension(path: PathBuf, project_first: bool) -> PathBuf {
-    if path.extension().is_some() {
-        return path;
-    }
     let ext = if project_first { sharex_photo_editor::project::PROJECT_EXTENSION.trim_start_matches('.') } else { "png" };
-    path.with_extension(ext)
+    sharex_ui::save_dialog::with_default_extension(path, ext)
 }
 
 /// The save dialog's file types (`PickSaveFileAsync`'s `FileTypeChoices`): every format the editor saves, in
