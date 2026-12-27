@@ -241,7 +241,6 @@ impl FileSecretStore {
         // Atomic write via owner-only (`0600`) sibling temp file, on disk before it replaces the old one.
         let tmp = self.path.with_extension(format!("tmp.{}", crypto::random_alphanumeric(8)));
         let written = sharex_core::sys::write_owner_only(&tmp, json.as_bytes())
-            .and_then(|()| std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all())
             .and_then(|()| std::fs::rename(&tmp, &self.path));
         written.map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
