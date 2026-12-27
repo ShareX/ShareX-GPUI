@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::{File, TryLockError};
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -173,7 +174,9 @@ fn fill(model: &DownloadableModel, staging: &Path, cancel: &AtomicBool, received
         ensure!(bytes.len() as u64 == file.size, "{} is {} bytes, not the expected {}", file.name, bytes.len(), file.size);
         let hash: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
         ensure!(hash == file.sha256, "{} does not match its expected SHA-256 checksum", file.name);
-        std::fs::write(staging.join(file.name), &bytes).with_context(|| format!("can't write {}", file.name))?;
+        // On the disk before it is put into place, where a file that is there counts as whole.
+        let write = |mut to: File| to.write_all(&bytes).and_then(|()| to.sync_all());
+        File::create(staging.join(file.name)).and_then(write).with_context(|| format!("can't write {}", file.name))?;
         done += bytes.len();
     }
     ensure!(!cancelled(), "the download was cancelled");

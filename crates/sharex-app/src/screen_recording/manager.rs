@@ -20,7 +20,8 @@ use sharex_record::{
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(1);
@@ -542,10 +543,51 @@ fn wait_forwarding_events(
     })
 }
 
+/// The thread a [`RecordingSession`] runs on, for ShareX to end the recording as it closes.
+pub struct Runner {
+    /// Gone once the recording's window is, whose commands these are.
+    commands: Weak<mpsc::Sender<RunnerCommand>>,
+    thread: JoinHandle<()>,
+}
+
+impl Runner {
+    /// How long ShareX waits for the file as it closes. Windows ends a program that takes five seconds.
+    const EXIT_WAIT: Duration = Duration::from_secs(4);
+
+    fn stop(&self) {
+        if let Some(commands) = self.commands.upgrade() {
+            let _ = commands.send(RunnerCommand::Stop);
+        }
+    }
+
+    /// Waits until the recording is in its file, but not for long.
+    pub fn finish(self) {
+        let deadline = Instant::now() + Self::EXIT_WAIT;
+        while !self.thread.is_finished() {
+            if Instant::now() >= deadline {
+                log::warn!("ShareX closes before the screen recording is finished");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Stops the recording that runs while ShareX closes (the user signs out, or the computer shuts down): without that its
+/// file has no end and can't be played. It is saved, with no after capture tasks. Give [`Runner::finish`] the time.
+pub fn stop_for_exit(cx: &mut App) -> Option<Runner> {
+    let runner = cx.default_global::<ScreenRecordGlobal>().runner.take().filter(|runner| !runner.thread.is_finished())?;
+    log::info!("Finishing the screen recording.");
+    runner.stop();
+    Some(runner)
+}
+
 /// Active screen recording phase tracked globally in GPUI `App`.
 #[derive(Default)]
 struct ScreenRecordGlobal {
     phase: ActivePhase,
+    /// The thread of the last recording.
+    runner: Option<Runner>,
     highlighter_started_by_recording: bool,
 }
 
@@ -970,6 +1012,8 @@ fn launch_recording_window_and_runner(
     }
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<RunnerCommand>();
+    let cmd_tx = Arc::new(cmd_tx);
+    let commands = Arc::downgrade(&cmd_tx);
     let activate = start_method == ScreenRecordStartMethod::Region;
 
     let opening = ScreenRecordWindow::open(
@@ -1052,7 +1096,13 @@ fn launch_recording_window_and_runner(
                 });
             });
         // Without the thread the events below never come: the closed channel ends the loop and resets the recording.
-        let start_error = spawned.err().map(|e| format!("{e:#}"));
+        let start_error = match spawned {
+            Ok(thread) => {
+                cx.default_global::<ScreenRecordGlobal>().runner = Some(Runner { commands, thread });
+                None
+            }
+            Err(e) => Some(format!("{e:#}")),
+        };
 
         cx.spawn(async move |cx| {
             let mut finished = false;
@@ -1337,6 +1387,38 @@ mod tests {
         assert_eq!(output_extension(false, false, &cap), "webp");
         cap.ffmpeg_options.video_codec = FFmpegVideoCodec::apng;
         assert_eq!(output_extension(false, false, &cap), "apng");
+    }
+
+    #[test]
+    fn a_recording_is_finished_as_sharex_closes() {
+        let final_path = temp_dir("exit").join("clip.mp4");
+        let config = RecordingSessionConfig {
+            final_output_path: final_path.clone(),
+            replace_existing: false,
+            capture: TaskSettingsCapture { screen_record_start_delay_enabled: false, ..TaskSettingsCapture::default() },
+            region: PixelRect::new(0, 0, 320, 240),
+            capture_window: None,
+            is_gif: false,
+            use_native: true,
+            ffmpeg_path: None,
+        };
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let cmd_tx = Arc::new(cmd_tx);
+        let (started_tx, started) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let session = RecordingSession::new(config, |opts, cbs| Ok(Box::new(FakeRecorder::new(opts, cbs)?)));
+            session.run(&cmd_rx, |ev| {
+                if let RunnerEvent::State(ScreenRecordState::AfterRecordingStart) = ev {
+                    let _ = started_tx.send(());
+                }
+            });
+        });
+        let runner = Runner { commands: Arc::downgrade(&cmd_tx), thread };
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!final_path.exists());
+        runner.stop();
+        runner.finish();
+        assert_eq!(std::fs::read(&final_path).unwrap(), b"SHAREX_FAKE_RECORDING");
     }
 
     #[test]
