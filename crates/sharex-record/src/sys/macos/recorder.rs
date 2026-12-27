@@ -658,109 +658,115 @@ fn run_recording_loop(
             Vec::new()
         };
 
-        'recording: while !stop_requested.load(Ordering::Acquire) {
-            // Check stream errors.
-            for active in &session.streams {
-                if let Some(err) = active.sink.take_error() {
-                    if written_frames == 0 {
+        // An error here ends the loop only: what is recorded until then is kept.
+        let recorded = (|| -> Result<()> {
+            while !stop_requested.load(Ordering::Acquire) {
+                // Check stream errors.
+                for active in &session.streams {
+                    if let Some(err) = active.sink.take_error() {
+                        // Such as Stop sharing in the menu bar, or a window that closed.
                         bail!("ScreenCaptureKit stream stopped: {err}");
                     }
-                    // Stop sharing in the menu bar, or a window that closed: what is recorded is kept.
-                    log::warn!("the recording ended early: {err}");
-                    callbacks.emit_diagnostic(format!("Recording ended early: {err}"));
-                    break 'recording;
                 }
-            }
 
-            if clock.is_paused() {
-                // Drain incoming frames while paused so resume never emits stale pause frames.
-                take_frames(&mut session.streams);
-                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns(), false)?;
+                if clock.is_paused() {
+                    // Drain incoming frames while paused so resume never emits stale pause frames.
+                    take_frames(&mut session.streams);
+                    drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns(), false)?;
 
-                let requested = {
-                    let ctrl = control.0.lock().unwrap();
-                    if ctrl.resume_requested {
-                        Some(ctrl.resume_region)
-                    } else {
-                        None
-                    }
-                };
-
-                if let Some(maybe_region) = requested {
-                    if let Some(new_region) = maybe_region
-                        && Some(new_region) != session.current_region
-                    {
-                        retarget_region_streams(&mut session, &options, new_region)?;
-                        session.current_region = Some(new_region);
-                        // The new place's frames, while the clock still stands.
-                        let wait_start = RecordingClock::now_ns();
-                        while !take_frames(&mut session.streams)
-                            && !stop_requested.load(Ordering::Acquire)
-                            && RecordingClock::now_ns() - wait_start < OTHER_FRAMES_TIMEOUT_NS
-                        {
-                            thread::sleep(Duration::from_millis(5));
+                    let requested = {
+                        let ctrl = control.0.lock().unwrap();
+                        if ctrl.resume_requested {
+                            Some(ctrl.resume_region)
+                        } else {
+                            None
                         }
+                    };
+
+                    if let Some(maybe_region) = requested {
+                        if let Some(new_region) = maybe_region
+                            && Some(new_region) != session.current_region
+                        {
+                            retarget_region_streams(&mut session, &options, new_region)?;
+                            session.current_region = Some(new_region);
+                            // The new place's frames, while the clock still stands.
+                            let wait_start = RecordingClock::now_ns();
+                            while !take_frames(&mut session.streams)
+                                && !stop_requested.load(Ordering::Acquire)
+                                && RecordingClock::now_ns() - wait_start < OTHER_FRAMES_TIMEOUT_NS
+                            {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                        }
+                        let mut ctrl = control.0.lock().unwrap();
+                        if ctrl.resume_requested {
+                            clock.resume();
+                            ctrl.resume_requested = false;
+                            ctrl.resume_region = None;
+                        }
+                        continue;
                     }
-                    let mut ctrl = control.0.lock().unwrap();
-                    if ctrl.resume_requested {
-                        clock.resume();
-                        ctrl.resume_requested = false;
-                        ctrl.resume_region = None;
-                    }
+
+                    let (lock, cv) = &*control;
+                    let guard = lock.lock().unwrap();
+                    let _ = cv.wait_timeout(guard, Duration::from_millis(20)).unwrap();
                     continue;
                 }
 
-                let (lock, cv) = &*control;
-                let guard = lock.lock().unwrap();
-                let _ = cv.wait_timeout(guard, Duration::from_millis(20)).unwrap();
-                continue;
-            }
-
-            let elapsed_ns = clock.elapsed_ns();
-            if fixed_duration_ns > 0 && elapsed_ns >= fixed_duration_ns {
-                break;
-            }
-
-            let frame_time_ns = next_frame * NS_PER_SECOND / fps;
-            if elapsed_ns >= frame_time_ns {
-                let due_frame = elapsed_ns * fps / NS_PER_SECOND;
-                if written_frames > 0 && due_frame > next_frame {
-                    dropped_frames += (due_frame - next_frame) as u64;
-                    next_frame = due_frame;
+                let elapsed_ns = clock.elapsed_ns();
+                if fixed_duration_ns > 0 && elapsed_ns >= fixed_duration_ns {
+                    break;
                 }
 
-                take_frames(&mut session.streams);
+                let frame_time_ns = next_frame * NS_PER_SECOND / fps;
+                if elapsed_ns >= frame_time_ns {
+                    let due_frame = elapsed_ns * fps / NS_PER_SECOND;
+                    if written_frames > 0 && due_frame > next_frame {
+                        dropped_frames += (due_frame - next_frame) as u64;
+                        next_frame = due_frame;
+                    }
 
-                let timestamp_ns = next_frame * NS_PER_SECOND / fps;
-                let end_ns = (next_frame + 1) * NS_PER_SECOND / fps;
+                    take_frames(&mut session.streams);
 
-                let accepted = emit_video_frame(
-                    &mut session,
-                    &options,
-                    &mut bgra_canvas,
-                    canvas_stride,
-                    timestamp_ns,
-                )?;
-                if accepted {
-                    written_frames += 1;
-                    duration_ns = end_ns;
+                    let timestamp_ns = next_frame * NS_PER_SECOND / fps;
+                    let end_ns = (next_frame + 1) * NS_PER_SECOND / fps;
+
+                    let accepted = emit_video_frame(
+                        &mut session,
+                        &options,
+                        &mut bgra_canvas,
+                        canvas_stride,
+                        timestamp_ns,
+                    )?;
+                    if accepted {
+                        written_frames += 1;
+                        duration_ns = end_ns;
+                    } else {
+                        dropped_frames += 1;
+                    }
+                    next_frame += 1;
+                }
+
+                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0), false)?;
+
+                let remaining_ns = (next_frame * NS_PER_SECOND / fps) - clock.elapsed_ns();
+                if remaining_ns > 1_000_000 {
+                    let wait = Duration::from_nanos(remaining_ns.min(15_000_000) as u64);
+                    let (lock, cv) = &*control;
+                    let guard = lock.lock().unwrap();
+                    let _ = cv.wait_timeout(guard, wait).unwrap();
                 } else {
-                    dropped_frames += 1;
+                    thread::yield_now();
                 }
-                next_frame += 1;
             }
-
-            drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0), false)?;
-
-            let remaining_ns = (next_frame * NS_PER_SECOND / fps) - clock.elapsed_ns();
-            if remaining_ns > 1_000_000 {
-                let wait = Duration::from_nanos(remaining_ns.min(15_000_000) as u64);
-                let (lock, cv) = &*control;
-                let guard = lock.lock().unwrap();
-                let _ = cv.wait_timeout(guard, wait).unwrap();
-            } else {
-                thread::yield_now();
+            Ok(())
+        })();
+        if let Err(err) = recorded {
+            if written_frames == 0 {
+                return Err(err);
             }
+            log::warn!("the recording ended early: {err:#}");
+            callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
         }
 
         // Stop capture sources before finalizing audio and container output.
