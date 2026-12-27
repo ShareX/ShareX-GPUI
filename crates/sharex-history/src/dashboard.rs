@@ -98,7 +98,7 @@ fn last_extension(name: &str) -> &str {
     name.rfind('.').map(|p| &name[p + 1..]).unwrap_or("")
 }
 
-/// Images, recordings (videos and GIF screen recordings) and other files.
+/// Images, recordings (videos, GIF screen recordings and sound) and other files.
 pub fn kind_of(item: &HistoryItem) -> StatsKind {
     let name = name_of(item);
     let ext = last_extension(name).to_lowercase();
@@ -106,7 +106,9 @@ pub fn kind_of(item: &HistoryItem) -> StatsKind {
         "mp4", "webm", "mkv", "avi", "vob", "ogv", "ogg", "mov", "qt", "wmv", "m4p", "m4v", "mpg", "mp2", "mpeg", "mpe", "mpv", "m2v", "flv", "f4v",
     ];
     const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "ico", "webp"];
-    if VIDEO.contains(&ext.as_str()) || ext == "gif" {
+    // A recording of the sound alone (`sharex_core::files::AUDIO_EXTENSIONS`).
+    const AUDIO: &[&str] = &["mp3", "wav", "m4a", "aac", "opus", "flac", "wma"];
+    if VIDEO.contains(&ext.as_str()) || AUDIO.contains(&ext.as_str()) || ext == "gif" {
         StatsKind::Recording
     } else if item.kind.eq_ignore_ascii_case("Image") || IMAGE.contains(&ext.as_str()) {
         StatsKind::Image
@@ -267,6 +269,13 @@ mod tests {
         let now = NaiveDate::from_ymd_opt(2026, 11, 19).unwrap().and_hms_opt(12, 0, 0).unwrap();
         let s = HistoryStats::calculate(&[item("a.png", 2026, 11, 20, 9)], now, Weekday::Mon);
         assert_eq!(s.count_days(NaiveDate::from_ymd_opt(2026, 11, 20).unwrap(), s.today, |_| true), 0);
+    }
+
+    #[test]
+    fn sound_is_a_recording() {
+        for (name, kind) in [("a.m4a", StatsKind::Recording), ("a.MP3", StatsKind::Recording), ("a.ogg", StatsKind::Recording), ("a.txt", StatsKind::Other), ("a.png", StatsKind::Image)] {
+            assert_eq!(kind_of(&item(name, 2026, 11, 18, 9)), kind, "{name}");
+        }
     }
 
     #[test]

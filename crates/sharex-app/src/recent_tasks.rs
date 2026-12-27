@@ -260,6 +260,8 @@ fn icon(task: &RecentTask) -> &'static str {
     let path = std::path::Path::new(&task.file_path);
     if !task.shortened_url.is_empty() || !task.url.is_empty() {
         i::LINK
+    } else if sharex_core::files::is_audio_file(path) {
+        i::AUDIO
     } else if sharex_core::files::is_video_file(path) {
         i::FILE_VIDEO
     } else if sharex_core::files::is_text_file(path) {

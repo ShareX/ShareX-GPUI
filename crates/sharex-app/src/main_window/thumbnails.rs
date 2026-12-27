@@ -20,7 +20,7 @@ use gpui::{
     StyledImage, Window,
 };
 use sharex_core::drawing::DSize;
-use sharex_core::files::{is_image_file, is_text_file, is_video_file};
+use sharex_core::files::{is_audio_file, is_image_file, is_text_file, is_video_file};
 use sharex_core::{TaskStatus, ThumbnailTitleLocation, ThumbnailViewClickAction};
 use sharex_icons::app as i;
 pub(crate) use sharex_imaging::preview_size;
@@ -135,6 +135,8 @@ pub(super) fn placeholder_icon(task: &TaskItem) -> &'static str {
     let name = task.file_path.clone().unwrap_or_else(|| PathBuf::from(&task.file_name));
     if name.as_os_str().is_empty() {
         i::FILE
+    } else if is_audio_file(&name) {
+        i::AUDIO
     } else if is_video_file(&name) {
         i::FILE_VIDEO
     } else if is_text_file(&name) {
@@ -1046,6 +1048,8 @@ mod tests {
         assert_eq!(placeholder_icon(&t), i::FILE);
         t.file_name = "clip.mp4".into();
         assert_eq!(placeholder_icon(&t), i::FILE_VIDEO);
+        t.file_name = "sound.m4a".into();
+        assert_eq!(placeholder_icon(&t), i::AUDIO);
         t.file_path = Some(PathBuf::from("notes.txt"));
         assert_eq!(placeholder_icon(&t), i::FILE_TEXT);
         t.file_path = Some(PathBuf::from("a.PNG"));
