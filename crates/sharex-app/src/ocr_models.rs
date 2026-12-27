@@ -3,6 +3,7 @@
 //! updates. The state is shared, so every OCR window shows the same download.
 
 use std::collections::HashMap;
+use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -120,27 +121,46 @@ type Fetch<'a> = dyn Fn(&ModelFile, &mut dyn FnMut(usize)) -> anyhow::Result<Vec
 /// Puts the model into `root`. Both files are fetched into a folder of their own and checked against their size and
 /// SHA-256, and only then is that folder renamed into place, so there is never half a model.
 fn install(model: &DownloadableModel, root: &Path, cancel: &AtomicBool, received: &AtomicUsize, fetch: &Fetch) -> anyhow::Result<()> {
-    static STAGINGS: AtomicUsize = AtomicUsize::new(0);
     if model.is_installed(root) {
         return Ok(());
     }
     std::fs::create_dir_all(root).with_context(|| format!("can't create {}", root.display()))?;
+    // Held until this returns: another ShareX with the same folder waits, then finds the model installed.
+    let _lock = lock(model, root, cancel)?;
+    if model.is_installed(root) {
+        return Ok(());
+    }
     let prefix = format!(".download-{}-", model.name);
-    let own = format!("{prefix}{}-", std::process::id());
-    // Left behind by a ShareX that was closed while it downloaded.
+    // Only the holder of the lock makes these, so any there now was left behind by a ShareX that was closed.
     for entry in std::fs::read_dir(root)?.filter_map(Result::ok) {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(&prefix) && !name.starts_with(&own) {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
-    let staging = root.join(format!("{own}{}", STAGINGS.fetch_add(1, Ordering::Relaxed)));
+    let staging = root.join(format!("{prefix}{}", std::process::id()));
     let result = fill(model, &staging, cancel, received, fetch).and_then(|()| move_into_place(model, &staging, &root.join(model.name)));
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
     }
     result
+}
+
+/// The file that is locked while the model is installed.
+fn lock_path(model: &DownloadableModel, root: &Path) -> std::path::PathBuf {
+    root.join(format!(".download-{}.lock", model.name))
+}
+
+fn lock(model: &DownloadableModel, root: &Path, cancel: &AtomicBool) -> anyhow::Result<File> {
+    let path = lock_path(model, root);
+    let file = File::options().create(true).truncate(false).write(true).open(&path).with_context(|| format!("can't open {}", path.display()))?;
+    loop {
+        ensure!(!cancel.load(Ordering::Relaxed), "the download was cancelled");
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(PROGRESS_INTERVAL),
+            Err(TryLockError::Error(e)) => return Err(e).with_context(|| format!("can't lock {}", path.display())),
+        }
+    }
 }
 
 fn fill(model: &DownloadableModel, staging: &Path, cancel: &AtomicBool, received: &AtomicUsize, fetch: &Fetch) -> anyhow::Result<()> {
@@ -162,7 +182,11 @@ fn fill(model: &DownloadableModel, staging: &Path, cancel: &AtomicBool, received
 
 fn move_into_place(model: &DownloadableModel, staging: &Path, target: &Path) -> anyhow::Result<()> {
     if target.exists() {
-        // An incomplete model is of no use. Only its own files go: anything else there is the user's.
+        // An incomplete model is of no use, but anything else there is the user's: then nothing is removed.
+        for entry in std::fs::read_dir(target).with_context(|| format!("can't replace {}", target.display()))? {
+            let name = entry?.file_name();
+            ensure!(model.files.iter().any(|file| name == file.name), "{} holds other files, move them and try again", target.display());
+        }
         for file in &model.files {
             match std::fs::remove_file(target.join(file.name)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => bail!("can't replace {}: {e}", target.display()),
@@ -199,8 +223,9 @@ mod tests {
         install(&MODEL, root, &AtomicBool::new(false), &AtomicUsize::new(0), fetch)
     }
 
+    /// What is in the folder, apart from the lock.
     fn entries(root: &Path) -> usize {
-        std::fs::read_dir(root).unwrap().count()
+        std::fs::read_dir(root).unwrap().filter(|entry| entry.as_ref().unwrap().path() != lock_path(&MODEL, root)).count()
     }
 
     #[test]
@@ -269,9 +294,32 @@ mod tests {
         let root = sharex_test_support::temp_dir("ocr-model-download");
         std::fs::create_dir_all(root.join(MODEL.name)).unwrap();
         std::fs::write(root.join(MODEL.name).join("notes.txt"), "mine").unwrap();
+        std::fs::write(root.join(MODEL.name).join("inference.onnx"), "a").unwrap();
         assert!(run(&root, &good).is_err());
+        assert_eq!(std::fs::read(root.join(MODEL.name).join("inference.onnx")).unwrap(), b"a");
         assert!(root.join(MODEL.name).join("notes.txt").is_file());
         assert_eq!(entries(&root), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_second_download_waits_and_leaves_the_first_alone() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        let other = root.join(".download-test_model-0");
+        std::fs::create_dir_all(&other).unwrap();
+        let held = lock(&MODEL, &root, &AtomicBool::new(false)).unwrap();
+        let cancel = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| install(&MODEL, &root, &cancel, &AtomicUsize::new(0), &|_, _| bail!("must not be fetched")));
+            std::thread::sleep(PROGRESS_INTERVAL * 2);
+            assert!(!waiting.is_finished());
+            assert!(other.is_dir());
+            cancel.store(true, Ordering::Relaxed);
+            assert!(waiting.join().unwrap().unwrap_err().to_string().contains("cancelled"));
+        });
+        drop(held);
+        run(&root, &good).unwrap();
+        assert!(!other.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
