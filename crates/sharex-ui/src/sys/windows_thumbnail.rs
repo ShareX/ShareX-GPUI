@@ -1,5 +1,5 @@
 //! The shell's thumbnail of a file on Windows (`NativeMethods.GetFileThumbnail`): `IShellItemImageFactory.GetImage`
-//! with `SIIGBF_RESIZETOFIT`, read back as `WindowsImageInterop.FromHBitmap` reads it, with the alpha dropped.
+//! with `SIIGBF_RESIZETOFIT` (and `SIIGBF_THUMBNAILONLY` where no icon is wanted), read back as `WindowsImageInterop.FromHBitmap` reads it, with the alpha dropped.
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{
     HGDIOBJ, ReleaseDC,
 };
 use windows::Win32::System::Com::CoIncrementMTAUsage;
-use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT};
+use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY};
 
 /// Keeps the process's multithreaded apartment open, once, so a thread that has joined no apartment can use COM in
 /// it. GPUI's background threads are the Windows thread pool's, whose callbacks must not leave a `CoInitializeEx`
@@ -38,7 +38,7 @@ impl Drop for Bitmap {
     }
 }
 
-pub(super) fn file_thumbnail(path: &Path, width: u32, height: u32) -> Option<image::RgbaImage> {
+pub(super) fn file_thumbnail(path: &Path, width: u32, height: u32, or_icon: bool) -> Option<image::RgbaImage> {
     if width == 0 || height == 0 {
         return None;
     }
@@ -56,7 +56,7 @@ pub(super) fn file_thumbnail(path: &Path, width: u32, height: u32) -> Option<ima
                 return None;
             }
         };
-        match factory.GetImage(size, SIIGBF_RESIZETOFIT) {
+        match factory.GetImage(size, if or_icon { SIIGBF_RESIZETOFIT } else { SIIGBF_THUMBNAILONLY }) {
             Ok(bitmap) if !bitmap.is_invalid() => Bitmap(bitmap),
             Ok(_) => return None,
             Err(e) => {
