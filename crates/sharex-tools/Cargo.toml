@@ -24,6 +24,10 @@ roxmltree = "0.21"
 tiny-skia.workspace = true
 sharex-imaging.workspace = true
 sharex-panic.workspace = true
+# The Video thumbnailer: frames read in-process with FFmpeg's libraries.
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
+log.workspace = true
 # The text of the Directory indexer's output.
 sharex-l10n.workspace = true
 # The QR code tool: ZXing's encoder and multi-format reader (`BarcodeWriter`, `BarcodeReader.DecodeMultiple`).

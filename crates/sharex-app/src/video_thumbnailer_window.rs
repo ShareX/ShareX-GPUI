@@ -57,10 +57,15 @@ fn save_options(task: &TaskSettings, options: &VideoThumbnailOptions, cx: &mut A
     settings.tools_settings.get_or_insert_with(Default::default).video_thumbnail_options = options.clone();
 }
 
-/// `TaskHelpers.OpenVideoThumbnailer`: FFmpeg first, then the window with the task's options, their default folder the
-/// task's screenshots folder.
+/// `TaskHelpers.OpenVideoThumbnailer`: FFmpeg first (its libraries, else the program), then the window with the task's
+/// options, their default folder the task's screenshots folder.
 pub fn show(task: TaskSettings, cx: &mut App) {
-    let Some(ffmpeg) = check_ffmpeg(&task, cx) else { return };
+    let ffmpeg = if thumbs::has_libraries() {
+        None
+    } else {
+        let Some(program) = check_ffmpeg(&task, cx) else { return };
+        Some(program)
+    };
     let mut options = stored_options(&task, cx);
     {
         let state = AppState::get(cx);
@@ -228,7 +233,8 @@ enum OpenCombo {
 
 pub struct VideoThumbnailerWindow {
     task: TaskSettings,
-    ffmpeg: PathBuf,
+    /// The FFmpeg program, when its libraries are missing.
+    ffmpeg: Option<PathBuf>,
     options: VideoThumbnailOptions,
     numbers: Vec<Entity<InputState>>,
     suffix: Entity<InputState>,
@@ -289,7 +295,7 @@ fn sheet_rows(available: Option<f32>, scale: f32) -> (Vec<f32>, Vec<f32>) {
 }
 
 impl VideoThumbnailerWindow {
-    fn new(task: TaskSettings, ffmpeg: PathBuf, options: VideoThumbnailOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(task: TaskSettings, ffmpeg: Option<PathBuf>, options: VideoThumbnailOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let numbers: Vec<Entity<InputState>> = Number::ALL
             .iter()
             .map(|n| {
@@ -353,7 +359,7 @@ impl VideoThumbnailerWindow {
 
     /// `CanStart`.
     fn can_start(&self) -> bool {
-        self.video_path().is_some_and(|p| p.is_file()) && self.ffmpeg.is_file() && !self.busy
+        self.video_path().is_some_and(|p| p.is_file()) && self.ffmpeg.as_ref().is_none_or(|f| f.is_file()) && !self.busy
     }
 
     /// `VideoPath` set: the error goes.
@@ -414,7 +420,7 @@ impl VideoThumbnailerWindow {
         let (tx, rx) = async_channel::unbounded::<(u32, u32)>();
         let (summary, video_details, audio_details) = (tr(h::VideoInfo_Summary).to_owned(), tr(h::VideoInfo_Video_details).to_owned(), tr(h::VideoInfo_Audio_details).to_owned());
         let work = sharex_ui::large_stack::spawn_fallible("video-thumbnailer", move || {
-            thumbs::take_thumbnails(&ffmpeg, &video, &options, |info| info.summary(&summary, &video_details, &audio_details), |done, total| {
+            thumbs::take_thumbnails(ffmpeg.as_deref(), &video, &options, |info| info.summary(&summary, &video_details, &audio_details), |done, total| {
                 let _ = tx.try_send((done, total));
             })
         });
