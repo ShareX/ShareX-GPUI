@@ -8233,6 +8233,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "raw-window-handle",
  "serde_json",
+ "sha2",
  "sharex-annotate",
  "sharex-audio-editor-ui",
  "sharex-background-remover",
@@ -8563,9 +8564,11 @@ dependencies = [
  "image",
  "log",
  "ort",
+ "sha2",
  "sharex-l10n",
  "sharex-onnx",
  "sharex-test-support",
+ "ureq",
 ]
 
 [[package]]

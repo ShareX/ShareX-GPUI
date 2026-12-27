@@ -139,7 +139,7 @@ try {
         Copy-Item -LiteralPath $modelsPrebuilt -Destination $modelsDest -Recurse -Force
     } else {
         New-Item -ItemType Directory -Path $modelsDest -Force | Out-Null
-        foreach ($model in @("PP-OCRv6_small_det", "PP-OCRv6_small_rec", "cyrillic_PP-OCRv5_mobile_rec", "korean_PP-OCRv5_mobile_rec")) {
+        foreach ($model in @("PP-OCRv6_small_det", "PP-OCRv6_small_rec")) {
             $mDir = Join-Path $modelsDest $model
             New-Item -ItemType Directory -Path $mDir -Force | Out-Null
             foreach ($file in @("inference.onnx", "inference.yml")) {

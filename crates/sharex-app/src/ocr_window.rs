@@ -3,6 +3,7 @@
 //! web service. Recognition is `sharex_ocr`, off the UI thread; the options are the task's capture settings
 //! (`CaptureSettingsReference.OCROptions`), saved as they change.
 
+mod languages;
 mod preview;
 
 use sharex_ui::border::ScaledBorder;
@@ -10,6 +11,7 @@ use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::section_heading;
 use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui::component::progress::Progress;
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context, Corners, CursorStyle, Entity,
     FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
@@ -130,7 +132,9 @@ pub fn ocr_image(image: impl Into<Arc<RgbaImage>>, file_path: Option<PathBuf>, t
 
 /// `AsyncOCRImage`: the text in the clipboard (or an empty clipboard), saved beside the file, then the sound.
 fn ocr_silently(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, options: OcrOptions, on_closed: Option<OnClosed>, cx: &mut App) {
-    let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image));
+    // Downloaded script models are used when they are there; nothing is asked or downloaded here.
+    let downloaded_models = AppState::get(cx).paths.models_folder();
+    let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image, &downloaded_models));
     cx.spawn(async move |cx| {
         let result = work.await;
         cx.update(|cx| {
@@ -318,6 +322,7 @@ pub struct OcrWindow {
     x11_sampled: bool,
     on_closed: Option<OnClosed>,
     focus: FocusHandle,
+    languages: languages::Languages,
     /// Keeps the OCR models loaded while the window is open, for reading the image again when an option changes; they
     /// are freed when it closes.
     _engine: sharex_ocr::EngineHold,
@@ -329,7 +334,7 @@ impl OcrWindow {
         let text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx)));
         let service_name = cx.new(|cx| InputState::new(window, cx));
         let service_url = cx.new(|cx| InputState::new(window, cx));
-        let subs = vec![
+        let mut subs = vec![
             // `OnResultTextChanged`: an edit clears the error. Text the window sets itself sends no `Change`.
             cx.subscribe(&text, |this: &mut Self, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
@@ -356,6 +361,8 @@ impl OcrWindow {
                 }
             }),
         ];
+        let (languages, downloads) = languages::Languages::new(window, cx);
+        subs.push(downloads);
         // The window keeps its place and size for next time, and hands back its text (`Closed`).
         cx.on_release(|this: &mut Self, cx| this.closed(cx)).detach();
         let services = options.service_links.clone();
@@ -401,6 +408,7 @@ impl OcrWindow {
             x11_sampled: false,
             on_closed,
             focus: sharex_ui::focus::initial_focus(window, cx),
+            languages,
             _engine: sharex_ocr::EngineHold::new(),
             _subs: subs,
         }
@@ -435,7 +443,8 @@ impl OcrWindow {
         self.no_text_found = false;
         self.pointer = Pointer::default();
         let image = self.image.clone();
-        let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image));
+        let downloaded_models = AppState::get(cx).paths.models_folder();
+        let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image, &downloaded_models));
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -460,6 +469,7 @@ impl OcrWindow {
                         this.error = e.to_string();
                     }
                 }
+                this.languages.refresh(cx);
                 cx.notify();
             });
         })
@@ -1200,6 +1210,8 @@ impl OcrWindow {
         let bottom_height = sharex_ui::layout_round::round(6.0, scale) + bottom_extent + sharex_ui::layout_round::round(16.0, scale);
         let bottom_top = self.sheet_height.size(0).map(|h| h - bottom_height);
         let bottom_margin = bottom_top.map(|t| sharex_ui::layout_round::margin_at(t, 6.0, scale)).unwrap_or(6.0);
+        let download_entry = self.download_entry(cx);
+        let downloads = self.downloads_strip(p, cx);
         sheet(p)
             .relative()
             .child(self.sheet_height.probe(0, false))
@@ -1217,9 +1229,11 @@ impl OcrWindow {
                     .pb(px(8.0))
                     .px(px(18.0))
                     .child(icon(i::TEXT_RECOGNITION, 18.0, p.accent_icon))
-                    .child(section_heading(tr(t::OCRWindow_Result), p)),
+                    .child(section_heading(tr(t::OCRWindow_Result), p).flex_1())
+                    .children(download_entry),
             )
             .child(text_box)
+            .children(downloads)
             .child(options)
             .child(
                 div()

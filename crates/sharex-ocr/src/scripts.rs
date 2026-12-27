@@ -15,14 +15,14 @@ pub(crate) struct Script {
 }
 
 const CYRILLIC: Script = Script {
-    model_name: "cyrillic_PP-OCRv5_mobile_rec",
+    model_name: crate::CYRILLIC_MODEL.name,
     has_letter: |c| matches!(c, '\u{400}'..='\u{52f}'),
     has_one_letter_words: false,
 };
 
 /// Whole syllables only: loose parts of them (ㅁ, ㅇ, ㅣ) are what icons and lines look like.
 const KOREAN: Script =
-    Script { model_name: "korean_PP-OCRv5_mobile_rec", has_letter: |c| matches!(c, '\u{ac00}'..='\u{d7a3}'), has_one_letter_words: true };
+    Script { model_name: crate::KOREAN_MODEL.name, has_letter: |c| matches!(c, '\u{ac00}'..='\u{d7a3}'), has_one_letter_words: true };
 
 const SCRIPTS: [Script; 2] = [CYRILLIC, KOREAN];
 
@@ -66,6 +66,18 @@ pub(crate) struct ScriptModel {
     script: Script,
     folder: PathBuf,
     recognizer: Option<TextRecognizer>,
+    /// It could not be used, and is not tried again while the engine lives.
+    pub failed: bool,
+}
+
+/// Adds the models of `models_folder` for the scripts that `models` has none of, keeping the order of the scripts.
+pub(crate) fn add_installed(models: &mut Vec<ScriptModel>, models_folder: &Path) {
+    for model in ScriptModel::installed(models_folder) {
+        if !models.iter().any(|have| have.name() == model.name()) {
+            models.push(model);
+        }
+    }
+    models.sort_by_key(|model| SCRIPTS.iter().position(|script| script.model_name == model.name()));
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -89,7 +101,7 @@ impl ScriptModel {
         SCRIPTS
             .into_iter()
             .filter_map(|script| {
-                Some(Self { folder: crate::installed_model_folder(models_folder, script.model_name)?, script, recognizer: None })
+                Some(Self { folder: crate::installed_model_folder(models_folder, script.model_name)?, script, recognizer: None, failed: false })
             })
             .collect()
     }
@@ -371,7 +383,7 @@ mod tests {
     }
 
     fn filled_with(script: Script, mut main: Reading, found: Reading) -> String {
-        let model = ScriptModel { script, folder: PathBuf::new(), recognizer: None };
+        let model = ScriptModel { script, folder: PathBuf::new(), recognizer: None, failed: false };
         if model.fill_in(&mut main, found) {
             main.join_spaces();
         }

@@ -1,0 +1,285 @@
+//! Downloads the OCR script models that are not part of the install (`sharex_ocr::DownloadableModel`), only when the
+//! user clicks for one. They go to the user's `Models` folder, which follows portable mode and stays writable across
+//! updates. The state is shared, so every OCR window shows the same download.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{bail, ensure, Context as _};
+use gpui::{App, Global};
+use sha2::{Digest, Sha256};
+use sharex_ocr::{DownloadableModel, ModelFile};
+use sharex_uploaders::http::{self, Job};
+
+use crate::state::AppState;
+
+/// How long one file may take.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How often the windows are told how far a download is.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
+
+/// One model's download, while it runs or after it failed.
+pub enum Download {
+    Running { received: Arc<AtomicUsize>, cancel: Arc<AtomicBool> },
+    Failed,
+}
+
+#[derive(Default)]
+pub struct Downloads {
+    models: HashMap<&'static str, Download>,
+    /// Counts the models installed, so a window knows to read its image again.
+    pub installed: u64,
+}
+
+impl Global for Downloads {}
+
+impl Downloads {
+    pub fn get(&self, model: &DownloadableModel) -> Option<&Download> {
+        self.models.get(model.name)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.models.is_empty()
+    }
+
+    /// Forgets the downloads that failed.
+    pub fn clear_failures(&mut self) {
+        self.models.retain(|_, download| matches!(download, Download::Running { .. }));
+    }
+}
+
+/// Stops the model's download. Nothing of it is kept.
+pub fn cancel(model: &DownloadableModel, cx: &mut App) {
+    if let Some(Download::Running { cancel, .. }) = cx.default_global::<Downloads>().models.remove(model.name) {
+        cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Downloads the model through the app's proxy, unless it is being downloaded already.
+pub fn start(model: &'static DownloadableModel, cx: &mut App) {
+    if matches!(cx.default_global::<Downloads>().get(model), Some(Download::Running { .. })) {
+        return;
+    }
+    let state = AppState::get(cx);
+    if state.paths.sandbox {
+        return;
+    }
+    let root = state.paths.models_folder();
+    let (received, cancel) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+    let job = Job { proxy: crate::upload::job_proxy(&state.config), cancel: cancel.clone(), ..Job::default() };
+    cx.default_global::<Downloads>().models.insert(model.name, Download::Running { received: received.clone(), cancel: cancel.clone() });
+    let work = sharex_ui::large_stack::spawn_fallible("ocr-model-download", move || {
+        install(model, &root, &job.cancel, &received, &|file, progress| {
+            http::download_bytes_with_progress(&job, &model.url(file), file.size as usize, DOWNLOAD_TIMEOUT, progress)
+        })
+    });
+    let current = {
+        let cancel = cancel.clone();
+        move |downloads: &Downloads| matches!(downloads.get(model), Some(Download::Running { cancel: c, .. }) if Arc::ptr_eq(c, &cancel))
+    };
+    let running = current.clone();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(PROGRESS_INTERVAL).await;
+            // Taking the global for writing tells its observers, which draw the progress.
+            if !cx.update(|cx| running(cx.default_global::<Downloads>())) {
+                break;
+            }
+        }
+    })
+    .detach();
+    cx.spawn(async move |cx| {
+        let result = work.await;
+        cx.update(|cx| {
+            let downloads = cx.default_global::<Downloads>();
+            // Cancelled, or another download took its place.
+            if !current(downloads) {
+                return;
+            }
+            match result {
+                Ok(()) => {
+                    downloads.models.remove(model.name);
+                    downloads.installed += 1;
+                }
+                Err(e) => {
+                    log::warn!("downloading the OCR model {} failed: {e:#}", model.name);
+                    downloads.models.insert(model.name, Download::Failed);
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+/// Gets one file's bytes, telling how many are read.
+type Fetch<'a> = dyn Fn(&ModelFile, &mut dyn FnMut(usize)) -> anyhow::Result<Vec<u8>> + 'a;
+
+/// Puts the model into `root`. Both files are fetched into a folder of their own and checked against their size and
+/// SHA-256, and only then is that folder renamed into place, so there is never half a model.
+fn install(model: &DownloadableModel, root: &Path, cancel: &AtomicBool, received: &AtomicUsize, fetch: &Fetch) -> anyhow::Result<()> {
+    static STAGINGS: AtomicUsize = AtomicUsize::new(0);
+    if model.is_installed(root) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(root).with_context(|| format!("can't create {}", root.display()))?;
+    let prefix = format!(".download-{}-", model.name);
+    let own = format!("{prefix}{}-", std::process::id());
+    // Left behind by a ShareX that was closed while it downloaded.
+    for entry in std::fs::read_dir(root)?.filter_map(Result::ok) {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix) && !name.starts_with(&own) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    let staging = root.join(format!("{own}{}", STAGINGS.fetch_add(1, Ordering::Relaxed)));
+    let result = fill(model, &staging, cancel, received, fetch).and_then(|()| move_into_place(model, &staging, &root.join(model.name)));
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+fn fill(model: &DownloadableModel, staging: &Path, cancel: &AtomicBool, received: &AtomicUsize, fetch: &Fetch) -> anyhow::Result<()> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    std::fs::create_dir_all(staging).with_context(|| format!("can't create {}", staging.display()))?;
+    let mut done = 0;
+    for file in &model.files {
+        ensure!(!cancelled(), "the download was cancelled");
+        let bytes = fetch(file, &mut |read| received.store(done + read, Ordering::Relaxed))?;
+        ensure!(bytes.len() as u64 == file.size, "{} is {} bytes, not the expected {}", file.name, bytes.len(), file.size);
+        let hash: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        ensure!(hash == file.sha256, "{} does not match its expected SHA-256 checksum", file.name);
+        std::fs::write(staging.join(file.name), &bytes).with_context(|| format!("can't write {}", file.name))?;
+        done += bytes.len();
+    }
+    ensure!(!cancelled(), "the download was cancelled");
+    Ok(())
+}
+
+fn move_into_place(model: &DownloadableModel, staging: &Path, target: &Path) -> anyhow::Result<()> {
+    if target.exists() {
+        // An incomplete model is of no use. Only its own files go: anything else there is the user's.
+        for file in &model.files {
+            match std::fs::remove_file(target.join(file.name)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => bail!("can't replace {}: {e}", target.display()),
+                _ => {}
+            }
+        }
+        std::fs::remove_dir(target).with_context(|| format!("can't replace {}, remove it and try again", target.display()))?;
+    }
+    std::fs::rename(staging, target).with_context(|| format!("can't create {}", target.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The files hold `abc` and `hello`.
+    const MODEL: DownloadableModel = DownloadableModel {
+        name: "test_model",
+        repository: "test/test",
+        revision: "0",
+        files: [
+            ModelFile { name: "inference.onnx", size: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+            ModelFile { name: "inference.yml", size: 5, sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" },
+        ],
+    };
+
+    fn good(file: &ModelFile, progress: &mut dyn FnMut(usize)) -> anyhow::Result<Vec<u8>> {
+        let bytes = if file.name == "inference.onnx" { b"abc".to_vec() } else { b"hello".to_vec() };
+        progress(bytes.len());
+        Ok(bytes)
+    }
+
+    fn run(root: &Path, fetch: &Fetch) -> anyhow::Result<()> {
+        install(&MODEL, root, &AtomicBool::new(false), &AtomicUsize::new(0), fetch)
+    }
+
+    fn entries(root: &Path) -> usize {
+        std::fs::read_dir(root).unwrap().count()
+    }
+
+    #[test]
+    fn the_model_is_found_after_the_download() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        assert!(!MODEL.is_installed(&root));
+        let received = AtomicUsize::new(0);
+        install(&MODEL, &root, &AtomicBool::new(false), &received, &good).unwrap();
+        assert!(MODEL.is_installed(&root));
+        assert_eq!(received.load(Ordering::Relaxed), 8);
+        assert_eq!(entries(&root), 1);
+        // There already: nothing is fetched.
+        run(&root, &|_, _| bail!("must not be fetched")).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_wrong_hash_size_or_a_broken_download_leaves_nothing() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        for (second, message) in [(Ok(b"HELLO".to_vec()), "SHA-256"), (Ok(b"hell".to_vec()), "bytes"), (Err("no network"), "no network")] {
+            let error = run(&root, &|file, progress| {
+                if file.name == "inference.onnx" {
+                    return good(file, progress);
+                }
+                second.clone().map_err(anyhow::Error::msg)
+            })
+            .unwrap_err();
+            assert!(error.to_string().contains(message), "{error}");
+            assert!(!MODEL.is_installed(&root));
+            assert_eq!(entries(&root), 0);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_cancelled_download_leaves_nothing() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        let cancel = AtomicBool::new(false);
+        let error = install(&MODEL, &root, &cancel, &AtomicUsize::new(0), &|file, progress| {
+            // Cancelled as the last file arrives.
+            cancel.store(file.name == "inference.yml", Ordering::Relaxed);
+            good(file, progress)
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains("cancelled"), "{error}");
+        assert_eq!(entries(&root), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_half_finished_folder_is_replaced_and_old_downloads_are_removed() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        std::fs::create_dir_all(root.join(MODEL.name)).unwrap();
+        std::fs::write(root.join(MODEL.name).join("inference.onnx"), "a").unwrap();
+        std::fs::create_dir_all(root.join(".download-test_model-0-0")).unwrap();
+        assert!(!MODEL.is_installed(&root));
+        run(&root, &good).unwrap();
+        assert!(MODEL.is_installed(&root));
+        assert_eq!(std::fs::read(root.join(MODEL.name).join("inference.onnx")).unwrap(), b"abc");
+        assert_eq!(entries(&root), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn files_the_user_put_beside_an_incomplete_model_are_kept() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        std::fs::create_dir_all(root.join(MODEL.name)).unwrap();
+        std::fs::write(root.join(MODEL.name).join("notes.txt"), "mine").unwrap();
+        assert!(run(&root, &good).is_err());
+        assert!(root.join(MODEL.name).join("notes.txt").is_file());
+        assert_eq!(entries(&root), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn with_no_model_installed_both_are_missing() {
+        let root = sharex_test_support::temp_dir("ocr-model-download");
+        let names: Vec<_> = sharex_ocr::missing_models(&root).iter().map(|model| model.name).collect();
+        assert_eq!(names, [sharex_ocr::CYRILLIC_MODEL.name, sharex_ocr::KOREAN_MODEL.name]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
