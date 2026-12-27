@@ -302,7 +302,8 @@ mod tests {
         use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, VisualTestContext, div, size};
         struct Row;
         impl gpui::Render for Row {
-            fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            fn render(&mut self, window: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+                crate::border::set_scale(window);
                 let text = div().flex_1().child(super::LineText::new("a text that takes most of the width").into_any_element());
                 div().w(px(400.0)).flex().child(text).child(div().debug_selector(|| "button".into()).w(px(50.0)).h(px(10.0)))
             }
