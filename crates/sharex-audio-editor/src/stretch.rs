@@ -8,7 +8,7 @@ use sharex_media::sound::tempo_filters;
 const RUN_UP: i64 = 4096;
 const BLOCK: usize = 1024;
 
-/// Another tempo and pitch, by the Rubber Band library in FFmpeg.
+/// Another tempo and pitch, by the Rubber Band library in FFmpeg, or by its own filters where it is without that.
 pub struct Stretch {
     rate: u32,
     graph: FilterGraph,
@@ -23,9 +23,12 @@ pub struct Stretch {
 impl Stretch {
     /// From sample `from` of the source on, `tempo` times as fast and at `pitch` times the frequency.
     pub fn new(rate: u32, tempo: f64, pitch: f64, from: i64) -> Result<Self> {
-        let graph = FilterGraph::audio(rate, &format!("rubberband=tempo={tempo:.6}:pitch={pitch:.6}:pitchq=quality"))
-            // An FFmpeg that the user installed may be without it.
-            .or_else(|_| FilterGraph::audio(rate, &format!("asetrate={:.0},aresample={rate},{}", f64::from(rate) * pitch, tempo_filters(tempo / pitch))))?;
+        // The libraries for macOS are without Rubber Band.
+        Self::with(&rubber_band(tempo, pitch), rate, tempo, from).or_else(|_| Self::with(&own_filters(rate, tempo, pitch), rate, tempo, from))
+    }
+
+    fn with(filters: &str, rate: u32, tempo: f64, from: i64) -> Result<Self> {
+        let graph = FilterGraph::audio(rate, filters)?;
         Ok(Self { rate, graph, next: from - RUN_UP, fed: 0, ahead: Vec::new(), skip: (RUN_UP as f64 / tempo).round() as usize })
     }
 
@@ -54,6 +57,15 @@ impl Stretch {
         self.ahead.drain(..out.len());
         Ok(())
     }
+}
+
+fn rubber_band(tempo: f64, pitch: f64) -> String {
+    format!("rubberband=tempo={tempo:.6}:pitch={pitch:.6}:pitchq=quality")
+}
+
+/// Plays it as a tape does for the pitch, and then changes the tempo back. Faster, that leaves out short pieces.
+fn own_filters(rate: u32, tempo: f64, pitch: f64) -> String {
+    format!("asetrate={:.0},aresample={rate},{}", f64::from(rate) * pitch, tempo_filters(tempo / pitch))
 }
 
 /// Plays `source` at `speed` as a tape does, its pitch going with it, from the place `from` of it on. Every sample is
@@ -152,23 +164,29 @@ mod tests {
                 }
             }
         };
-        for (tempo, pitch) in [(1.0, 1.0), (2.0, 1.0), (0.5, 1.0), (1.0, 1.5), (1.0, 0.75), (1.25, 0.8)] {
-            let mut stretch = Stretch::new(48_000, tempo, pitch, 0).unwrap();
+        let has_rubber_band = Stretch::with(&rubber_band(1.0, 1.0), 48_000, 1.0, 0).is_ok();
+        assert!(has_rubber_band || cfg!(target_os = "macos"));
+        let changes = [(1.0, 1.0), (2.0, 1.0), (0.5, 1.0), (1.0, 1.5), (1.0, 0.75), (1.25, 0.8)];
+        for (tempo, pitch, own) in changes.iter().flat_map(|&(t, p)| [(t, p, false), (t, p, true)]).filter(|c| c.2 || has_rubber_band) {
+            let filters = if own { own_filters(48_000, tempo, pitch) } else { rubber_band(tempo, pitch) };
+            let new = || Stretch::with(&filters, 48_000, tempo, 0).unwrap();
+            let mut stretch = new();
             let mut out = vec![0.0; 96_000 * 2];
             for part in out.chunks_mut(960) {
                 stretch.read(part, source).unwrap();
             }
             let peaks: Vec<usize> = (0..96_000).filter(|&i| out[i * 2].abs() > 0.68).collect();
-            // The first click after half a second of the source.
+            // The first click after half a second of the source, or any later one when some can be left out.
             let first = peaks.iter().find(|&&p| p as f64 > 12_000.0 / tempo).copied().unwrap_or(0) as f64;
-            let wanted = 24_000.0 / tempo;
-            println!("{tempo} {pitch}: a click at {first}, wanted at {wanted}");
-            assert!((first - wanted).abs() < 1500.0, "{tempo} {pitch}: {first} and not {wanted}");
-            let mut stretch = Stretch::new(48_000, tempo, pitch, 0).unwrap();
+            let apart = 24_000.0 / tempo;
+            let wanted = if own { (first / apart).round().max(1.0) * apart } else { apart };
+            println!("{filters}: a click at {first}, wanted at {wanted}");
+            assert!((first - wanted).abs() < 1500.0, "{filters}: {first} and not {wanted}");
+            let mut stretch = new();
             let mut out = vec![0.0; 48_000 * 2];
             stretch.read(&mut out, tone(500.0)).unwrap();
             let (hz, peak) = heard(&out[20_000..80_000]);
-            assert!((hz - 500.0 * pitch).abs() < 6.0 && (0.4..0.6).contains(&peak), "{tempo} {pitch}: {hz} Hz, {peak}");
+            assert!((hz - 500.0 * pitch).abs() < 6.0 && (0.4..0.6).contains(&peak), "{filters}: {hz} Hz, {peak}");
         }
     }
 }
