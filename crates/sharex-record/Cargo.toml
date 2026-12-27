@@ -23,6 +23,9 @@ uuid.workspace = true
 
 [dev-dependencies]
 sharex-test-support.workspace = true
+# The MP4 writer of the native Linux recorder, whose tests run everywhere.
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
 # Release-bench comparison for #719 against C#'s Deflate fastest (`CompressionLevel.Fastest`); already in `Cargo.lock`.
 flate2 = "1"
 
@@ -153,6 +156,9 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "pipewire", "screencast"] }
 futures-lite = "2"
+# The MP4 writer: FFmpeg's libraries, called in-process.
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
 libc = "0.2"
 memmap2 = "0.9"
 pipewire = "0.10.1"

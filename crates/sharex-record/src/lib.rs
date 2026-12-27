@@ -9,6 +9,8 @@ mod camera_overlay;
 pub mod clock;
 pub mod ffmpeg;
 pub mod gif_writer;
+#[cfg(any(target_os = "linux", test))]
+mod mp4;
 pub mod sound;
 pub mod sys;
 
@@ -114,8 +116,7 @@ pub struct RecordingOptions {
     pub require_hardware_encoder: bool,
     /// Fixed duration limit; `Duration::ZERO` records until stopped.
     pub duration: Duration,
-    /// The FFmpeg executable a native backend that encodes through FFmpeg runs (Linux MP4): the FFmpeg options'
-    /// path ([`ffmpeg::default_ffmpeg_path`]), as the FFmpeg backend uses.
+    /// The FFmpeg executable the FFmpeg backend runs: the FFmpeg options' path ([`ffmpeg::default_ffmpeg_path`]).
     pub ffmpeg_path: PathBuf,
 }
 

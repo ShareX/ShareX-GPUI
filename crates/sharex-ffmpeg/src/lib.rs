@@ -16,6 +16,7 @@ mod input;
 mod load;
 mod resample;
 mod scale;
+mod upload;
 
 /// The bindings, generated from FFmpeg's headers (`README.md`).
 #[allow(non_camel_case_types, non_snake_case, non_upper_case_globals, missing_docs, dead_code)]
@@ -33,6 +34,7 @@ pub use input::{Input, Kind, Stream};
 pub use load::{init, OLDEST_MACOS};
 pub use resample::Resampler;
 pub use scale::Scaler;
+pub use upload::Upload;
 
 /// `AV_NOPTS_VALUE`: no timestamp.
 pub const NO_PTS: i64 = i64::MIN;
