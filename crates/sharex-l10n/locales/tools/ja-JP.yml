@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "一部のテキストが読み取れていない可能性があります。別の言語をお試しください"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "認識したテキストを挿入する位置に {0} を使用してください"
+  OCR_ChosenModelFailed: "この言語のモデルを使用できませんでした。フォルダー {0} を削除して、もう一度ダウンロードしてください。"
   OCR_ModelConfigMissing: "OCR モデルの構成ファイルがありません。"
   OCR_ModelFileMissing: "OCR モデルファイルがありません。"
   OCR_NoCharacterDictionary: "OCR 認識モデルの構成に文字辞書がありません。"

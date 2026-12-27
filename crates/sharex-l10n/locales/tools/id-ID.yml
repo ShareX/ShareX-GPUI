@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Sebagian teks mungkin terlewat. Coba bahasa lain"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Gunakan {0} di tempat teks yang dikenali berada"
+  OCR_ChosenModelFailed: "Model untuk bahasa ini tidak dapat digunakan. Hapus folder {0} lalu unduh lagi."
   OCR_ModelConfigMissing: "File konfigurasi model OCR tidak ada."
   OCR_ModelFileMissing: "File model OCR tidak ada."
   OCR_NoCharacterDictionary: "Konfigurasi model pengenalan OCR tidak memiliki kamus karakter."

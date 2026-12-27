@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "قد يكون بعض النص مفقودًا. جرّب لغة أخرى"
   OCRWindow_URL: "عنوان URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "استخدم {0} في الموضع المخصص للنص المتعرّف عليه"
+  OCR_ChosenModelFailed: "تعذر استخدام نموذج هذه اللغة. احذف المجلد {0} ثم نزّله مرة أخرى."
   OCR_ModelConfigMissing: "ملف إعدادات نموذج OCR مفقود."
   OCR_ModelFileMissing: "ملف نموذج OCR مفقود."
   OCR_NoCharacterDictionary: "لا تحتوي إعدادات نموذج التعرف في OCR على قاموس أحرف."

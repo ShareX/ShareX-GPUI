@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Có thể còn thiếu văn bản. Hãy thử ngôn ngữ khác"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Dùng {0} tại vị trí của văn bản đã nhận dạng"
+  OCR_ChosenModelFailed: "Không thể dùng mô hình của ngôn ngữ này. Hãy xóa thư mục {0} rồi tải lại."
   OCR_ModelConfigMissing: "Thiếu tệp cấu hình mô hình OCR."
   OCR_ModelFileMissing: "Thiếu tệp mô hình OCR."
   OCR_NoCharacterDictionary: "Cấu hình mô hình nhận dạng OCR không có từ điển ký tự."

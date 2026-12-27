@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Частину тексту могло бути пропущено. Спробуйте іншу мову"
   OCRWindow_URL: "Посилання"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Використовуйте {0} у місці вставлення розпізнаного тексту"
+  OCR_ChosenModelFailed: "Не вдалося використати модель цієї мови. Видаліть папку {0} і завантажте модель знову."
   OCR_ModelConfigMissing: "Файл конфігурації моделі OCR відсутній."
   OCR_ModelFileMissing: "Файл моделі OCR відсутній."
   OCR_NoCharacterDictionary: "У конфігурації моделі розпізнавання OCR немає словника символів."

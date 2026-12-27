@@ -113,6 +113,18 @@ fn a_damaged_script_model_does_not_stop_the_others() {
         let text = read_short_scripts(&mut engine);
         assert!(text.contains("Status:") && text.contains("한\n") && text.contains("Ready: 완료"), "{text}");
     }
+    // Asked for by name, the damaged one is an error, also after it has failed before.
+    let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/short-scripts.png")).unwrap().to_rgba8();
+    let [cyrillic, korean] = DOWNLOADABLE_MODELS;
+    for _ in 0..2 {
+        let error = engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).unwrap_err();
+        assert!(error.to_string().contains("cyrillic_PP-OCRv5_mobile_rec"), "{error:#}");
+        assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(korean)).is_ok());
+    }
+    // Replaced files are read again, without a restart.
+    let replaced = "cyrillic_PP-OCRv5_mobile_rec/inference.onnx";
+    std::fs::copy(script_models_folder().join(replaced), root.join(replaced)).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
 }
 
 #[test]

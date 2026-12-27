@@ -110,6 +110,10 @@ impl ScriptModel {
         self.script.model_name
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     pub fn recognizer(&mut self, environment: &ort::environment::Environment) -> anyhow::Result<&mut TextRecognizer> {
         if self.recognizer.is_none() {
             self.recognizer = Some(TextRecognizer::new(environment, &self.folder)?);

@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "कुछ टेक्स्ट छूट गया हो सकता है। दूसरी भाषा आज़माएँ"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "जहाँ पहचाना गया पाठ होना चाहिए वहाँ {0} उपयोग करें"
+  OCR_ChosenModelFailed: "इस भाषा के मॉडल का उपयोग नहीं हो सका। फ़ोल्डर {0} हटाएँ और उसे फिर से डाउनलोड करें।"
   OCR_ModelConfigMissing: "OCR मॉडल कॉन्फ़िगरेशन फ़ाइल गायब है।"
   OCR_ModelFileMissing: "OCR मॉडल फ़ाइल गायब है।"
   OCR_NoCharacterDictionary: "OCR पहचान मॉडल के कॉन्फ़िगरेशन में वर्ण शब्दकोश नहीं है।"

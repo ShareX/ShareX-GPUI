@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "En del text kan saknas. Prova ett annat språk"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Använd {0} där den identifierade texten ska vara"
+  OCR_ChosenModelFailed: "Modellen för det här språket kunde inte användas. Ta bort mappen {0} och ladda ned den igen."
   OCR_ModelConfigMissing: "OCR-modellens konfigurationsfil saknas."
   OCR_ModelFileMissing: "OCR-modellfilen saknas."
   OCR_NoCharacterDictionary: "Konfigurationen för OCR-igenkänningsmodellen saknar teckenordbok."

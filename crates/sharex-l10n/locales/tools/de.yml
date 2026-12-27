@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Möglicherweise fehlt Text. Versuchen Sie eine andere Sprache"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Verwenden Sie {0} an der Stelle, an die der erkannte Text gehört"
+  OCR_ChosenModelFailed: "Das Modell für diese Sprache konnte nicht verwendet werden. Lösche den Ordner {0} und lade es erneut herunter."
   OCR_ModelConfigMissing: "Die Konfigurationsdatei des OCR-Modells fehlt."
   OCR_ModelFileMissing: "Die OCR-Modelldatei fehlt."
   OCR_NoCharacterDictionary: "Die Konfiguration des OCR-Erkennungsmodells enthält kein Zeichenwörterbuch."

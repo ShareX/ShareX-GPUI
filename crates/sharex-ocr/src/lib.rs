@@ -88,8 +88,9 @@ impl OcrEngine {
         self.recognize_trusting(image, min_score, None)
     }
 
-    /// As [`recognize`](Self::recognize), for a picture the user says is in the language of `trusted`: that model, when
-    /// it is there, reads every line, not only the ones where text may have been missed.
+    /// As [`recognize`](Self::recognize), for a picture the user says is in the language of `trusted`: that model reads
+    /// every line, not only the ones where text may have been missed. It is an error when it can't be used, also when it
+    /// failed before (it is tried again, as its files may have been replaced).
     pub fn recognize_trusting(
         &mut self,
         image: &RgbaImage,
@@ -105,7 +106,7 @@ impl OcrEngine {
             return Ok(OcrResult::default());
         }
         let mut readings = self.recognizer.recognize(&source, &boxes)?;
-        self.read_other_scripts(&source, &boxes, &mut readings, trusted);
+        self.read_other_scripts(&source, &boxes, &mut readings, trusted)?;
         let may_miss_text = readings.iter().any(Reading::may_miss_text);
         let regions = boxes
             .into_iter()
@@ -120,11 +121,24 @@ impl OcrEngine {
     }
 
     /// Reads the lines the main model may have missed text in with the models of the other scripts, until nothing is
-    /// missed. The `trusted` model goes first and reads every line. A model that fails is not used again: the text read without it is still worth having.
-    fn read_other_scripts(&mut self, source: &BgrImage, boxes: &[[Point; 4]], readings: &mut [Reading], trusted: Option<&DownloadableModel>) {
+    /// missed. The `trusted` model goes first and reads every line. Another model that fails is not used again: the text
+    /// read without it is still worth having.
+    fn read_other_scripts(
+        &mut self,
+        source: &BgrImage,
+        boxes: &[[Point; 4]],
+        readings: &mut [Reading],
+        trusted: Option<&DownloadableModel>,
+    ) -> anyhow::Result<()> {
         let mut changed = vec![false; readings.len()];
         let is_trusted = |model: &ScriptModel| trusted.is_some_and(|trusted| trusted.name == model.name());
-        let mut models: Vec<&mut ScriptModel> = self.script_models.iter_mut().filter(|model| !model.failed).collect();
+        if let Some(trusted) = trusted
+            && !self.script_models.iter().any(&is_trusted)
+        {
+            bail!("the {} text recognition model is not installed", trusted.name);
+        }
+        let mut models: Vec<&mut ScriptModel> =
+            self.script_models.iter_mut().filter(|model| !model.failed || is_trusted(model)).collect();
         models.sort_by_key(|model| !is_trusted(model));
         for model in models {
             let every_line = is_trusted(model);
@@ -137,6 +151,7 @@ impl OcrEngine {
                 .and_then(|environment| model.recognizer(environment)?.recognize(source, &missed_boxes));
             match found {
                 Ok(found) => {
+                    model.failed = false;
                     for (i, reading) in missed.into_iter().zip(found) {
                         changed[i] |= model.fill_in(&mut readings[i], reading);
                     }
@@ -144,6 +159,10 @@ impl OcrEngine {
                 Err(e) => {
                     log::warn!("the {} text recognition model can't be used: {e:#}", model.name());
                     model.failed = true;
+                    if every_line {
+                        let folder = model.folder().display().to_string();
+                        return Err(e.context(sharex_l10n::tr(sharex_l10n::tools::OCR_ChosenModelFailed).replace("{0}", &folder)));
+                    }
                 }
             }
         }
@@ -151,6 +170,7 @@ impl OcrEngine {
         for (reading, _) in readings.iter_mut().zip(changed).filter(|(_, changed)| *changed) {
             reading.join_spaces();
         }
+        Ok(())
     }
 }
 

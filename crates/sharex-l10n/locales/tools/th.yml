@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "อาจมีข้อความบางส่วนหายไป ลองเลือกภาษาอื่น"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "ใช้ {0} ในตำแหน่งที่ข้อความที่รู้จำควรอยู่"
+  OCR_ChosenModelFailed: "ไม่สามารถใช้โมเดลของภาษานี้ได้ ให้ลบโฟลเดอร์ {0} แล้วดาวน์โหลดอีกครั้ง"
   OCR_ModelConfigMissing: "ไม่พบไฟล์การกำหนดค่าโมเดล OCR"
   OCR_ModelFileMissing: "ไม่พบไฟล์โมเดล OCR"
   OCR_NoCharacterDictionary: "การกำหนดค่าโมเดลการรู้จำ OCR ไม่มีพจนานุกรมอักขระ"

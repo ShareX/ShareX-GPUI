@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Lehet, hogy hiányzik valamennyi szöveg. Próbáljon másik nyelvet"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Használja a(z) {0} helyőrzőt a felismert szöveg helyén"
+  OCR_ChosenModelFailed: "A nyelv modellje nem használható. Törölje a(z) {0} mappát, és töltse le újra."
   OCR_ModelConfigMissing: "Az OCR-modell konfigurációs fájlja hiányzik."
   OCR_ModelFileMissing: "Az OCR-modellfájl hiányzik."
   OCR_NoCharacterDictionary: "Az OCR felismerési modelljének konfigurációja nem tartalmaz karakterszótárt."

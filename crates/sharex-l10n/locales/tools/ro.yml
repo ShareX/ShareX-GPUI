@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Este posibil să lipsească text. Încercați altă limbă"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Utilizați {0} în locul în care trebuie introdus textul recunoscut"
+  OCR_ChosenModelFailed: "Modelul pentru această limbă nu a putut fi folosit. Ștergeți folderul {0} și descărcați-l din nou."
   OCR_ModelConfigMissing: "Fișierul de configurare al modelului OCR lipsește."
   OCR_ModelFileMissing: "Fișierul modelului OCR lipsește."
   OCR_NoCharacterDictionary: "Configurarea modelului de recunoaștere OCR nu are dicționar de caractere."

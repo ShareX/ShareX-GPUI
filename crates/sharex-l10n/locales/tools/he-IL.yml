@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "ייתכן שחסר חלק מהטקסט. נסו שפה אחרת"
   OCRWindow_URL: "כתובת URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "השתמש ב-{0} במקום שבו אמור להופיע הטקסט המזוהה"
+  OCR_ChosenModelFailed: "לא ניתן היה להשתמש במודל של השפה הזו. יש למחוק את התיקייה {0} ולהוריד אותו שוב."
   OCR_ModelConfigMissing: "קובץ התצורה של מודל ה-OCR חסר."
   OCR_ModelFileMissing: "קובץ מודל ה-OCR חסר."
   OCR_NoCharacterDictionary: "בתצורת מודל הזיהוי של OCR אין מילון תווים."

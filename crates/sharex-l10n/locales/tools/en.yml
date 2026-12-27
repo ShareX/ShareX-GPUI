@@ -528,6 +528,7 @@ tools:
   OCRWindow_Try_another_language: "Some text may be missing. Try another language"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Use {0} where the recognized text belongs"
+  OCR_ChosenModelFailed: "The model for this language could not be used. Delete the folder {0} and download it again."
   OCR_ModelConfigMissing: "The OCR model configuration file is missing."
   OCR_ModelFileMissing: "The OCR model file is missing."
   OCR_NoCharacterDictionary: "The OCR recognition model configuration has no character dictionary."

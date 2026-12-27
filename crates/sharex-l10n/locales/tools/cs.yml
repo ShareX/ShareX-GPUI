@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Část textu může chybět. Zkuste jiný jazyk"
   OCRWindow_URL: "Adresa URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Na místo rozpoznaného textu vložte {0}"
+  OCR_ChosenModelFailed: "Model pro tento jazyk se nepodařilo použít. Odstraňte složku {0} a stáhněte ho znovu."
   OCR_ModelConfigMissing: "Konfigurační soubor modelu OCR chybí."
   OCR_ModelFileMissing: "Soubor modelu OCR chybí."
   OCR_NoCharacterDictionary: "Konfigurace rozpoznávacího modelu OCR neobsahuje slovník znaků."

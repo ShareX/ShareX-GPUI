@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "Bazı metinler eksik olabilir. Başka bir dil deneyin"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "Tanınan metnin geleceği yerde {0} kullanın"
+  OCR_ChosenModelFailed: "Bu dilin modeli kullanılamadı. {0} klasörünü silip modeli yeniden indirin."
   OCR_ModelConfigMissing: "OCR model yapılandırma dosyası eksik."
   OCR_ModelFileMissing: "OCR model dosyası eksik."
   OCR_NoCharacterDictionary: "OCR tanıma modeli yapılandırmasında karakter sözlüğü yok."

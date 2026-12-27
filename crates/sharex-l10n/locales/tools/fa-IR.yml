@@ -526,6 +526,7 @@ tools:
   OCRWindow_Try_another_language: "ممکن است بخشی از متن جا افتاده باشد. زبان دیگری را امتحان کنید"
   OCRWindow_URL: "URL"
   OCRWindow_Use_0_where_the_recognized_text_belongs: "در محل قرارگیری متن شناسایی‌شده از {0} استفاده کنید"
+  OCR_ChosenModelFailed: "مدل این زبان قابل استفاده نبود. پوشه {0} را حذف کنید و دوباره آن را دانلود کنید."
   OCR_ModelConfigMissing: "فایل پیکربندی مدل OCR وجود ندارد."
   OCR_ModelFileMissing: "فایل مدل OCR وجود ندارد."
   OCR_NoCharacterDictionary: "پیکربندی مدل تشخیص OCR فرهنگ نویسه ندارد."
