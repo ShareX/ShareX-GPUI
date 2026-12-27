@@ -317,7 +317,7 @@ image_effects:
   ImageEffectsWindow_Apply_failed: "Áp dụng hiệu ứng không thành công."
   ImageEffectsWindow_Cancel: "Hủy"
   ImageEffectsWindow_Clear_confirmation: "Xóa tất cả hiệu ứng khỏi thiết lập sẵn đã chọn?"
-  ImageEffectsWindow_Clear_effects: "Xóa hiệu ứng"
+  ImageEffectsWindow_Clear_effects: "Xóa tất cả hiệu ứng"
   ImageEffectsWindow_Close: "Đóng"
   ImageEffectsWindow_Continue: "Tiếp tục"
   ImageEffectsWindow_Custom_effect_name: "Tên hiệu ứng tùy chỉnh"

@@ -1264,7 +1264,7 @@ photo_editor:
   RulerTool_Name: "Linealwerkzeug"
   RulerTool_StraightenTip: "Die aktive Ebene drehen, damit die Linie des Lineals waagerecht wird"
   RulerTool_UseMeasurementScale: "Messskala verwenden"
-  SamplingTools_ClearColorSamplers: "Farbaufnehmer löschen"
+  SamplingTools_ClearColorSamplers: "Alle Farbaufnehmer löschen"
   SamplingTools_ColorSampler: "Farbaufnehmer"
   SamplingTools_ColorSamplerHint: "Klicken Sie, um bis zu 10 Farbaufnehmer zu setzen (im Info-Bedienfeld angezeigt). Ziehen zum Verschieben, Alt-Klick zum Löschen."
   SamplingTools_ColorSamplerTool: "Farbaufnahme-Werkzeug"
