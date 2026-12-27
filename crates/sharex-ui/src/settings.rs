@@ -1298,7 +1298,8 @@ impl SettingsView {
             }
             Row::Buttons { buttons, enabled } => {
                 let enabled = enabled.as_ref().is_none_or(|e| e(cx));
-                let mut row = div().my(px(self.compact_margin)).flex().gap(px(self.button_spacing));
+                // Onto a second line in a narrow window, where long translations don't fit beside each other.
+                let mut row = div().my(px(self.compact_margin)).flex().flex_wrap().gap(px(self.button_spacing));
                 for (i, (label, action)) in buttons.iter().enumerate() {
                     let action = action.clone();
                     row = row.child(settings_button_with(SharedString::from(format!("{key}-{i}")), label.clone(), enabled, &p, &d, move |w, cx| action(w, cx)));
