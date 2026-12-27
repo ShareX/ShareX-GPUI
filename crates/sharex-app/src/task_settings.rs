@@ -501,7 +501,9 @@ impl Pages {
                                 t.update(cx, |task, _| {
                                     task.job = job;
                                     task.capture_monitor = monitor;
-                                })
+                                });
+                                // A hotkey is registered only while it has a task.
+                                crate::hotkeys::register_all(cx);
                             })
                         },
                     )
