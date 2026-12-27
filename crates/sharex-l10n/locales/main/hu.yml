@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Húzza ide"
   DragDropUploadWindow_Title: "ShareX - Feltöltés húzással"
   Error: "Hiba"
-  FFmpegDoesNotExistAtTheFollowingPath: "Az FFmpeg nem létezik a következő elérési úton:"
   FFmpegIsMissing: "Az FFmpeg hiányzik"
   FFmpeg_FFmpeg_error: "FFmpeg hiba"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "Az FFmpeg videó- és hangforrása nem lehet egyszerre „Nincs”."

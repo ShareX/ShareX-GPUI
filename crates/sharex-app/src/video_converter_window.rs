@@ -49,9 +49,11 @@ fn setting_of(c: Codec) -> ConverterVideoCodecs {
     ConverterVideoCodecs::ALL[index]
 }
 
-/// `TaskHelpers.OpenVideoConverter(filePath)`: FFmpeg first, then the window, with `file` loaded when given.
+/// `TaskHelpers.OpenVideoConverter(filePath)`: FFmpeg's libraries first, then the window, with `file` loaded when given.
 pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
-    let Some(ffmpeg) = crate::video_thumbnailer_window::check_ffmpeg(&task, cx) else { return };
+    if let Err(e) = vc::load_libraries() {
+        return crate::video_thumbnailer_window::show_missing_libraries(e.into(), cx);
+    }
     let options = stored_options(&task, cx);
     // Width 850, Height 550, MinWidth 700, MinHeight 550, CenterScreen.
     let bounds = sharex_ui::window_place::centered(None, size(px(850.0), px(550.0)), cx);
@@ -67,7 +69,7 @@ pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
     let opened = cx.open_window(window_options, move |window, cx| {
         window.set_window_title(&title);
         cx.new(|cx| {
-            let mut view = VideoConverterWindow::new(task, ffmpeg, options, window, cx);
+            let mut view = VideoConverterWindow::new(task, options, window, cx);
             if let Some(file) = file {
                 view.load_input(file, window, cx);
             }
@@ -79,7 +81,8 @@ pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
 
 pub struct VideoConverterWindow {
     task: TaskSettings,
-    ffmpeg: PathBuf,
+    /// The encoders FFmpeg has here.
+    codecs: Vec<Codec>,
     options: VideoConverterOptions,
     folder: Entity<InputState>,
     name: Entity<InputState>,
@@ -103,7 +106,7 @@ pub(crate) fn parse_bitrate(text: &str) -> Option<i32> {
 }
 
 impl VideoConverterWindow {
-    fn new(task: TaskSettings, ffmpeg: PathBuf, options: VideoConverterOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(task: TaskSettings, options: VideoConverterOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let folder = cx.new(|cx| InputState::new(window, cx).default_value(options.output_folder_path.clone()));
         let name = cx.new(|cx| InputState::new(window, cx).default_value(options.output_file_name.clone()));
         let bitrate = cx.new(|cx| InputState::new(window, cx).default_value(options.video_quality_bitrate.clamp(BITRATE_RANGE.0, BITRATE_RANGE.1).to_string()));
@@ -149,7 +152,7 @@ impl VideoConverterWindow {
         });
         Self {
             task,
-            ffmpeg,
+            codecs: Codec::available(),
             options,
             folder,
             name,
@@ -172,8 +175,10 @@ impl VideoConverterWindow {
         cx.notify();
     }
 
+    /// The one that is chosen. Settings from another system can have one that isn't here.
     fn codec(&self) -> Codec {
-        codec_of(self.options.video_codec)
+        let codec = codec_of(self.options.video_codec);
+        if self.codecs.contains(&codec) { codec } else { Codec::X264 }
     }
 
     fn output_path(&self) -> Option<PathBuf> {
@@ -264,7 +269,6 @@ impl VideoConverterWindow {
             quality: self.options.video_quality,
             bitrate: self.options.video_quality_bitrate,
         };
-        let args = vc::build_args(&settings, &output);
         self.encoding = true;
         self.progress = 0.0;
         self.output_info = None;
@@ -273,16 +277,14 @@ impl VideoConverterWindow {
         let stop = Arc::new(AtomicBool::new(false));
         self.stop = Some(stop.clone());
         cx.notify();
-        let ffmpeg = self.ffmpeg.clone();
         let auto_open = self.options.auto_open_folder;
         let (tx, rx) = async_channel::unbounded::<f64>();
         let target = output.clone();
         let work = sharex_ui::large_stack::spawn_fallible("video-converter", move || {
             vc::convert(
-                &ffmpeg,
-                &args,
+                &settings,
                 &target,
-                stop,
+                &stop,
                 |p| {
                     let _ = tx.try_send(p);
                 },
@@ -358,13 +360,12 @@ impl VideoConverterWindow {
 
     fn codec_combo(&self, enabled: bool, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = "vc-codec";
-        let names: Vec<SharedString> = Codec::ALL.iter().map(|c| SharedString::from(c.display_name())).collect();
-        let selected = self.options.video_codec.index();
+        let names: Vec<SharedString> = self.codecs.iter().map(|c| SharedString::from(c.display_name())).collect();
+        let selected = self.codecs.iter().position(|&c| c == self.codec()).unwrap_or(0);
         let open = self.codec_open;
         let select = Rc::new(fields::by_value(cx, |this: &mut Self, index: usize, _, cx| {
             this.codec_open = false;
-            if let Some(c) = Codec::ALL.get(index) {
-                let codec = *c;
+            if let Some(&codec) = this.codecs.get(index) {
                 // `OnSelectedCodecChanged`: the quality kept inside the new encoder's range.
                 let (min, max) = codec.quality_range();
                 this.update(cx, |o| {

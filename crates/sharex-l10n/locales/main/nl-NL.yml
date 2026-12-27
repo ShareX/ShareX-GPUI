@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Hier neerzetten"
   DragDropUploadWindow_Title: "ShareX - Uploaden via slepen en neerzetten"
   Error: "Fout"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg bestaat niet op het volgende pad:"
   FFmpegIsMissing: "FFmpeg ontbreekt"
   FFmpeg_FFmpeg_error: "FFmpeg-fout"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "De video- en audiobron van FFmpeg kunnen niet allebei ‘Geen’ zijn."

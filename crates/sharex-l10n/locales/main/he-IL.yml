@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "שחרר כאן"
   DragDropUploadWindow_Title: "ShareX - העלאה בגרירה ושחרור"
   Error: "שגיאה"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg אינו קיים בנתיב הבא:"
   FFmpegIsMissing: "FFmpeg חסר"
   FFmpeg_FFmpeg_error: "שגיאת FFmpeg"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "מקור הווידאו והשמע של FFmpeg לא יכולים להיות שניהם \"ללא\"."

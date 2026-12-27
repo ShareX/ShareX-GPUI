@@ -167,7 +167,7 @@ fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measu
     };
     let rate = settings.sample_rate(project);
     let bits = if encoder == "flac" { if settings.sample_depth() == Depth::Bits16 { 16 } else { 24 } } else { 0 };
-    let audio = AudioSettings { sample_rate: rate, bit_rate: settings.bit_rate(), channels: if settings.mono { 1 } else { 2 }, bits };
+    let audio = AudioSettings { sample_rate: rate, bit_rate: settings.bit_rate(), channels: if settings.mono { 1 } else { 2 }, bits, quality: None };
     let mut output = Output::create(path, container)?;
     let mut writer = SoundWriter::open(encoder, format, audio, &mut output)?;
     // A single file that was cut keeps its title and artist.

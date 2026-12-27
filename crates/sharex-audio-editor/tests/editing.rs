@@ -35,7 +35,7 @@ fn tone(path: &Path, rate: u32, channels: u8, seconds: f64, hz: f64) -> Vec<f32>
         .flat_map(|i| (0..channels).map(move |c| ((i as f64 / f64::from(rate) * hz * f64::from(c + 1) * std::f64::consts::TAU).sin() * 0.5) as f32))
         .collect();
     let mut output = Output::create(path, "wav").unwrap();
-    let settings = AudioSettings { sample_rate: rate, bit_rate: 0, channels, bits: 0 };
+    let settings = AudioSettings { sample_rate: rate, bit_rate: 0, channels, bits: 0, quality: None };
     let mut writer = SoundWriter::open("pcm_f32le", sys::AV_SAMPLE_FMT_FLT, settings, &mut output).unwrap();
     output.begin(&[]).unwrap();
     writer.write(&samples, &mut output).unwrap();

@@ -185,6 +185,14 @@ impl Input {
         }
     }
 
+    pub(crate) fn chapters(&self) -> Vec<&sys::AVChapter> {
+        // SAFETY: FFmpeg keeps `nb_chapters` valid pointers in `chapters`, as long as the context.
+        unsafe {
+            let c = self.context.as_ref();
+            (0..c.nb_chapters as usize).map(|i| &**c.chapters.add(i)).filter(|c| Rational::from(c.time_base).is_positive()).collect()
+        }
+    }
+
     pub(crate) fn raw_stream(&self, stream: usize) -> Option<&sys::AVStream> {
         // SAFETY: the index is checked against the context's streams, which live as long as it.
         (stream < self.streams.len()).then(|| unsafe { &**self.context.as_ref().streams.add(stream) })

@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Plasați aici"
   DragDropUploadWindow_Title: "ShareX - Încărcare prin glisare și fixare"
   Error: "Eroare"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg nu există la următoarea cale:"
   FFmpegIsMissing: "FFmpeg lipsește"
   FFmpeg_FFmpeg_error: "Eroare FFmpeg"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "Sursele video și audio FFmpeg nu pot fi ambele „Niciuna”."

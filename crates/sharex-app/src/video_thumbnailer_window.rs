@@ -35,17 +35,9 @@ pub(crate) fn ffmpeg_path(task: &TaskSettings, cx: &App) -> PathBuf {
     sharex_record::ffmpeg::resolve_ffmpeg_path(&task.capture().ffmpeg_options, Some(&state.paths.personal_folder), Some(&app))
 }
 
-/// `CheckFFmpeg`: the FFmpeg executable the task uses, or a message saying it is missing.
-pub(crate) fn check_ffmpeg(task: &TaskSettings, cx: &mut App) -> Option<PathBuf> {
-    let path = ffmpeg_path(task, cx);
-    if path.is_file() {
-        return Some(path);
-    }
-    show_missing_ffmpeg(format!("{}\r\n{}", tr(m::FFmpegDoesNotExistAtTheFollowingPath), path.display()), cx);
-    None
-}
-
-fn show_missing_ffmpeg(text: String, cx: &mut App) {
+/// Says that FFmpeg's libraries could not be loaded, and why.
+pub(crate) fn show_missing_libraries(e: anyhow::Error, cx: &mut App) {
+    let text = sharex_media_ui::documents::describe_failure(std::path::Path::new(""), &e);
     let msg = crate::message_box::MessageBox::new(text, format!("ShareX - {}", tr(m::FFmpegIsMissing)), crate::message_box::Buttons::Ok)
         .icon(crate::message_box::Icon::Warning);
     crate::message_box::show_over_active(msg, |_, _, _| {}, cx);
@@ -64,8 +56,7 @@ fn save_options(task: &TaskSettings, options: &VideoThumbnailOptions, cx: &mut A
 /// folder the task's screenshots folder.
 pub fn show(task: TaskSettings, cx: &mut App) {
     if let Err(e) = thumbs::load_libraries() {
-        let text = sharex_media_ui::documents::describe_failure(std::path::Path::new(""), &e.into());
-        return show_missing_ffmpeg(text, cx);
+        return show_missing_libraries(e.into(), cx);
     }
     let mut options = stored_options(&task, cx);
     {

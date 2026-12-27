@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Suelta aquí"
   DragDropUploadWindow_Title: "ShareX - Subir con arrastrar y soltar"
   Error: "Error"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg no existe en la siguiente ruta:"
   FFmpegIsMissing: "Falta FFmpeg"
   FFmpeg_FFmpeg_error: "Error de FFmpeg"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "Las fuentes de video y audio de FFmpeg no pueden ser ambas \"Ninguno\"."

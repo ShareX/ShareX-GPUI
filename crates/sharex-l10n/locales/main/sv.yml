@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Släpp här"
   DragDropUploadWindow_Title: "ShareX - Uppladdning med dra och släpp"
   Error: "Fel"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg finns inte på följande sökväg:"
   FFmpegIsMissing: "FFmpeg saknas"
   FFmpeg_FFmpeg_error: "FFmpeg-fel"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "Video- och ljudkällan i FFmpeg kan inte båda vara ”Ingen”."

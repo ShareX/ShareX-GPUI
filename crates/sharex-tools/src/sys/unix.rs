@@ -116,11 +116,6 @@ pub fn is_hidden(name: &str, _metadata: &std::fs::Metadata) -> bool {
     name.starts_with('.')
 }
 
-/// A command for a console program (FFmpeg); there is no console window to hide here.
-pub fn background_command(program: &std::path::Path) -> std::process::Command {
-    std::process::Command::new(program)
-}
-
 #[cfg(test)]
 mod tests {
     use super::reply_time;

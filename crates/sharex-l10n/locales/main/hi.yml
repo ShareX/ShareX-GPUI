@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "यहाँ छोड़ें"
   DragDropUploadWindow_Title: "ShareX - खींचें और छोड़ें अपलोड"
   Error: "त्रुटि"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg निम्न पथ पर मौजूद नहीं है:"
   FFmpegIsMissing: "FFmpeg मौजूद नहीं है"
   FFmpeg_FFmpeg_error: "FFmpeg त्रुटि"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "FFmpeg वीडियो और ऑडियो स्रोत दोनों “कोई नहीं” नहीं हो सकते।"

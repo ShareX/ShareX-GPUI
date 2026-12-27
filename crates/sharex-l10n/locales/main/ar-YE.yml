@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "أفلت هنا"
   DragDropUploadWindow_Title: "ShareX - الرفع بالسحب والإفلات"
   Error: "خطأ"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg غير موجود في المسار التالي:"
   FFmpegIsMissing: "FFmpeg غير موجود"
   FFmpeg_FFmpeg_error: "خطأ في FFmpeg"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "لا يمكن أن يكون مصدرا الفيديو والصوت في FFmpeg كلاهما «بدون»."

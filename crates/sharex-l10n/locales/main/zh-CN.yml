@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "拖放到此处"
   DragDropUploadWindow_Title: "ShareX - 拖放上传"
   Error: "错误"
-  FFmpegDoesNotExistAtTheFollowingPath: "以下路径中不存在 FFmpeg："
   FFmpegIsMissing: "未找到 FFmpeg"
   FFmpeg_FFmpeg_error: "FFmpeg 错误"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "FFmpeg 的视频源和音频源不能同时设为“无”。"

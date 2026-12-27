@@ -14,7 +14,7 @@ pub struct VideoSettings<'a> {
     pub format: sys::AVPixelFormat,
     /// Bits a second; 0 leaves it to `options` (a constant quality).
     pub bit_rate: u64,
-    /// Frames between key frames.
+    /// Frames between key frames; 0 leaves it to the encoder.
     pub key_interval: u32,
     /// The encoder's own options (`preset`, `crf`).
     pub options: &'a [(&'a str, String)],
@@ -30,11 +30,13 @@ pub struct AudioSettings {
     pub channels: u8,
     /// How many bits of 32-bit samples count, for an encoder that loses nothing; 0 is all of them.
     pub bits: u8,
+    /// The quality on the encoder's own scale, instead of a bit rate.
+    pub quality: Option<u8>,
 }
 
 impl Default for AudioSettings {
     fn default() -> Self {
-        Self { sample_rate: 48_000, bit_rate: 0, channels: 2, bits: 0 }
+        Self { sample_rate: 48_000, bit_rate: 0, channels: 2, bits: 0, quality: None }
     }
 }
 
@@ -89,7 +91,9 @@ impl Encoder {
             (*c).sample_aspect_ratio = Rational::new(1, 1).into();
             (*c).pix_fmt = s.format;
             (*c).bit_rate = s.bit_rate as i64;
-            (*c).gop_size = s.key_interval.max(1) as i32;
+            if s.key_interval > 0 {
+                (*c).gop_size = s.key_interval as i32;
+            }
             let d = sys::av_pix_fmt_desc_get(s.format);
             if let Some((frame, time_base)) = like {
                 let f = &*frame.as_ptr();
@@ -98,7 +102,7 @@ impl Encoder {
                     (*c).sample_aspect_ratio = f.sample_aspect_ratio;
                 }
                 // RGB's own matrix is none for pictures that were converted from it.
-                (*c).colorspace = if f.colorspace == sys::AVCOL_SPC_RGB { sys::AVCOL_SPC_UNSPECIFIED } else { f.colorspace };
+                (*c).colorspace = if f.colorspace == sys::AVCOL_SPC_RGB && !frame.is_rgb() { sys::AVCOL_SPC_UNSPECIFIED } else { f.colorspace };
                 (*c).color_primaries = f.color_primaries;
                 (*c).color_trc = f.color_trc;
                 (*c).color_range = f.color_range;
@@ -122,7 +126,11 @@ impl Encoder {
         unsafe {
             (*c).sample_fmt = format;
             (*c).sample_rate = s.sample_rate as i32;
-            (*c).bit_rate = s.bit_rate as i64;
+            (*c).bit_rate = if name == "aac" { s.bit_rate.min(most_aac(&s)) } else { s.bit_rate } as i64;
+            if let Some(quality) = s.quality {
+                (*c).flags |= sys::AV_CODEC_FLAG_QSCALE as i32;
+                (*c).global_quality = i32::from(quality) * sys::FF_QP2LAMBDA as i32;
+            }
             (*c).time_base = Rational::new(1, s.sample_rate as i32).into();
             (*c).bits_per_raw_sample = s.bits.into();
             sys::av_channel_layout_default(&mut (*c).ch_layout, s.channels.into());
@@ -130,6 +138,28 @@ impl Encoder {
             check(&format!("opening {name}"), sys::avcodec_open2(c, codec, ptr::null_mut()))?;
         }
         Ok(encoder)
+    }
+
+    /// Whether FFmpeg has the encoder `name`. It can still refuse to open, as one for a graphics card that isn't there.
+    pub fn exists(name: &str) -> bool {
+        Self::new(name).is_ok()
+    }
+
+    /// The names of the pixel formats the encoder `name` takes, those of graphics cards' own memory left out.
+    pub fn pixel_formats(name: &str) -> Result<Vec<String>> {
+        let (_, codec) = Self::new(name)?;
+        let (mut formats, mut count) = (ptr::null(), 0);
+        // SAFETY: FFmpeg gives `count` formats that live as long as the library, or null for any format.
+        unsafe {
+            check("reading the encoder's formats", sys::avcodec_get_supported_config(ptr::null(), codec, sys::AV_CODEC_CONFIG_PIX_FORMAT, 0, &mut formats, &mut count))?;
+            if formats.is_null() {
+                return Ok(Vec::new());
+            }
+            let formats = std::slice::from_raw_parts(formats.cast::<sys::AVPixelFormat>(), count.max(0) as usize);
+            let described = formats.iter().map(|&f| sys::av_pix_fmt_desc_get(f)).filter(|d| !d.is_null());
+            let in_memory = described.filter(|d| (**d).flags & u64::from(sys::AV_PIX_FMT_FLAG_HWACCEL) == 0);
+            Ok(in_memory.map(|d| std::ffi::CStr::from_ptr((*d).name).to_string_lossy().into_owned()).collect())
+        }
     }
 
     /// How many samples each sound frame must have, or `None` when any number will do.
@@ -148,6 +178,12 @@ impl Encoder {
     pub fn encode(&mut self, frame: Option<&Frame>, output: &mut Output, stream: usize) -> Result<()> {
         let c = self.0.as_ptr();
         let frame = frame.map_or(ptr::null_mut(), Frame::as_ptr);
+        // SAFETY: an open context, and a valid frame or null. Some encoders read a constant quality from each frame.
+        unsafe {
+            if !frame.is_null() && (*c).flags & sys::AV_CODEC_FLAG_QSCALE as i32 != 0 {
+                (*frame).quality = (*c).global_quality;
+            }
+        }
         let mut packet = Packet::new()?;
         // SAFETY: an open context, and a valid frame or null.
         check("encoding", unsafe { sys::avcodec_send_frame(c, frame) })?;
@@ -160,6 +196,13 @@ impl Encoder {
             output.write(&mut packet, stream, self.time_base())?;
         }
     }
+}
+
+/// The most bits a second FFmpeg 9.1's AAC encoder gets: with more than about 3700 for each frame of 1024 samples it never
+/// comes back from some sound in one channel.
+fn most_aac(s: &AudioSettings) -> u64 {
+    const FRAME: u64 = 3000;
+    if s.channels == 1 { FRAME * u64::from(s.sample_rate) / 1024 } else { u64::MAX }
 }
 
 impl Drop for Encoder {
@@ -206,6 +249,12 @@ impl Output {
             check("creating the file", sys::avio_open2(&mut (*context.as_ptr()).pb, url.as_ptr(), sys::AVIO_FLAG_WRITE as i32, ptr::null(), ptr::null_mut()))?;
             Ok(output)
         }
+    }
+
+    /// FFmpeg's name of the container (`mp4`).
+    pub fn format(&self) -> &str {
+        // SAFETY: a context has its format, whose name is a string that lives as long as the library.
+        unsafe { std::ffi::CStr::from_ptr((*self.context.as_ref().oformat).name) }.to_str().unwrap_or_default()
     }
 
     /// Settings an encoder needs for this container.
@@ -267,6 +316,22 @@ impl Output {
         }
     }
 
+    /// Adds a stream of subtitles that are plain text (`AV_CODEC_ID_SUBRIP`, `AV_CODEC_ID_WEBVTT`), with times in
+    /// `time_base`, for [`Self::copy`].
+    pub fn add_text(&mut self, codec: sys::AVCodecID, time_base: Rational) -> Result<usize> {
+        // SAFETY: a context that has not begun.
+        unsafe {
+            let stream = sys::avformat_new_stream(self.context.as_ptr(), ptr::null());
+            if stream.is_null() {
+                return Err(Error::new("out of memory"));
+            }
+            (*(*stream).codecpar).codec_type = sys::AVMEDIA_TYPE_SUBTITLE;
+            (*(*stream).codecpar).codec_id = codec;
+            (*stream).time_base = time_base.into();
+            Ok((*stream).index as usize)
+        }
+    }
+
     /// Takes over what `input` says about its stream `from` (its language, whether it is the default) for the stream `to`.
     /// Before [`Self::begin`].
     pub fn describe(&mut self, to: usize, input: &Input, from: usize) -> Result<()> {
@@ -287,6 +352,34 @@ impl Output {
             check("copying the tags", sys::av_dict_copy(tags, input.entries(None), 0))?;
             check("copying the tags", sys::av_dict_set(tags, c"creation_time".as_ptr(), ptr::null(), 0)).map(|_| ())
         }
+    }
+
+    /// Takes over the file's chapters. Before [`Self::begin`].
+    pub fn copy_chapters(&mut self, input: &Input) -> Result<()> {
+        let chapters = input.chapters();
+        // From where the first stream begins, as the streams' times are.
+        let first = input.start().unwrap_or(0.0);
+        // SAFETY: memory from FFmpeg's allocator, which it frees with the context, as it does the entries copied; every
+        // chapter is whole before the context counts it.
+        unsafe {
+            let list = sys::av_malloc(size_of::<*mut sys::AVChapter>() * chapters.len().max(1)).cast::<*mut sys::AVChapter>();
+            if list.is_null() {
+                return Err(Error::new("out of memory"));
+            }
+            (*self.context.as_ptr()).chapters = list;
+            for (i, from) in chapters.iter().enumerate() {
+                let to = sys::av_malloc(size_of::<sys::AVChapter>()).cast::<sys::AVChapter>();
+                if to.is_null() {
+                    return Err(Error::new("out of memory"));
+                }
+                let shift = (first / Rational::from(from.time_base).as_f64()).round() as i64;
+                to.write(sys::AVChapter { start: (from.start - shift).max(0), end: (from.end - shift).max(0), metadata: ptr::null_mut(), ..**from });
+                list.add(i).write(to);
+                (*self.context.as_ptr()).nb_chapters = i as u32 + 1;
+                check("copying the chapters", sys::av_dict_copy(&mut (*to).metadata, from.metadata, 0))?;
+            }
+        }
+        Ok(())
     }
 
     /// Takes over what `input` says about itself (title, artist). Before [`Self::begin`].
