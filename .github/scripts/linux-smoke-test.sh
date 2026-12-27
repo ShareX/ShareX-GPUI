@@ -12,6 +12,18 @@ base="ShareX-$version-linux-$arch"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The bundled ffmpeg runs, with the libraries beside it and not the system's.
+check_bundled_ffmpeg() {
+  local dir libraries
+  dir="$(readlink -f "$1")"
+  "$dir/ffmpeg" -version > /dev/null
+  libraries="$(ldd "$dir/ffmpeg" | grep -E 'lib(av|sw)[a-z]+\.so')"
+  if grep -vF "=> $dir/" <<< "$libraries"; then
+    echo "The bundled ffmpeg does not use the libraries beside it" >&2
+    return 1
+  fi
+}
+
 # The .deb and .rpm depend on the distribution's ffmpeg program and carry only FFmpeg's libraries, with their licence.
 echo "::group::.deb"
 # The runner image's package lists can name versions the mirror has already replaced.
@@ -20,6 +32,7 @@ sudo apt-get install -yq "$pkg_dir/$base.deb"
 /usr/bin/sharex --version
 /usr/bin/sharex-trigger --version
 test ! -e /usr/lib/sharex/app/ffmpeg
+test -z "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavdevice.so.*")"
 test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
 test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
 command -v ffmpeg > /dev/null
@@ -38,7 +51,7 @@ app="$work/local/lib/sharex/app"
 test -x "$app/sharex-launcher"
 test -x "$app/slot_a/ffmpeg"
 test -f "$app/slot_a/Licenses/FFmpeg_license.txt"
-"$app/slot_a/ffmpeg" -version > /dev/null
+check_bundled_ffmpeg "$app/slot_a"
 echo "::endgroup::"
 
 echo "::group::AppImage"
@@ -47,7 +60,7 @@ echo "::group::AppImage"
 "$work/squashfs-root/AppRun" --trigger --version
 test -x "$work/squashfs-root/usr/lib/sharex/app/ffmpeg"
 test -f "$work/squashfs-root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
-"$work/squashfs-root/usr/lib/sharex/app/ffmpeg" -version > /dev/null
+check_bundled_ffmpeg "$work/squashfs-root/usr/lib/sharex/app"
 echo "::endgroup::"
 
 echo "::group::.deb on Debian 12"
@@ -62,6 +75,7 @@ docker run --rm \
     /usr/bin/sharex --version
     /usr/bin/sharex-trigger --version
     test ! -e /usr/lib/sharex/app/ffmpeg
+    test -z "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavdevice.so.*")"
     test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
     test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
     command -v ffmpeg > /dev/null
@@ -83,6 +97,7 @@ docker run --rm \
     /usr/bin/sharex --version
     /usr/bin/sharex-trigger --version
     test ! -e /usr/lib/sharex/app/ffmpeg
+    test -z "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavdevice.so.*")"
     test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
     test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
     command -v ffmpeg > /dev/null

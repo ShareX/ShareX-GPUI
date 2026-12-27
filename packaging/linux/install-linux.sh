@@ -268,19 +268,20 @@ else
   chmod -R u+rwX,go+rX "$staging/app"
 
   if [ -n "$out" ]; then
-    # Bundle a pinned BtbN GPL build of FFmpeg 9.1 into the portable tarball (and the AppImage built from it),
-    # matching the Windows release. ShareX looks beside its executable for `ffmpeg`. The Windows package and the
-    # Video editor's libraries pin the same autobuild (.github/workflows/release.yml, windows-package, and
+    # Bundle ffmpeg from BtbN's GPL shared build of FFmpeg 9.1 into the portable tarball (and the AppImage built from
+    # it), matching the Windows release. It is small and uses the Video editor's libraries, copied above from the same
+    # archive; only libavdevice is added for it. ShareX looks beside its executable for `ffmpeg`. The Windows package
+    # and the Video editor's libraries pin the same autobuild (.github/workflows/release.yml, windows-package, and
     # crates/sharex-ffmpeg/build.rs); move all three together.
     case "$rid" in
       linux-x64)
-        ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1"
-        ffmpeg_sha="1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173"
+        ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1"
+        ffmpeg_sha="85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
         ffmpeg_elf_machine=62
         ;;
       linux-arm64)
-        ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1"
-        ffmpeg_sha="4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f"
+        ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-shared-9.1"
+        ffmpeg_sha="f7eafbd3f87f37ebf07e4185c1e69132476eb9f9640d36873f999307ad0be32a"
         ffmpeg_elf_machine=183
         ;;
       *)
@@ -291,24 +292,42 @@ else
     ffmpeg_url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/${ffmpeg_dir}.tar.xz"
     curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-time 300 "$ffmpeg_url" -o "$staging/ffmpeg.tar.xz"
     (cd "$staging" && echo "$ffmpeg_sha  ffmpeg.tar.xz" | sha256sum -c -)
-    tar -xJOf "$staging/ffmpeg.tar.xz" "$ffmpeg_dir/bin/ffmpeg" > "$staging/app/ffmpeg"
-    tar -xJOf "$staging/ffmpeg.tar.xz" "$ffmpeg_dir/LICENSE.txt" > "$staging/app/Licenses/FFmpeg_license.txt"
+    mkdir "$staging/ffmpeg"
+    tar -C "$staging/ffmpeg" --strip-components=1 -xJf "$staging/ffmpeg.tar.xz" "$ffmpeg_dir/bin/ffmpeg" "$ffmpeg_dir/lib" "$ffmpeg_dir/LICENSE.txt"
     rm -f "$staging/ffmpeg.tar.xz"
-    [ -s "$staging/app/ffmpeg" ] || { echo "Extracted ffmpeg binary is empty" >&2; exit 1; }
+    # The names with only a major version are links to the libraries; cp and cmp follow them.
+    cp -L "$staging/ffmpeg/lib/libavdevice.so.63" "$staging/app/libavdevice.so.63"
+    for library in "$staging"/ffmpeg/lib/lib*.so.[0-9]*; do
+      file="$(basename "$library")"
+      [[ "$file" =~ \.so\.[0-9]+$ ]] || continue
+      [ -f "$staging/app/$file" ] || { echo "$file is missing from the build (sharex-ffmpeg's build script copies it there; see its build warnings)" >&2; exit 1; }
+      cmp -s "$library" "$staging/app/$file" || { echo "$file of the build is not the pinned FFmpeg's" >&2; exit 1; }
+    done
+    cp "$staging/ffmpeg/bin/ffmpeg" "$staging/app/ffmpeg"
+    cp "$staging/ffmpeg/LICENSE.txt" "$staging/app/Licenses/FFmpeg_license.txt"
+    rm -rf "$staging/ffmpeg"
     [ -s "$staging/app/Licenses/FFmpeg_license.txt" ] || { echo "Extracted FFmpeg license is empty" >&2; exit 1; }
+    # ffmpeg looks for its libraries in $ORIGIN/../lib; here they are beside it, so the path is shortened in place.
     python3 - "$staging/app/ffmpeg" "$ffmpeg_elf_machine" <<'PY'
 import struct, sys
-with open(sys.argv[1], "rb") as fh:
-    hdr = fh.read(20)
-if len(hdr) < 20 or hdr[:4] != b"\x7fELF" or hdr[4] != 2 or hdr[5] != 1:
+path, expected = sys.argv[1], int(sys.argv[2])
+with open(path, "rb") as fh:
+    data = bytearray(fh.read())
+if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
     raise SystemExit("Bundled ffmpeg is not a 64-bit little-endian ELF binary")
-machine = struct.unpack("<H", hdr[18:20])[0]
-expected = int(sys.argv[2])
+machine = struct.unpack_from("<H", data, 18)[0]
 if machine != expected:
     raise SystemExit(f"Bundled ffmpeg ELF machine {machine} does not match expected {expected}")
+old, new = b"$ORIGIN/../lib\0", b"$ORIGIN\0"
+if data.count(old) != 1:
+    raise SystemExit("Bundled ffmpeg does not have the expected library path $ORIGIN/../lib")
+at = data.index(old)
+data[at:at + len(old)] = new.ljust(len(old), b"\0")
+with open(path, "wb") as fh:
+    fh.write(data)
 PY
     chmod 755 "$staging/app/ffmpeg"
-    chmod 644 "$staging/app/Licenses/FFmpeg_license.txt"
+    chmod 644 "$staging/app/libavdevice.so.63" "$staging/app/Licenses/FFmpeg_license.txt"
   fi
 
   source_app="$staging/app"
