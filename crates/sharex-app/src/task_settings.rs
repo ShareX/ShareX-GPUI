@@ -645,11 +645,12 @@ impl Pages {
                 self.check(m::TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted, "GeneralSettings.ShowToastNotificationAfterTaskCompleted", g),
                 self.float_number(m::TaskSettingsWindow_DurationSeconds, "GeneralSettings.ToastWindowDuration", 0.0, 60.0).enabled_when(toast()),
                 self.float_number(m::TaskSettingsWindow_FadeDurationSeconds, "GeneralSettings.ToastWindowFadeDuration", 0.0, 10.0).enabled_when(toast()),
-                self.combo(
+                // C# has no texts for `ImageContentAlignment` and shows its names.
+                self.combo_labeled(
                     m::TaskSettingsWindow_Placement,
                     "GeneralSettings.ToastWindowPlacement",
-                    "ImageContentAlignment",
                     &["TopLeft", "TopCenter", "TopRight", "MiddleLeft", "MiddleCenter", "MiddleRight", "BottomLeft", "BottomCenter", "BottomRight"],
+                    crate::app_settings::alignment_names(),
                     g,
                 )
                 .enabled_when(toast()),
