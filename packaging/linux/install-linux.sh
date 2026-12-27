@@ -252,16 +252,14 @@ else
   python3 "$repo/scripts/third-party-notices.py" --output "$staging/app/Licenses/ThirdPartyNotices.txt"
   chmod 644 "$staging/app/Licenses/ThirdPartyNotices.txt"
 
-  if [ -d "$build_out/Models" ]; then
-    cp -a "$build_out/Models" "$staging/app/Models"
-  else
-    mkdir -p "$staging/app/Models"
-    for model in PP-OCRv6_small_det PP-OCRv6_small_rec cyrillic_PP-OCRv5_mobile_rec korean_PP-OCRv5_mobile_rec; do
-      mkdir -p "$staging/app/Models/$model"
-      cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$staging/app/Models/$model/"
-      cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$staging/app/Models/$model/"
-    done
-  fi
+  # Only the models that ship: an old build folder can hold ones that are downloaded now.
+  mkdir -p "$staging/app/Models"
+  for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
+    from="$build_out/Models/$model"
+    [ -d "$from" ] || from="$repo/crates/sharex-ocr/models/$model"
+    mkdir -p "$staging/app/Models/$model"
+    cp -a "$from/inference.onnx" "$from/inference.yml" "$staging/app/Models/$model/"
+  done
 
   # Everyone can read what is installed: files copied from a build cache made under a strict umask keep its mode, and a
   # .deb or .rpm would then install them readable by root only.

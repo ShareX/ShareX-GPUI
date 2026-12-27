@@ -5,8 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-const MODELS: [&str; 4] =
-    ["PP-OCRv6_small_det", "PP-OCRv6_small_rec", "cyrillic_PP-OCRv5_mobile_rec", "korean_PP-OCRv5_mobile_rec"];
+const MODELS: [&str; 2] = ["PP-OCRv6_small_det", "PP-OCRv6_small_rec"];
 const FILES: [&str; 2] = ["inference.onnx", "inference.yml"];
 
 include!("../profile_dirs.rs");

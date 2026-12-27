@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
+mod support;
+
 use sharex_ocr::{DEFAULT_MIN_SCORE, OcrEngine};
+use support::{engine_with_script_models, script_models_folder};
 
 fn models_folder() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("models")
@@ -45,7 +48,7 @@ fn a_blank_image_has_no_text() {
 #[test]
 fn reads_cyrillic_and_korean_beside_english() {
     let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scripts.png")).unwrap().to_rgba8();
-    let result = OcrEngine::new(&models_folder()).unwrap().recognize(&image, DEFAULT_MIN_SCORE).unwrap();
+    let result = engine_with_script_models().recognize(&image, DEFAULT_MIN_SCORE).unwrap();
     assert_eq!(
         result.text(false, false, "\n"),
         "Обновление Glamsterdam для Ethereum выйдет в 2026 году.\nБългарският език използва кирилица. Ъгъл, въздух, щъркел.\n\
@@ -65,24 +68,29 @@ fn read_fixture(engine: &mut OcrEngine, name: &str) -> String {
 #[test]
 fn reads_short_words_of_several_scripts_in_a_line() {
     assert_eq!(
-        read_short_scripts(&mut OcrEngine::new(&models_folder()).unwrap()),
+        read_short_scripts(&mut engine_with_script_models()),
         "Status: Готово\nДа / Нет\n한\nПривет 안녕하세요!\nReady: 완료\nC:\\Users\\Иван\\Documents\nSettings (Настройки) 25%"
     );
 }
 
 #[test]
 fn latin_codes_beside_cyrillic_stay_latin() {
-    let text = read_fixture(&mut OcrEngine::new(&models_folder()).unwrap(), "codes.png");
+    let text = read_fixture(&mut engine_with_script_models(), "codes.png");
     assert_eq!(text, "Status: Готово; ABC-123\nAB123 / готово");
 }
 
 #[test]
 fn a_damaged_script_model_does_not_stop_the_others() {
     let root = sharex_test_support::temp_path("ocr-damaged-model");
-    for name in ["PP-OCRv6_small_det", "PP-OCRv6_small_rec", "cyrillic_PP-OCRv5_mobile_rec", "korean_PP-OCRv5_mobile_rec"] {
+    for (from, name) in [
+        (models_folder(), "PP-OCRv6_small_det"),
+        (models_folder(), "PP-OCRv6_small_rec"),
+        (script_models_folder(), "cyrillic_PP-OCRv5_mobile_rec"),
+        (script_models_folder(), "korean_PP-OCRv5_mobile_rec"),
+    ] {
         std::fs::create_dir_all(root.join(name)).unwrap();
         for file in ["inference.onnx", "inference.yml"] {
-            std::fs::copy(models_folder().join(name).join(file), root.join(name).join(file)).unwrap();
+            std::fs::copy(from.join(name).join(file), root.join(name).join(file)).unwrap();
         }
     }
     std::fs::write(root.join("cyrillic_PP-OCRv5_mobile_rec/inference.onnx"), b"damaged").unwrap();
@@ -91,4 +99,17 @@ fn a_damaged_script_model_does_not_stop_the_others() {
         let text = read_short_scripts(&mut engine);
         assert!(text.contains("Status:") && text.contains("한\n") && text.contains("Ready: 완료"), "{text}");
     }
+}
+
+#[test]
+fn without_script_models_the_text_may_be_missed_until_they_are_added() {
+    let mut engine = OcrEngine::new(&models_folder()).unwrap();
+    let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/short-scripts.png")).unwrap().to_rgba8();
+    let before = engine.recognize(&image, DEFAULT_MIN_SCORE).unwrap();
+    assert!(before.may_miss_text);
+    assert!(!before.text(false, false, "\n").contains("Готово"));
+    // As after a download: the same engine picks them up.
+    engine.add_script_models(&script_models_folder());
+    let after = engine.recognize(&image, DEFAULT_MIN_SCORE).unwrap();
+    assert!(after.text(false, false, "\n").contains("Готово"));
 }

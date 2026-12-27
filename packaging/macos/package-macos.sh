@@ -138,16 +138,14 @@ fi
 
 # Non-code data files belong in Contents/Resources, not Contents/MacOS, because `codesign --verify --strict` treats
 # every file in Contents/MacOS as code (#1503). `sharex-ocr` looks in `../Resources/Models` inside a `.app` bundle.
-if [ -d "$build_out/Models" ]; then
-  cp -a "$build_out/Models" "$app/Contents/Resources/Models"
-else
-  mkdir -p "$app/Contents/Resources/Models"
-  for model in PP-OCRv6_small_det PP-OCRv6_small_rec cyrillic_PP-OCRv5_mobile_rec korean_PP-OCRv5_mobile_rec; do
-    mkdir -p "$app/Contents/Resources/Models/$model"
-    cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$app/Contents/Resources/Models/$model/"
-    cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$app/Contents/Resources/Models/$model/"
-  done
-fi
+# Only the models that ship: an old build folder can hold ones that are downloaded now.
+mkdir -p "$app/Contents/Resources/Models"
+for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
+  from="$build_out/Models/$model"
+  [ -d "$from" ] || from="$repo/crates/sharex-ocr/models/$model"
+  mkdir -p "$app/Contents/Resources/Models/$model"
+  cp -a "$from/inference.onnx" "$from/inference.yml" "$app/Contents/Resources/Models/$model/"
+done
 
 cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-chrome.json" "$app/Contents/Resources/host-manifest-chrome.json"
 cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-firefox.json" "$app/Contents/Resources/host-manifest-firefox.json"

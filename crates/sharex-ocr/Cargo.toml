@@ -15,3 +15,6 @@ sharex-l10n.workspace = true
 
 [dev-dependencies]
 sharex-test-support.workspace = true
+# The tests download the script models with the build scripts' `pinned_download.rs`.
+sha2.workspace = true
+ureq = "2"

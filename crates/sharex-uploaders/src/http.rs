@@ -1377,7 +1377,7 @@ fn open_download(job: &Job, url: &str, timeout: Option<Duration>) -> anyhow::Res
 /// Downloads `url` into memory up to `max_bytes`, stopping when the job is cancelled or the limit is exceeded.
 pub fn download_bytes(job: &Job, url: &str, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
     let (reader, length) = open_download(job, url, None)?;
-    download_reader_to_end(job, reader, length, max_bytes)
+    download_reader_to_end(job, reader, length, max_bytes, &mut |_| {})
 }
 
 /// Downloads `url` into memory up to `max_bytes`, with a deadline, stopping when the job is cancelled or the
@@ -1386,8 +1386,13 @@ pub fn download_bytes(job: &Job, url: &str, max_bytes: usize) -> anyhow::Result<
 /// This is the download of a file that may be big and that must not hold a thread for ever: the deadline covers
 /// the whole request, the answer and the bytes that are read.
 pub fn download_bytes_with_timeout(job: &Job, url: &str, max_bytes: usize, timeout: Duration) -> anyhow::Result<Vec<u8>> {
+    download_bytes_with_progress(job, url, max_bytes, timeout, &mut |_| {})
+}
+
+/// [`download_bytes_with_timeout`] that tells `progress` how many bytes are read so far.
+pub fn download_bytes_with_progress(job: &Job, url: &str, max_bytes: usize, timeout: Duration, progress: &mut dyn FnMut(usize)) -> anyhow::Result<Vec<u8>> {
     let (reader, length) = open_download(job, url, Some(timeout))?;
-    download_reader_to_end(job, reader, length, max_bytes)
+    download_reader_to_end(job, reader, length, max_bytes, progress)
 }
 
 /// Reads a download into memory, up to `max_bytes`.
@@ -1396,6 +1401,7 @@ fn download_reader_to_end(
     mut reader: ProgressReader<Box<dyn Read + Send + Sync>>,
     length: u64,
     max_bytes: usize,
+    progress: &mut dyn FnMut(usize),
 ) -> anyhow::Result<Vec<u8>> {
     if length > max_bytes as u64 {
         anyhow::bail!("Response exceeds maximum allowed size of {max_bytes} bytes ({length} bytes).");
@@ -1413,6 +1419,7 @@ fn download_reader_to_end(
                     anyhow::bail!("Response exceeds maximum allowed size of {max_bytes} bytes.");
                 }
                 out.extend_from_slice(&buf[..n]);
+                progress(out.len());
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {

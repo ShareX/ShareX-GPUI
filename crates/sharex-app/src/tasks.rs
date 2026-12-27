@@ -1319,10 +1319,12 @@ pub fn add_to_history_with_tags(
     // it stays one line in the tag editor.
     let ocr_image = (state.config.history_save_ocr_text && item.data_kind == sharex_uploaders::DataKind::Image).then(|| item.image.clone()).flatten();
     let path = state.paths.history_file();
+    // Downloaded script models are used when they are there; nothing is asked or downloaded here.
+    let downloaded_models = state.paths.models_folder();
     let (failed, failure) = async_channel::bounded(1);
     let write = std::thread::spawn(move || {
         if let Some(image) = ocr_image.filter(|_| !CLOSING.load(std::sync::atomic::Ordering::Relaxed)) {
-            match sharex_ocr::recognize(&image) {
+            match sharex_ocr::recognize(&image, &downloaded_models) {
                 Ok(result) => {
                     let text = result.text(true, true, " ");
                     if !text.trim().is_empty() {
