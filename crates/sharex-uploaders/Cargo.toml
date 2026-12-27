@@ -9,7 +9,8 @@ license.workspace = true
 sharex-core.workspace = true
 sharex-l10n.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Requests and settings files keep the order their arguments were written in.
+serde_json = { workspace = true, features = ["preserve_order"] }
 anyhow.workspace = true
 log.workspace = true
 chrono.workspace = true

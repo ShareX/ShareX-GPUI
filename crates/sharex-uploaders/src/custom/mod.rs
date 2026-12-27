@@ -468,6 +468,24 @@ impl Default for CustomUploaderItem {
     }
 }
 
+/// The fields of a `.sxcu` file.
+const FIELDS: [&str; 15] = [
+    "Version", "Name", "DestinationType", "RequestMethod", "RequestURL", "Parameters", "Headers", "Body", "Arguments", "FileFormName", "Data", "URL",
+    "ThumbnailURL", "DeletionURL", "ErrorMessage",
+];
+
+/// Json.NET finds a field whatever the case of its name (`requestUrl`), the exact name first.
+fn name_fields_as_written(members: &mut serde_json::Map<String, serde_json::Value>) {
+    for field in FIELDS {
+        if members.contains_key(field) {
+            continue;
+        }
+        if let Some(value) = members.keys().find(|k| k.eq_ignore_ascii_case(field)).cloned().and_then(|k| members.remove(&k)) {
+            members.insert(field.into(), value);
+        }
+    }
+}
+
 /// What the request is for: the file name and the text input (the text, or the URL to shorten).
 pub struct Input<'a> {
     pub file_name: &'a str,
@@ -499,7 +517,11 @@ impl CustomUploaderItem {
 
     /// Reads a `.sxcu` file or text.
     pub fn from_json(text: &str) -> anyhow::Result<Self> {
-        let mut item: Self = lenient_json::from_str(sharex_core::settings::strip_bom(text))?;
+        let mut value: serde_json::Value = lenient_json::from_str(sharex_core::settings::strip_bom(text))?;
+        if let Some(members) = value.as_object_mut() {
+            name_fields_as_written(members);
+        }
+        let mut item: Self = serde_json::from_value(value)?;
         item.check_backward_compatibility()?;
         Ok(item)
     }
@@ -762,6 +784,20 @@ mod tests {
         assert_eq!(pairs(&item.arguments), "f=1.5 i=-3");
         assert_eq!((item.data.as_str(), item.url.as_str()), ("7", "false"));
         assert!(CustomUploaderItem::from_json(r#"{"Version":"18.0.0","Data":{"a":1}}"#).is_err());
+    }
+
+    #[test]
+    fn hand_written_files_are_read() {
+        let item = CustomUploaderItem::from_json(
+            "// my server\n{version: '18.0.0', 'requestUrl': 'https://h.com/up', body: 'formUrlEncoded', arguments: {z: '1', a: '2', M: '3'}, url: '{json:url}',}",
+        )
+        .unwrap();
+        assert_eq!((item.request_url.as_str(), item.body, item.url.as_str()), ("https://h.com/up", CustomUploaderBody::FormURLEncoded, "{json:url}"));
+        // The arguments keep their order and the case of their names.
+        assert_eq!(item.arguments.unwrap().keys().map(String::as_str).collect::<Vec<_>>(), ["z", "a", "M"]);
+        // The exact name wins.
+        let both = CustomUploaderItem::from_json(r#"{"Version":"18.0.0","url":"a","URL":"b"}"#).unwrap();
+        assert_eq!(both.url, "b");
     }
 
     #[test]

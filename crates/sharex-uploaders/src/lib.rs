@@ -16,6 +16,7 @@ pub mod email;
 pub mod emoji;
 pub mod file_hosts;
 pub mod ftp;
+mod ftp_listing;
 pub mod ftp_client;
 pub mod gcs;
 pub mod gist;
