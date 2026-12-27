@@ -1,14 +1,12 @@
 //! `WindowsClipboard.SetImage`: an image on the Windows clipboard as ShareX puts it there, a `CF_DIB`, the `PNG`
 //! format and, when given, `HTML Format`, the formats `System.Windows.Forms.Clipboard.SetImage` wrote.
 
+use crate::clipboard::{RETRY_COUNT, RETRY_DELAY};
 use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 
 const CF_DIB: u32 = 8;
-/// Another process may briefly hold the clipboard, for example a clipboard manager reading the last copy.
-const OPEN_RETRY_COUNT: u32 = 10;
-const OPEN_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Replaces the clipboard's contents with `dib`, `png` and `html` (UTF-8, with its `CF_HTML` header).
 pub fn set_image(dib: &[u8], png: &[u8], html: Option<&str>) -> std::io::Result<()> {
@@ -36,10 +34,10 @@ fn open() -> std::io::Result<()> {
         if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
             return Ok(());
         }
-        if i >= OPEN_RETRY_COUNT {
+        if i >= RETRY_COUNT {
             break;
         }
-        std::thread::sleep(OPEN_RETRY_DELAY);
+        std::thread::sleep(RETRY_DELAY);
     }
     Err(std::io::Error::last_os_error())
 }
