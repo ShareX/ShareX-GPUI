@@ -158,8 +158,8 @@ pub fn save_image(image: &RgbaImage, path: &Path) -> Result<()> {
 
 /// [`save_image`] in `format`, whatever the extension.
 pub fn save_image_as(image: &RgbaImage, path: &Path, format: ImageFormat) -> Result<()> {
-    /// `JpegEncoder::new`'s quality.
-    const JPEG_QUALITY: u8 = 75;
+    /// What `SkiaImageHelpers.Save` saves with.
+    const JPEG_QUALITY: u8 = 100;
     write_file(path, &encode(image, format, JPEG_QUALITY)?)?;
     Ok(())
 }
@@ -249,6 +249,17 @@ mod tests {
         let before = std::fs::read(&path).unwrap();
         assert!(save_image(&RgbaImage::new(300, 300), &path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_saved_jpeg_keeps_its_detail() {
+        let path = sharex_test_support::temp_dir("save-jpeg").join("a.jpg");
+        // Colored lines a pixel wide, as in the text of a screenshot.
+        let image = RgbaImage::from_fn(64, 64, |x, _| image::Rgba(if x % 2 == 0 { [255, 255, 255, 255] } else { [200, 30, 30, 255] }));
+        save_image(&image, &path).unwrap();
+        let saved = load_image(&path).unwrap();
+        let most = image.as_raw().iter().zip(saved.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(most <= 4, "{most}");
     }
 
     #[test]
