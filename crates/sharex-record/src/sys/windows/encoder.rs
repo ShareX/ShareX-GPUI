@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Media::MediaFoundation::{
-    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
+    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
     IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager,
     IMFMediaType, IMFSample, IMFSinkWriter, IMFSinkWriterEx, IMFTrackedSample, IMFTransform,
     MF_LOW_LATENCY, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AAC_PAYLOAD_TYPE,
@@ -36,6 +36,7 @@ use windows::Win32::Media::MediaFoundation::{
     MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_HARDWARE_URL_Attribute,
     MFT_FRIENDLY_NAME_Attribute, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
     MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    eAVEncCommonRateControlMode_UnconstrainedVBR,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows_core::{GUID, HRESULT, HSTRING, Interface, Ref, implement};
@@ -531,6 +532,7 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32, frames_per_s
         if category != MFT_CATEGORY_VIDEO_ENCODER {
             continue;
         }
+        set_variable_bitrate(&transform);
         configure_low_latency(&transform);
         set_keyframe_interval(&transform, frames_per_second * KEYFRAME_SECONDS);
         let attrs = unsafe { transform.GetAttributes() }
@@ -562,6 +564,20 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32, frames_per_s
         ));
     }
     bail!("Media Foundation did not expose the selected video encoder.")
+}
+
+/// The bitrate is what a busy picture may take. AMD's encoder keeps to it whatever is on the screen unless it is told
+/// not to, and filled a still one with nothing: 60 MB a minute.
+fn set_variable_bitrate(transform: &IMFTransform) {
+    let Ok(codec) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    let mode = eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32;
+    if unsafe { codec.IsSupported(&CODECAPI_AVEncCommonRateControlMode) }.is_ok()
+        && let Err(err) = unsafe { codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(mode)) }
+    {
+        log::debug!("setting a variable bitrate: {err}");
+    }
 }
 
 /// How often a player finds a whole frame to start from when it seeks.
