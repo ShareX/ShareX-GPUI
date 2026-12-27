@@ -971,6 +971,82 @@ mod tests {
         assert_eq!(clips.len(), 1);
     }
 
+    /// Whatever is done in whatever order, the project stays in order, clips begin and end on samples and stay within their
+    /// files.
+    #[test]
+    fn any_edits_leave_the_project_valid() {
+        use crate::model::RATES;
+        use crate::time::TICKS;
+        for seed in 1..=300u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut random = |below: usize| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state % below.max(1) as u64) as usize
+            };
+            let (mut p, _, _) = project(&["a", "b"]);
+            let mut piece = None;
+            for step in 0..60 {
+                let pick = |ids: Vec<Id>, n: usize| ids.get(n % ids.len().max(1)).copied().unwrap_or_default();
+                let clip = pick(p.clips().map(|c| c.id).collect(), random(1000));
+                let other = pick(p.clips().map(|c| c.id).collect(), random(1000));
+                let track = pick(p.tracks.iter().map(|t| t.id).collect(), random(1000));
+                let mut time = || Time(random((TICKS * 25) as usize) as i64);
+                let (time, to, by) = (time(), time(), time() - Time(TICKS * 12));
+                let (from, to) = (time.min(to), time.max(to));
+                let edge = if random(2) == 0 { Edge::Start } else { Edge::End };
+                let selection = match random(3) {
+                    0 => Selection::Range { from, to, tracks: vec![track] },
+                    1 => Selection::Range { from, to, tracks: p.tracks.iter().map(|t| t.id).collect() },
+                    _ => Selection::Clips(vec![clip, other]),
+                };
+                let what = random(26);
+                match what {
+                    0 => {
+                        let id = p.add_source(source(["a", "b", "c"][random(3)], 10.0));
+                        let clip = p.new_clip(id).unwrap();
+                        p.insert(track, clip, time);
+                    }
+                    1 => drop(p.split(time, &[])),
+                    2 => drop(p.split(time, &[clip])),
+                    3 | 4 => drop(p.trim(clip, edge, time)),
+                    5 => drop(p.trim_to(time, edge, &[])),
+                    6 | 7 => p.move_clips(&[clip, other], by, random(5) as isize - 2),
+                    8 => drop(p.duplicate(&[clip, other])),
+                    9 => p.delete(&selection, true),
+                    10 => p.delete(&selection, false),
+                    11 => p.set_speed(clip, [0.25, 0.37, 1.0, 1.7, 3.3, 4.0][random(6)]),
+                    12 => drop(p.clip_mut(clip).map(|c| c.reversed = !c.reversed)),
+                    13 => p.fade(&selection, edge, s(1.0)),
+                    14 => p.join(&[clip, other]),
+                    15 => p.join(&[]),
+                    16 => piece = p.copy(&selection).or(piece),
+                    17 | 18 => drop(piece.as_ref().map(|piece| p.paste(piece, Some(track).filter(|_| step % 2 == 0), time))),
+                    19 => p.insert_silence(time, to - from, &[track]),
+                    20 => p.take_out(clip, &[(from, to)]),
+                    21 => p.set_rate(RATES[random(RATES.len())]),
+                    22 => drop(p.duplicate_track(track)),
+                    23 if p.tracks.len() > 1 => p.remove_track(track),
+                    24 => p.move_track(track, if random(2) == 0 { 1 } else { -1 }),
+                    25 if random(4) == 0 => p.keep(from, to, &[track]),
+                    _ => drop(p.take_clips(&selection)),
+                }
+                let at = format!("seed {seed}, step {step}, edit {what}");
+                assert!(p.is_valid(), "{at}");
+                for c in p.clips() {
+                    assert_eq!((c.start, c.length), (p.snap(c.start), p.snap(c.length)), "{at}: between samples");
+                    let over = c.offset + c.span() - p.source(c.source).unwrap().duration;
+                    // The shortest clip, 32 samples, stays as long when it is played faster, and is made longer from there when
+                    // slower.
+                    assert!(over.seconds() <= 0.005, "{at}: a clip plays {} s more than its file has", over.seconds());
+                }
+            }
+            let text = serde_json::to_string(&p).unwrap();
+            assert_eq!(serde_json::from_str::<Project>(&text).unwrap(), p, "seed {seed}");
+        }
+    }
+
     #[test]
     fn a_selection_forgets_what_is_gone() {
         let (mut p, tracks, clips) = project(&["a", "b"]);
