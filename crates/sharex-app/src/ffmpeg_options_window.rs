@@ -469,8 +469,9 @@ impl FfmpegOptionsModel {
     }
 }
 
-/// The encoders that the FFmpeg ShareX comes with on macOS is without.
-const MISSING_VIDEO: &[FFmpegVideoCodec] = if cfg!(target_os = "macos") {
+/// The encoders that the FFmpeg ShareX comes with on macOS is without: none is for the graphics cards of other systems, and
+/// Homebrew's on Apple silicon has fewer than the standalone one on Intel Macs.
+const MISSING_VIDEO: &[FFmpegVideoCodec] = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
     &[
         FFmpegVideoCodec::libxvid,
         FFmpegVideoCodec::h264_nvenc,
@@ -481,10 +482,19 @@ const MISSING_VIDEO: &[FFmpegVideoCodec] = if cfg!(target_os = "macos") {
         FFmpegVideoCodec::hevc_qsv,
         FFmpegVideoCodec::libwebp,
     ]
+} else if cfg!(target_os = "macos") {
+    &[
+        FFmpegVideoCodec::h264_nvenc,
+        FFmpegVideoCodec::hevc_nvenc,
+        FFmpegVideoCodec::h264_amf,
+        FFmpegVideoCodec::hevc_amf,
+        FFmpegVideoCodec::h264_qsv,
+        FFmpegVideoCodec::hevc_qsv,
+    ]
 } else {
     &[]
 };
-const MISSING_AUDIO: &[FFmpegAudioCodec] = if cfg!(target_os = "macos") { &[FFmpegAudioCodec::libvorbis] } else { &[] };
+const MISSING_AUDIO: &[FFmpegAudioCodec] = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { &[FFmpegAudioCodec::libvorbis] } else { &[] };
 
 /// The encoders to choose from: all but the `missing` ones, which an FFmpeg of the user's own (`custom`) may have. The one
 /// that is chosen is always there, so settings from another system show what they are.
