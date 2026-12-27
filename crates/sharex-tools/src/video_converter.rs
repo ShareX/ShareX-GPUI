@@ -312,7 +312,7 @@ fn write(s: &Settings, path: &Path, stop: &AtomicBool, mut progress: impl FnMut(
         file.keep_only(&[video.index]);
         colours = palette(&mut file, &video, &filters, stop, |at| percent(at, 0.0, 50.0))?;
         if colours.is_none() {
-            return Ok(if stop.load(std::sync::atomic::Ordering::Relaxed) { Written::Cancelled } else { Written::Nothing });
+            return Ok(if sharex_media::save::is_cancelled(stop) { Written::Cancelled } else { Written::Nothing });
         }
         file = Input::open(&s.input)?;
     }

@@ -2,19 +2,20 @@
 
 use anyhow::{Context, Result};
 use sharex_ffmpeg::{rescale, sys, AudioSettings, DecodeOptions, Decoder, Encoder, FilterGraph, Frame, Input, Output, Packet, Rational, Resampler, Stream, VideoSettings};
+use sharex_media::save::{is_cancelled, Unfinished};
 use sharex_media::sound::SoundWriter;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 /// The file that is written first, next to the one it becomes. It is deleted however the export ends.
-pub struct Temporary(pub PathBuf);
+pub struct Temporary(pub PathBuf, #[allow(dead_code)] Unfinished);
 
 impl Temporary {
     /// `.sharex-{what}-{unique}{extension}`, the extension with its dot.
     pub fn beside(output: &Path, what: &str, extension: &str) -> Self {
         let folder = std::path::absolute(output).ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        Self(folder.join(format!(".sharex-{what}-{:x}{:x}{extension}", std::process::id(), unique)))
+        Self(folder.join(format!(".sharex-{what}-{:x}{:x}{extension}", std::process::id(), unique)), Unfinished::new())
     }
 }
 
@@ -63,7 +64,7 @@ impl Job<'_> {
         let mut packet = Packet::new()?;
         let mut more = true;
         while more && !(pictures.ended && sounds.iter().all(|s| s.ended)) {
-            if cancel.load(Ordering::Relaxed) {
+            if is_cancelled(cancel) {
                 return Ok(Written::Cancelled);
             }
             more = read(&mut file, &mut packet);
@@ -111,7 +112,7 @@ impl Job<'_> {
         for sound in &mut sounds {
             sound.finish(&mut output)?;
         }
-        if cancel.load(Ordering::Relaxed) {
+        if is_cancelled(cancel) {
             return Ok(Written::Cancelled);
         }
         output.finish()?;
@@ -127,7 +128,7 @@ pub fn palette(file: &mut Input, stream: &Stream, filters: &str, cancel: &Atomic
     let mut packet = Packet::new()?;
     let mut more = true;
     while more {
-        if cancel.load(Ordering::Relaxed) {
+        if is_cancelled(cancel) {
             return Ok(None);
         }
         more = read(file, &mut packet);

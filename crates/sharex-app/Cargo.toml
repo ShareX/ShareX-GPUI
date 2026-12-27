@@ -31,6 +31,7 @@ sharex-video-editor-ui.workspace = true
 sharex-audio-editor-ui.workspace = true
 sharex-uploaders.workspace = true
 sharex-l10n.workspace = true
+sharex-media.workspace = true
 sharex-media-ui.workspace = true
 sharex-record.workspace = true
 sharex-region.workspace = true
