@@ -234,6 +234,10 @@ fn host_key(seed: u8) -> PrivateKey {
 }
 
 fn start(seed: u8) -> Server {
+    start_with(seed, russh::Preferred::DEFAULT)
+}
+
+fn start_with(seed: u8, preferred: russh::Preferred) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -243,7 +247,7 @@ fn start(seed: u8) -> Server {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let config = Arc::new(russh::server::Config { keys: vec![host_key(seed)], ..Default::default() });
+            let config = Arc::new(russh::server::Config { keys: vec![host_key(seed)], preferred, ..Default::default() });
             let _ = server.run_on_socket(config, &listener).await;
         });
     });
@@ -290,6 +294,25 @@ fn the_first_key_is_remembered_the_same_key_is_trusted_and_a_changed_key_is_refu
     let changed = test_connection(&Job::default(), &account(a.port), &opts(&hosts));
     assert!(!changed.ok && changed.message.contains("has changed"), "{}", changed.message);
     assert!(std::fs::read_to_string(&hosts).unwrap().contains("AAAAAAAA"), "a changed key must not overwrite the remembered one");
+}
+
+/// Servers that know only what SSH.NET offers and russh leaves out by itself.
+#[test]
+fn an_older_server_is_connected_to() {
+    use russh::{cipher, kex, mac};
+    let servers = [
+        (kex::ECDH_SHA2_NISTP256, cipher::AES_128_GCM, mac::HMAC_SHA256),
+        (kex::ECDH_SHA2_NISTP384, cipher::AES_128_CBC, mac::HMAC_SHA1),
+        (kex::ECDH_SHA2_NISTP521, cipher::AES_192_CBC, mac::HMAC_SHA1_ETM),
+        (kex::DH_G14_SHA1, cipher::AES_256_CBC, mac::HMAC_SHA1),
+    ];
+    for (n, (kex, cipher, mac)) in servers.into_iter().enumerate() {
+        let preferred = russh::Preferred { kex: vec![kex].into(), cipher: vec![cipher].into(), mac: vec![mac].into(), ..russh::Preferred::DEFAULT };
+        let server = start_with(40 + n as u8, preferred);
+        let hosts = known_hosts(&format!("older-{n}"));
+        let result = test_connection(&Job::default(), &account(server.port), &opts(&hosts));
+        assert!(result.ok, "{kex:?} {cipher:?} {mac:?}: {}", result.message);
+    }
 }
 
 #[test]

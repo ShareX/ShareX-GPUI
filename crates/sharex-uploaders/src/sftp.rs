@@ -187,6 +187,28 @@ struct Connected {
     host_key: Option<HostKeyInfo>,
 }
 
+/// What is offered to a server: russh's own choice, and after it what SSH.NET offers in the C# app too, for servers that
+/// have nothing newer (an old NAS, or one set up for ECDH only). The first that the server knows is used, so a newer one
+/// always wins. Left out are 1024-bit Diffie-Hellman and 3DES, which OpenSSH doesn't offer either any more.
+fn offered() -> russh::Preferred {
+    use russh::{cipher, kex, mac};
+    fn with<T: Clone>(first: &[T], older: &[T]) -> std::borrow::Cow<'static, [T]> {
+        [first, older].concat().into()
+    }
+    let own = russh::Preferred::DEFAULT;
+    russh::Preferred {
+        kex: with(&own.kex, &[kex::ECDH_SHA2_NISTP256, kex::ECDH_SHA2_NISTP384, kex::ECDH_SHA2_NISTP521, kex::DH_GEX_SHA1, kex::DH_G14_SHA1]),
+        cipher: with(&own.cipher, &[cipher::AES_128_GCM, cipher::AES_256_CBC, cipher::AES_192_CBC, cipher::AES_128_CBC]),
+        mac: with(&own.mac, &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]),
+        ..own
+    }
+}
+
+/// The Diffie-Hellman groups asked for: russh takes none under 3072 bits by itself, and many servers have 2048.
+fn group_sizes() -> client::GexParams {
+    client::GexParams::new(2048, 4096, 8192).unwrap_or_default()
+}
+
 /// Connects, checks the host key and logs in.
 async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Connected, String> {
     let port = u16::try_from(account.port).ok().filter(|p| *p > 0).ok_or_else(|| tr(s::RemoteTransfer_Port_invalid).replace("{0}", &account.port.to_string()))?;
@@ -215,7 +237,7 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
     }
 
     // A host that is known must present a key of the kind remembered.
-    let mut preferred = russh::Preferred::DEFAULT;
+    let mut preferred = offered();
     if let Some(store) = &options.known_hosts
         && let Ok(known) = remembered(store, &id)
         && let Some((algo, _)) = known.first()
@@ -225,7 +247,7 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
             preferred.key = keep.into();
         }
     }
-    let config = Arc::new(client::Config { preferred, inactivity_timeout: Some(timeout.max(Duration::from_secs(60))), ..Default::default() });
+    let config = Arc::new(client::Config { preferred, gex: group_sizes(), inactivity_timeout: Some(timeout.max(Duration::from_secs(60))), ..Default::default() });
     let outcome = Arc::new(Mutex::new(KeyOutcome::default()));
     let handler = Client { id: id.clone(), store: options.known_hosts.clone(), outcome: outcome.clone() };
     let attempt = tokio::time::timeout(timeout, client::connect(config, (account.host(), port), handler)).await;
