@@ -435,6 +435,17 @@ pub fn save(image: &RgbaImage, file_path: &Path, options: &ConvertOptions) -> Re
     write_file(file_path, &encode_to_vec(image, options)?)
 }
 
+/// `SkiaImageHelpers.SaveImage` without its error box: saves an image in the format of its extension. As
+/// [`sharex_imaging::save_image`], but a GIF gets the adaptive palette (`SaveGIF(bitmap, stream, GIFQuality.Adaptive)`),
+/// which is nearer to the image and much faster to make than the `image` crate's.
+pub fn save_image(image: &RgbaImage, file_path: &Path) -> Result<()> {
+    if sharex_imaging::format_for(file_path) != image::ImageFormat::Gif {
+        return sharex_imaging::save_image(image, file_path);
+    }
+    let options = ConvertOptions { format: ImageConverterOutputFormat::Gif, gif_quality: GifQuality::Adaptive, ..ConvertOptions::default() };
+    save(image, file_path, &options)
+}
+
 /// `ImageConverterViewModel.ConvertImages`: convert every loadable image in `image_files` and write it
 /// to `output_folder` under the filled-in `output_file_name`, with the format's extension forced on,
 /// returning the files written, in order. A file that is missing or cannot be decoded is skipped, like
@@ -2387,6 +2398,19 @@ mod tests {
         // Automatic keeps a PNG opaque only when the image is; a solid red is opaque, so the file
         // has no alpha channel, as Skia's opaque PNG output does.
         assert_eq!(saved.color(), ColorType::Rgb8);
+    }
+
+    #[test]
+    fn an_image_saved_as_gif_gets_the_adaptive_palette() {
+        let folder = temp_folder("image-converter", "save-image");
+        let image = RgbaImage::from_fn(64, 64, |x, y| Rgba([x as u8 * 4, y as u8 * 4, 128, 255]));
+        let path = folder.join("a.GIF");
+        save_image(&image, &path).unwrap();
+        let options = ConvertOptions { format: ImageConverterOutputFormat::Gif, gif_quality: GifQuality::Adaptive, ..ConvertOptions::default() };
+        assert_eq!(fs::read(&path).unwrap(), encode_to_vec(&image, &options).unwrap());
+        let path = folder.join("a.png");
+        save_image(&image, &path).unwrap();
+        assert_eq!(image::open(&path).unwrap().to_rgba8(), image);
     }
 
     #[test]

@@ -62,7 +62,7 @@ fn save_frame(source: &mut VideoSource, scaler: &mut Scaler, t: Duration, path: 
             return Ok(false);
         }
     };
-    sharex_imaging::save_image(&image, path)?;
+    crate::image_converter::save_image(&image, path)?;
     Ok(true)
 }
 
@@ -255,7 +255,7 @@ pub fn take_thumbnails(
     let info = options.add_video_info.then(|| info_text(&info));
     let sheet = contact_sheet(&frames, info.as_deref(), options)?;
     let path = folder.join(format!("{stem}{}.{}", options.filename_suffix, options.extension));
-    sharex_imaging::save_image(&sheet, &path)?;
+    crate::image_converter::save_image(&sheet, &path)?;
     if !options.keep_screenshots {
         for f in &frames {
             let _ = std::fs::remove_file(&f.path);
