@@ -70,11 +70,14 @@ pub(crate) struct ScriptModel {
     pub failed: bool,
 }
 
-/// Adds the models of `models_folder` for the scripts that `models` has none of, keeping the order of the scripts.
+/// Adds the models of `models_folder` for the scripts that `models` has none of, keeping the order of the scripts. One
+/// that could not be used gives way to the copy there.
 pub(crate) fn add_installed(models: &mut Vec<ScriptModel>, models_folder: &Path) {
     for model in ScriptModel::installed(models_folder) {
-        if !models.iter().any(|have| have.name() == model.name()) {
-            models.push(model);
+        match models.iter_mut().find(|have| have.name() == model.name()) {
+            Some(have) if have.failed => have.folder = model.folder,
+            Some(_) => {}
+            None => models.push(model),
         }
     }
     models.sort_by_key(|model| SCRIPTS.iter().position(|script| script.model_name == model.name()));
@@ -112,6 +115,12 @@ impl ScriptModel {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// Gives up the loaded model, so its files are read again the next time it is asked for.
+    pub fn fail(&mut self) {
+        self.failed = true;
+        self.recognizer = None;
     }
 
     pub fn recognizer(&mut self, environment: &ort::environment::Environment) -> anyhow::Result<&mut TextRecognizer> {

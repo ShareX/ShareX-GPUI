@@ -125,6 +125,20 @@ fn a_damaged_script_model_does_not_stop_the_others() {
     let replaced = "cyrillic_PP-OCRv5_mobile_rec/inference.onnx";
     std::fs::copy(script_models_folder().join(replaced), root.join(replaced)).unwrap();
     assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
+
+    // One that loads and then can't read (the detection model in its place) is not kept in memory either.
+    std::fs::copy(root.join("PP-OCRv6_small_det/inference.onnx"), root.join(replaced)).unwrap();
+    let mut engine = OcrEngine::new(&root).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_err());
+    std::fs::copy(script_models_folder().join(replaced), root.join(replaced)).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
+
+    // A good copy in the downloads folder takes the place of a damaged one next to the application.
+    std::fs::write(root.join(replaced), b"damaged").unwrap();
+    let mut engine = OcrEngine::new(&root).unwrap();
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_err());
+    engine.add_script_models(&script_models_folder());
+    assert!(engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, Some(cyrillic)).is_ok());
 }
 
 #[test]

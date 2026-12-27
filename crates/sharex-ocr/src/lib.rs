@@ -158,7 +158,7 @@ impl OcrEngine {
                 }
                 Err(e) => {
                     log::warn!("the {} text recognition model can't be used: {e:#}", model.name());
-                    model.failed = true;
+                    model.fail();
                     if every_line {
                         let folder = model.folder().display().to_string();
                         return Err(e.context(sharex_l10n::tr(sharex_l10n::tools::OCR_ChosenModelFailed).replace("{0}", &folder)));
