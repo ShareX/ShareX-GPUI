@@ -4,10 +4,11 @@ use super::layout::hns_to_ns;
 use crate::{AudioDevice, CameraDevice, RecordingClock};
 use anyhow::{Context, Result, bail};
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
+use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     eCapture, eCommunications, eMultimedia, eRender,
@@ -24,6 +25,10 @@ use windows::Win32::System::Com::{
     CoTaskMemFree, CoUninitialize, STGM_READ,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+};
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
 use windows_core::{GUID, PWSTR};
 
@@ -88,6 +93,49 @@ impl MfGuard {
 impl Drop for MfGuard {
     fn drop(&mut self) {
         let _ = unsafe { MFShutdown() };
+    }
+}
+
+/// Keeps short waits short while it lives. Windows 11 goes back to waits of 15.6 ms and more in a process none of whose
+/// windows can be seen (a full screen program covers them), whatever timer resolution the process asked for. Windows'
+/// software encoder waits so between frames, and fell to 16 frames a second then.
+pub(crate) struct SteadyTimers;
+
+/// How many recordings need them.
+static STEADY_TIMERS: Mutex<u32> = Mutex::new(0);
+
+impl SteadyTimers {
+    pub(crate) fn keep() -> Self {
+        let mut users = STEADY_TIMERS.lock().unwrap_or_else(|e| e.into_inner());
+        *users += 1;
+        if *users == 1 {
+            unsafe { timeBeginPeriod(1) };
+            set_power_throttling(PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION);
+        }
+        Self
+    }
+}
+
+impl Drop for SteadyTimers {
+    fn drop(&mut self) {
+        let mut users = STEADY_TIMERS.lock().unwrap_or_else(|e| e.into_inner());
+        *users -= 1;
+        if *users == 0 {
+            // Windows decides again.
+            set_power_throttling(0);
+            unsafe { timeEndPeriod(1) };
+        }
+    }
+}
+
+/// Turns the power savings in `never` off for this process and leaves the others to Windows. Versions of Windows that
+/// don't know one of them refuse, and don't have it.
+fn set_power_throttling(never: u32) {
+    let state = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: never, StateMask: 0 };
+    let size = std::mem::size_of_val(&state) as u32;
+    // SAFETY: `state` is what this class takes, and lives through the call.
+    if let Err(err) = unsafe { SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const state).cast(), size) } {
+        log::debug!("SetProcessInformation(ProcessPowerThrottling): {err}");
     }
 }
 

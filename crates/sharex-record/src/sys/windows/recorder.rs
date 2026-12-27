@@ -4,7 +4,7 @@
 use super::audio::WasapiCapture;
 use super::camera::{CameraCapture, CameraOverlay};
 use super::capture::{GraphicsCapture, get_capture_targets};
-use super::devices::{ComGuard, MfGuard};
+use super::devices::{ComGuard, MfGuard, SteadyTimers};
 use super::encoder::{GifFrameBridge, MediaFoundationWriter, VideoTexturePool};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice};
 use super::layout::ns_to_hns;
@@ -348,6 +348,7 @@ fn run_worker(
 
     let result = (|| -> Result<RecordingResult> {
         let _com = ComGuard::init_mta(false)?;
+        let _timers = SteadyTimers::keep();
         let _mf = if !options.is_gif() || options.capture_camera {
             Some(MfGuard::startup()?)
         } else {
