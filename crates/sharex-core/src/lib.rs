@@ -3,6 +3,8 @@
 
 pub mod cleanup;
 pub mod clipboard;
+#[cfg(any(windows, test))]
+mod clipboard_dib;
 pub mod clipboard_read;
 pub mod debug_log;
 pub mod destinations;

@@ -10,7 +10,8 @@ use base64::Engine as _;
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
 
-pub const API_VERSION: &str = "2016-05-31";
+/// From 2019-12-12 on a single request takes 5000 MiB; before it, 256.
+pub const API_VERSION: &str = "2019-12-12";
 pub const DEFAULT_ENVIRONMENT: &str = "blob.core.windows.net";
 
 /// The signed headers and canonical string-to-sign for an Azure Blob Storage `PUT` request.

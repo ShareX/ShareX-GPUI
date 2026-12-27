@@ -214,6 +214,10 @@ impl ClipboardReader for SystemClipboard {
     }
 
     fn image(&mut self) -> ReadResult<RgbaImage> {
+        if let Some(image) = sharex_core::clipboard_read::image_blocking() {
+            return Ok(Some(image));
+        }
+        // None, or what kept it from being read.
         read(self.0.get_image())?.map(|d| rgba_image(d.width, d.height, d.bytes.into_owned())).transpose()
     }
 

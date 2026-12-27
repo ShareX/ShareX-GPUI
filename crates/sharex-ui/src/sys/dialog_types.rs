@@ -18,8 +18,8 @@ pub(super) fn existing_directory(directory: &Path) -> Option<&Path> {
 #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")), allow(dead_code))]
 pub(super) fn with_default_extension(path: PathBuf, t: Option<&FileType>) -> PathBuf {
     match t.and_then(FileType::default_extension) {
-        Some(ext) if path.extension().is_none() => path.with_extension(ext),
-        _ => path,
+        Some(ext) => crate::save_dialog::with_default_extension(path, ext),
+        None => path,
     }
 }
 
@@ -140,6 +140,10 @@ mod tests {
         assert_eq!(with_default_extension(PathBuf::from("/tmp/shot.webp"), Some(&png)), PathBuf::from("/tmp/shot.webp"));
         assert_eq!(with_default_extension(PathBuf::from("/tmp/shot"), Some(&FileType::all("All"))), PathBuf::from("/tmp/shot"));
         assert_eq!(with_default_extension(PathBuf::from("/tmp/shot"), None), PathBuf::from("/tmp/shot"));
+        // A date or a version is no extension.
+        assert_eq!(with_default_extension(PathBuf::from("/tmp/Screen 03.12.2026"), Some(&png)), PathBuf::from("/tmp/Screen 03.12.2026.png"));
+        assert_eq!(with_default_extension(PathBuf::from("/tmp/03.12.2026 at noon"), Some(&png)), PathBuf::from("/tmp/03.12.2026 at noon.png"));
+        assert_eq!(with_default_extension(PathBuf::from("/tmp/shot."), Some(&png)), PathBuf::from("/tmp/shot.png"));
     }
 
     /// D160: a JPEG saved from the macOS panel keeps the `.jpeg` the panel gives it (UTType's preferred extension); only a

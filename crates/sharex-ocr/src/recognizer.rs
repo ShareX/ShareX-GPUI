@@ -14,7 +14,7 @@ use crate::tensor::{self, BgrImage};
 const BATCH_SIZE: usize = 6;
 const MAX_INPUT_WIDTH: usize = 3200;
 /// Lines this much taller than wide are vertical text and are turned to read left to right.
-const VERTICAL_TEXT_RATIO: f32 = 1.5;
+pub(crate) const VERTICAL_TEXT_RATIO: f32 = 1.5;
 const MEAN: [f32; 3] = [0.5; 3];
 const STD: [f32; 3] = [0.5; 3];
 /// Neighbouring characters are at most about a line height apart, a space between them included. A longer stretch with

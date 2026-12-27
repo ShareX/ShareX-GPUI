@@ -75,7 +75,7 @@ fn shared_key_string_to_sign_and_hmac() {
         "\n",
         "x-ms-blob-type:BlockBlob\n",
         "x-ms-date:Fri, 20 Nov 2026 12:34:56 GMT\n",
-        "x-ms-version:2016-05-31\n",
+        "x-ms-version:2019-12-12\n",
         "/myacct/shots/2026%2Fshot.png"
     );
     assert_eq!(signed.string_to_sign, expected_sts);
@@ -101,7 +101,7 @@ fn shared_key_string_to_sign_and_hmac() {
         "x-ms-blob-cache-control:max-age=3600\n",
         "x-ms-blob-type:BlockBlob\n",
         "x-ms-date:Fri, 20 Nov 2026 12:34:56 GMT\n",
-        "x-ms-version:2016-05-31\n",
+        "x-ms-version:2019-12-12\n",
         "/myacct/shots/empty.txt"
     );
     assert_eq!(signed_cc.string_to_sign, expected_cc_sts);
@@ -167,7 +167,7 @@ fn azure_put_upload_and_error_handling() {
     let raw_req = recorded.lock().unwrap();
     let req_text = String::from_utf8_lossy(&raw_req);
     assert!(req_text.starts_with("PUT /uploads/2026%2Fshot%201.png HTTP/1.1\r\n"), "{req_text}");
-    assert!(req_text.contains("x-ms-version: 2016-05-31\r\n"), "{req_text}");
+    assert!(req_text.contains("x-ms-version: 2019-12-12\r\n"), "{req_text}");
     assert!(req_text.contains("x-ms-blob-type: BlockBlob\r\n"), "{req_text}");
     assert!(req_text.contains("x-ms-date: Fri, 20 Nov 2026 12:34:56 GMT\r\n"), "{req_text}");
     assert!(req_text.contains("x-ms-blob-cache-control: public, max-age=86400\r\n"), "{req_text}");

@@ -4,7 +4,7 @@
 use super::audio::WasapiCapture;
 use super::camera::{CameraCapture, CameraOverlay};
 use super::capture::{GraphicsCapture, get_capture_targets};
-use super::devices::{ComGuard, MfGuard};
+use super::devices::{ComGuard, MfGuard, SteadyTimers};
 use super::encoder::{GifFrameBridge, MediaFoundationWriter, VideoTexturePool};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice};
 use super::layout::ns_to_hns;
@@ -348,6 +348,7 @@ fn run_worker(
 
     let result = (|| -> Result<RecordingResult> {
         let _com = ComGuard::init_mta(false)?;
+        let _timers = SteadyTimers::keep();
         let _mf = if !options.is_gif() || options.capture_camera {
             Some(MfGuard::startup()?)
         } else {
@@ -813,6 +814,27 @@ mod tests {
             let result = recorder.wait().unwrap();
             assert!(result.video_frames > 0, "{result:?}");
             assert!(std::fs::metadata(&path).unwrap().len() > 0);
+        }
+    }
+
+    /// Sizes a graphics card's encoder refuses.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn records_small_regions() {
+        for (width, height) in [(130, 70), (1000, 40), (100, 600), (2, 2)] {
+            let path = sharex_test_support::temp_dir("record-small").join("small.mp4");
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, width, height)),
+                capture_system_audio: false,
+                duration: Duration::from_millis(500),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap_or_else(|e| panic!("{width}x{height}: {e:#}"));
+            assert!(result.video_frames > 5, "{width}x{height}: {result:?}");
         }
     }
 

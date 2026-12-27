@@ -242,10 +242,10 @@ fn folder_name(folder: &str) -> String {
 /// written.
 pub fn save_index(path: &Path, extension: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
-    if path.extension().is_some() {
+    let with = sharex_ui::save_dialog::with_default_extension(path.to_path_buf(), extension);
+    if with == path {
         return std::fs::write(path, bytes);
     }
-    let with = path.with_extension(extension);
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

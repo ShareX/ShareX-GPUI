@@ -231,8 +231,9 @@ fn write_report(path: PathBuf, text: &str) -> std::io::Result<PathBuf> {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
         file.write_all(text.as_bytes()).map(|()| path)
     };
-    if path.extension().is_none() && !path.exists() {
-        return match create(path.with_extension("txt")) {
+    let with = sharex_ui::save_dialog::with_default_extension(path.clone(), "txt");
+    if with != path && !path.exists() {
+        return match create(with) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => create(path),
             result => result,
         };

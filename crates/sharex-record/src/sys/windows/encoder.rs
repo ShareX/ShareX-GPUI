@@ -3,7 +3,7 @@
 use super::devices::{create_attributes, create_device_manager, mf_get_string};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice, nv12_pool_bind_flags};
 use super::layout::{
-    EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
+    EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts, encoder_takes_size,
     pack_mf_ratio,
 };
 use crate::{GifWriter, RecordingOptions, VideoEncoderInfo};
@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Media::MediaFoundation::{
-    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncMPVDefaultBPictureCount, ICodecAPI,
+    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
     IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager,
     IMFMediaType, IMFSample, IMFSinkWriter, IMFSinkWriterEx, IMFTrackedSample, IMFTransform,
     MF_LOW_LATENCY, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AAC_PAYLOAD_TYPE,
@@ -215,6 +215,9 @@ impl MediaFoundationWriter {
 
         for (index, attempt) in attempts.iter().copied().enumerate() {
             match Self::try_open(graphics, options, attempt) {
+                Ok(writer) if !encoder_takes_size(&writer.encoder.name, attempt.width, attempt.height) => {
+                    log::debug!("{} does not take {}x{}", writer.encoder.name, attempt.width, attempt.height);
+                }
                 Ok(mut writer) => {
                     if index > 0
                         || attempt.width != width
@@ -343,7 +346,7 @@ impl MediaFoundationWriter {
             None
         };
 
-        let (encoder, encoder_bind_flags) = inspect_video_encoder(&writer, video_stream)?;
+        let (encoder, encoder_bind_flags) = inspect_video_encoder(&writer, video_stream, attempt.frames_per_second)?;
         if options.require_hardware_encoder
             && (!encoder.is_hardware_accelerated || !encoder.is_gpu_surface_aware)
         {
@@ -490,7 +493,7 @@ fn add_aac_audio_stream(
     Ok(stream)
 }
 
-fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32) -> Result<(VideoEncoderInfo, u32)> {
+fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32, frames_per_second: u32) -> Result<(VideoEncoderInfo, u32)> {
     let extended: IMFSinkWriterEx = writer
         .cast()
         .context("querying IMFSinkWriterEx for encoder inspection")?;
@@ -507,6 +510,7 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32) -> Result<(V
             continue;
         }
         configure_low_latency(&transform);
+        set_keyframe_interval(&transform, frames_per_second * KEYFRAME_SECONDS);
         let attrs = unsafe { transform.GetAttributes() }
             .context("IMFTransform::GetAttributes failed")?;
         let hardware = mf_get_string(&attrs, &MFT_ENUM_HARDWARE_URL_Attribute)
@@ -536,6 +540,22 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32) -> Result<(V
         ));
     }
     bail!("Media Foundation did not expose the selected video encoder.")
+}
+
+/// How often a player finds a whole frame to start from when it seeks.
+const KEYFRAME_SECONDS: u32 = 2;
+
+/// Some encoders (AMD's) write one keyframe, the first, unless they are told how often: seeking in the recording then
+/// decodes it from the start.
+fn set_keyframe_interval(transform: &IMFTransform, frames: u32) {
+    let Ok(codec) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    if unsafe { codec.IsSupported(&CODECAPI_AVEncMPVGOPSize) }.is_ok()
+        && let Err(err) = unsafe { codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(frames)) }
+    {
+        log::debug!("setting the keyframe interval: {err}");
+    }
 }
 
 fn configure_low_latency(transform: &IMFTransform) {

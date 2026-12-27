@@ -11,7 +11,7 @@ use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DW
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 struct State {
@@ -93,6 +93,11 @@ unsafe extern "system" fn enum_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     }
     let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
     if ex_style & WS_EX_TOOLWINDOW != 0 && ex_style & WS_EX_NOACTIVATE != 0 {
+        return 1;
+    }
+    // Clicks go through it to the window under it, so that is the one the pointer is on: a watermark or screen
+    // protection over the whole screen would hide every other window.
+    if ex_style & WS_EX_TRANSPARENT != 0 && ex_style & WS_EX_LAYERED != 0 {
         return 1;
     }
     let window_pid = pid(hwnd);
@@ -328,10 +333,14 @@ mod tests {
 
     impl OwnWindow {
         fn open() -> Self {
+            Self::with_style(WS_EX_NOACTIVATE)
+        }
+
+        fn with_style(ex_style: u32) -> Self {
             let class = wide("STATIC");
             let title = wide("sharex-capture own window test");
             let hwnd = unsafe {
-                CreateWindowExW(WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW, -20000, -20000, 300, 200, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null())
+                CreateWindowExW(ex_style, class.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW, -20000, -20000, 300, 200, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null())
             };
             assert!(!hwnd.is_null(), "CreateWindowExW failed");
             unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
@@ -352,5 +361,14 @@ mod tests {
         let found = list.iter().find(|w| w.handle == own.0 as u64).expect("ShareX's own window is in the list");
         assert_eq!(found.pid, std::process::id());
         assert_eq!(found.title, "sharex-capture own window test");
+    }
+
+    #[test]
+    fn a_window_that_clicks_go_through_cannot_be_selected() {
+        let overlay = OwnWindow::with_style(WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        let layered = OwnWindow::with_style(WS_EX_NOACTIVATE | WS_EX_LAYERED);
+        let list = window_rectangles(false);
+        let listed = |w: &OwnWindow| list.iter().any(|l| l.handle == w.0 as u64);
+        assert!(!listed(&overlay) && listed(&layered));
     }
 }

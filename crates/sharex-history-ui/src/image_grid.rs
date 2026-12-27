@@ -311,13 +311,13 @@ fn load_thumbnail(path: &std::path::Path, width: u32, height: u32) -> anyhow::Re
     Ok(to_render_image(img))
 }
 
-/// The system's thumbnail of a file at `width` x `height` pixels, made opaque and fitted as `CreatePreview` fits it.
+/// The system's thumbnail of a file at `width` x `height` pixels, made opaque and fitted as `CreatePreview` fits it;
+/// `None` rather than an icon when it has none, so the image itself is read.
 /// On macOS, X11 and Wayland there is none, as the C# call fails there.
 fn load_shell_thumbnail(path: &std::path::Path, width: u32, height: u32) -> Option<(Arc<RenderImage>, u32, u32)> {
-    let thumbnail = sharex_ui::file_thumbnail(path, width, height)?;
+    let thumbnail = sharex_ui::file_thumbnail(path, width, height, false)?;
     let (w, h) = preview_size(thumbnail.width(), thumbnail.height(), width, height);
-    // The shell fits the width only (a 4:3 picture comes back 250 x 188 for 250 x 150) and gives a file type's icon
-    // square, so most thumbnails are shrunk here, with `CreatePreview`'s Mitchell cubic.
+    // The shell fits the width only (a 4:3 picture comes back 250 x 188 for 250 x 150), so most thumbnails are shrunk here, with `CreatePreview`'s Mitchell cubic.
     let thumbnail = if (w, h) == thumbnail.dimensions() { thumbnail } else { crate::preview::resize_mitchell(&thumbnail, w, h) };
     Some(to_render_image(thumbnail))
 }
@@ -967,7 +967,7 @@ mod tests {
         for path in files.split(';').map(std::path::PathBuf::from) {
             for run in 0..3 {
                 let start = std::time::Instant::now();
-                let raw = sharex_ui::file_thumbnail(&path, 250, 150).map(|i| i.dimensions());
+                let raw = sharex_ui::file_thumbnail(&path, 250, 150, false).map(|i| i.dimensions());
                 let raw_time = start.elapsed();
                 let start = std::time::Instant::now();
                 let shell = load_shell_thumbnail(&path, 250, 150).map(|(_, w, h)| (w, h));

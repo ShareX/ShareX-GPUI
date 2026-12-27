@@ -192,10 +192,11 @@ pub fn output_file_path(folder: &str, name: &str, codec: Codec) -> Option<PathBu
     if folder.trim().is_empty() || name.trim().is_empty() {
         return None;
     }
-    let path = Path::new(folder).join(name);
-    // `Path.HasExtension`: a name ending in a point has none.
-    let has_extension = Path::new(name).extension().is_some_and(|e| !e.is_empty());
-    Some(if has_extension { path } else { path.with_extension(codec.extension()) })
+    // A name ending in a point has none, and what follows the last point of "clip 03.12.2026 21_37-output" is none.
+    let is_extension = |e: &str| (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()) && e.bytes().any(|b| b.is_ascii_alphabetic());
+    let has_extension = Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(is_extension);
+    let name = if has_extension { name.to_owned() } else { format!("{}.{}", name.trim_end_matches('.'), codec.extension()) };
+    Some(Path::new(folder).join(name))
 }
 
 impl Settings {
@@ -397,6 +398,10 @@ mod tests {
         assert_eq!(output_file_path("", "clip", Codec::X264), None);
         assert_eq!(output_file_path("C:/v", " ", Codec::X264), None);
         assert_eq!(output_file_path("C:/v", "clip.", Codec::X264), Some(PathBuf::from("C:/v").join("clip.mp4")));
+        // Points in the name are no extension (ShareX#9503).
+        for name in ["clip 03.12.2026 21_37_13-output", "clip v1.2", "clip 03.12.2026"] {
+            assert_eq!(output_file_path("C:/v", name, Codec::X264), Some(PathBuf::from("C:/v").join(format!("{name}.mp4"))));
+        }
     }
 
     #[test]

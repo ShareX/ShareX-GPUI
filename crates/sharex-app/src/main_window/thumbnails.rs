@@ -528,7 +528,7 @@ impl MainWindow {
                 }
                 // `GetFileThumbnail` at the box's pixel size, then `CreatePreview` (the shell may return a larger one).
                 (Source::Shell(path), _) => {
-                    let thumbnail = sharex_ui::file_thumbnail(path, max_w, max_h).ok_or_else(|| anyhow::anyhow!("no shell thumbnail"))?;
+                    let thumbnail = sharex_ui::file_thumbnail(path, max_w, max_h, true).ok_or_else(|| anyhow::anyhow!("no shell thumbnail"))?;
                     let (w, h) = preview_size(thumbnail.width(), thumbnail.height(), max_w, max_h);
                     resized(&thumbnail, w, h)
                 }

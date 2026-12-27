@@ -108,10 +108,13 @@ pub async fn read_gated<T: Send + 'static>(gate: &Arc<ReaderGate>, timeout: Dura
     receiver.recv().await.ok().flatten()
 }
 
-/// The system clipboard's image (straight RGBA), if it holds one: arboard's, else on Wayland the one in a format arboard
-/// can't read. It blocks while the clipboard's owner transfers the data (a Wayland owner that keeps the pipe open stalls
+/// The system clipboard's image (straight RGBA), if it holds one: on Windows ShareX reads it itself, since arboard misreads
+/// some bitmaps; elsewhere arboard's, else on Wayland the one in a format arboard can't read. It blocks while the clipboard's owner transfers the data (a Wayland owner that keeps the pipe open stalls
 /// it), so it runs only on a reader thread ([`read_image`]). A bitmap of no or an absurd size is no image.
 pub fn image_blocking() -> Option<image::RgbaImage> {
+    #[cfg(target_os = "windows")]
+    return crate::sys::clipboard_image_windows();
+    #[cfg(not(target_os = "windows"))]
     arboard::Clipboard::new()
         .ok()
         .and_then(|mut c| c.get_image().ok())
@@ -146,7 +149,7 @@ pub fn rgba_from_raw(width: usize, height: usize, bytes: Vec<u8>) -> Option<imag
     image::RgbaImage::from_raw(w, h, bytes)
 }
 
-fn limits() -> image::Limits {
+pub(crate) fn limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);

@@ -354,6 +354,12 @@ pub struct EncoderAttempt {
     pub enable_hardware_transforms: bool,
 }
 
+/// Whether the encoder named `encoder` can encode this size. Windows' own ("Microsoft AVC DX12 Encoder HMFT"), which
+/// stands in where the graphics card's refuses a size as too small, takes the format and then fails on the first frame.
+pub fn encoder_takes_size(encoder: &str, width: u32, height: u32) -> bool {
+    !encoder.contains("DX12") || (width >= MIN_ENCODER_WIDTH && height >= MIN_ENCODER_HEIGHT)
+}
+
 /// Builds the ordered Media Foundation H.264/HEVC negotiation ladder (`MediaFoundationWriter.BuildAttempts`).
 pub fn build_encoder_attempts(
     width: u32,
@@ -400,7 +406,12 @@ pub fn build_encoder_attempts(
     add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, true, true);
     add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, false, true);
 
-    // 3. Pad small regions to hardware minimums (160x128) and align to 16-pixel macroblock boundaries.
+    // 3. A region under the hardware minimums: Windows' software encoder takes it as it is, without black bars.
+    if !require_hardware_encoder && (h264_w < MIN_ENCODER_WIDTH || h264_h < MIN_ENCODER_HEIGHT) {
+        add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, true, false);
+    }
+
+    // Else pad small regions to hardware minimums (160x128) and align to 16-pixel macroblock boundaries.
     let (aligned_w, aligned_h) = h264.align_and_pad(h264_w, h264_h, fps);
     add(EncoderCodec::H264, aligned_w, aligned_h, fps, bitrate, true, true);
     add(EncoderCodec::H264, aligned_w, aligned_h, fps, bitrate, false, true);
@@ -629,6 +640,21 @@ mod tests {
             compute_camera_source_rect(1280, 720, false, 2, 2),
             PixelRect::new(0, 0, 1280, 720)
         );
+    }
+
+    #[test]
+    fn a_small_region_is_encoded_as_it_is_before_it_is_padded() {
+        let sizes = |hardware| -> Vec<(u32, u32, bool)> {
+            build_encoder_attempts(1000, 40, 30, 8_000_000, hardware).iter().map(|a| (a.width, a.height, a.enable_hardware_transforms)).collect()
+        };
+        let any = sizes(false);
+        let software = any.iter().position(|a| *a == (1000, 40, false)).unwrap();
+        assert!(software < any.iter().position(|a| *a == (1008, 128, true)).unwrap(), "{any:?}");
+        assert!(sizes(true).iter().all(|a| a.2), "a hardware encoder was asked for");
+        // Windows' stand-in for a card that refuses the size; the card's own is taken at its word.
+        assert!(!encoder_takes_size("Microsoft AVC DX12 Encoder HMFT", 1000, 40));
+        assert!(encoder_takes_size("Microsoft AVC DX12 Encoder HMFT", 1008, 128));
+        assert!(encoder_takes_size("NVIDIA H.264 Encoder MFT", 146, 50));
     }
 
     #[test]
