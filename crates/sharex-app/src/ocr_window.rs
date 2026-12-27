@@ -441,6 +441,12 @@ impl OcrWindow {
 
     /// `RecognizeAsync`: the latest recognition wins.
     fn recognize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recognize_in(None, window, cx);
+    }
+
+    /// [`recognize`](Self::recognize), with the model to trust when the user says which language the image is in.
+    fn recognize_in(&mut self, trusted: Option<&'static sharex_ocr::DownloadableModel>, window: &mut Window, cx: &mut Context<Self>) {
+        self.languages.trusted = trusted;
         self.version += 1;
         let version = self.version;
         self.busy = true;
@@ -453,7 +459,10 @@ impl OcrWindow {
         self.pointer = Pointer::default();
         let image = self.image.clone();
         let downloaded_models = AppState::get(cx).paths.models_folder();
-        let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image, &downloaded_models));
+        let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || match trusted {
+            Some(model) => sharex_ocr::recognize_trusting(&image, &downloaded_models, model),
+            None => sharex_ocr::recognize(&image, &downloaded_models),
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -632,6 +641,7 @@ impl OcrWindow {
         self.image = Arc::new(image);
         self.sharp_pending = None;
         self.view = preview::View::default();
+        self.languages.image_replaced();
         self.recognize(window, cx);
     }
 
@@ -708,7 +718,8 @@ impl OcrWindow {
 
     /// `OnKeyDown`: Escape backs out of the service editor before it closes the window. An open list takes it first.
     fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.combo_open || self.edit_combo_open {
+        if self.combo_open || self.edit_combo_open || self.languages.open {
+            self.languages.open = false;
             self.combo_open = false;
             self.edit_combo_open = false;
             cx.notify();
@@ -1225,8 +1236,7 @@ impl OcrWindow {
         let bottom_height = sharex_ui::layout_round::round(6.0, scale) + bottom_extent + sharex_ui::layout_round::round(16.0, scale);
         let bottom_top = self.sheet_height.size(0).map(|h| h - bottom_height);
         let bottom_margin = bottom_top.map(|t| sharex_ui::layout_round::margin_at(t, 6.0, scale)).unwrap_or(6.0);
-        let download_entry = self.download_entry(cx);
-        let downloads = self.downloads_strip(p, cx);
+        let retry = self.retry_strip(p, window, cx);
         sheet(p)
             .relative()
             .child(self.sheet_height.probe(0, false))
@@ -1244,11 +1254,10 @@ impl OcrWindow {
                     .pb(px(8.0))
                     .px(px(18.0))
                     .child(icon(i::TEXT_RECOGNITION, 18.0, p.accent_icon))
-                    .child(section_heading(tr(t::OCRWindow_Result), p).flex_1())
-                    .children(download_entry),
+                    .child(section_heading(tr(t::OCRWindow_Result), p).flex_1()),
             )
             .child(text_box)
-            .children(downloads)
+            .child(retry)
             .child(options)
             .child(
                 div()
