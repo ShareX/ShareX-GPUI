@@ -97,9 +97,10 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    /// FTP and FTPS build the sub folder with the file path name parser, SFTP with the URL one (`FTP.cs` and `SFTP.cs`).
+    /// FTP and FTPS build the sub folder with the file path name parser. SFTP takes it as it is: with the URL parser of
+    /// `SFTP.cs` a file for `a b` went to `a%20b`, where its link doesn't lead.
     pub(crate) fn new(account: &FtpAccount, file_name: &str) -> Result<Self, String> {
-        let kind = if account.protocol == FtpProtocol::SFTP { NameParserType::Url } else { NameParserType::FilePath };
+        let kind = if account.protocol == FtpProtocol::SFTP { NameParserType::Default } else { NameParserType::FilePath };
         let sub = account.sub_folder_path(None, kind);
         let remote_path = crate::url::combine(&sub, file_name);
         let url = account.uri_path(file_name, Some(&sub))?;
@@ -202,4 +203,26 @@ pub fn instance_settings(account: &FtpAccount) -> serde_json::Value {
 pub fn instance_account(settings: &serde_json::Value) -> Option<FtpAccount> {
     let first = settings.get("FTPAccountList")?.as_array()?.first()?;
     serde_json::from_value(first.clone()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_link_leads_to_the_folder_the_file_goes_to() {
+        for protocol in [FtpProtocol::FTP, FtpProtocol::SFTP] {
+            let account = FtpAccount {
+                protocol,
+                host: Some("example.com".into()),
+                sub_folder_path: Some("my shots/é".into()),
+                http_home_path: Some("cdn.example.com".into()),
+                http_home_path_auto_add_sub_folder_path: true,
+                ..Default::default()
+            };
+            let plan = Plan::new(&account, "a b.png").unwrap();
+            assert_eq!(plan.remote_path, "my shots/é/a b.png");
+            assert_eq!(plan.url.to_lowercase(), "http://cdn.example.com/my%20shots/%c3%a9/a%20b.png", "{protocol:?}");
+        }
+    }
 }

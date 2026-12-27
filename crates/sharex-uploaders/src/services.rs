@@ -8,6 +8,7 @@ use crate::http::{self, Body, Job, Method, Multipart};
 use crate::result::UploadResult;
 use crate::url;
 use serde_json::Value;
+use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
 use std::path::Path;
 use std::sync::Arc;
@@ -368,8 +369,10 @@ impl LocalhostAccount {
         self.localhost_root.as_deref().unwrap_or("")
     }
 
+    /// The sub folder as it is on disk. C# makes it with the URL parser, which put `a b` into a folder named `a%20b`.
     fn sub_folder(&self) -> String {
-        sharex_core::name_parser::NameParser::parse_with(sharex_core::name_parser::NameParserType::Url, &self.sub_folder_path.as_deref().unwrap_or("").replace("%host", &expand_folder(self.root())))
+        let folder = self.sub_folder_path.as_deref().unwrap_or("").replace("%host", &expand_folder(self.root()));
+        NameParser::parse_with(NameParserType::FilePath, &folder)
     }
 
     fn remote_protocol(&self) -> &'static str {
@@ -403,11 +406,12 @@ impl LocalhostAccount {
             auto_add = false;
         }
         let home = url::remove_prefix(&home);
-        let home = sharex_core::name_parser::NameParser::parse_with(sharex_core::name_parser::NameParserType::Url, &home.replace("%host", &expand_folder(self.root())));
+        // URL encoded by the parser. C# encodes it again, `%` signs and the port's colon included.
+        let home = NameParser::parse_with(NameParserType::Url, &home.replace("%host", &expand_folder(self.root())));
         let (mut path, protocol) = if home.is_empty() {
             (local_file_path(&expand_folder(self.root())), "file://")
         } else {
-            (url::url_encode(&home, true), self.remote_protocol())
+            (home, self.remote_protocol())
         };
         if self.port != 80 && self.port != 0 {
             path = format!("{path}:{}", self.port);
@@ -749,6 +753,24 @@ mod tests {
         assert!([json!(true), json!("true"), json!("True"), json!(1)].iter().all(is_true));
         assert!(![json!(false), json!("false"), json!(0), json!(null), json!("1"), json!([true])].iter().any(is_true));
         assert_eq!((integer(&json!(100)), integer(&json!("100")), integer(&json!("ok"))), (Some(100), Some(100), None));
+    }
+
+    #[test]
+    fn a_shared_folders_link_is_encoded_once() {
+        let account = |home: &str, sub: &str| LocalhostAccount {
+            localhost_root: Some("root".into()),
+            http_home_path: Some(home.into()),
+            sub_folder_path: Some(sub.into()),
+            http_home_path_auto_add_sub_folder_path: true,
+            ..Default::default()
+        };
+        let a = account("cdn.example.com/⇧ up", "my shots/é");
+        assert_eq!(a.uri("a b.png"), "http://cdn.example.com/%e2%87%a7%20up/my%20shots/%C3%A9/a%20b.png");
+        // The file goes to the folder the link names.
+        assert_eq!(a.local_path("a b.png"), Some(Path::new("root").join("my shots/é").join("a b.png")));
+        // Typed encoded already, and with a port.
+        assert_eq!(account("cdn.example.com:8080/a%20b", "").uri("x.png"), "http://cdn.example.com:8080/a%20b/x.png");
+        assert_eq!(account("example.com", "100%25").uri("x.png"), "http://example.com/100%2525/x.png");
     }
 
     #[test]
