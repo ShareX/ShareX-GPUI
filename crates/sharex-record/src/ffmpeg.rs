@@ -1048,10 +1048,10 @@ pub fn build_ffmpeg_args(
                         w_str,
                         h_str,
                     );
-                    if !matches!(
-                        ffmpeg.video_codec,
-                        FFmpegVideoCodec::h264_nvenc | FFmpegVideoCodec::hevc_nvenc
-                    ) {
+                    // The lossless first pass is encoded by the CPU, whatever the codec of the second one.
+                    if options.is_lossless
+                        || !matches!(ffmpeg.video_codec, FFmpegVideoCodec::h264_nvenc | FFmpegVideoCodec::hevc_nvenc)
+                    {
                         filter.push_str(",hwdownload,format=bgra");
                     }
                     args.extend(["-i".into(), filter]);
@@ -2739,6 +2739,11 @@ mod tests {
         let nvenc_args = format_cli_args(&build_ffmpeg_args(&dda, false).unwrap());
         assert!(nvenc_args.contains("output_fmt=bgra"));
         assert!(!nvenc_args.contains("hwdownload"));
+
+        // ... but not for the lossless first pass, which the CPU encodes.
+        dda.is_lossless = true;
+        assert!(format_cli_args(&build_ffmpeg_args(&dda, false).unwrap()).contains("hwdownload,format=bgra"));
+        dda.is_lossless = false;
 
         // macOS avfoundation
         let mut mac = base_cmd(CapturePlatform::MacOs);
