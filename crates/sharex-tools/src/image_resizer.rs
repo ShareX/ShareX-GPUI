@@ -315,7 +315,7 @@ pub fn save(
 /// Writes `bytes` over anything already at `file_path`, in a folder created when it is missing.
 pub(crate) fn write_file(file_path: &Path, bytes: &[u8]) -> Result<()> {
     create_parent_folder(file_path)?;
-    fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
+    sharex_imaging::write_file(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
 /// `ImageResizerService.CreatePreview`: the encoded preview of one image, its size capped by

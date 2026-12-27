@@ -27,7 +27,6 @@ use crate::image_resizer::{
 };
 use anyhow::{Context, Result};
 use image::{Rgba, RgbaImage};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The width `ImageThumbnailerViewModel` starts with.
@@ -116,7 +115,7 @@ fn encode_jpeg(image: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
 /// Writes a thumbnail over whatever is already there (`FileMode.Create`). The folder is not created, and a missing one is
 /// an error, as the `DirectoryNotFoundException` that stopped the legacy batch.
 fn write_jpeg(file_path: &Path, bytes: &[u8]) -> Result<()> {
-    fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
+    sharex_imaging::write_file(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
 /// The output path for one image (`GenerateThumbnails`): the folder joined with the filled-in template,
@@ -501,7 +500,7 @@ mod tests {
             .expect("save the source image");
         let missing = folder.join("missing.png");
         let broken = folder.join("broken.png");
-        fs::write(&broken, b"not an image").unwrap();
+        std::fs::write(&broken, b"not an image").unwrap();
 
         let outputs = generate_thumbnails(
             [&first, &missing, &broken, &second],

@@ -1216,7 +1216,7 @@ fn encode_as(image: &image::RgbaImage, settings: &sharex_core::settings::TaskSet
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, bytes));
+    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| sharex_imaging::write_file(path, bytes));
     task_helpers::path_settled(path);
     Ok(result?)
 }

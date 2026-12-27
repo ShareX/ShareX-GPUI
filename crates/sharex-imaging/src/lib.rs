@@ -160,8 +160,31 @@ pub fn save_image(image: &RgbaImage, path: &Path) -> Result<()> {
 pub fn save_image_as(image: &RgbaImage, path: &Path, format: ImageFormat) -> Result<()> {
     /// `JpegEncoder::new`'s quality.
     const JPEG_QUALITY: u8 = 75;
-    std::fs::write(path, encode(image, format, JPEG_QUALITY)?)?;
+    write_file(path, &encode(image, format, JPEG_QUALITY)?)?;
     Ok(())
+}
+
+/// Writes `bytes` to `path`, over anything that is there. A write that fails half way (the disk is full) leaves what was
+/// there before: the old file, or none.
+pub fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    write_or_restore(path, |file| file.write_all(bytes))
+}
+
+fn write_or_restore(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let new = !path.exists();
+    // Read rather than moved aside: the file stays the same one, with its dates, its permissions and the links to it.
+    let old = if path.is_file() { std::fs::read(path).ok() } else { None };
+    let mut file = std::fs::File::create(path)?;
+    write(&mut file).inspect_err(|_| {
+        drop(file);
+        if let Some(old) = old {
+            // The room it had is free again.
+            let _ = std::fs::write(path, old);
+        } else if new {
+            let _ = std::fs::remove_file(path);
+        }
+    })
 }
 
 /// An encoded image and its format.
@@ -226,6 +249,20 @@ mod tests {
         let before = std::fs::read(&path).unwrap();
         assert!(save_image(&RgbaImage::new(300, 300), &path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_what_was_there() {
+        use std::io::Write as _;
+        let path = sharex_test_support::temp_dir("write-file").join("a.png");
+        let full = |file: &mut std::fs::File| file.write_all(b"half").and(Err(std::io::ErrorKind::StorageFull.into()));
+        assert!(write_or_restore(&path, full).is_err());
+        assert!(!path.exists());
+        write_file(&path, b"the image").unwrap();
+        assert!(write_or_restore(&path, full).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"the image");
+        write_file(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
     }
 
     #[test]

@@ -1991,7 +1991,7 @@ fn update_folder(dir: &Path) -> usize {
         .map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sxcu")))
         .filter(|p| match CustomUploaderItem::from_file(p) {
-            Ok(item) => std::fs::write(p, item.to_json()).inspect_err(|e| log::error!("{}: {e}", p.display())).is_ok(),
+            Ok(item) => sharex_imaging::write_file(p, item.to_json().as_bytes()).inspect_err(|e| log::error!("{}: {e}", p.display())).is_ok(),
             Err(e) => {
                 log::error!("{}: {e}", p.display());
                 false
