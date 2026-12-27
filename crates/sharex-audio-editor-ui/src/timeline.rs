@@ -681,7 +681,7 @@ impl AudioEditorWindow {
                 if place.size.width > px(28.0) {
                     let broken = sound.error().is_some();
                     let color = if broken { p.status_error } else { Rgba8::argb(0xF0FFFFFF) };
-                    let speed = if clip.speed == 1.0 { String::new() } else { format!("{:.2}×  ", clip.speed) };
+                    let speed = if clip.speed == 1.0 { String::new() } else { format!("{}×  ", sharex_core::locale::decimal(clip.speed, 2)) };
                     // The name stays in sight while its clip runs out on the left.
                     let x = place.origin.x.max(tracks.origin.x) + px(8.0);
                     let words = if broken { sharex_l10n::tr(sharex_l10n::video_editor::MissingFile).to_owned() } else { format!("{speed}{}", self.clip_name(clip)) };

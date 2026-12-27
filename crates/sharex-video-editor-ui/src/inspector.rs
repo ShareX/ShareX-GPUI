@@ -99,7 +99,7 @@ impl VideoEditorWindow {
             let speed = clip.source().map_or(1.0, |s| s.speed);
             // The slider goes by doublings, so slower has as much room as faster.
             about = about.child(slide(
-                Slide { id: "ve-speed", label: tr(t::MonitorTestWindow_Speed).into(), value: speed.log2(), range: (-2.0, 3.0), step: 0.05, rest: 0.0, text: format!("{speed:.2}×") },
+                Slide { id: "ve-speed", label: tr(t::MonitorTestWindow_Speed).into(), value: speed.log2(), range: (-2.0, 3.0), step: 0.05, rest: 0.0, text: format!("{}×", sharex_core::locale::decimal(speed, 2)) },
                 sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| {
                     let speed = value.exp2();
                     // Whole numbers of tenths near them.

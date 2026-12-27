@@ -134,9 +134,9 @@ pub fn text(text: impl Into<SharedString>, at: Point<Pixels>, height: f32, size_
     let _ = line.paint(at, px(height), gpui::TextAlign::Left, None, window, cx);
 }
 
-/// `1.6s`, with this many `decimals`.
-pub fn seconds_text(seconds: f64, decimals: usize) -> String {
-    tr(v::SecondsShort).replace("{0}", &format!("{seconds:.decimals$}"))
+/// `1.6s`, with this many `decimals`, in the region's number format.
+pub fn seconds_text(seconds: f64, decimals: u32) -> String {
+    tr(v::SecondsShort).replace("{0}", &sharex_core::locale::decimal(seconds, decimals))
 }
 
 /// The head of the playhead over a ruler: a marker that points at its line, whose foot is `at`.
