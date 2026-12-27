@@ -8,6 +8,7 @@ use std::ptr::{self, NonNull};
 pub enum Kind {
     Video,
     Audio,
+    Subtitle,
     Other,
 }
 
@@ -30,6 +31,8 @@ pub struct Stream {
     /// Clockwise turn to show the picture upright: 0, 90, 180 or 270.
     pub rotation: u32,
     pub frame_rate: Option<Rational>,
+    /// How many pictures are decoded before the first is shown, as later ones build on them.
+    pub delay: u32,
     /// A cover picture rather than a video.
     pub attached_picture: bool,
     pub sample_rate: u32,
@@ -71,7 +74,7 @@ impl Input {
         &self.streams
     }
 
-    /// When the first of the streams begins, in seconds: what the FFmpeg program counts a place in the file from.
+    /// When the first of the streams begins, in seconds: what the FFmpeg program and the Video trimmer count a place in the file from.
     pub fn start(&self) -> Option<f64> {
         // SAFETY: an open context.
         let start = unsafe { self.context.as_ref().start_time };
@@ -97,7 +100,7 @@ impl Input {
         let media = match kind {
             Kind::Video => sys::AVMEDIA_TYPE_VIDEO,
             Kind::Audio => sys::AVMEDIA_TYPE_AUDIO,
-            Kind::Other => return None,
+            Kind::Subtitle | Kind::Other => return None,
         };
         // SAFETY: an open context; no decoder is asked for.
         let index = unsafe { sys::av_find_best_stream(self.context.as_ptr(), media, -1, -1, ptr::null_mut(), 0) };
@@ -170,6 +173,23 @@ impl Input {
         }
     }
 
+    /// The entries of one stream (its language), or of the file (title, artist).
+    pub(crate) fn entries(&self, stream: Option<usize>) -> *const sys::AVDictionary {
+        // SAFETY: an open context, and the index is checked against its streams.
+        unsafe {
+            match stream {
+                Some(i) if i < self.streams.len() => (**self.context.as_ref().streams.add(i)).metadata,
+                Some(_) => ptr::null(),
+                None => self.context.as_ref().metadata,
+            }
+        }
+    }
+
+    pub(crate) fn raw_stream(&self, stream: usize) -> Option<&sys::AVStream> {
+        // SAFETY: the index is checked against the context's streams, which live as long as it.
+        (stream < self.streams.len()).then(|| unsafe { &**self.context.as_ref().streams.add(stream) })
+    }
+
     pub(crate) fn parameters(&self, stream: usize) -> Option<*const sys::AVCodecParameters> {
         // SAFETY: the index is checked against the context's streams.
         (stream < self.streams.len()).then(|| unsafe { (**self.context.as_ref().streams.add(stream)).codecpar.cast_const() })
@@ -204,6 +224,7 @@ unsafe fn describe(s: &sys::AVStream, context: &sys::AVFormatContext) -> Stream 
             kind: match p.codec_type {
                 sys::AVMEDIA_TYPE_VIDEO => Kind::Video,
                 sys::AVMEDIA_TYPE_AUDIO => Kind::Audio,
+                sys::AVMEDIA_TYPE_SUBTITLE => Kind::Subtitle,
                 _ => Kind::Other,
             },
             codec: CStr::from_ptr(sys::avcodec_get_name(p.codec_id)).to_string_lossy().into_owned(),
@@ -221,6 +242,7 @@ unsafe fn describe(s: &sys::AVStream, context: &sys::AVFormatContext) -> Stream 
             sample_aspect: if aspect.is_positive() { aspect } else { Rational::new(1, 1) },
             rotation: rotation(p),
             frame_rate: rate.is_positive().then_some(rate),
+            delay: p.video_delay.max(0) as u32,
             attached_picture: s.disposition & sys::AV_DISPOSITION_ATTACHED_PIC as i32 != 0,
             sample_rate: p.sample_rate.max(0) as u32,
             channels: p.ch_layout.nb_channels.max(0) as u32,

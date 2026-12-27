@@ -15,8 +15,6 @@ pub fn open(file: Option<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
         let task = task.unwrap_or_else(|| AppState::get(cx).default_task_settings());
         let services = VideoTrimmerServices {
             export: crate::video_editor::export_services(&task),
-            // Found only when the export starts: the video plays without it.
-            ffmpeg: Rc::new(move |cx| crate::video_thumbnailer_window::check_ffmpeg(&task, cx)),
             title_icon: Some(Rc::new(crate::app_icon::render_image)),
             screen,
         };

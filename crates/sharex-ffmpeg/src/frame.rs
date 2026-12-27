@@ -106,6 +106,20 @@ impl Frame {
         unsafe { (*self.as_ptr()).pts = pts }
     }
 
+    /// Makes a decoded picture one to encode: at `pts`, shown no longer than `longest`, and of the kind (key frame or
+    /// not) that the encoder likes.
+    pub fn renew(&mut self, pts: i64, longest: Option<i64>) {
+        // SAFETY: a valid frame this owns.
+        unsafe {
+            let f = &mut *self.as_ptr();
+            f.pts = pts;
+            f.pict_type = sys::AV_PICTURE_TYPE_NONE;
+            if let Some(longest) = longest {
+                f.duration = f.duration.min(longest);
+            }
+        }
+    }
+
     /// The distance between a plane's rows in bytes. Negative for a picture stored bottom row first.
     pub fn stride(&self, plane: usize) -> isize {
         self.raw().linesize.get(plane).copied().unwrap_or(0) as isize
@@ -216,10 +230,31 @@ impl Packet {
     }
 
     /// When it is shown or heard, if it says, and for how long (0 when it doesn't say), in the stream's time base.
-    pub(crate) fn time(&self) -> (Option<i64>, i64) {
+    pub fn time(&self) -> (Option<i64>, i64) {
         // SAFETY: a valid packet.
         let p = unsafe { self.0.as_ref() };
         ((p.pts != NO_PTS).then_some(p.pts), p.duration)
+    }
+
+    /// When it must be decoded, if it says.
+    pub fn decode_time(&self) -> Option<i64> {
+        // SAFETY: a valid packet.
+        let dts = unsafe { self.0.as_ref() }.dts;
+        (dts != NO_PTS).then_some(dts)
+    }
+
+    pub fn set_times(&mut self, shown: Option<i64>, decoded: i64) {
+        // SAFETY: a valid packet this owns.
+        unsafe {
+            (*self.as_ptr()).pts = shown.unwrap_or(NO_PTS);
+            (*self.as_ptr()).dts = decoded;
+        }
+    }
+
+    /// Whether decoding can begin with it.
+    pub fn is_key(&self) -> bool {
+        // SAFETY: a valid packet.
+        unsafe { self.0.as_ref() }.flags & sys::AV_PKT_FLAG_KEY as i32 != 0
     }
 }
 

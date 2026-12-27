@@ -49,7 +49,8 @@ pub fn probe(path: &Path) -> Result<Media> {
     Ok(media)
 }
 
-/// How much later than the file its pictures begin. The FFmpeg program counts from where the first of the streams does.
+/// How much later than the file its pictures begin. The Video trimmer counts from where the first of the streams
+/// does, as the FFmpeg program does.
 pub fn lead_in(path: &Path) -> Result<Time> {
     let input = Input::open(path)?;
     let video = input.best(Kind::Video).context("the file has no picture")?;
