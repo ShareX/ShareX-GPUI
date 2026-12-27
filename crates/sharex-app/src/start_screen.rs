@@ -1125,6 +1125,8 @@ fn check_box(label: &'static str, checked: bool, lh: f32, p: &Palette) -> gpui::
     };
     sharex_ui::a11y::check_box(div().id("start-follow-accent"), label, checked)
         .group("start-check")
+        // Narrow enough for its text to wrap (French, Ukrainian).
+        .min_w_0()
         .min_h(px(32.0))
         .flex()
         .items_center()
