@@ -120,7 +120,7 @@ cp -a "$build_out/Licenses" "$app/Contents/Resources/Licenses"
 python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 chmod 644 "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 
-# ShareX looks beside its executable for the FFmpeg program, for recording and the other video tools. Pin the imageio-ffmpeg wheels
+# ShareX looks beside its executable for the FFmpeg program, which screen recording can use. Pin the imageio-ffmpeg wheels
 # and extract only the standalone Mach-O, without installing Python packages.
 case "$arch" in
   arm64)

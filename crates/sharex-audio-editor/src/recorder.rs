@@ -167,7 +167,7 @@ fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Ca
         std::fs::create_dir_all(folder).with_context(|| format!("{} can't be made", folder.display()))?;
     }
     let mut output = Output::create(path, EXTENSION)?;
-    let settings = AudioSettings { sample_rate: RATE, bit_rate: 0, channels: 2, bits: 24 };
+    let settings = AudioSettings { sample_rate: RATE, bit_rate: 0, channels: 2, bits: 24, quality: None };
     let mut writer = SoundWriter::open("flac", sys::AV_SAMPLE_FMT_S32, settings, &mut output)?;
     output.begin(&[])?;
     let result = (|| {

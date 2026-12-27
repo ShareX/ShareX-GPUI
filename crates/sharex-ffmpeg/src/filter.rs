@@ -7,6 +7,8 @@ use std::ptr;
 pub struct FilterGraph {
     graph: *mut sys::AVFilterGraph,
     source: *mut sys::AVFilterContext,
+    /// The input for a palette, when there is one.
+    palette: *mut sys::AVFilterContext,
     sink: *mut sys::AVFilterContext,
 }
 
@@ -17,34 +19,56 @@ impl FilterGraph {
     /// Filters of interleaved 32-bit float stereo sound at `rate`; what comes out has the same format.
     pub fn audio(rate: u32, filters: &str) -> Result<Self> {
         let source = format!("time_base=1/{rate}:sample_rate={rate}:sample_fmt=flt:channel_layout=stereo");
-        Self::build(c"abuffer", &source, c"abuffersink", &format!("{filters},aformat=sample_fmts=flt:sample_rates={rate}:channel_layouts=stereo"))
+        Self::build(c"abuffer", &source, c"abuffersink", None, &format!("{filters},aformat=sample_fmts=flt:sample_rates={rate}:channel_layouts=stereo"))
     }
 
     /// Filters of `width` x `height` pictures in `format`.
     pub fn video(format: sys::AVPixelFormat, width: u32, height: u32, frame_rate: Rational, filters: &str) -> Result<Self> {
         let source = format!("video_size={width}x{height}:pix_fmt={format}:time_base={}/{}:pixel_aspect=1/1", frame_rate.den, frame_rate.num);
-        Self::build(c"buffer", &source, c"buffersink", filters)
+        Self::build(c"buffer", &source, c"buffersink", None, filters)
     }
 
     /// Filters of pictures like `frame`, whose times are in `time_base`. `aspect` is their pixels' shape when they don't say.
     pub fn like(frame: &Frame, time_base: Rational, aspect: Rational, filters: &str) -> Result<Self> {
+        Self::build(c"buffer", &Self::source_like(frame, time_base, aspect), c"buffersink", None, filters)
+    }
+
+    /// [`Self::like`], with the picture of a palette as a second input: the filters call them `[in]` and `[palette]`.
+    pub fn like_with_palette(frame: &Frame, time_base: Rational, aspect: Rational, palette: &Frame, filters: &str) -> Result<Self> {
+        let second = Self::source_like(palette, time_base, Rational::new(1, 1));
+        let graph = Self::build(c"buffer", &Self::source_like(frame, time_base, aspect), c"buffersink", Some(&second), filters)?;
+        // SAFETY: a built graph and a valid frame, which FFmpeg takes its own reference to; null ends the input.
+        unsafe {
+            check("filtering", sys::av_buffersrc_add_frame_flags(graph.palette, palette.as_ptr(), sys::AV_BUFFERSRC_FLAG_KEEP_REF))?;
+            check("filtering", sys::av_buffersrc_add_frame_flags(graph.palette, ptr::null_mut(), 0))?;
+        }
+        Ok(graph)
+    }
+
+    fn source_like(frame: &Frame, time_base: Rational, aspect: Rational) -> String {
         // SAFETY: a valid frame.
         let own = Rational::from(unsafe { (*frame.as_ptr()).sample_aspect_ratio });
         let aspect = if own.is_positive() { own } else { aspect };
-        let source = format!(
+        format!(
             "video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}:colorspace={}:range={}",
             frame.width(), frame.height(), frame.format(), time_base.num, time_base.den, aspect.num, aspect.den, frame.color_space(), frame.color_range(),
-        );
-        Self::build(c"buffer", &source, c"buffersink", filters)
+        )
     }
 
-    fn build(source_name: &std::ffi::CStr, source_args: &str, sink_name: &std::ffi::CStr, filters: &str) -> Result<Self> {
+    /// What the times of the frames that come out are counted in.
+    pub fn time_base(&self) -> Rational {
+        // SAFETY: a built graph.
+        unsafe { sys::av_buffersink_get_time_base(self.sink) }.into()
+    }
+
+    fn build(source_name: &std::ffi::CStr, source_args: &str, sink_name: &std::ffi::CStr, palette: Option<&str>, filters: &str) -> Result<Self> {
         crate::init()?;
         let nul = |_| Error::new("a filter has a NUL character");
         let (source_args, filters) = (CString::new(source_args).map_err(nul)?, CString::new(filters).map_err(nul)?);
+        let palette = palette.map(CString::new).transpose().map_err(nul)?;
         // SAFETY: every pointer FFmpeg gives is checked, names are NUL-terminated, and `graph` frees its filters.
         unsafe {
-            let mut graph = Self { graph: sys::avfilter_graph_alloc(), source: ptr::null_mut(), sink: ptr::null_mut() };
+            let mut graph = Self { graph: sys::avfilter_graph_alloc(), source: ptr::null_mut(), palette: ptr::null_mut(), sink: ptr::null_mut() };
             if graph.graph.is_null() {
                 return Err(Error::new("out of memory"));
             }
@@ -59,6 +83,15 @@ impl FilterGraph {
                 sys::avfilter_graph_create_filter(&mut graph.sink, sys::avfilter_get_by_name(sink_name.as_ptr()), c"out".as_ptr(), ptr::null(), ptr::null_mut(), graph.graph),
             )?;
             let mut outputs = Ends::new(c"in", graph.source)?;
+            if let Some(args) = &palette {
+                check(
+                    "making a filter",
+                    sys::avfilter_graph_create_filter(&mut graph.palette, sys::avfilter_get_by_name(source_name.as_ptr()), c"palette".as_ptr(), args.as_ptr(), ptr::null_mut(), graph.graph),
+                )?;
+                let mut second = Ends::new(c"palette", graph.palette)?;
+                // The list owns it now.
+                (*outputs.0).next = std::mem::replace(&mut second.0, ptr::null_mut());
+            }
             let mut inputs = Ends::new(c"out", graph.sink)?;
             check("reading the filters", sys::avfilter_graph_parse_ptr(graph.graph, filters.as_ptr(), &mut inputs.0, &mut outputs.0, ptr::null_mut()))?;
             check("joining the filters", sys::avfilter_graph_config(graph.graph, ptr::null_mut()))?;

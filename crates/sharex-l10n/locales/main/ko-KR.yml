@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "여기에 놓기"
   DragDropUploadWindow_Title: "ShareX - 끌어서 놓아 업로드"
   Error: "오류"
-  FFmpegDoesNotExistAtTheFollowingPath: "다음 경로에 FFmpeg가 없습니다:"
   FFmpegIsMissing: "FFmpeg가 없습니다"
   FFmpeg_FFmpeg_error: "FFmpeg 오류"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "FFmpeg 비디오 및 오디오 소스가 둘 다 \"없음\"일 수 없습니다."

@@ -120,6 +120,15 @@ impl Frame {
         }
     }
 
+    /// Whether its pixels are RGB, also by a palette.
+    pub fn is_rgb(&self) -> bool {
+        // SAFETY: null for a format FFmpeg doesn't know, and a description that is always there otherwise.
+        unsafe {
+            let d = sys::av_pix_fmt_desc_get(self.format());
+            !d.is_null() && (*d).flags & u64::from(sys::AV_PIX_FMT_FLAG_RGB | sys::AV_PIX_FMT_FLAG_PAL) != 0
+        }
+    }
+
     /// The distance between a plane's rows in bytes. Negative for a picture stored bottom row first.
     pub fn stride(&self, plane: usize) -> isize {
         self.raw().linesize.get(plane).copied().unwrap_or(0) as isize
@@ -234,6 +243,29 @@ impl Packet {
         // SAFETY: a valid packet.
         let p = unsafe { self.0.as_ref() };
         ((p.pts != NO_PTS).then_some(p.pts), p.duration)
+    }
+
+    pub fn data(&self) -> &[u8] {
+        // SAFETY: a valid packet has `size` bytes at `data`, or none.
+        unsafe {
+            let p = self.0.as_ref();
+            if p.data.is_null() { &[] } else { std::slice::from_raw_parts(p.data, p.size.max(0) as usize) }
+        }
+    }
+
+    /// Makes it one with a copy of `data`, shown at `at` for `length`.
+    pub fn hold(&mut self, data: &[u8], at: i64, length: i64) -> Result<()> {
+        self.clear();
+        let size = i32::try_from(data.len()).map_err(|_| Error::new("too much data for a packet"))?;
+        // SAFETY: an empty packet, which gets room for `size` bytes of its own.
+        unsafe {
+            check("making a packet", sys::av_new_packet(self.as_ptr(), size))?;
+            let p = &mut *self.as_ptr();
+            std::ptr::copy_nonoverlapping(data.as_ptr(), p.data, data.len());
+            (p.pts, p.dts, p.duration) = (at, at, length);
+            p.flags |= sys::AV_PKT_FLAG_KEY as i32;
+        }
+        Ok(())
     }
 
     /// When it must be decoded, if it says.

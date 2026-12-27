@@ -99,7 +99,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex.exe") -Destination (Join-Path $stageDir "sharex.exe") -Force
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex-trigger.exe") -Destination (Join-Path $stageDir "sharex-trigger.exe") -Force
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex-native-messaging-host.exe") -Destination (Join-Path $stageDir "sharex-native-messaging-host.exe") -Force
-    # FFmpeg for recording and the video tools, put in the prebuilt folder by the release workflow (its licence comes
+    # The FFmpeg program for screen recording, put in the prebuilt folder by the release workflow (its licence comes
     # with the Licenses folder). A local package without it records with the FFmpeg the user sets up.
     $ffmpegPath = Join-Path $resolvedPrebuilt "ffmpeg.exe"
     if (Test-Path -LiteralPath $ffmpegPath -PathType Leaf) {

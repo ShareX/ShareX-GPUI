@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Přetáhněte sem"
   DragDropUploadWindow_Title: "ShareX - Nahrání přetažením"
   Error: "Chyba"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg neexistuje na následující cestě:"
   FFmpegIsMissing: "Chybí FFmpeg"
   FFmpeg_FFmpeg_error: "Chyba FFmpeg"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "Zdroj videa a zdroj zvuku FFmpeg nemohou být oba nastaveny na „Žádný“."

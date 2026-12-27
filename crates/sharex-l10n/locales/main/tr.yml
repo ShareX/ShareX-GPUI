@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Buraya bırakın"
   DragDropUploadWindow_Title: "ShareX - Sürükleyip bırakarak yükleme"
   Error: "Hata"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg aşağıdaki yolda bulunamadı:"
   FFmpegIsMissing: "FFmpeg eksik"
   FFmpeg_FFmpeg_error: "FFmpeg hatası"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "FFmpeg video ve ses kaynağının ikisi birden \"Hiçbiri\" olamaz."

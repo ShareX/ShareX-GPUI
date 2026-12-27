@@ -2467,6 +2467,10 @@ pub struct AVCodecInternal {
     pub _address: u8,
 }
 
+pub const AV_CODEC_CONFIG_PIX_FORMAT: AVCodecConfig = 0;
+pub type AVCodecConfig = c_int;
+pub const FF_QP2LAMBDA: u32 = 118;
+
 crate::load::functions! {
   "avutil-61" avutil {
     fn avutil_version() -> c_uint;
@@ -2510,10 +2514,12 @@ crate::load::functions! {
     fn av_packet_side_data_get(sd: *const AVPacketSideData, nb_sd: c_int, type_: AVPacketSideDataType) -> *const AVPacketSideData;
     fn av_packet_alloc() -> *mut AVPacket;
     fn av_packet_free(pkt: *mut *mut AVPacket);
+    fn av_new_packet(pkt: *mut AVPacket, size: c_int) -> c_int;
     fn av_packet_unref(pkt: *mut AVPacket);
     fn av_packet_rescale_ts(pkt: *mut AVPacket, tb_src: AVRational, tb_dst: AVRational);
     fn avcodec_find_decoder(id: AVCodecID) -> *const AVCodec;
     fn avcodec_find_encoder_by_name(name: *const c_char) -> *const AVCodec;
+    fn avcodec_get_supported_config(avctx: *const AVCodecContext, codec: *const AVCodec, config: AVCodecConfig, flags: c_uint, out_configs: *mut *const c_void, out_num_configs: *mut c_int) -> c_int;
     fn avcodec_get_hw_config(codec: *const AVCodec, index: c_int) -> *const AVCodecHWConfig;
     fn avcodec_version() -> c_uint;
     fn avcodec_alloc_context3(codec: *const AVCodec) -> *mut AVCodecContext;
@@ -2560,6 +2566,7 @@ crate::load::functions! {
     fn avfilter_inout_free(inout: *mut *mut AVFilterInOut);
     fn avfilter_graph_parse_ptr(graph: *mut AVFilterGraph, filters: *const c_char, inputs: *mut *mut AVFilterInOut, outputs: *mut *mut AVFilterInOut, log_ctx: *mut c_void) -> c_int;
     fn av_buffersrc_add_frame_flags(buffer_src: *mut AVFilterContext, frame: *mut AVFrame, flags: c_int) -> c_int;
+    fn av_buffersink_get_time_base(ctx: *const AVFilterContext) -> AVRational;
     fn av_buffersink_get_frame(ctx: *mut AVFilterContext, frame: *mut AVFrame) -> c_int;
   }
 }

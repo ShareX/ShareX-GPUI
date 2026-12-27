@@ -53,7 +53,7 @@ fn what_loses_nothing_reads_back_the_same() {
         for (rate, channels) in [(44_100, 2), (48_000, 1)] {
             let path = folder.join(format!("{encoder}-{bits}-{channels}.{container}"));
             let samples = tone(rate, channels);
-            write(&path, container, encoder, format, AudioSettings { sample_rate: rate, bit_rate: 0, channels, bits }, &samples);
+            write(&path, container, encoder, format, AudioSettings { sample_rate: rate, bit_rate: 0, channels, bits, quality: None }, &samples);
             let (back, has) = read(&path, rate, None);
             assert_eq!((has, back.len()), (channels, samples.len()), "{encoder}");
             let off = back.iter().zip(&samples).fold(0f32, |m, (a, b)| m.max((a - b).abs()));

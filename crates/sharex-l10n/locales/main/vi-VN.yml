@@ -591,7 +591,6 @@ main:
   DragDropUploadWindow_DropHere: "Thả vào đây"
   DragDropUploadWindow_Title: "ShareX - Kéo và thả để tải lên"
   Error: "Lỗi"
-  FFmpegDoesNotExistAtTheFollowingPath: "FFmpeg không tồn tại ở đường dẫn sau:"
   FFmpegIsMissing: "Thiếu FFmpeg"
   FFmpeg_FFmpeg_error: "Lỗi FFmpeg"
   FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__: "Nguồn video và âm thanh của FFmpeg không được cùng là \"Không có\"."

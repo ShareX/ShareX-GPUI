@@ -96,15 +96,6 @@ pub fn open_exclusive(path: &std::path::Path) -> std::io::Result<std::fs::File> 
     std::fs::File::options().read(true).write(true).share_mode(0).open(path)
 }
 
-/// A command for a console program (FFmpeg) that opens no console window (`CreateNoWindow = true`).
-pub fn background_command(program: &std::path::Path) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut command = std::process::Command::new(program);
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
-}
-
 /// Whether a directory entry is hidden (`FileAttributes.Hidden`), from its own metadata (not a link target's).
 pub fn is_hidden(_name: &str, metadata: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
