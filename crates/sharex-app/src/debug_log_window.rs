@@ -177,6 +177,8 @@ impl DebugLogWindow {
         div()
             .docked_top_toolbar(p)
             .flex()
+            // Onto a second row in a narrow window, where most languages' texts don't fit beside each other.
+            .flex_wrap()
             .gap(px(6.0))
             .child(compact_button("loaded-assemblies", i::BLOCKS, tr(m::DebugLogWindow_LoadedAssemblies), true, p).on_click(cx.listener(|this, _, _, _| this.log_loaded_assemblies())))
             .child(compact_button("copy-all", i::COPY, tr(m::DebugLogWindow_CopyAll), true, p).on_click(cx.listener(|this, _, _, cx| {
@@ -191,8 +193,7 @@ impl DebugLogWindow {
             .child(compact_button("open-log-file", i::FILE_TEXT, tr(m::DebugLogWindow_OpenLogFile), self.log_file.is_some(), p).when_some(self.log_file.clone(), |d, path| {
                 d.on_click(move |_, _, _| sharex_core::shell::open_path(&path))
             }))
-            .child(div().flex_1())
-            .child(compact_button("upload-log", i::UPLOAD, tr(m::DebugLogWindow_UploadLog), true, p).on_click(cx.listener(|this, _, _, cx| {
+            .child(compact_button("upload-log", i::UPLOAD, tr(m::DebugLogWindow_UploadLog), true, p).ml_auto().on_click(cx.listener(|this, _, _, cx| {
                 if !this.text(cx).is_empty() {
                     this.confirm_upload = true;
                     cx.notify();
