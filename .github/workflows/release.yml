@@ -387,6 +387,10 @@ jobs:
           libraries.avfilter_version.restype = ctypes.c_uint
           print("libavfilter", libraries.avfilter_version() >> 16)
           PY
+          # The FFmpeg program runs with them, encodes, and can record the screen.
+          "$app/Contents/MacOS/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=duration=1 -f lavfi -i sine=duration=1 -c:v libx264 -c:a aac "$RUNNER_TEMP/ffmpeg-check.mp4"
+          test -s "$RUNNER_TEMP/ffmpeg-check.mp4"
+          "$app/Contents/MacOS/ffmpeg" -hide_banner -devices | grep -w avfoundation
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
