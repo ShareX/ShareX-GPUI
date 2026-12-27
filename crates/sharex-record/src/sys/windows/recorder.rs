@@ -816,6 +816,27 @@ mod tests {
         }
     }
 
+    /// Sizes a graphics card's encoder refuses.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn records_small_regions() {
+        for (width, height) in [(130, 70), (1000, 40), (100, 600), (2, 2)] {
+            let path = sharex_test_support::temp_dir("record-small").join("small.mp4");
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, width, height)),
+                capture_system_audio: false,
+                duration: Duration::from_millis(500),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap_or_else(|e| panic!("{width}x{height}: {e:#}"));
+            assert!(result.video_frames > 5, "{width}x{height}: {result:?}");
+        }
+    }
+
     /// A region moved off every screen while paused can't be captured: what was recorded before is still finished.
     #[test]
     #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]

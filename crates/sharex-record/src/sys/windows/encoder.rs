@@ -3,7 +3,7 @@
 use super::devices::{create_attributes, create_device_manager, mf_get_string};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice, nv12_pool_bind_flags};
 use super::layout::{
-    EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
+    EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts, encoder_takes_size,
     pack_mf_ratio,
 };
 use crate::{GifWriter, RecordingOptions, VideoEncoderInfo};
@@ -215,6 +215,9 @@ impl MediaFoundationWriter {
 
         for (index, attempt) in attempts.iter().copied().enumerate() {
             match Self::try_open(graphics, options, attempt) {
+                Ok(writer) if !encoder_takes_size(&writer.encoder.name, attempt.width, attempt.height) => {
+                    log::debug!("{} does not take {}x{}", writer.encoder.name, attempt.width, attempt.height);
+                }
                 Ok(mut writer) => {
                     if index > 0
                         || attempt.width != width
