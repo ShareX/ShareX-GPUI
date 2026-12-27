@@ -244,7 +244,9 @@ pub(crate) fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx
         if let Some(dir) = target.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        move_file(&from, &target).map_err(|e| (from, e))
+        let moved = move_file(&from, &target).map_err(|e| (from, e));
+        task_helpers::path_settled(&target);
+        moved
     });
     cx.spawn(async move |cx| {
         let moved = moving.await;

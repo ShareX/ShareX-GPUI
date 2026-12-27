@@ -335,7 +335,9 @@ fn download_then_upload(item_id: u64, url: String, path: PathBuf, kind: DataKind
     let download_job = Job { progress: None, cancel, proxy: job_proxy(&state.config), known_hosts: None, early_url: None };
     let work = sharex_ui::large_stack::spawn("upload-download-source", move || {
         // The downloaded file is uploaded from disk, as it is read; only an image is loaded, for the thumbnail.
-        let data = sharex_uploaders::http::download_file(&download_job, &url, &path).and_then(|_| {
+        let downloaded = sharex_uploaders::http::download_file(&download_job, &url, &path);
+        sharex_core::task_helpers::path_settled(&path);
+        let data = downloaded.and_then(|_| {
             sharex_core::files::mark_downloaded(&path, Some(&url));
             Ok(UploadData::from_file(&path)?)
         });
@@ -631,7 +633,9 @@ fn begin(
             // A download that only saves (`TaskJob.Download`); one that uploads is downloaded in `download_then_upload`.
             Payload::Download { url, path, kind, .. } => {
                 let download_job = Job { progress: None, ..job.clone() };
-                match sharex_uploaders::http::download_file(&download_job, &url, &path) {
+                let downloaded = sharex_uploaders::http::download_file(&download_job, &url, &path);
+                sharex_core::task_helpers::path_settled(&path);
+                match downloaded {
                     Ok(()) => {
                         sharex_core::files::mark_downloaded(&path, Some(&url));
                         if kind == DataKind::Image {

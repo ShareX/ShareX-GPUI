@@ -540,6 +540,7 @@ mod tests {
         let missing = std::env::temp_dir().join("sharex-file-exist-missing").join("nothing.png");
         for action in [FileExistAction::Ask, FileExistAction::Overwrite, FileExistAction::UniqueName, FileExistAction::Cancel] {
             assert_eq!(task_helpers::handle_exists_file(missing.clone(), action), ExistingFile::Use(missing.clone()));
+            task_helpers::path_settled(&missing);
         }
     }
 

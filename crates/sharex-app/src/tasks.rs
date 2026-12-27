@@ -1216,11 +1216,9 @@ fn encode_as(image: &image::RgbaImage, settings: &sharex_core::settings::TaskSet
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, bytes)?;
-    Ok(())
+    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, bytes));
+    task_helpers::path_settled(path);
+    Ok(result?)
 }
 
 /// `TaskHelpers.CreateThumbnail`'s file: `<name>-thumbnail.jpg` beside the image, or `None` when the task makes no
