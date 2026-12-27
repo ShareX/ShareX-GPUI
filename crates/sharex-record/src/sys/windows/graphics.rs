@@ -20,7 +20,7 @@ use windows::Win32::Devices::Display::{
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCOMPILE_ENABLE_STRICTNESS, D3DCompile};
 use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
     D3D_FEATURE_LEVEL_11_1, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob,
 };
 use windows::Win32::Graphics::Direct3D11::{
@@ -57,6 +57,9 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::WinRT::Direct3D11::CreateDirect3D11DeviceFromDXGIDevice;
 use windows_core::{Interface, PCSTR};
 
+#[cfg(test)]
+pub(crate) static WITHOUT_VIDEO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Shared D3D11 device, immediate context, and WinRT `IDirect3DDevice` bridge.
 pub(crate) struct GraphicsDevice {
     pub(crate) device: ID3D11Device,
@@ -66,6 +69,11 @@ pub(crate) struct GraphicsDevice {
 
 impl GraphicsDevice {
     pub(crate) fn new(monitor: HMONITOR) -> Result<Self> {
+        // The tests' stand-in for an adapter without video support: Windows' software one.
+        #[cfg(test)]
+        if WITHOUT_VIDEO.load(std::sync::atomic::Ordering::SeqCst) {
+            return Self::on(None, windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP);
+        }
         let adapter = find_output(monitor).map(|(adapter, _)| adapter);
         let adapter_base: Option<IDXGIAdapter> =
             adapter.as_ref().and_then(|a| a.cast().ok());
@@ -74,23 +82,34 @@ impl GraphicsDevice {
         } else {
             D3D_DRIVER_TYPE_HARDWARE
         };
+        Self::on(adapter_base, driver_type)
+    }
+
+    fn on(adapter: Option<IDXGIAdapter>, driver_type: D3D_DRIVER_TYPE) -> Result<Self> {
         let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
-        unsafe {
+        let mut create = |flags| unsafe {
             D3D11CreateDevice(
-                adapter_base.as_ref(),
+                adapter.as_ref(),
                 driver_type,
                 Default::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                flags,
                 Some(&feature_levels),
                 D3D11_SDK_VERSION,
                 Some(&mut device),
                 None,
                 Some(&mut context),
             )
-        }
-        .context("D3D11CreateDevice failed")?;
+        };
+        // The display adapter of a virtual machine or a remote session has no video support. A GIF needs none, and
+        // an MP4 is then encoded without the adapter.
+        create(D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
+            .or_else(|err| {
+                log::info!("the graphics adapter has no video support: {err}");
+                create(D3D11_CREATE_DEVICE_BGRA_SUPPORT)
+            })
+            .context("D3D11CreateDevice failed")?;
 
         let device = device.context("D3D11CreateDevice returned null device")?;
         let context = context.context("D3D11CreateDevice returned null context")?;
@@ -113,6 +132,11 @@ impl GraphicsDevice {
             context,
             winrt_device,
         })
+    }
+
+    /// Whether the adapter can convert pictures for a video encoder, which Media Foundation's recording needs.
+    pub(crate) fn has_video(&self) -> bool {
+        self.device.cast::<ID3D11VideoDevice>().is_ok()
     }
 
     pub(crate) fn create_texture(

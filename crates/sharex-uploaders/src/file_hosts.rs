@@ -227,7 +227,8 @@ pub fn mediafire_at(
     };
 
     // Step 2: upload/simple.php
-    let upload_path = NameParser::parse_with(NameParserType::Url, &config.media_fire_path);
+    // Encoded with the query, not here too as C# does: `a b` became a folder named `a%20b`.
+    let upload_path = NameParser::parse_with(NameParserType::Default, &config.media_fire_path);
     let mut upload_args = vec![
         ("session_token".into(), session_token.clone()),
         ("path".into(), upload_path),
