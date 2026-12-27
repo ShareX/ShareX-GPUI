@@ -716,7 +716,12 @@ pub fn custom(
     // `CustomTextUploader`: a form data body with no file form name sends the arguments alone, and the text goes where
     // `{input}` is. The image and file uploaders ask for the file form name.
     let arguments_only = kind == CustomUploaderDestinationType::TextUploader && item.body == CustomUploaderBody::MultipartFormData && item.file_form_name.is_empty();
-    let data = if arguments_only { None } else { data };
+    // A text goes out as UTF-8, whatever the encoding of the file it came from.
+    let data = match kind {
+        _ if arguments_only => None,
+        k if k == CustomUploaderDestinationType::TextUploader => Some(UploadData::from(input.input.as_bytes().to_vec())),
+        _ => data,
+    };
     if let Some(response) = item.send(job, &input, data, interaction, &mut result) {
         item.parse_response(&mut result, &response, &input, kind == CustomUploaderDestinationType::URLShortener, interaction);
     }

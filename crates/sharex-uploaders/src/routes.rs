@@ -1249,7 +1249,7 @@ fn upload_custom_index(
         CustomUploaderDestinationType::ImageUploader
     };
     let text_input = if kind == CustomUploaderDestinationType::TextUploader {
-        match data.text_lossy() {
+        match data.text() {
             Ok(text) => text,
             Err(e) => return UploadResult::error(e.to_string()),
         }
