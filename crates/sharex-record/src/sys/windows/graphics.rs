@@ -77,20 +77,26 @@ impl GraphicsDevice {
         let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
-        unsafe {
+        let mut create = |flags| unsafe {
             D3D11CreateDevice(
                 adapter_base.as_ref(),
                 driver_type,
                 Default::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                flags,
                 Some(&feature_levels),
                 D3D11_SDK_VERSION,
                 Some(&mut device),
                 None,
                 Some(&mut context),
             )
-        }
-        .context("D3D11CreateDevice failed")?;
+        };
+        // The display adapter of a virtual machine or a remote session has no video support. A GIF needs none.
+        create(D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
+            .or_else(|err| {
+                log::info!("the graphics adapter has no video support: {err}");
+                create(D3D11_CREATE_DEVICE_BGRA_SUPPORT)
+            })
+            .context("D3D11CreateDevice failed")?;
 
         let device = device.context("D3D11CreateDevice returned null device")?;
         let context = context.context("D3D11CreateDevice returned null context")?;
