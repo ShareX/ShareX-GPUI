@@ -771,6 +771,19 @@ pub fn cover_screen(window: &Window, cx: &App) -> bool {
     }
 }
 
+/// Has the system show a window's colours as the sRGB they are, so that a window with the frozen screen in it looks as
+/// the screen does: macOS sends GPUI's colours to the display unconverted, more vivid on a wide-gamut one. Returns false,
+/// doing nothing, elsewhere.
+pub fn show_in_srgb(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return super::macos_window::show_in_srgb(window);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        false
+    }
+}
+
 /// Moves and sizes a window that [`placed_window_rect`] gives the rectangle of: [`set_window_rect`], and on X11 the
 /// window's frame goes to `rect` (and a window the window manager hasn't placed yet opens there; a frameless one keeps
 /// that size, as Avalonia's `CanResize="False"` asks).

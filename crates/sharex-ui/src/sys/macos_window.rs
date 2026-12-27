@@ -9,6 +9,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplication, NSFloatingWindowLevel, NSNormalWindowLevel, NSWindow, NSWindowAnimationBehavior, NSWindowLevel, NSWindowOrderingMode, NSWindowStyleMask,
 };
+use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSSize};
 
 /// What a titled window's frame adds above its client area, in points: AppKit's frame for a content rectangle with the
@@ -598,6 +599,27 @@ pub(super) fn cover_screen(window: &gpui::Window, cx: &gpui::App) -> bool {
         })
         .detach();
     true
+}
+
+/// Has the system take what `window` draws as sRGB. GPUI's Metal layer has no colour space, so its colours go to the
+/// display as they are, which on a Display P3 one is more vivid than the same colours in other apps. False, doing
+/// nothing, when the window has no such layer.
+pub(super) fn show_in_srgb(window: &gpui::Window) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    let Some(view) = super::macos_dialogs::ns_view(window, mtm) else { return false };
+    // SAFETY: a constant of Core Graphics.
+    let Some(srgb) = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })) else { return false };
+    // SAFETY: `layer` is NSView's, answering its layer or nil, on the main thread; `setColorspace:` is CAMetalLayer's and
+    // is sent only to a layer that has it.
+    unsafe {
+        let layer: Option<Retained<AnyObject>> = msg_send![&*view, layer];
+        let Some(layer) = layer else { return false };
+        let has_colors: bool = msg_send![&*layer, respondsToSelector: sel!(setColorspace:)];
+        if has_colors {
+            let _: () = msg_send![&*layer, setColorspace: &*srgb];
+        }
+        has_colors
+    }
 }
 
 /// Changing the style mask of a key window takes the key from it and drops its first responder (the content view GPUI

@@ -225,13 +225,17 @@ fn below_popup_level(level: isize) -> bool {
     level < POPUP_LEVEL
 }
 
-pub(super) fn ns_window(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
+pub(super) fn ns_window(window: &gpui::Window, mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
+    ns_view(window, mtm)?.window()
+}
+
+/// The view GPUI draws `window` in.
+pub(super) fn ns_view(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSView>> {
     // `Window` has a `window_handle` of its own (GPUI's handle), so the trait's is named.
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     // SAFETY: `_mtm` proves this runs on the AppKit main thread, and `handle.ns_view` comes from GPUI's live `Window`
-    // borrow for the duration of this call; it is only borrowed to retain its owning `NSWindow`.
-    let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    view.window()
+    // borrow for the duration of this call, which retains it.
+    unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }
 }
 
 #[cfg(test)]

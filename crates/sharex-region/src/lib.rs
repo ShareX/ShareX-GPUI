@@ -2214,6 +2214,8 @@ fn start_with(
             });
             // macOS: the whole display, menu bar included, not the part below it (#1505).
             sharex_ui::native::cover_screen(window, cx);
+            // The frozen screen, which was converted to sRGB, looks as the screen under it.
+            sharex_ui::native::show_in_srgb(window);
             if overlay_takes_keys(style, focus) {
                 let handle = state_for_window.read(cx).focus.clone();
                 window.focus(&handle, cx);
