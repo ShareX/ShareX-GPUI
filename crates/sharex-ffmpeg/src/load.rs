@@ -10,7 +10,7 @@ pub fn init() -> Result<()> {
     static LOADED: OnceLock<Result<()>> = OnceLock::new();
     LOADED
         .get_or_init(|| {
-            platform::load().map_err(Error::missing)?;
+            platform::load().map_err(|e| if platform::is_old_system() { Error::old_system(e) } else { Error::missing(e) })?;
             // SAFETY: the libraries are loaded, and these take nothing or a plain number.
             let versions = unsafe {
                 sys::av_log_set_level(sys::AV_LOG_FATAL as i32);
@@ -59,8 +59,15 @@ fn folder() -> Option<PathBuf> {
     Some(build.and_then(|b| b.parent()).unwrap_or(beside).to_path_buf())
 }
 
+/// The first macOS the libraries are built for (`homebrew.rs`).
+pub const OLDEST_MACOS: u32 = 15;
+
 #[cfg(windows)]
 mod platform {
+    pub fn is_old_system() -> bool {
+        false
+    }
+
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
@@ -127,6 +134,23 @@ mod platform {
         fn dlerror() -> *const c_char;
     }
 
+    /// Whether this is a macOS from before [`super::OLDEST_MACOS`].
+    #[cfg(target_os = "macos")]
+    pub fn is_old_system() -> bool {
+        unsafe extern "C" {
+            fn sysctlbyname(name: *const c_char, value: *mut c_void, size: *mut usize, new: *mut c_void, new_size: usize) -> c_int;
+        }
+        let (mut text, mut size) = ([0u8; 32], 32usize);
+        // SAFETY: a NUL-terminated name, and a buffer with its size.
+        let code = unsafe { sysctlbyname(c"kern.osproductversion".as_ptr(), text.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+        let major = text.split(|&b| b == b'.' || b == 0).next().and_then(|t| std::str::from_utf8(t).ok()?.parse::<u32>().ok());
+        code == 0 && major.is_some_and(|m| m < super::OLDEST_MACOS)
+    }
+    #[cfg(not(target_os = "macos"))]
+    pub fn is_old_system() -> bool {
+        false
+    }
+
     const RTLD_NOW: c_int = 2;
     #[cfg(target_os = "macos")]
     const RTLD_GLOBAL: c_int = 0x8;
@@ -151,20 +175,16 @@ mod platform {
         Err(if reason.is_empty() { path.display().to_string() } else { reason })
     }
 
-    /// The libraries next to the executable, or the system's when they are the same major version. macOS does not search
-    /// Homebrew's folder by itself.
+    /// The libraries next to the executable, or the system's when they are the same major version.
     pub fn load() -> Result<(), String> {
         let mut handles = HashMap::new();
         for library in ["avutil-61", "swresample-7", "swscale-10", "avcodec-63", "avformat-63", "avfilter-12"] {
             let (name, major) = library.split_once('-').unwrap_or((library, ""));
             let file = if cfg!(target_os = "macos") { format!("lib{name}.{major}.dylib") } else { format!("lib{name}.so.{major}") };
-            let mut result = match super::folder().map(|f| f.join(&file)).filter(|p| p.is_file()) {
+            let result = match super::folder().map(|f| f.join(&file)).filter(|p| p.is_file()) {
                 Some(own) => open(&own),
                 None => open(Path::new(&file)),
             };
-            if cfg!(target_os = "macos") && result.is_err() {
-                result = open(&Path::new("/opt/homebrew/lib").join(&file)).or(result);
-            }
             handles.insert(library, result?);
         }
         HANDLES.set(handles).map_err(|_| "the libraries were loaded twice".to_owned())

@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "ייבוא מדיה..."
   KeepClipsTogether: "שמירת הקליפים צמודים"
   LibrariesMissing: "לא ניתן לטעון את ספריות FFmpeg ש-ShareX זקוק להן. יש להתקין מחדש את ShareX כדי לשחזר אותן. {0}"
+  LibrariesNeedMacOS: "ספריות FFmpeg ש-ShareX זקוק להן פועלות רק ב-macOS {0} ואילך."
   LockTrack: "נעילה"
   Media: "מדיה"
   MediaFiles: "קובצי מדיה"

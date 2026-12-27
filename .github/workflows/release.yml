@@ -380,6 +380,13 @@ jobs:
           fi
           "$app/Contents/MacOS/sharex" --version
           "$app/Contents/MacOS/sharex-trigger" --version
+          # FFmpeg's last library loads all the others, from the app's own folder.
+          python3 - "$app/Contents/MacOS" <<'PY'
+          import ctypes, sys
+          libraries = ctypes.CDLL(f"{sys.argv[1]}/libavfilter.12.dylib")
+          libraries.avfilter_version.restype = ctypes.c_uint
+          print("libavfilter", libraries.avfilter_version() >> 16)
+          PY
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

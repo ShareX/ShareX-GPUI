@@ -9,6 +9,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Error {
     message: String,
     missing: bool,
+    old_system: bool,
 }
 
 /// `AVERROR(EAGAIN)`: the codec wants more input, or its output taken first. FFmpeg uses the C library's number.
@@ -25,11 +26,15 @@ const fn tag(name: [u8; 4]) -> c_int {
 
 impl Error {
     pub(crate) fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), missing: false }
+        Self { message: message.into(), missing: false, old_system: false }
     }
 
     pub(crate) fn missing(message: impl Into<String>) -> Self {
-        Self { message: message.into(), missing: true }
+        Self { message: message.into(), missing: true, old_system: false }
+    }
+
+    pub(crate) fn old_system(message: impl Into<String>) -> Self {
+        Self { message: message.into(), missing: true, old_system: true }
     }
 
     pub(crate) fn code(doing: &str, code: c_int) -> Self {
@@ -39,12 +44,17 @@ impl Error {
             sys::av_strerror(code, buffer.as_mut_ptr().cast(), buffer.len());
             CStr::from_ptr(buffer.as_ptr().cast()).to_string_lossy().into_owned()
         };
-        Self { message: format!("{doing}: {reason}"), missing: false }
+        Self { message: format!("{doing}: {reason}"), missing: false, old_system: false }
     }
 
     /// Whether FFmpeg's libraries themselves could not be loaded.
     pub fn is_missing_library(&self) -> bool {
         self.missing
+    }
+
+    /// Whether they could not be loaded on a macOS older than they are built for ([`crate::OLDEST_MACOS`]).
+    pub fn is_old_system(&self) -> bool {
+        self.old_system
     }
 }
 

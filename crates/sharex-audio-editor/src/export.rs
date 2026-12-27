@@ -35,7 +35,12 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 6] = [Format::Mp3, Format::M4a, Format::Wav, Format::Flac, Format::Ogg, Format::Opus];
+    /// The ones FFmpeg's libraries can write: those for macOS have no Vorbis encoder.
+    pub const ALL: &[Format] = if cfg!(target_os = "macos") {
+        &[Format::Mp3, Format::M4a, Format::Wav, Format::Flac, Format::Opus]
+    } else {
+        &[Format::Mp3, Format::M4a, Format::Wav, Format::Flac, Format::Ogg, Format::Opus]
+    };
 
     pub fn extension(self) -> &'static str {
         match self {

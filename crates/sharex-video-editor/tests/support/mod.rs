@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 
 pub const RATE: u32 = 48_000;
 
-/// Whether FFmpeg's libraries and a graphics device are there. The build puts the libraries on Windows and Linux; CI's
+/// Whether FFmpeg's libraries and a graphics device are there. The build puts the libraries everywhere but on Intel Macs; CI's
 /// virtual machines may have no graphics device.
 pub fn available() -> bool {
     match sharex_ffmpeg::init() {
         Ok(()) => {}
-        Err(e) if e.is_missing_library() && cfg!(target_os = "macos") => return false,
+        Err(e) if e.is_missing_library() && cfg!(all(target_os = "macos", target_arch = "x86_64")) => return false,
         Err(e) => panic!("{e}"),
     }
     static GPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

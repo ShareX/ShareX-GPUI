@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 
 const RATE: usize = 48_000;
 
-/// Whether the libraries are there. They are on every system ShareX has a pinned build for; macOS has none.
+/// Whether the libraries are there. They are on every system ShareX has a pinned build for; Intel Macs have none.
 fn available() -> bool {
     match sharex_ffmpeg::init() {
         Ok(()) => true,
-        Err(e) if e.is_missing_library() && cfg!(target_os = "macos") => false,
+        Err(e) if e.is_missing_library() && cfg!(all(target_os = "macos", target_arch = "x86_64")) => false,
         Err(e) => panic!("{e}"),
     }
 }
@@ -224,7 +224,7 @@ fn every_format_is_written() {
     }
     let e = edited("formats");
     let go = AtomicBool::new(false);
-    for format in Format::ALL {
+    for &format in Format::ALL {
         for (quality, mono, rate) in [(Quality::Small, true, Some(44_100)), (Quality::High, false, None)] {
             let settings = ExportSettings { format, quality, mono, rate, depth: Depth::Float, range: Some((s(0.5), s(1.5))) };
             let path = e.folder.join(format!("out-{mono}.{}", format.extension()));

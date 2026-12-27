@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 const FRAMES: i64 = 45;
 const RATE: u32 = 48_000;
 
-/// Whether the libraries are there. They are on every system ShareX has a pinned build for; macOS has none.
+/// Whether the libraries are there. They are on every system ShareX has a pinned build for; Intel Macs have none.
 fn available() -> bool {
     match sharex_ffmpeg::init() {
         Ok(()) => true,
-        Err(e) if e.is_missing_library() && cfg!(target_os = "macos") => false,
+        Err(e) if e.is_missing_library() && cfg!(all(target_os = "macos", target_arch = "x86_64")) => false,
         Err(e) => panic!("{e}"),
     }
 }

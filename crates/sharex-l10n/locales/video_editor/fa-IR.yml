@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "درون‌ریزی رسانه..."
   KeepClipsTogether: "کنار هم نگه داشتن کلیپ‌ها"
   LibrariesMissing: "کتابخانه‌های FFmpeg که ShareX نیاز دارد بارگیری نشدند. برای بازیابی آن‌ها ShareX را دوباره نصب کنید. {0}"
+  LibrariesNeedMacOS: "کتابخانه‌های FFmpeg که ShareX نیاز دارد فقط در macOS {0} یا جدیدتر کار می‌کنند."
   LockTrack: "قفل کردن"
   Media: "رسانه"
   MediaFiles: "فایل‌های رسانه‌ای"

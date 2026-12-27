@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Importovat média..."
   KeepClipsTogether: "Držet klipy pohromadě"
   LibrariesMissing: "Knihovny FFmpeg, které ShareX potřebuje, nelze načíst. Obnovíte je přeinstalováním ShareX. {0}"
+  LibrariesNeedMacOS: "Knihovny FFmpeg, které ShareX potřebuje, fungují pouze v systému macOS {0} nebo novějším."
   LockTrack: "Zamknout"
   Media: "Média"
   MediaFiles: "Soubory médií"

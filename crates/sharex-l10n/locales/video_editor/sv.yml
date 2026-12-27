@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Importera media..."
   KeepClipsTogether: "Håll ihop klippen"
   LibrariesMissing: "FFmpeg-biblioteken som ShareX behöver kunde inte läsas in. Installera om ShareX för att återställa dem. {0}"
+  LibrariesNeedMacOS: "FFmpeg-biblioteken som ShareX behöver fungerar endast på macOS {0} eller senare."
   LockTrack: "Lås"
   Media: "Media"
   MediaFiles: "Mediefiler"
