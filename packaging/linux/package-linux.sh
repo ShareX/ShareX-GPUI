@@ -88,8 +88,8 @@ APPRUN
 chmod +x "$appdir/AppRun"
 chmod -R u+rwX,go+rX "$appdir"
 
-# The licence stays: the FFmpeg libraries of the Video editor ship in every package.
-rm -f "$staging/root/usr/lib/sharex/app/ffmpeg"
+# The licence stays: the FFmpeg libraries of the Video editor ship in every package. libavdevice is only for ffmpeg.
+rm -f "$staging/root/usr/lib/sharex/app/ffmpeg" "$staging/root/usr/lib/sharex/app"/libavdevice.so.*
 
 license_entry=""
 if [ -f "$staging/root/usr/share/licenses/sharex/LICENSE.txt" ]; then
