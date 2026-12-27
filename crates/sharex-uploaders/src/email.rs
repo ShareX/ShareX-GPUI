@@ -20,7 +20,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+/// `SmtpClient.Timeout`. A server that scans a large attachment before it answers takes longer than half a minute, and an
+/// email reported as failed then was sent all the same.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(100);
 const MAX_REPLY_LINES: usize = 64;
 const MAX_REPLY_LINE_LEN: usize = 4096;
 const DATA_CHUNK_SIZE: usize = 16 * 1024;
