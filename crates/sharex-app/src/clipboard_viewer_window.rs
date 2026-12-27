@@ -272,7 +272,7 @@ struct ClipboardRead {
 impl ClipboardRead {
     /// Runs on the worker: the BGRA copy of a large image is the slow part.
     fn new(snapshot: ClipboardSnapshot) -> Self {
-        let render = snapshot.image.as_deref().map(|image| sharex_ui::to_render_image(image.clone()));
+        let render = snapshot.image.as_deref().map(crate::image_preview::preview_texture);
         Self { snapshot, render }
     }
 }
