@@ -60,8 +60,11 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RATE_LIMIT_WAIT: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 /// Wait when GitHub reports a rate limit without saying when it ends.
 const DEFAULT_RATE_LIMIT_WAIT: chrono::TimeDelta = chrono::TimeDelta::minutes(1);
-/// How long the download of a file of a release may take.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long the download of a file of a release may take: it only ends one that got stuck, so a slow connection (256
+/// kbit/s) still gets through. The user can cancel it.
+fn download_timeout(bytes: u64) -> Duration {
+    Duration::from_secs(300 + bytes / (32 * 1024))
+}
 /// The most bytes a file of a release may have.
 const MAX_ASSET_BYTES: usize = 1024 * 1024 * 1024;
 
@@ -483,7 +486,7 @@ fn download_asset(staging: &Staging, asset: &Asset) -> Result<Vec<u8>, String> {
         return Err(format!("{} is {} bytes, bigger than the {MAX_ASSET_BYTES} byte limit", asset.name, asset.size));
     }
     let url = release_file_url(staging.base, &staging.release.tag_name, &asset.name);
-    http::download_bytes_with_timeout(staging.job, &url, asset.size as usize, DOWNLOAD_TIMEOUT)
+    http::download_bytes_with_timeout(staging.job, &url, asset.size as usize, download_timeout(asset.size))
         .map_err(|error| format!("{error:#}"))
 }
 

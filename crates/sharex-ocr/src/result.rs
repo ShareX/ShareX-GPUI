@@ -42,12 +42,15 @@ pub struct OcrTextLine {
 pub struct OcrResult {
     pub regions: Vec<OcrTextRegion>,
     pub lines: Vec<OcrTextLine>,
+    /// Text may be left out or misread: a line has a stretch the models at hand could not read. It can be a script
+    /// whose model is not installed, but icons and noise look the same.
+    pub may_miss_text: bool,
 }
 
 impl OcrResult {
     pub fn new(regions: Vec<OcrTextRegion>) -> Self {
         let lines = group_lines(&regions);
-        Self { regions, lines }
+        Self { regions, lines, may_miss_text: false }
     }
 
     /// Lines are joined with `new_line`, and with an empty line between paragraphs when `separate_paragraphs` is set;

@@ -37,7 +37,9 @@ use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 const H264_CODEC_FOURCC: u32 = 0x6176_6331; // 'avc1' (`kCMVideoCodecType_H264`)
-const FINISH_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the file may take to be written out: a recording that isn't finished is lost, and a slow disk has a lot left
+/// to write at the end of a long one.
+const FINISH_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[link(name = "VideoToolbox", kind = "framework")]
 unsafe extern "C" {

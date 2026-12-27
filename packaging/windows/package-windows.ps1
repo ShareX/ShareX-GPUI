@@ -135,16 +135,17 @@ try {
 
     $modelsDest = Join-Path $stageDir "Models"
     $modelsPrebuilt = Join-Path $resolvedPrebuilt "Models"
-    if (Test-Path -LiteralPath $modelsPrebuilt -PathType Container) {
-        Copy-Item -LiteralPath $modelsPrebuilt -Destination $modelsDest -Recurse -Force
-    } else {
-        New-Item -ItemType Directory -Path $modelsDest -Force | Out-Null
-        foreach ($model in @("PP-OCRv6_small_det", "PP-OCRv6_small_rec", "cyrillic_PP-OCRv5_mobile_rec", "korean_PP-OCRv5_mobile_rec")) {
-            $mDir = Join-Path $modelsDest $model
-            New-Item -ItemType Directory -Path $mDir -Force | Out-Null
-            foreach ($file in @("inference.onnx", "inference.yml")) {
-                Copy-Item -LiteralPath (Join-Path $repoRoot "crates\sharex-ocr\models\$model\$file") -Destination (Join-Path $mDir $file) -Force
-            }
+    # Only the models that ship: an old build folder can hold ones that are downloaded now.
+    New-Item -ItemType Directory -Path $modelsDest -Force | Out-Null
+    foreach ($model in @("PP-OCRv6_small_det", "PP-OCRv6_small_rec")) {
+        $from = Join-Path $modelsPrebuilt $model
+        if (-not (Test-Path -LiteralPath $from -PathType Container)) {
+            $from = Join-Path $repoRoot "crates\sharex-ocr\models\$model"
+        }
+        $mDir = Join-Path $modelsDest $model
+        New-Item -ItemType Directory -Path $mDir -Force | Out-Null
+        foreach ($file in @("inference.onnx", "inference.yml")) {
+            Copy-Item -LiteralPath (Join-Path $from $file) -Destination (Join-Path $mDir $file) -Force
         }
     }
 

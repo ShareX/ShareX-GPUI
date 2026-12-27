@@ -50,8 +50,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
 
-/// How long a browser sign-in waits for the provider's redirect before it gives up.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a browser sign-in waits for the provider's redirect before it gives up: enough to look up a password and a
+/// second factor, or to make an account.
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
 /// How long a pasted-code sign-in waits for the user to paste the code before it is dropped.
 const PASTE_CODE_TIMEOUT: Duration = Duration::from_secs(600);
 
