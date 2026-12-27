@@ -23,8 +23,9 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-/// How long a browser sign-in waits for the provider's redirect before it gives up.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a browser sign-in waits for the provider's redirect before it gives up: enough to look up a password and a
+/// second factor, or to make an account.
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// A sign-in that opened the authorization page and waits for the code. Nothing is stored until it succeeds.
 #[derive(Clone)]
