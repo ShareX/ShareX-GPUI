@@ -581,6 +581,7 @@ fn save_text_and_upload(id: u64, text: String, path: Option<PathBuf>, task: Task
     let mut file_path = None;
     if let Some(path) = path {
         let saved = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| std::fs::write(&path, text.as_bytes()));
+        task_helpers::path_settled(&path);
         match saved {
             Ok(()) => {
                 log::info!("Text saved to file: {}", path.display());
@@ -697,13 +698,18 @@ fn download_url(url: String, upload: bool, task: TaskSettings, cx: &mut App) {
         let path = crate::file_exist_window::handle_exists_file(requested, task.image().file_exist_action, cx).await;
         cx.update(|cx| {
             let kind = find_data_type(Path::new(&file_name), &task);
+            let not_downloaded = || path.iter().for_each(|p| task_helpers::path_settled(p));
             let proceed = match AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == id) {
                 Some(t) => finish_head(t, file_name, path.clone(), kind),
                 // The row was removed while the server answered: its slot is free for a queued task.
-                None => return crate::tasks::task_completed(cx),
+                None => {
+                    not_downloaded();
+                    return crate::tasks::task_completed(cx);
+                }
             };
             crate::main_window::refresh(cx);
             if !proceed {
+                not_downloaded();
                 // Stopped before the download: the task ends here (`TaskCompleted`), so the queue moves on.
                 crate::tasks::task_completed(cx);
             } else if let Some(path) = path {

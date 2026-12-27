@@ -1063,6 +1063,7 @@ fn launch_recording_window_and_runner(
         let (ev_tx, ev_rx) = async_channel::unbounded::<RunnerEvent>();
         let ffmpeg_opts = capture.ffmpeg_options.clone();
         let two_pass = capture.screen_record_two_pass_encoding;
+        let promised = final_path.clone();
         let config = RecordingSessionConfig {
             final_output_path: final_path,
             replace_existing,
@@ -1167,6 +1168,7 @@ fn launch_recording_window_and_runner(
                     break;
                 }
             }
+            task_helpers::path_settled(&promised);
             // The recorder thread did not start, or ended without saying how: nothing is recording any more.
             if !finished {
                 cx.update(|cx| {
