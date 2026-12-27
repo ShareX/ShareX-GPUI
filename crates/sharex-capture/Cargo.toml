@@ -15,6 +15,8 @@ rayon.workspace = true
 
 [dev-dependencies]
 sharex-test-support.workspace = true
+# The Linux wallpaper lookup, whose tests run everywhere.
+sharex-media.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Direct Wayland capture (`ext-image-copy-capture-v1`, direct `zwlr_screencopy_manager_v1`), SHM buffers, and fallback.
@@ -23,6 +25,8 @@ futures-lite = "2"
 libc = "0.2"
 memmap2 = "0.9"
 libwayshot-xcap = "0.3.3"
+# A JPEG XL wallpaper, read with FFmpeg's libraries.
+sharex-media.workspace = true
 # Hyprland's window list.
 serde_json.workspace = true
 wayland-client = "0.31"

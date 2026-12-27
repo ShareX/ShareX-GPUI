@@ -175,3 +175,15 @@ impl VideoSource {
         Ok(self.scaler.convert(&frame, format, frame.width(), frame.height())?)
     }
 }
+
+/// The first picture of a file as RGBA, 8 bits each, with its width and height: also for a still picture in a format only
+/// FFmpeg reads (JPEG XL).
+pub fn read_picture(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
+    let mut source = VideoSource::open(path, DecodeOptions::default())?;
+    let picture = source.picture_at(Time::ZERO)?;
+    let (width, height) = (picture.frame.width(), picture.frame.height());
+    let rgba = Scaler::default().convert(&picture.frame, sys::AV_PIX_FMT_RGBA, width, height)?;
+    let rows = rgba.plane(0, height as usize).context("no picture")?;
+    let pixels = rows.chunks(rgba.stride(0) as usize).flat_map(|line| &line[..width as usize * 4]).copied().collect();
+    Ok((width, height, pixels))
+}
