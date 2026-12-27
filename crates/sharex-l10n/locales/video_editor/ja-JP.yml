@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "メディアを読み込む..."
   KeepClipsTogether: "クリップを詰めて並べる"
   LibrariesMissing: "ShareX に必要な FFmpeg ライブラリを読み込めませんでした。ShareX を再インストールすると復元できます。{0}"
+  LibrariesNeedMacOS: "ShareX に必要な FFmpeg ライブラリは、macOS {0} 以降でのみ動作します。"
   LockTrack: "ロック"
   Media: "メディア"
   MediaFiles: "メディアファイル"

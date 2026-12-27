@@ -4,11 +4,11 @@ use sharex_ffmpeg::{sys, AudioSettings, Output};
 use sharex_media::sound::{SoundReader, SoundWriter};
 use std::path::Path;
 
-/// Whether the libraries are there. They are on every system ShareX has a pinned build for; macOS has none.
+/// Whether the libraries are there. They are on every system ShareX has a pinned build for; Intel Macs have none.
 fn available() -> bool {
     match sharex_ffmpeg::init() {
         Ok(()) => true,
-        Err(e) if e.is_missing_library() && cfg!(target_os = "macos") => false,
+        Err(e) if e.is_missing_library() && cfg!(all(target_os = "macos", target_arch = "x86_64")) => false,
         Err(e) => panic!("{e}"),
     }
 }
@@ -76,6 +76,10 @@ fn small_files_sound_nearly_the_same() {
         ("opus", "libopus", sys::AV_SAMPLE_FMT_FLT),
         ("ipod", "aac", sys::AV_SAMPLE_FMT_FLTP),
     ] {
+        // FFmpeg's libraries for macOS are without it.
+        if encoder == "libvorbis" && cfg!(target_os = "macos") {
+            continue;
+        }
         let path = folder.join(format!("a.{encoder}"));
         write(&path, container, encoder, format, AudioSettings { sample_rate: 48_000, bit_rate: 192_000, ..Default::default() }, &samples);
         let (back, channels) = read(&path, 48_000, None);

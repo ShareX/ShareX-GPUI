@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "استيراد الوسائط..."
   KeepClipsTogether: "إبقاء المقاطع متلاصقة"
   LibrariesMissing: "تعذّر تحميل مكتبات FFmpeg التي يحتاجها ShareX. أعد تثبيت ShareX لاستعادتها. {0}"
+  LibrariesNeedMacOS: "مكتبات FFmpeg التي يحتاجها ShareX تعمل فقط على macOS {0} أو أحدث."
   LockTrack: "قفل"
   Media: "الوسائط"
   MediaFiles: "ملفات الوسائط"

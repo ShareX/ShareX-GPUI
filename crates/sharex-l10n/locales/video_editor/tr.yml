@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Medya içe aktar..."
   KeepClipsTogether: "Klipleri bitişik tut"
   LibrariesMissing: "ShareX'in ihtiyaç duyduğu FFmpeg kitaplıkları yüklenemedi. Geri yüklemek için ShareX'i yeniden kurun. {0}"
+  LibrariesNeedMacOS: "ShareX'in ihtiyaç duyduğu FFmpeg kitaplıkları yalnızca macOS {0} veya sonraki sürümlerde çalışır."
   LockTrack: "Kilitle"
   Media: "Medya"
   MediaFiles: "Medya dosyaları"

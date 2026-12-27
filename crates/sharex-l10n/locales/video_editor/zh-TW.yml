@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "匯入媒體..."
   KeepClipsTogether: "讓片段保持相連"
   LibrariesMissing: "無法載入 ShareX 所需的 FFmpeg 程式庫。請重新安裝 ShareX 以還原。{0}"
+  LibrariesNeedMacOS: "ShareX 所需的 FFmpeg 程式庫僅適用於 macOS {0} 或更新版本。"
   LockTrack: "鎖定"
   Media: "媒體"
   MediaFiles: "媒體檔案"

@@ -100,6 +100,18 @@ if [ "$arch" = arm64 ]; then
   done
   cp -a "$build_out/libonnxruntime.dylib" "$app/Contents/MacOS/libonnxruntime.dylib"
 fi
+# FFmpeg's libraries for the Video and Audio editors and the Video thumbnailer, put next to the executables by
+# sharex-ffmpeg's build script, which takes them from Homebrew's packages for Apple silicon (its homebrew.rs lists them).
+# They are signed below too.
+if [ "$arch" = arm64 ]; then
+  libraries="$(sed -n 's/^ *libraries: &\[\(.*\)\],$/\1/p' "$repo/crates/sharex-ffmpeg/homebrew.rs" | tr -d '",')"
+  [ -n "$libraries" ] || { echo "No libraries found in sharex-ffmpeg's homebrew.rs" >&2; exit 1; }
+  for file in $libraries; do
+    [ -f "$build_out/$file" ] || { echo "Missing $build_out/$file (sharex-ffmpeg's build script copies it there; see its build warnings)" >&2; exit 1; }
+    cp -a "$build_out/$file" "$app/Contents/MacOS/$file"
+  done
+  [ -f "$build_out/Licenses/FFmpeg_license.txt" ] || { echo "Missing $build_out/Licenses/FFmpeg_license.txt (sharex-ffmpeg's build script writes it)" >&2; exit 1; }
+fi
 # Licences and notices: ONNX Runtime's on Apple silicon, and on both the Independent JPEG Group's acknowledgement for
 # the JPEG writer, written by sharex-tools' build script.
 [ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
@@ -108,7 +120,7 @@ cp -a "$build_out/Licenses" "$app/Contents/Resources/Licenses"
 python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 chmod 644 "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 
-# ShareX looks beside its executable for FFmpeg. Pin the imageio-ffmpeg wheels
+# ShareX looks beside its executable for the FFmpeg program, for recording and the other video tools. Pin the imageio-ffmpeg wheels
 # and extract only the standalone Mach-O, without installing Python packages.
 case "$arch" in
   arm64)
@@ -130,11 +142,12 @@ chmod 755 "$ffmpeg"
 if command -v lipo >/dev/null; then
   lipo "$ffmpeg" -verify_arch "${arch/x64/x86_64}"
 fi
+# After the licences of the libraries, which the build script wrote.
 {
   echo "FFmpeg ($ffmpeg_binary), distributed under the GNU GPL."
   echo "Source: https://ffmpeg.org/releases/  Binary: $ffmpeg_url"
   cat "$repo/LICENSE.txt"
-} > "$app/Contents/Resources/Licenses/FFmpeg_license.txt"
+} >> "$app/Contents/Resources/Licenses/FFmpeg_license.txt"
 
 # Non-code data files belong in Contents/Resources, not Contents/MacOS, because `codesign --verify --strict` treats
 # every file in Contents/MacOS as code (#1503). `sharex-ocr` looks in `../Resources/Models` inside a `.app` bundle.

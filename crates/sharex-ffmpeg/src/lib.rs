@@ -1,6 +1,6 @@
 //! FFmpeg's libraries (libavformat, libavcodec, libavfilter, libswscale, libswresample), called in-process: the media
-//! layer of the Video editor. [`sys`] has the raw bindings; the other modules are small safe wrappers with only what the
-//! editor uses.
+//! layer of the Video and Audio editors and the Video thumbnailer. [`sys`] has the raw bindings; the other modules are
+//! small safe wrappers with only what those use.
 //!
 //! Call [`init`] before anything else: it loads the libraries and checks that they are the version the bindings were made
 //! for. On Windows the executable links to the DLLs but loads them only then (`crates/sharex/build.rs`), so ShareX
@@ -30,7 +30,7 @@ pub use error::{Error, Result};
 pub use filter::FilterGraph;
 pub use frame::{Frame, Packet};
 pub use input::{Input, Kind, Stream};
-pub use load::init;
+pub use load::{init, OLDEST_MACOS};
 pub use resample::Resampler;
 pub use scale::Scaler;
 

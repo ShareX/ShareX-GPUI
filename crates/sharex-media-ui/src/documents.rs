@@ -142,8 +142,11 @@ fn file_name(path: &Path) -> String {
 
 /// Why a file could not be opened, for the user.
 pub fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
-    let missing = e.chain().any(|c| c.downcast_ref::<sharex_ffmpeg::Error>().is_some_and(sharex_ffmpeg::Error::is_missing_library));
-    if missing {
+    let missing = e.chain().filter_map(|c| c.downcast_ref::<sharex_ffmpeg::Error>()).find(|e| e.is_missing_library());
+    if missing.is_some_and(sharex_ffmpeg::Error::is_old_system) {
+        return tr(v::LibrariesNeedMacOS).replace("{0}", &sharex_ffmpeg::OLDEST_MACOS.to_string());
+    }
+    if missing.is_some() {
         return tr(v::LibrariesMissing).replace("{0}", &format!("{e:#}"));
     }
     if e.is::<Newer>() {
