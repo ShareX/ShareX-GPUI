@@ -12,6 +12,9 @@ const PARAGRAPH_GAP_MARGIN: f32 = 0.35;
 /// Lines whose text heights differ this much, such as a heading and the text under it, are in different paragraphs.
 const PARAGRAPH_HEIGHT_RATIO: f32 = 1.6;
 
+/// Regions this much taller than wide are columns of vertical text, as the recognizer reads them.
+const COLUMN_RATIO: f32 = crate::recognizer::VERTICAL_TEXT_RATIO;
+
 /// One detected piece of text. Points are the corners of its box in image pixels: top-left, top-right, bottom-right,
 /// bottom-left.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,9 +76,43 @@ impl OcrResult {
     }
 }
 
-/// Joins regions that sit side by side into lines, read top to bottom and left to right.
+/// Joins regions that sit side by side into lines, read top to bottom and left to right. Columns of vertical text are a
+/// line each, read right to left, and come where their block starts.
 fn group_lines(regions: &[OcrTextRegion]) -> Vec<OcrTextLine> {
-    let mut sorted: Vec<&OcrTextRegion> = regions.iter().collect();
+    let (columns, rows): (Vec<&OcrTextRegion>, Vec<&OcrTextRegion>) = regions.iter().partition(|region| is_column(region));
+    let mut lines = mark_paragraphs(side_by_side(rows).into_iter().map(create_line).collect());
+    for mut block in side_by_side(columns) {
+        block.sort_by(|a, b| b.bounds.right.total_cmp(&a.bounds.right));
+        let top = block.iter().map(|column| column.bounds.top).fold(f32::MAX, f32::min);
+        let at = lines.iter().position(|line| line.bounds.top >= top).unwrap_or(lines.len());
+        // The text after the block is another one, and so is the block.
+        if let Some(after) = lines.get_mut(at) {
+            after.starts_paragraph = true;
+        }
+        lines.splice(at..at, block.into_iter().enumerate().map(|(i, column)| OcrTextLine { starts_paragraph: i == 0, ..create_line(vec![column]) }));
+    }
+    if let Some(first) = lines.first_mut() {
+        first.starts_paragraph = false;
+    }
+    lines
+}
+
+/// Whether the region is a column of vertical text: tall, and mostly of the characters that are written so. A single one,
+/// or a tall narrow sign such as a bar, is part of its line.
+fn is_column(region: &OcrTextRegion) -> bool {
+    let (width, height) = (region.bounds.width(), region.bounds.height());
+    let count = region.text.chars().filter(|c| !c.is_whitespace()).count();
+    let vertical = region.text.chars().filter(|&c| is_east_asian(c)).count();
+    width > 0.0 && height / width >= COLUMN_RATIO && count >= 2 && vertical * 2 > count
+}
+
+/// Kana, Han characters, Hangul and their punctuation.
+fn is_east_asian(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30FF}' | '\u{3400}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}')
+}
+
+/// The regions in groups that share their height, from top to bottom.
+fn side_by_side(mut sorted: Vec<&OcrTextRegion>) -> Vec<Vec<&OcrTextRegion>> {
     sorted.sort_by(|a, b| a.bounds.mid_y().total_cmp(&b.bounds.mid_y()));
     let mut groups: Vec<Vec<&OcrTextRegion>> = Vec::new();
     for region in sorted {
@@ -84,8 +121,7 @@ fn group_lines(regions: &[OcrTextRegion]) -> Vec<OcrTextLine> {
             _ => groups.push(vec![region]),
         }
     }
-    let lines = groups.into_iter().map(create_line).collect();
-    mark_paragraphs(lines)
+    groups
 }
 
 fn create_line(mut group: Vec<&OcrTextRegion>) -> OcrTextLine {
@@ -200,6 +236,27 @@ mod tests {
         ]);
         let starts: Vec<bool> = result.lines.iter().map(|line| line.starts_paragraph).collect();
         assert_eq!(starts, [false, true, false, true]);
+    }
+
+    #[test]
+    fn vertical_columns_are_read_from_right_to_left() {
+        let columns = vec![
+            region(10.0, 40.0, 30.0, 200.0, "三行目です"),
+            region(40.0, 40.0, 60.0, 240.0, "二行目です"),
+            region(70.0, 42.0, 90.0, 240.0, "一行目です"),
+        ];
+        assert_eq!(OcrResult::new(columns.clone()).text(false, true, "\n"), "一行目です\n二行目です\n三行目です");
+        // Between a title above them and a caption below, which are lines of their own.
+        let mut page = columns;
+        page.push(region(10.0, 260.0, 200.0, 280.0, "Caption"));
+        page.push(region(10.0, 0.0, 200.0, 20.0, "題名"));
+        assert_eq!(OcrResult::new(page).text(false, true, "\n"), "題名\n\n一行目です\n二行目です\n三行目です\n\nCaption");
+    }
+
+    #[test]
+    fn a_tall_region_of_other_text_stays_in_its_line() {
+        let result = OcrResult::new(vec![region(40.0, 0.0, 60.0, 40.0, "11"), region(0.0, 0.0, 30.0, 40.0, "A"), region(70.0, 0.0, 90.0, 40.0, "一")]);
+        assert_eq!(result.text(false, true, "\n"), "A 11 一");
     }
 
     #[test]
