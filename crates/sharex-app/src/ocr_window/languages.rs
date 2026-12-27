@@ -53,9 +53,16 @@ impl OcrWindow {
         if installed != self.languages.installed {
             self.languages.installed = installed;
             self.languages.refresh(cx);
-            // Read the same image again, unless there was nothing left to find in a window that did not ask.
-            if self.languages.asked || self.result.as_ref().is_none_or(|result| result.may_miss_text) {
+            // Read the same image again, unless there was nothing left to find in a window that did not ask, or the
+            // user has changed the text.
+            let wanted = self.languages.asked || self.result.as_ref().is_none_or(|result| result.may_miss_text);
+            if wanted && !self.text_edited(cx) {
                 self.recognize(window, cx);
+            }
+            // Answered once nothing this window could have asked for still runs.
+            let downloads = cx.global::<Downloads>();
+            if !self.languages.missing.iter().any(|model| matches!(downloads.get(model), Some(Download::Running { .. }))) {
+                self.languages.asked = false;
             }
         }
         cx.notify();

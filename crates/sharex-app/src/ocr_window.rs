@@ -420,6 +420,15 @@ impl OcrWindow {
         if LINE_ENDING == "\n" { text } else { text.replace('\n', LINE_ENDING) }
     }
 
+    /// Whether the text is no longer what was read, so reading again would lose what the user typed.
+    fn text_edited(&self, cx: &App) -> bool {
+        let text = self.text.read(cx).value().replace("\r\n", "\n");
+        match &self.result {
+            Some(result) => text != self.format(result),
+            None => !self.busy && !text.is_empty(),
+        }
+    }
+
     /// `CanUseResult`.
     fn can_use_result(&self, cx: &App) -> bool {
         !self.busy && !self.text.read(cx).value().trim().is_empty()
