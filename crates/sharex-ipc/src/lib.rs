@@ -33,8 +33,9 @@ const TRIGGER_WOULDBLOCK_RETRY: Duration = Duration::from_millis(100);
 const MAX_MESSAGE: usize = 64 * 1024;
 /// The longest xdg-activation token a request may carry, in bytes. Compositors make tokens of a few dozen characters.
 pub const MAX_ACTIVATION_TOKEN: usize = 512;
-/// Requests handled at the same time; further connections are closed at once.
-const MAX_HANDLERS: usize = 4;
+/// Requests handled at the same time; further connections are closed at once, and what they were for is lost. Explorer
+/// starts ShareX once for each of up to 15 selected files.
+const MAX_HANDLERS: usize = 32;
 
 /// Where the channel of one instance lives.
 #[derive(Clone, Debug)]
@@ -795,8 +796,35 @@ mod tests {
         assert!(received.lock().unwrap().is_empty());
     }
 
+    /// Explorer starts ShareX once for each of up to 15 selected files.
     #[test]
-    fn only_a_few_requests_are_handled_at_once() {
+    fn launches_for_many_files_at_once_all_arrive() {
+        const FILES: usize = 15;
+        let (loc, _guard) = loc("many");
+        let Ok(Outcome::First(listener)) = acquire(&loc, &[], None) else { panic!("first") };
+        let (handler, received) = recording();
+        serve(listener, handler);
+        for round in 0..20 {
+            let start = std::sync::Barrier::new(FILES);
+            std::thread::scope(|scope| {
+                for n in 0..FILES {
+                    let (loc, start) = (&loc, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        match acquire(loc, &args(&[&format!("{n}.png")]), None) {
+                            Ok(Outcome::Forwarded) => {}
+                            Ok(Outcome::First(_)) => panic!("round {round}: a second first instance"),
+                            Err(Error::Failed(e) | Error::Unavailable(e)) => panic!("round {round}, file {n}: {e}"),
+                        }
+                    });
+                }
+            });
+            assert_eq!(std::mem::take(&mut *received.lock().unwrap()).len(), FILES);
+        }
+    }
+
+    #[test]
+    fn no_more_requests_than_the_limit_are_handled_at_once() {
         let (loc, _guard) = loc("cap");
         let Ok(Outcome::First(listener)) = acquire(&loc, &[], None) else { panic!("first") };
         let (handler, received) = recording();
