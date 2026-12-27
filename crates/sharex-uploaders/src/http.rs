@@ -1036,7 +1036,12 @@ pub(crate) fn user_agent() -> String {
 fn new_agent(proxy_url: Option<&str>, https: bool, timeout: Option<Duration>) -> anyhow::Result<Client> {
     let tls = crate::email::default_tls_config();
     // Redirects are followed one request at a time (`redirect_target`).
-    let mut builder = ureq::AgentBuilder::new().user_agent(&user_agent()).tls_config(tls.clone()).redirects(0);
+    let mut builder = ureq::AgentBuilder::new()
+        .user_agent(&user_agent())
+        .tls_config(tls.clone())
+        .redirects(0)
+        // One for each part of a file that is uploaded at the same time: ureq keeps a single one by itself.
+        .max_idle_connections_per_host(crate::config::AmazonS3Settings::MAX_MULTIPART_CONCURRENCY as usize);
     if let Some(timeout) = timeout {
         // ureq's overall deadline: connecting and reading the body count against it.
         builder = builder.timeout(timeout);
