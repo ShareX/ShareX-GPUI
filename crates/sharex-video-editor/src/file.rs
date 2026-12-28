@@ -105,6 +105,9 @@ mod tests {
             text.replace("\"id\": 3", "\"id\": 2"),
             text.replace("\"kind\": \"visual\"", "\"kind\": \"sound\""),
             text.replace("\"media\": 2", "\"media\": 2, \"speed\": 0.0"),
+            // Sizes that can't be drawn.
+            text.replace("\"content\": {", "\"placement\": {\"scale\": -1.0}, \"content\": {"),
+            text.replace("\"content\": {", "\"placement\": {\"x\": 1e300}, \"content\": {"),
         ];
         for damage in damages {
             assert_ne!(damage, text);
