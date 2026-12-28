@@ -1163,6 +1163,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
+  TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "预设："
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "编码器测试失败：{0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "编码器已写入测试帧：{0}（未测量速度）"

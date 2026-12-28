@@ -1163,6 +1163,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
+  TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Попереднє налаштування:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Перевірка кодувальника не вдалася: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Кодувальник записав тестовий кадр: {0} (швидкість не вимірювалася)"

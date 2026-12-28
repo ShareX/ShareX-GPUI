@@ -27,7 +27,7 @@ pub const MAX_BASENAME_BYTES: usize = 255;
 pub const MAX_RENDER_DEVICE_BYTES: usize = 64;
 
 /// Hardware codecs allowed inside the helper process. Software encoders stay in-process.
-pub const ALLOWED_GPU_CODECS: [&str; 3] = ["h264_vaapi", "h264_nvenc", "h264_v4l2m2m"];
+pub const ALLOWED_GPU_CODECS: [&str; 4] = ["h264_vaapi", "h264_nvenc", "hevc_nvenc", "h264_v4l2m2m"];
 
 const TAG_OPEN: u8 = 1;
 const TAG_ENCODE: u8 = 2;
@@ -816,6 +816,7 @@ mod tests {
 
         assert!(validate_codec("h264_vaapi").is_ok());
         assert!(validate_codec("h264_nvenc").is_ok());
+        assert!(validate_codec("hevc_nvenc").is_ok());
         assert!(validate_codec("h264_v4l2m2m").is_ok());
         assert!(validate_codec("libx264").is_err());
         assert!(validate_codec("libx265").is_err());

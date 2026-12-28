@@ -1163,6 +1163,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
+  TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "پیش‌تنظیم:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "آزمایش کدگذار ناموفق بود: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "کدگذار یک فریم آزمایشی نوشت: {0} (سرعت اندازه‌گیری نشد)"
