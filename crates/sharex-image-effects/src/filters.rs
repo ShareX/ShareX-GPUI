@@ -19,9 +19,9 @@ const BOTTOM: i64 = 2;
 const LEFT: i64 = 4;
 const RIGHT: i64 = 8;
 
-/// The new image, or `None` when the C# effect returns null.
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
-    let out = match effect.type_name() {
+/// The new image.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> RgbaImage {
+    match effect.type_name() {
         "Blur" => blur(effect, image),
         "ColorDepth" => color_depth(&image, effect.int("BitsPerChannel")),
         "EdgeDetect" => convolve(&image, &Kernel::edge_detect()),
@@ -57,8 +57,7 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage
         "TornEdge" => torn_edges(&image, effect.int("Depth"), effect.int("Range"), effect.enum_value("Sides"), effect.bool("CurvedEdges")),
         "WaveEdge" => wavy_edges(&image, effect.int("Depth"), effect.int("Range"), effect.enum_value("Sides")),
         other => unreachable!("{other} is no filter"),
-    };
-    Some(out)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
