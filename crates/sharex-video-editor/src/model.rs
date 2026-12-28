@@ -180,7 +180,7 @@ impl Track {
                 return false;
             }
             end = c.end();
-            end <= Time::MAX && c.source().is_none_or(|s| (Time::ZERO..=Time::MAX).contains(&s.offset) && (SPEEDS.0..=SPEEDS.1).contains(&s.speed))
+            end <= Time::MAX && c.has_usual_numbers() && c.source().is_none_or(|s| (Time::ZERO..=Time::MAX).contains(&s.offset) && (SPEEDS.0..=SPEEDS.1).contains(&s.speed))
         })
     }
 }
@@ -222,6 +222,28 @@ impl Clip {
 
     pub fn contains(&self, time: Time) -> bool {
         self.start <= time && time < self.end()
+    }
+
+    /// Whether its sizes, places and lengths can be drawn and heard: none below nothing where there is no such thing, and
+    /// none far beyond what the window sets.
+    fn has_usual_numbers(&self) -> bool {
+        const MOST: f64 = 1e6;
+        let Self { placement: p, sound, look, color, pointer, .. } = self;
+        let (sizes, others) = match &self.content {
+            Content::Media(_) => ([0.0; 4], [0.0; 2]),
+            Content::Text(t) => ([t.size, t.outline, 0.0, 0.0], [0.0; 2]),
+            Content::Shape(s) => ([s.width, s.height, s.stroke, s.radius], [0.0; 2]),
+            Content::Region(r) => ([r.width, r.height, r.feather, r.round], [r.strength, 0.0]),
+            Content::Zoom(z) => ([z.amount, 0.0, 0.0, 0.0], [z.x, z.y]),
+        };
+        let sizes = sizes.into_iter().chain([p.scale, p.opacity, sound.volume, look.radius, look.border, look.shadow, pointer.size, pointer.smooth, pointer.click_volume]);
+        let others = others.into_iter().chain([p.x, p.y, p.rotation, p.crop.left, p.crop.top, p.crop.right, p.crop.bottom]);
+        let colors = [color.exposure, color.contrast, color.saturation, color.temperature, color.vignette];
+        let ease = if let Content::Zoom(z) = &self.content { z.ease } else { Time::ZERO };
+        let moves = [&self.entry, &self.exit].into_iter().flatten().map(|t| t.length);
+        sizes.into_iter().all(|v| (0.0..=MOST).contains(&v))
+            && others.chain(colors).all(|v| (-MOST..=MOST).contains(&v))
+            && moves.chain([ease, sound.fade_in, sound.fade_out]).all(|t| (Time::ZERO..=Time::MAX).contains(&t))
     }
 
     /// The piece of media it plays, for a clip that has one.
