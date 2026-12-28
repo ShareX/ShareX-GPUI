@@ -26,14 +26,14 @@ pub mod sys {
 }
 
 pub use decode::{DecodeOptions, Decoder};
-pub use encode::{AudioSettings, EncodedVideoParams, Encoder, Output, VideoSettings};
+pub use encode::{AudioSettings, Encoder, Output, VideoSettings};
 pub use error::{Error, Result};
 pub use filter::FilterGraph;
 pub use frame::{Frame, Packet};
 pub use input::{Input, Kind, Stream};
 pub use load::{init, OLDEST_MACOS};
 pub use resample::Resampler;
-pub use scale::{SWSCALE_INPUT_PADDING, Scaler};
+pub use scale::Scaler;
 pub use upload::Upload;
 
 /// `AV_NOPTS_VALUE`: no timestamp.

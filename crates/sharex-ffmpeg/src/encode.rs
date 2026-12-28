@@ -40,28 +40,6 @@ impl Default for AudioSettings {
     }
 }
 
-/// `AV_INPUT_BUFFER_PADDING_SIZE` from FFmpeg's `libavcodec/defs.h`.
-const INPUT_BUFFER_PADDING: usize = 64;
-
-/// Stream parameters extracted from an open video [`Encoder`] so another [`Output`] (for example in a parent process)
-/// can mux its packets directly.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EncodedVideoParams {
-    pub codec_id: sys::AVCodecID,
-    pub codec_tag: u32,
-    pub format: sys::AVPixelFormat,
-    pub width: u32,
-    pub height: u32,
-    pub time_base: Rational,
-    pub frame_rate: Rational,
-    pub sample_aspect_ratio: Rational,
-    pub color_range: sys::AVColorRange,
-    pub color_primaries: sys::AVColorPrimaries,
-    pub color_trc: sys::AVColorTransferCharacteristic,
-    pub color_space: sys::AVColorSpace,
-    pub extradata: Vec<u8>,
-}
-
 /// Turns frames into packets.
 pub struct Encoder(NonNull<sys::AVCodecContext>);
 
@@ -205,36 +183,8 @@ impl Encoder {
         unsafe { self.0.as_ref().time_base.into() }
     }
 
-    /// Reads the open encoder's stream parameters (including global-header `extradata` when opened for MP4).
-    pub fn codec_parameters(&self) -> EncodedVideoParams {
-        // SAFETY: an open context; `extradata` is either null or holds `extradata_size` bytes.
-        unsafe {
-            let c = self.0.as_ref();
-            let extradata = if c.extradata.is_null() || c.extradata_size <= 0 {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(c.extradata, c.extradata_size as usize).to_vec()
-            };
-            EncodedVideoParams {
-                codec_id: c.codec_id,
-                codec_tag: c.codec_tag,
-                format: c.pix_fmt,
-                width: c.width.max(0) as u32,
-                height: c.height.max(0) as u32,
-                time_base: c.time_base.into(),
-                frame_rate: c.framerate.into(),
-                sample_aspect_ratio: c.sample_aspect_ratio.into(),
-                color_range: c.color_range,
-                color_primaries: c.color_primaries,
-                color_trc: c.color_trc,
-                color_space: c.colorspace,
-                extradata,
-            }
-        }
-    }
-
-    /// Encodes a frame (`None` ends the stream) and passes each output packet with the encoder's time base to `on_packet`.
-    pub fn encode_packets(&mut self, frame: Option<&Frame>, mut on_packet: impl FnMut(&mut Packet, Rational) -> Result<()>) -> Result<()> {
+    /// Encodes a frame (`None` ends the stream) and writes the packets that come out to `stream` of `output`.
+    pub fn encode(&mut self, frame: Option<&Frame>, output: &mut Output, stream: usize) -> Result<()> {
         let c = self.0.as_ptr();
         let frame = frame.map_or(ptr::null_mut(), Frame::as_ptr);
         // SAFETY: an open context, and a valid frame or null. Some encoders read a constant quality from each frame.
@@ -243,7 +193,6 @@ impl Encoder {
                 (*frame).quality = (*c).global_quality;
             }
         }
-        let time_base = self.time_base();
         let mut packet = Packet::new()?;
         // SAFETY: an open context, and a valid frame or null.
         check("encoding", unsafe { sys::avcodec_send_frame(c, frame) })?;
@@ -253,13 +202,8 @@ impl Encoder {
                 AGAIN | END => return Ok(()),
                 code => check("encoding", code)?,
             };
-            on_packet(&mut packet, time_base)?;
+            output.write(&mut packet, stream, self.time_base())?;
         }
-    }
-
-    /// Encodes a frame (`None` ends the stream) and writes the packets that come out to `stream` of `output`.
-    pub fn encode(&mut self, frame: Option<&Frame>, output: &mut Output, stream: usize) -> Result<()> {
-        self.encode_packets(frame, |packet, time_base| output.write(packet, stream, time_base))
     }
 }
 
@@ -318,17 +262,10 @@ impl Output {
 
     /// A container that is written nowhere, to try an encoder with.
     pub fn nowhere() -> Result<Self> {
-        Self::for_format("null")
-    }
-
-    /// A container for `format` (`mp4`, `null`) with no file opened, so an encoder can pick up container flags such as
-    /// `AV_CODEC_FLAG_GLOBAL_HEADER` without creating output files.
-    pub fn for_format(format: &str) -> Result<Self> {
         crate::init()?;
-        let format = CString::new(format).map_err(|_| Error::new("a format's name has a NUL character"))?;
         let mut made = ptr::null_mut();
         // SAFETY: a NUL-terminated name; on failure `made` stays null. This container has no file to open.
-        check("making a container", unsafe { sys::avformat_alloc_output_context2(&mut made, ptr::null(), format.as_ptr(), ptr::null()) })?;
+        check("making a container", unsafe { sys::avformat_alloc_output_context2(&mut made, ptr::null(), c"null".as_ptr(), ptr::null()) })?;
         let context = NonNull::new(made).ok_or_else(|| Error::new("out of memory"))?;
         Ok(Self { context, begun: false, copied: Vec::new() })
     }
@@ -347,61 +284,6 @@ impl Output {
                 (*encoder).flags |= sys::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
             }
         }
-    }
-
-    /// Adds a video stream from externally encoded stream parameters (for example from a helper process) and gives its
-    /// index.
-    pub fn add_encoded_video(&mut self, params: &EncodedVideoParams) -> Result<usize> {
-        let extra_len = params.extradata.len();
-        let alloc_size = extra_len
-            .checked_add(INPUT_BUFFER_PADDING)
-            .filter(|_| i32::try_from(extra_len).is_ok())
-            .ok_or_else(|| Error::new("codec extradata is too large"))?;
-        // SAFETY: a context that has not begun; FFmpeg owns and frees the stream and its `av_malloc` extradata buffer.
-        unsafe {
-            let stream = sys::avformat_new_stream(self.context.as_ptr(), ptr::null());
-            if stream.is_null() {
-                return Err(Error::new("out of memory"));
-            }
-            let par = &mut *(*stream).codecpar;
-            par.codec_type = sys::AVMEDIA_TYPE_VIDEO;
-            par.codec_id = params.codec_id;
-            par.codec_tag = if params.codec_id == sys::AV_CODEC_ID_HEVC && params.codec_tag == 0 {
-                u32::from_le_bytes(*b"hvc1")
-            } else {
-                params.codec_tag
-            };
-            par.format = params.format;
-            par.width = i32::try_from(params.width).map_err(|_| Error::new("video width is too large"))?;
-            par.height = i32::try_from(params.height).map_err(|_| Error::new("video height is too large"))?;
-            par.sample_aspect_ratio = params.sample_aspect_ratio.into();
-            par.framerate = params.frame_rate.into();
-            par.color_range = params.color_range;
-            par.color_primaries = params.color_primaries;
-            par.color_trc = params.color_trc;
-            par.color_space = params.color_space;
-            if extra_len > 0 {
-                let buf = sys::av_malloc(alloc_size).cast::<u8>();
-                if buf.is_null() {
-                    return Err(Error::new("out of memory"));
-                }
-                ptr::copy_nonoverlapping(params.extradata.as_ptr(), buf, extra_len);
-                ptr::write_bytes(buf.add(extra_len), 0, INPUT_BUFFER_PADDING);
-                par.extradata = buf;
-                par.extradata_size = extra_len as i32;
-            }
-            (*stream).time_base = params.time_base.into();
-            (*stream).avg_frame_rate = params.frame_rate.into();
-            if params.sample_aspect_ratio.is_positive() && params.sample_aspect_ratio.num != params.sample_aspect_ratio.den {
-                (*stream).sample_aspect_ratio = params.sample_aspect_ratio.into();
-            }
-            Ok((*stream).index as usize)
-        }
-    }
-
-    /// Writes an already-encoded packet whose timestamps are in `time_base` to `stream`.
-    pub fn write_packet(&mut self, packet: &mut Packet, stream: usize, time_base: Rational) -> Result<()> {
-        self.write(packet, stream, time_base)
     }
 
     /// Adds a stream for what `encoder` makes and gives its index.
@@ -591,80 +473,5 @@ impl Drop for Output {
             sys::avio_closep(&mut (*self.context.as_ptr()).pb);
             sys::avformat_free_context(self.context.as_ptr());
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{DecodeOptions, Decoder, Kind};
-
-    #[test]
-    fn encoded_packets_mux_into_mp4_via_params_and_write_packet() {
-        if crate::init().is_err() || !Encoder::exists("libx264") {
-            return;
-        }
-        let dummy = Output::for_format("mp4").unwrap();
-        let settings = VideoSettings {
-            width: 64,
-            height: 64,
-            frame_rate: Rational::new(30, 1),
-            format: sys::AV_PIX_FMT_YUV420P,
-            bit_rate: 500_000,
-            key_interval: 0,
-            options: &[("preset", "ultrafast".to_owned()), ("tune", "zerolatency".to_owned())],
-        };
-        let mut enc = Encoder::video("libx264", &dummy, &settings).unwrap();
-        let params = enc.codec_parameters();
-        assert_eq!(params.codec_id, sys::AV_CODEC_ID_H264);
-        assert!(!params.extradata.is_empty(), "MP4 global header must populate extradata");
-
-        let mut packets = Vec::new();
-        let mut frame = Frame::video(sys::AV_PIX_FMT_YUV420P, 64, 64).unwrap();
-        frame.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
-        for pts in 0..3i64 {
-            frame.renew(pts, None);
-            enc.encode_packets(Some(&frame), |pkt, tb| {
-                packets.push((pkt.data().to_vec(), pkt.time(), pkt.decode_time(), pkt.flags(), tb));
-                Ok(())
-            })
-            .unwrap();
-        }
-        enc.encode_packets(None, |pkt, tb| {
-            packets.push((pkt.data().to_vec(), pkt.time(), pkt.decode_time(), pkt.flags(), tb));
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(packets.len(), 3);
-
-        let path = std::env::temp_dir().join(format!("sharex-ffmpeg-mux-test-{}.mp4", std::process::id()));
-        let mut out = Output::create(&path, "mp4").unwrap();
-        let stream = out.add_encoded_video(&params).unwrap();
-        out.begin(&[("movflags", "+faststart")]).unwrap();
-        let mut raw = Packet::new().unwrap();
-        for (data, (pts, dur), dts, flags, tb) in packets {
-            raw.set_raw(&data, pts, dts, dur, flags).unwrap();
-            out.write_packet(&mut raw, stream, tb).unwrap();
-        }
-        out.finish().unwrap();
-
-        let mut input = Input::open(&path).unwrap();
-        let vs = input.best(Kind::Video).unwrap().clone();
-        let mut dec = Decoder::open(&input, vs.index, DecodeOptions::default()).unwrap();
-        let mut pkt = Packet::new().unwrap();
-        let mut decoded = 0;
-        let mut more = true;
-        while more {
-            more = input.read(&mut pkt).unwrap();
-            if more && pkt.stream() != vs.index {
-                continue;
-            }
-            dec.send(more.then_some(&pkt)).unwrap();
-            while dec.receive().unwrap().is_some() {
-                decoded += 1;
-            }
-        }
-        let _ = std::fs::remove_file(&path);
-        assert_eq!(decoded, 3);
     }
 }

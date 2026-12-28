@@ -9,8 +9,6 @@
 mod audio;
 mod camera;
 mod encoder;
-pub(crate) mod gpu_helper;
-mod gpu_ring;
 mod pixel;
 mod portal_tokens;
 mod wayland_portal;

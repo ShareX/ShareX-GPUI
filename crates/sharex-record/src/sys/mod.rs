@@ -9,7 +9,7 @@ pub mod windows;
 #[path = "windows/layout.rs"]
 mod windows_layout;
 #[cfg(target_os = "linux")]
-pub(crate) mod linux;
+mod linux;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 
@@ -120,9 +120,6 @@ pub(crate) fn has_adapter_of(vendor: u32) -> bool {
         vendor == NVIDIA && std::path::Path::new("/dev/nvidiactl").exists()
     }
 }
-
-#[cfg(target_os = "linux")]
-pub use linux::gpu_helper::maybe_run_gpu_encode_helper;
 
 /// The screen frames FFmpeg reads on stdin when it cannot grab the screen itself.
 pub(crate) fn open_raw_frame_source(
