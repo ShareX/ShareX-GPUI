@@ -11,6 +11,15 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// The room between text and the edge of its box, in font sizes.
 const BOX_ROOM: f32 = 0.28;
 
+/// A part of the canvas's height in layout pixels. The window sets none below nothing or near [`MOST`]: those are a
+/// damaged project's, and can't be drawn.
+fn pixels(part: f64) -> f32 {
+    (part.clamp(0.0, MOST) * LAYOUT_HEIGHT) as f32
+}
+
+/// The largest part of the canvas's height that is drawn as it is.
+const MOST: f64 = 100.0;
+
 fn rgba(c: Color) -> Rgba8 {
     let [r, g, b, a] = c.0;
     Rgba8 { r, g, b, a }
@@ -20,7 +29,7 @@ fn style(t: &Text) -> TextStyle {
     TextStyle {
         color: rgba(t.color),
         font_family: t.font.clone(),
-        font_size: ((t.size * LAYOUT_HEIGHT) as f32).clamp(4.0, 2000.0),
+        font_size: pixels(t.size).clamp(4.0, 2000.0),
         bold: t.bold,
         italic: t.italic,
         alignment: match t.align {
@@ -32,12 +41,12 @@ fn style(t: &Text) -> TextStyle {
 }
 
 fn outline(t: &Text) -> f32 {
-    (t.outline * LAYOUT_HEIGHT) as f32
+    pixels(t.outline)
 }
 
 /// The room a box or a shadow needs around the text.
 fn room(t: &Text) -> f32 {
-    let size = (t.size * LAYOUT_HEIGHT) as f32;
+    let size = pixels(t.size);
     if t.background.is_some() { size * BOX_ROOM } else if t.shadow { size * 0.12 } else { 0.0 }
 }
 
@@ -84,7 +93,7 @@ fn text_drawing(t: &Text) -> Vec<Annotation> {
     let (w, h) = text_size(t);
     let mut drawn = Vec::new();
     if let Some(background) = t.background {
-        let radius = (t.size * LAYOUT_HEIGHT) as f32 * 0.22;
+        let radius = pixels(t.size) * 0.22;
         let mut a = Annotation::new(EditorTool::Rectangle, Kind::Rectangle { corner_radius: radius, border_style: BorderStyle::Solid }, Point::new(0.0, 0.0));
         a.end = Point::new(w, h);
         a.stroke_width = 0.0;
@@ -98,16 +107,16 @@ fn text_drawing(t: &Text) -> Vec<Annotation> {
     a.end = Point::new(w - room + 1.0, h - room);
     a.stroke_width = outline(t);
     a.stroke_color = rgba(t.outline_color);
-    a.shadow = t.shadow.then(|| shadow((t.size * LAYOUT_HEIGHT) as f32 * 0.09));
+    a.shadow = t.shadow.then(|| shadow(pixels(t.size) * 0.09));
     drawn.push(a);
     drawn
 }
 
 fn shape_drawing(s: &Shape, (w, h): (f32, f32)) -> Vec<Annotation> {
-    let stroke = (s.stroke * LAYOUT_HEIGHT) as f32;
-    let half = (shape_margin(s) * LAYOUT_HEIGHT) as f32;
+    let stroke = pixels(s.stroke);
+    let half = pixels(shape_margin(s));
     let (tool, kind) = match s.kind {
-        ShapeKind::Rectangle => (EditorTool::Rectangle, Kind::Rectangle { corner_radius: (s.radius * LAYOUT_HEIGHT) as f32, border_style: BorderStyle::Solid }),
+        ShapeKind::Rectangle => (EditorTool::Rectangle, Kind::Rectangle { corner_radius: pixels(s.radius), border_style: BorderStyle::Solid }),
         ShapeKind::Ellipse => (EditorTool::Ellipse, Kind::Ellipse { border_style: BorderStyle::Solid }),
         ShapeKind::Line => (EditorTool::Line, Kind::Line { border_style: BorderStyle::Solid, curve: Curve::default() }),
         ShapeKind::Arrow => (EditorTool::Arrow, Kind::Arrow { style: ArrowStyle::Classic, rounded_corners: true, curve: Curve::default() }),
@@ -129,8 +138,8 @@ pub(crate) fn draw(content: &Content, renderer: &mut Renderer, size: (u32, u32))
     let (layout, annotations) = match content {
         Content::Text(t) => (text_size(t), text_drawing(t)),
         Content::Shape(s) => {
-            let room = (shape_room(s) * LAYOUT_HEIGHT) as f32;
-            let (w, h) = ((s.width * LAYOUT_HEIGHT) as f32 + room, if s.kind.is_line() { room } else { (s.height * LAYOUT_HEIGHT) as f32 + room });
+            let room = pixels(shape_room(s));
+            let (w, h) = (pixels(s.width) + room, if s.kind.is_line() { room } else { pixels(s.height) + room });
             ((w, h), shape_drawing(s, (w, h)))
         }
         _ => return None,

@@ -258,6 +258,10 @@ fn item<'a>(project: &Project, track: usize, clip: &'a Clip, time: Time, size: (
     let p = &clip.placement;
     let (x, y) = view.apply((0.5 + p.x + effect.offset.0, 0.5 + p.y + effect.offset.1));
     let scale = p.scale * effect.scale * view.scale;
+    // A size below nothing, or without end, is a damaged project's: there is nothing to show.
+    if ![w, h].iter().all(|v| (0.0..f64::INFINITY).contains(&(v * scale * size.1))) {
+        return None;
+    }
     Some(Item {
         track,
         clip,

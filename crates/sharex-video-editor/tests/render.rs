@@ -352,6 +352,45 @@ fn text_shapes_and_zooms_are_drawn() {
     assert!(white(60..140) > 500 && white(0..50) == 0 && white(150..200) == 0);
 }
 
+/// Numbers the window never sets (a damaged or hand-made project) still draw: the picture is made on the player's thread,
+/// which a panic would end.
+#[test]
+fn a_project_with_absurd_numbers_still_draws() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("absurd");
+    let mut c = Compositor::new(DecodeOptions::default()).unwrap();
+    for v in [-1.0, 0.0, 1e-9, 1e9, -1e9, 1e300, -1e300] {
+        let look = Look { radius: 0.1, border: 0.1, shadow: 0.5, ..Default::default() };
+        let changes: [(&str, &dyn Fn(&mut Clip)); 5] = [
+            ("scale", &|c| c.placement.scale = v),
+            ("place", &|c| (c.placement.x, c.placement.rotation) = (v, v)),
+            ("look", &|c| c.look = Look { radius: v, border: v, shadow: v, ..look }),
+            ("crop", &|c| c.placement.crop = Insets { left: v, top: v, right: v, bottom: v }),
+            ("colour", &|c| c.color = Grade { exposure: v, contrast: v, saturation: v, temperature: v, vignette: v }),
+        ];
+        for (name, change) in changes {
+            println!("{name} {v}");
+            let (mut p, _) = halves(&folder);
+            let clip = p.tracks.iter().flat_map(|t| &t.clips).next().unwrap().id;
+            p.clip_mut(clip).unwrap().look = look;
+            change(p.clip_mut(clip).unwrap());
+            c.render(&p, frame(5), (64, 36)).unwrap();
+        }
+        let shape = Shape { width: v, height: 0.4, stroke: v, ..Default::default() };
+        let region = Region { width: v, strength: v, feather: v, round: v, ..Default::default() };
+        let zoom = Zoom { amount: v, x: v, y: v, ..Default::default() };
+        let text = Text { text: "Hello".into(), size: v, ..Default::default() };
+        for content in [Content::Shape(shape), Content::Region(region), Content::Zoom(zoom), Content::Text(text)] {
+            println!("{content:?}");
+            let (mut p, _) = halves(&folder);
+            over(&mut p, content, Placement::default());
+            c.render(&p, frame(5), (64, 36)).unwrap();
+        }
+    }
+}
+
 #[test]
 fn looks_and_colours_change_a_clip() {
     if !available() {
