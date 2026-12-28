@@ -21,6 +21,10 @@ pub enum FrameFormat {
     Abgr8,
     /// Bytes `[X, B, G, R]` (PipeWire `xBGR`).
     Xbgr8,
+    /// A little-endian word of 2 unused, 10 red, 10 green and 10 blue bits (Wayland `XRGB2101010`, X11 depth 30).
+    Xrgb2101010,
+    /// A little-endian word of 2 unused, 10 blue, 10 green and 10 red bits (Wayland `XBGR2101010`).
+    Xbgr2101010,
     /// Bytes `[R, G, B]` packed 24-bit.
     Rgb24,
     /// Bytes `[B, G, R]` packed 24-bit.
@@ -339,6 +343,14 @@ fn convert_row_to_bgra(src: &[u8], dst: &mut [u8], format: FrameFormat) {
                 d[3] = 255;
             }
         }
+        FrameFormat::Xrgb2101010 | FrameFormat::Xbgr2101010 => {
+            for (s, d) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
+                let word = u32::from_le_bytes(*s);
+                // The upper 8 of each 10 bits.
+                let [low, green, high] = [2, 12, 22].map(|shift| (word >> shift) as u8);
+                *d = if format == FrameFormat::Xrgb2101010 { [low, green, high, 255] } else { [high, green, low, 255] };
+            }
+        }
         FrameFormat::Rgb24 => {
             for (s, d) in src.as_chunks::<3>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
                 d[0] = s[2];
@@ -461,6 +473,18 @@ mod tests {
         assert_eq!(even_dimensions(1921, 1081), (1920, 1080));
         assert_eq!(even_dimensions(3, 1), (2, 2));
         assert_eq!(even_dimensions(0, 0), (2, 2));
+    }
+
+    #[test]
+    fn ten_bit_colours_keep_their_upper_eight_bits() {
+        // Red 1023, green 512, blue 3, with the unused bits set.
+        let word = |high: u32, green: u32, low: u32| (3 << 30 | high << 20 | green << 10 | low).to_le_bytes();
+        let mut dst = [0u8; 4];
+        convert_row_to_bgra(&word(1023, 512, 3), &mut dst, FrameFormat::Xrgb2101010);
+        assert_eq!(dst, [0, 128, 255, 255]);
+        convert_row_to_bgra(&word(3, 512, 1023), &mut dst, FrameFormat::Xbgr2101010);
+        assert_eq!(dst, [0, 128, 255, 255]);
+        assert_eq!(FrameFormat::Xrgb2101010.bytes_per_pixel(), 4);
     }
 
     #[test]

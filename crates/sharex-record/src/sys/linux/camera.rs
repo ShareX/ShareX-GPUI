@@ -188,17 +188,23 @@ impl V4l2CameraCapture {
             bail!("Camera {} does not support MMAP streaming.", chosen.id);
         }
 
-        // Prefer YUYV (zero JPEG decode overhead), fall back to MJPEG.
-        let negotiated = set_v4l2_format(fd, req_w, req_h, V4L2_PIX_FMT_YUYV)
-            .ok()
-            .filter(|f| f.pixelformat == V4L2_PIX_FMT_YUYV)
-            .or_else(|| {
-                set_v4l2_format(fd, req_w, req_h, V4L2_PIX_FMT_MJPEG)
-                    .ok()
-                    .filter(|f| f.pixelformat == V4L2_PIX_FMT_MJPEG)
-            });
+        // YUYV needs no JPEG decoding, but a USB 2 camera sends large pictures in it only a few times a second, or not
+        // at all: MJPEG then.
+        let negotiate = |pixelformat: u32| {
+            let format = set_v4l2_format(fd, req_w, req_h, pixelformat).ok().filter(|f| f.pixelformat == pixelformat)?;
+            Some((format, set_v4l2_frame_rate(fd, fps)))
+        };
+        let score = |(format, rate): &(V4l2PixFormat, Option<f64>)| format_score((format.width, format.height), *rate, (req_w, req_h), fps);
+        let negotiated = match negotiate(V4L2_PIX_FMT_YUYV) {
+            Some(yuyv) if score(&yuyv) == format_score((req_w, req_h), None, (req_w, req_h), fps) => Some(yuyv),
+            yuyv => match negotiate(V4L2_PIX_FMT_MJPEG) {
+                Some(mjpeg) if yuyv.as_ref().is_none_or(|yuyv| score(&mjpeg) > score(yuyv)) => Some(mjpeg),
+                // Set again, as asking for MJPEG changed the camera.
+                _ => yuyv.and_then(|_| negotiate(V4L2_PIX_FMT_YUYV)),
+            },
+        };
 
-        let Some(fmt) = negotiated else {
+        let Some((fmt, frame_rate)) = negotiated else {
             close_fd(fd);
             bail!(
                 "Camera {} does not support YUYV or MJPEG pixel formats.",
@@ -206,7 +212,7 @@ impl V4l2CameraCapture {
             );
         };
 
-        let frames_per_second = set_v4l2_frame_rate(fd, fps).unwrap_or(fps as f64);
+        let frames_per_second = frame_rate.unwrap_or(fps as f64);
 
         let mut req = V4l2RequestBuffers {
             count: 4,
@@ -525,6 +531,13 @@ fn set_v4l2_frame_rate(fd: libc::c_int, fps: u32) -> Option<f64> {
     (parm.capability & V4L2_CAP_TIMEPERFRAME != 0 && seconds > 0 && frames > 0).then(|| frames as f64 / seconds as f64)
 }
 
+/// How well a format the camera offers fits: first how many of the `wanted` pixels it has, then how many of the `fps`
+/// frames a second. More than that is no better, and a camera that doesn't tell its rate is taken to reach it.
+fn format_score((width, height): (u32, u32), rate: Option<f64>, wanted: (u32, u32), fps: u32) -> (u64, u32) {
+    let pixels = u64::from(width.min(wanted.0)) * u64::from(height.min(wanted.1));
+    (pixels, rate.map_or(fps, |rate| (rate.round() as u32).min(fps)))
+}
+
 fn decode_mjpeg_to_bgra(raw: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let img = image::load_from_memory_with_format(raw, image::ImageFormat::Jpeg)
         .ok()?
@@ -549,6 +562,18 @@ mod tests {
         assert_eq!(parse_video_node_index("video"), None);
         assert_eq!(parse_video_node_index("video0a"), None);
         assert_eq!(parse_video_node_index("media0"), None);
+    }
+
+    #[test]
+    fn the_format_with_the_larger_then_the_smoother_picture_wins() {
+        let score = |size, rate| format_score(size, rate, (1280, 720), 30);
+        let wanted = score((1280, 720), None);
+        // YUYV over USB 2, against MJPEG.
+        assert!(score((1280, 720), Some(10.0)) < score((1280, 720), Some(30.0)));
+        assert!(score((640, 480), Some(30.0)) < score((1280, 720), Some(15.0)));
+        // More than was asked for is no better.
+        assert_eq!(score((1920, 1080), Some(60.0)), wanted);
+        assert_eq!(score((1280, 720), Some(29.97)), wanted);
     }
 
     #[test]

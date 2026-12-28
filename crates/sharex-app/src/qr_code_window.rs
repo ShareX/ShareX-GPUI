@@ -30,6 +30,8 @@ pub enum Start {
     Empty,
     Text(String),
     ImageFile(PathBuf),
+    /// A captured image that has no file.
+    Image(Arc<RgbaImage>),
     ScanScreen,
     ScanRegion,
 }
@@ -117,6 +119,7 @@ impl QrCodeWindow {
         this.regenerate(cx);
         match start {
             Start::ImageFile(path) => this.scan_file(path, window, cx),
+            Start::Image(image) => this.scan_image(move || Ok(image), window, cx),
             Start::ScanScreen => this.scan_capture(Scan::Screen, window, cx),
             Start::ScanRegion => this.scan_capture(Scan::Region, window, cx),
             Start::Empty | Start::Text(_) => {}
@@ -202,7 +205,13 @@ impl QrCodeWindow {
                     .detach();
                 };
                 match mode {
-                    Scan::Screen => scan(sharex_capture::capture_all().ok().map(|s| s.image), cx),
+                    Scan::Screen => {
+                        let image = sharex_capture::capture_all().map(|s| s.image).map_err(|e| {
+                            let task = AppState::get(cx).default_task_settings();
+                            crate::jobs::capture_failed(&e, &task, cx);
+                        });
+                        scan(image.ok(), cx);
+                    }
                     Scan::Region => {
                         let task = AppState::get(cx).default_task_settings();
                         crate::jobs::capture_region_image(&task, Box::new(scan), cx);
@@ -214,8 +223,13 @@ impl QrCodeWindow {
     }
 
     fn scan_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.scan_image(move || sharex_imaging::load_image(&path).map(Arc::new), window, cx);
+    }
+
+    /// Scans the image `load` gives, which it does off the UI thread too.
+    fn scan_image(&mut self, load: impl FnOnce() -> anyhow::Result<Arc<RgbaImage>> + Send + 'static, window: &mut Window, cx: &mut Context<Self>) {
         self.scanning = true;
-        let work = sharex_ui::large_stack::spawn_fallible("qr-scan", move || anyhow::Ok(qr::scan(&sharex_imaging::load_image(&path)?)));
+        let work = sharex_ui::large_stack::spawn_fallible("qr-scan", move || anyhow::Ok(qr::scan(&*load()?)));
         cx.spawn_in(window, async move |this, cx| {
             let results = work.await;
             let _ = this.update_in(cx, |this, window, cx| match results {

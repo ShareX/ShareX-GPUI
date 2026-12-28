@@ -512,17 +512,23 @@ fn window_image(rect: PixelRect, task: &TaskSettings, screenshot: &Screenshot) -
     {
         let taskbar = sharex_capture::TaskbarHidden::over(rect);
         if taskbar.hidden() {
-            let mut image = sharex_capture::capture_rect(rect).map_err(|e| log::warn!("window capture failed: {e:#}")).ok()?;
+            let captured = sharex_capture::capture_rect(rect);
             drop(taskbar);
-            if c.hdr_screenshot_color_correction {
-                sharex_capture::correct_hdr(&mut image, (rect.x, rect.y));
+            match captured {
+                Ok(mut image) => {
+                    if c.hdr_screenshot_color_correction {
+                        sharex_capture::correct_hdr(&mut image, (rect.x, rect.y));
+                    }
+                    if c.show_cursor
+                        && let Some((cursor, (x, y))) = sharex_capture::cursor_image(None)
+                    {
+                        sharex_capture::draw_cursor(&mut image, &cursor, (x - rect.x) as i64, (y - rect.y) as i64);
+                    }
+                    return Some(image);
+                }
+                // Out of the screenshot then, with the taskbar over it.
+                Err(e) => log::warn!("capturing the window without the taskbar failed: {e:#}"),
             }
-            if c.show_cursor
-                && let Some((cursor, (x, y))) = sharex_capture::cursor_image(None)
-            {
-                sharex_capture::draw_cursor(&mut image, &cursor, (x - rect.x) as i64, (y - rect.y) as i64);
-            }
-            return Some(image);
         }
     }
     screenshot.crop(rect)
@@ -1030,7 +1036,10 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
     let hdr = task.capture().hdr_screenshot_color_correction;
     let show_cursor = task.capture().show_cursor;
     let rc = task.capture().region_capture_options;
-    let monitors = sharex_capture::monitors().unwrap_or_default();
+    let (monitors, no_monitors) = match sharex_capture::monitors() {
+        Ok(monitors) => (monitors, anyhow::anyhow!("no monitors")),
+        Err(e) => (Vec::new(), e),
+    };
     let all = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b));
     let screen = if rc.active_monitor_mode {
         let pointer = sharex_capture::cursor_position().unwrap_or((0, 0));
@@ -1039,7 +1048,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
         all
     };
     let Some(screen) = screen else {
-        log::error!("transparent region capture failed: no monitors");
+        capture_failed(&no_monitors, &task, cx);
         if restore_main_window {
             crate::main_window::restore_after_capture(true, cx);
         }

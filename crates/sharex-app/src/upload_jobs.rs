@@ -548,8 +548,8 @@ pub fn upload_text_with_extension(text: String, task: TaskSettings, extension: &
             cx.spawn(async move |cx| {
                 let chosen = cx.update(|cx| crate::file_exist_window::ask(path, cx)).recv().await.ok().flatten();
                 cx.update(|cx| {
-                    // Removed from the main window meanwhile: the task was stopped.
-                    if AppState::get(cx).tasks.iter().any(|t| t.id == id) {
+                    // Removed from the main window or stopped meanwhile.
+                    if crate::upload::still_wanted(id, cx) {
                         save_text_and_upload(id, text, chosen, task, cx);
                     }
                 });
