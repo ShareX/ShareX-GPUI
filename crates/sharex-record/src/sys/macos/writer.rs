@@ -34,7 +34,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::{Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const H264_CODEC_FOURCC: u32 = 0x6176_6331; // 'avc1' (`kCMVideoCodecType_H264`)
 /// How long the file may take to be written out: a recording that isn't finished is lost, and a slow disk has a lot left
@@ -302,31 +302,28 @@ impl AvAssetWriterEncoder {
         Ok(true)
     }
 
-    /// Appends interleaved 48 kHz stereo signed 16-bit PCM samples starting at `first_frame`.
-    pub fn write_audio_pcm_i16(&mut self, samples: &[i16], first_frame: i64) -> Result<()> {
+    /// Attempts to append interleaved 48 kHz stereo signed 16-bit PCM samples starting at `first_frame`.
+    /// Returns `Ok(false)` without blocking when the session has not started yet or the AAC input queue is
+    /// backpressured, so the caller can retain and retry the chunk.
+    pub fn write_audio_pcm_i16(&mut self, samples: &[i16], first_frame: i64) -> Result<bool> {
         if samples.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         let (Some(audio_input), Some(fmt_desc)) = (&self.audio_input, &self.pcm_format_desc) else {
-            return Ok(());
+            return Ok(true);
         };
         if !self.session_started {
-            return Ok(());
+            return Ok(false);
         }
         self.check_writer_status()?;
 
-        // Brief bounded wait if the AAC input queue is momentarily full.
-        let deadline = Instant::now() + Duration::from_millis(25);
-        while !unsafe { audio_input.isReadyForMoreMediaData() } {
-            if Instant::now() >= deadline {
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(1));
+        if !unsafe { audio_input.isReadyForMoreMediaData() } {
+            return Ok(false);
         }
 
         let frame_count = samples.len() / AudioMixer::CHANNELS;
         if frame_count == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let byte_len = frame_count * AudioMixer::CHANNELS * std::mem::size_of::<i16>();
 
@@ -393,7 +390,7 @@ impl AvAssetWriterEncoder {
             let reason = writer_error_string(&self.writer);
             bail!("AVAssetWriter failed to append audio sample buffer: {reason}");
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Finalizes the MP4 container and flushes the moov atom cleanly. The video ends at `duration_ns`: without it,

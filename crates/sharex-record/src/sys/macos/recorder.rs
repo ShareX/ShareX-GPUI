@@ -19,7 +19,7 @@ use super::sck::{
 };
 use super::writer::AvAssetWriterEncoder;
 use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
-use crate::audio_mixer::AudioPump;
+use crate::audio_mixer::PendingAudioPump;
 use crate::{
     AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
@@ -36,6 +36,7 @@ use std::time::Duration;
 
 const NS_PER_SECOND: i64 = 1_000_000_000;
 const AUDIO_LAG_NS: i64 = 50_000_000;
+const FINAL_AUDIO_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 const FIRST_FRAME_TIMEOUT_NS: i64 = 10_000_000_000;
 /// How long the other displays of a region get once one has sent a frame, and all of them after the region moved. One
 /// that sends nothing (it is asleep) stays black.
@@ -649,7 +650,7 @@ fn run_recording_loop(
         let mut next_frame: i64 = 0;
         let mut written_frames: u64 = 0;
         let mut dropped_frames: u64 = 0;
-        let mut audio_pump = options.has_audio().then(|| AudioPump::new(Arc::clone(&session.mixer)));
+        let mut audio_pump = options.has_audio().then(|| PendingAudioPump::new(Arc::clone(&session.mixer)));
         let mut duration_ns: i64 = 0;
         let canvas_stride = (session.output_width as usize) * 4;
         let mut bgra_canvas = if session.needs_bgra_cpu_path || session.gif_writer.is_some() {
@@ -672,7 +673,7 @@ fn run_recording_loop(
                 if clock.is_paused() {
                     // Drain incoming frames while paused so resume never emits stale pause frames.
                     take_frames(&mut session.streams);
-                    drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns(), false)?;
+                    drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns())?;
 
                     let requested = {
                         let ctrl = control.0.lock().unwrap();
@@ -747,7 +748,7 @@ fn run_recording_loop(
                     next_frame += 1;
                 }
 
-                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0), false)?;
+                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0))?;
 
                 let remaining_ns = (next_frame * NS_PER_SECOND / fps) - clock.elapsed_ns();
                 if remaining_ns > 1_000_000 {
@@ -794,11 +795,11 @@ fn run_recording_loop(
             bail!("Recording aborted.");
         }
 
-        drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, duration_ns, true)?;
-
         if written_frames == 0 {
             bail!("No video frames were accepted by the encoder.");
         }
+
+        flush_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, duration_ns, FINAL_AUDIO_DRAIN_TIMEOUT)?;
 
         if let Some(mut mp4) = session.mp4_writer.take() {
             mp4.finish(duration_ns)?;
@@ -1077,12 +1078,27 @@ fn emit_video_frame(
 
 fn drain_audio_until(
     writer: Option<&mut AvAssetWriterEncoder>,
-    pump: &mut Option<AudioPump>,
+    pump: &mut Option<PendingAudioPump>,
     until_ns: i64,
-    partial: bool,
 ) -> Result<()> {
     let (Some(writer), Some(pump)) = (writer, pump) else {
         return Ok(());
     };
-    pump.drain_until(until_ns, partial, |pcm, at| writer.write_audio_pcm_i16(pcm, at))
+    pump.try_drain_until(until_ns, false, |pcm, at| writer.write_audio_pcm_i16(pcm, at))
+}
+
+fn flush_audio_until(
+    writer: Option<&mut AvAssetWriterEncoder>,
+    pump: &mut Option<PendingAudioPump>,
+    until_ns: i64,
+    timeout: Duration,
+) -> Result<()> {
+    let (Some(writer), Some(pump)) = (writer, pump) else {
+        return Ok(());
+    };
+    let remaining = pump.flush_remaining_until(until_ns, timeout, |pcm, at| writer.write_audio_pcm_i16(pcm, at))?;
+    if remaining > 0 {
+        log::warn!("Timed out draining {remaining} pending audio chunk(s) at recording finish.");
+    }
+    Ok(())
 }
