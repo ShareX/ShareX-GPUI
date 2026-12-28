@@ -117,6 +117,7 @@ mod sys;
 pub mod task_settings;
 pub mod theme;
 pub mod tasks;
+pub mod unsaved;
 pub mod upload;
 pub mod upload_confirmation_window;
 pub mod upload_dialogs;
@@ -1100,7 +1101,8 @@ fn close_sequence(cx: &mut App) {
 }
 
 /// `ApplicationLifecycle.ForceClose`: Exit from the menus, the Exit ShareX hotkey and closing the main window with no
-/// tray icon. While a screen recording is active ShareX stays open and asks whether to abort the recording instead.
+/// tray icon. While a screen recording is active ShareX stays open and asks whether to abort the recording instead. It asks
+/// about unsaved changes in the editors too, which the C# app loses.
 pub fn force_close(cx: &mut App) {
     if screen_recording::manager::is_recording_active(cx) {
         message_box::show(recording_active_box(), None, |result, _, cx| {
@@ -1110,7 +1112,7 @@ pub fn force_close(cx: &mut App) {
         }, cx);
         return;
     }
-    exit(cx);
+    unsaved::before_closing(cx, exit);
 }
 
 /// The question [`force_close`] asks while a screen recording is active.

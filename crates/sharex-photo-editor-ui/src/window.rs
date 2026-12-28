@@ -767,7 +767,7 @@ impl PhotoEditorWindow {
         // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed. None
         // is left then, so there is no `_closingConfirmed` to keep: were that close refused, it would let the next one
         // drop changes without asking.
-        if self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
+        if self.has_unsaved_changes() {
             self.close_all(
                 Box::new(|v, closed, window, cx| {
                     if closed {
@@ -796,6 +796,11 @@ impl PhotoEditorWindow {
             cx.defer(move |cx| crate::window_closed(handle, cx));
         }
         true
+    }
+
+    /// Whether a document has changes that closing the window asks about; a task's goes back to its task.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.docs.iter().any(|e| e.doc.is_dirty && !e.task)
     }
 
     /// The caption's close button: closes as the system's close does.

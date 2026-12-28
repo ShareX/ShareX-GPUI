@@ -470,8 +470,8 @@ fn closing(window: &mut Window, cx: &mut App) -> bool {
             cx.defer(|cx| crate::notification::show_tip(tr(m::ShareXIsMinimizedToTheSystemTray), "ShareX", Some(8000), cx));
         }
         false
-    } else if crate::screen_recording::manager::is_recording_active(cx) {
-        // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording.
+    } else if crate::screen_recording::manager::is_recording_active(cx) || crate::unsaved::any(cx) {
+        // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording and unsaved changes.
         cx.defer(crate::force_close);
         false
     } else {

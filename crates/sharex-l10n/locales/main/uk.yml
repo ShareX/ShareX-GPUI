@@ -1340,6 +1340,7 @@ main:
   URLUploadWindow_Upload: "Вивантажити"
   URLUploadWindow_Validation: "Введіть припустиму URL-адресу HTTP, HTTPS або FTP."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Не вдалося знайти вікно з вказаним заголовком."
+  UnsavedEditorChanges: "У редакторі є незбережені зміни.\n\nЗакрити ShareX, не зберігаючи їх?"
   UpdateMessageWindow_DownloadFailed: "Не вдалося завантажити або встановити оновлення. Відкрийте сторінку випуску, щоб отримати його вручну."
   UpdateMessageWindow_OpenReleasePage: "Відкрити сторінку випуску"
   UpdateMessageWindow_ViewChangelog: "Переглянути журнал змін"

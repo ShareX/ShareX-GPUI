@@ -1340,6 +1340,7 @@ main:
   URLUploadWindow_Upload: "Téléverser"
   URLUploadWindow_Validation: "Saisissez une URL HTTP, HTTPS ou FTP valide."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Impossible de trouver une fenêtre correspondant au titre indiqué."
+  UnsavedEditorChanges: "Un éditeur contient des modifications non enregistrées.\n\nVoulez-vous fermer ShareX sans les enregistrer ?"
   UpdateMessageWindow_DownloadFailed: "La mise à jour n’a pas pu être téléchargée ou installée. Ouvrez la page de la version pour l’obtenir manuellement."
   UpdateMessageWindow_OpenReleasePage: "Ouvrir la page de la version"
   UpdateMessageWindow_ViewChangelog: "Voir le journal des modifications"

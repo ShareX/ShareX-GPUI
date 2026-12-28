@@ -1532,9 +1532,14 @@ impl EditorView {
         cx.notify();
     }
 
+    /// Whether closing the window asks about unsaved changes first.
+    pub fn asks_to_close(&self) -> bool {
+        !self.close_confirmed && self.editor.options.show_exit_confirmation && self.is_dirty()
+    }
+
     /// Whether the window may close now (its close button); otherwise the exit confirmation opens.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.close_confirmed || !self.editor.options.show_exit_confirmation || !self.is_dirty() {
+        if !self.asks_to_close() {
             self.hand_back_options(window, cx);
             return true;
         }

@@ -1340,6 +1340,7 @@ main:
   URLUploadWindow_Upload: "Nahrát"
   URLUploadWindow_Validation: "Zadejte platnou adresu URL HTTP, HTTPS nebo FTP."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Okno se zadaným názvem nelze najít."
+  UnsavedEditorChanges: "V editoru jsou neuložené změny.\n\nChcete ShareX zavřít bez jejich uložení?"
   UpdateMessageWindow_DownloadFailed: "Aktualizaci se nepodařilo stáhnout ani nainstalovat. Otevřete stránku vydání a získejte ji ručně."
   UpdateMessageWindow_OpenReleasePage: "Otevřít stránku vydání"
   UpdateMessageWindow_ViewChangelog: "Zobrazit přehled změn"

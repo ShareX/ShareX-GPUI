@@ -1340,6 +1340,7 @@ main:
   URLUploadWindow_Upload: "上传"
   URLUploadWindow_Validation: "请输入有效的 HTTP、HTTPS 或 FTP URL。"
   UnableToFindAWindowWithSpecifiedWindowTitle: "找不到具有指定标题的窗口。"
+  UnsavedEditorChanges: "编辑器中有未保存的更改。\n\n是否不保存这些更改并关闭 ShareX？"
   UpdateMessageWindow_DownloadFailed: "无法下载或安装更新。请打开发布页面手动获取。"
   UpdateMessageWindow_OpenReleasePage: "打开发布页面"
   UpdateMessageWindow_ViewChangelog: "查看更新日志"

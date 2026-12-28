@@ -870,7 +870,7 @@ pub fn tray_menu(cx: &App) -> Vec<FlyoutEntry> {
     v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ImageHistory), i::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
     v.push(FlyoutEntry::Separator);
     if shows_restart_as_admin(std::env::consts::OS) {
-        v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_RestartAsAdministrator), i::RESTART_AS_ADMIN, |cx| crate::restart(true, cx)));
+        v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_RestartAsAdministrator), i::RESTART_AS_ADMIN, |cx| crate::unsaved::before_closing(cx, |cx| crate::restart(true, cx))));
     }
     v.extend(crate::recent_tasks::tray_entry(cx));
     v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ActionsToolbar), i::TOOLBAR, job(HotkeyType::ToggleActionsToolbar)));

@@ -1340,6 +1340,7 @@ main:
   URLUploadWindow_Upload: "העלאה"
   URLUploadWindow_Validation: "הזן כתובת HTTP, HTTPS או FTP תקינה."
   UnableToFindAWindowWithSpecifiedWindowTitle: "לא ניתן למצוא חלון עם כותרת החלון שצוינה."
+  UnsavedEditorChanges: "באחד העורכים יש שינויים שלא נשמרו.\n\nהאם לסגור את ShareX בלי לשמור אותם?"
   UpdateMessageWindow_DownloadFailed: "לא ניתן היה להוריד או להתקין את העדכון. פתח את דף הגרסה כדי להשיג אותו ידנית."
   UpdateMessageWindow_OpenReleasePage: "פתח את דף הגרסה"
   UpdateMessageWindow_ViewChangelog: "הצג יומן שינויים"
