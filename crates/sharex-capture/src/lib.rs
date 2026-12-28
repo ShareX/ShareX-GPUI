@@ -1254,9 +1254,9 @@ pub struct DesktopWallpaper {
 
 /// The desktop wallpaper (`IDesktopWallpaperService.TryGetDesktopWallpaper`), where the platform lets it be read:
 /// on Windows the system's wallpaper file, always laid out as Fill; on Linux the running desktop's setting (GNOME,
-/// Cinnamon, MATE, Xfce, KDE Plasma, LXQt, LXDE), with a JPEG XL file converted to PNG; on macOS the current
-/// desktop's picture and its placement. On Linux and macOS this runs the desktop's command-line tools, so it can take
-/// a moment.
+/// Cinnamon, MATE, Xfce, KDE Plasma, LXQt, LXDE), with a JPEG XL file converted to PNG; on macOS the main
+/// screen's picture and its placement, with one in HEIC converted to PNG. On Linux and macOS this runs command-line tools,
+/// so it can take a moment.
 pub fn desktop_wallpaper() -> Option<DesktopWallpaper> {
     sys::desktop_wallpaper()
 }
