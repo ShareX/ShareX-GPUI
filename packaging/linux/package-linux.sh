@@ -132,6 +132,10 @@ $license_entry
     dst: /etc/opt/edge/native-messaging-hosts/com.getsharex.sharex.json
   - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
     dst: /usr/lib/mozilla/native-messaging-hosts/ShareX.json
+  # Fedora's and openSUSE's own Firefox reads the 64-bit folder; Mozilla's reads the one above everywhere.
+  - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
+    dst: /usr/lib64/mozilla/native-messaging-hosts/ShareX.json
+    packager: rpm
 overrides:
   deb:
     depends:
