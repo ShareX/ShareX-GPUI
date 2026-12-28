@@ -793,7 +793,7 @@ impl FrameBridge {
     ) -> Result<()> {
         match self.writer.take().context("the recording is already finished")? {
             FrameWriter::Gif(gif) => gif.finish(duration_ns, progress, aborted),
-            FrameWriter::Mp4(mp4) => mp4.finish(aborted()),
+            FrameWriter::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted()),
         }
     }
 }

@@ -64,9 +64,12 @@ impl LinuxEncoderSink {
         }
     }
 
-    /// Repeats the last frame up to the end of the recording. A GIF's last frame lasts as long as it must by itself.
+    /// Repeats the last frame up to the end of the recording. A GIF's last frame lasts as long as it must by itself;
+    /// explicit MP4 encoders close the trailing gap inside `finish` with at most one tail frame.
     pub fn fill_until(&mut self, bgra: &[u8], duration_ns: i64) -> Result<()> {
-        if let Self::Mp4(mp4) = self {
+        if let Self::Mp4(mp4) = self
+            && !mp4.is_explicit()
+        {
             mp4.write_bgra(bgra, duration_ns - 1)?;
         }
         Ok(())
@@ -104,7 +107,7 @@ impl LinuxEncoderSink {
                 })?;
                 Ok(())
             }
-            Self::Mp4(mp4) => mp4.finish(aborted.load(Ordering::Acquire)),
+            Self::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted.load(Ordering::Acquire)),
         }
     }
 }

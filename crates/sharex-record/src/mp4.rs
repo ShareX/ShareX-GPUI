@@ -489,6 +489,8 @@ struct PendingPicture {
 struct PictureQueue {
     capacity: usize,
     pending: VecDeque<PendingPicture>,
+    /// Final exclusive frame index requested at stop for explicit VFR encoders.
+    target_end_frame: Option<u64>,
     closed: bool,
     aborted: bool,
 }
@@ -499,6 +501,7 @@ impl PictureQueue {
             Mutex::new(Self {
                 capacity,
                 pending: VecDeque::with_capacity(capacity),
+                target_end_frame: None,
                 closed: false,
                 aborted: false,
             }),
@@ -609,6 +612,11 @@ impl Mp4Writer {
         self.info.clone()
     }
 
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn is_explicit(&self) -> bool {
+        self.explicit
+    }
+
     /// True when the encoder can accept a frame without dropping, or uses blocking backpressure (`Automatic`).
     #[cfg(any(target_os = "windows", test))]
     pub(crate) fn can_accept(&self) -> bool {
@@ -689,19 +697,34 @@ impl Mp4Writer {
     }
 
     fn signal_close(&self, aborted: bool) {
+        self.signal_close_with(aborted, None);
+    }
+
+    fn signal_close_with(&self, aborted: bool, target_end_frame: Option<u64>) {
         let (lock, cv) = &*self.queue;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         q.closed = true;
         q.aborted |= aborted;
         if aborted {
             q.pending.clear();
+            q.target_end_frame = None;
+        } else if let Some(end) = target_end_frame {
+            q.target_end_frame = Some(q.target_end_frame.unwrap_or(0).max(end));
         }
         cv.notify_all();
     }
 
     /// Ends the file and puts it in its place, or removes it when the recording was `aborted`.
-    pub fn finish(mut self, aborted: bool) -> Result<()> {
-        self.signal_close(aborted);
+    pub fn finish(self, aborted: bool) -> Result<()> {
+        self.finish_with_duration(0, aborted)
+    }
+
+    /// Ends the file at `duration_ns`, keeping any trailing gap represented on explicit VFR
+    /// encoders with at most one tail frame (no unbounded re-encoding), or removes it on abort.
+    pub fn finish_with_duration(mut self, duration_ns: i64, aborted: bool) -> Result<()> {
+        let target_end = (!aborted && self.explicit && duration_ns > 0)
+            .then(|| frames_due(duration_ns - 1, self.fps));
+        self.signal_close_with(aborted, target_end);
         self.join()?;
         if aborted {
             bail!("Recording aborted.");
@@ -747,6 +770,7 @@ fn encode(
     queue: &(Mutex<PictureQueue>, Condvar),
     done: &Sender<Frame>,
 ) -> Result<()> {
+    let mut last_picture: Option<Frame> = None;
     loop {
         let item = {
             let (lock, cv) = queue;
@@ -780,6 +804,7 @@ fn encode(
                 let pts = item.end_frame.saturating_sub(1) as i64;
                 video.encode_frame(&mut picture, pts, &mut output, stream)?;
                 video.written = item.end_frame as i64;
+                last_picture = Some(picture);
                 if let Some(sound) = &mut sound {
                     sound.follow(&mut output)?;
                 }
@@ -801,6 +826,16 @@ fn encode(
     }
     if is_aborted(queue) {
         return Ok(());
+    }
+    let target_end = queue.0.lock().unwrap_or_else(|e| e.into_inner()).target_end_frame;
+    if video.vfr_pts
+        && let Some(target_end) = target_end
+        && let Some(mut last) = last_picture
+        && (video.written as u64) < target_end
+    {
+        let pts = target_end.saturating_sub(1) as i64;
+        video.encode_frame(&mut last, pts, &mut output, stream)?;
+        video.written = target_end as i64;
     }
     video.encoder.encode(None, &mut output, stream)?;
     if let Some(sound) = &mut sound {
@@ -1609,11 +1644,12 @@ mod tests {
         let s = settings();
         let mut mp4 = Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, temp_output_path(&path), path.clone(), None).unwrap();
         assert!(!mp4.explicit);
+        assert!(!mp4.is_explicit());
         assert_eq!(mp4.queue.0.lock().unwrap().capacity, WAITING_AUTOMATIC);
         assert!(mp4.write_capture_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
         assert!(mp4.write_capture_bgra(&plain([0, 200, 0, 255]), 700_000_000).unwrap());
         assert!(mp4.write_capture_bgra(&plain([255; 4]), 1_500_000_000 - 1).unwrap());
-        mp4.finish(false).unwrap();
+        mp4.finish_with_duration(2_000_000_000, false).unwrap();
 
         let mut file = Input::open(&path).unwrap();
         let vs = file.best(Kind::Video).unwrap().clone();
@@ -1635,6 +1671,132 @@ mod tests {
         assert_eq!(times.len(), 45, "Automatic libx264 must emit CFR frames, got {:?}", times);
         for (n, got) in times.iter().enumerate() {
             assert!((got - n as f64 / 30.0).abs() < 0.001, "{n}: {got}");
+        }
+    }
+
+    #[test]
+    fn explicit_overload_ending_on_dropped_frames_keeps_stream_lengths_and_packet_pts() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-tail-gap");
+        let w = 320u32;
+        let h = 180u32;
+        let fps = 60u32;
+        let duration_ms = 2_400i64;
+        let duration_ns = duration_ms * 1_000_000;
+        let frame = [0, 128, 255, 255].repeat((w * h) as usize);
+
+        for video in [
+            VideoChoice::X264 { preset: FFmpegPreset::ultrafast, crf: 28 },
+            VideoChoice::X265 { preset: FFmpegPreset::ultrafast, crf: 28 },
+        ] {
+            let kind = video.chosen().unwrap();
+            if !Encoder::exists(kind.codec()) {
+                continue;
+            }
+            let path = dir.join(format!("tail-{}.mp4", kind.codec()));
+            let t0 = RecordingClock::now_ns();
+            let clock = Arc::new(RecordingClock::new());
+            clock.start(t0);
+            let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+            let s = Mp4Settings {
+                width: w,
+                height: h,
+                fps,
+                video,
+                container: Container::Mp4,
+                sound_codec: SoundCodec::Aac,
+                audio_bitrate: 192_000,
+            };
+            let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), Some((Arc::clone(&mixer), Arc::clone(&clock)))).unwrap();
+            assert!(mp4.is_explicit());
+
+            // Submit frames only through 1.5 s, then simulate the tail (1.5 s..2.4 s) dropping
+            // every frame under queue pressure before stopping at fixed duration 2.4 s.
+            let accepted_ms = [0i64, 500, 1_000, 1_500];
+            let mut next_audio_ms = 0i64;
+            let feed_audio = |next_ms: &mut i64, up_to_ms: i64| {
+                while *next_ms <= up_to_ms {
+                    let first = *next_ms * 48;
+                    let samples: Vec<f32> = (0..480)
+                        .flat_map(|i| [((first + i) as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 0.5; 2])
+                        .collect();
+                    mixer.write(AudioMixer::SOURCE_SYSTEM, t0 + *next_ms * 1_000_000, 480, &samples, 1.0, false);
+                    *next_ms += 10;
+                }
+            };
+            for &ms in &accepted_ms {
+                while clock.elapsed_ns() < ms * 1_000_000 {
+                    feed_audio(&mut next_audio_ms, (clock.elapsed_ns() / 1_000_000) + 10);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert!(mp4.write_capture_bgra(&frame, ms * 1_000_000).unwrap());
+            }
+            // Wait out the dropped-frame tail until 2.4 s while audio keeps running.
+            while clock.elapsed_ns() < duration_ns {
+                feed_audio(&mut next_audio_ms, (clock.elapsed_ns() / 1_000_000) + 10);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            clock.stop_at(t0 + duration_ns);
+            feed_audio(&mut next_audio_ms, duration_ms);
+
+            let stop_start = std::time::Instant::now();
+            mp4.finish_with_duration(duration_ns, false).unwrap();
+            let stop_elapsed = stop_start.elapsed();
+            assert!(stop_elapsed < Duration::from_secs(2), "{}: stop took {stop_elapsed:?}", kind.codec());
+
+            // Check packet timestamps and stream durations directly.
+            let mut file = Input::open(&path).unwrap();
+            let vs = file.best(Kind::Video).unwrap().clone();
+            let aus = file.best(Kind::Audio).unwrap().clone();
+            let mut pkt = Packet::new().unwrap();
+            let mut video_pkt_times = Vec::new();
+            let mut audio_pkt_end = 0.0f64;
+            while file.read(&mut pkt).unwrap() {
+                if pkt.stream() == vs.index {
+                    let (pts, dur) = pkt.time();
+                    let t = (pts.unwrap() - vs.start) as f64 * vs.time_base.as_f64();
+                    let d = dur as f64 * vs.time_base.as_f64();
+                    video_pkt_times.push((t, d));
+                } else if pkt.stream() == aus.index {
+                    let (pts, dur) = pkt.time();
+                    let end = (pts.unwrap() - aus.start + dur) as f64 * aus.time_base.as_f64();
+                    audio_pkt_end = audio_pkt_end.max(end);
+                }
+            }
+            // Bounded: 4 accepted frames + 1 tail frame (not 144 duplicates).
+            let mut want_ms = accepted_ms.to_vec();
+            want_ms.push(duration_ms);
+            assert_eq!(video_pkt_times.len(), want_ms.len(), "{}: packets {video_pkt_times:?}", kind.codec());
+            for (i, ((t, _), wms)) in video_pkt_times.iter().zip(&want_ms).enumerate() {
+                let want = if i + 1 == want_ms.len() {
+                    (frames_due(duration_ns - 1, fps) - 1) as f64 / fps as f64
+                } else {
+                    (frames_due(*wms * 1_000_000, fps) - 1) as f64 / fps as f64
+                };
+                assert!((t - want).abs() < 0.002, "{}: pkt {i} got {t}s, want {want}s", kind.codec());
+            }
+            let (last_t, last_d) = *video_pkt_times.last().unwrap();
+            let video_end = last_t + last_d;
+            assert!((video_end - 2.4).abs() < 0.05, "{}: video packet end {video_end}s", kind.codec());
+            assert!((audio_pkt_end - 2.4).abs() < 0.08, "{}: audio packet end {audio_pkt_end}s", kind.codec());
+            if let Some(d) = vs.duration {
+                assert!((d - 2.4).abs() < 0.05, "{}: video stream duration {d}s", kind.codec());
+            }
+            if let Some(d) = aus.duration {
+                assert!((d - 2.4).abs() < 0.08, "{}: audio stream duration {d}s", kind.codec());
+            }
+
+            // Decoded audio stays continuous across the dropped-frame tail (1.5 s..2.4 s).
+            let mut reader = sharex_media::sound::SoundReader::open(&path, 48_000, Some(1)).unwrap();
+            let mut heard = Vec::new();
+            while reader.read(&mut heard).unwrap() {}
+            assert!((heard.len() as f64 / 48_000.0 - 2.4).abs() < 0.08, "{}: audio len {}", kind.codec(), heard.len());
+            for part in [4_800..60_000, 72_000..110_000] {
+                let loud = (heard[part.clone()].iter().map(|s| s * s).sum::<f32>() / part.len() as f32).sqrt();
+                assert!((loud - 0.5).abs() < 0.03, "{}: {part:?} loudness dropped: {loud}", kind.codec());
+            }
         }
     }
 }
