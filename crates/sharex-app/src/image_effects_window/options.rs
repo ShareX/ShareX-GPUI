@@ -58,13 +58,13 @@ pub(super) fn format_float(v: f32) -> String {
 
 /// A typed whole number, clamped to the editors' range; text that isn't a number gives `None`.
 pub(super) fn parse_int(text: &str) -> Option<i32> {
-    let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let v = sharex_ui::numeric::typed_number(text)?;
     Some(v.round().clamp(-NUMBER_LIMIT, NUMBER_LIMIT) as i32)
 }
 
 /// A typed decimal number, clamped to the editors' range.
 pub(super) fn parse_float(text: &str) -> Option<f32> {
-    let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let v = sharex_ui::numeric::typed_number(text)?;
     Some(v.clamp(-NUMBER_LIMIT, NUMBER_LIMIT) as f32)
 }
 

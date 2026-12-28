@@ -312,9 +312,9 @@ impl EditorView {
             let text = state.read(cx).value().to_string();
             let Some(session) = this.effects.session.as_ref() else { return };
             let value = match session.def.params[index].kind {
-                ParamKind::Number { .. } => match text.trim().parse::<f64>() {
-                    Ok(v) if v.is_finite() => Value::Number(v),
-                    _ => return,
+                ParamKind::Number { .. } => match sharex_ui::numeric::typed_number(&text) {
+                    Some(v) => Value::Number(v),
+                    None => return,
                 },
                 _ => Value::Text(text),
             };

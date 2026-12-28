@@ -598,7 +598,7 @@ impl PhotoEditorWindow {
         let (Some(handle), Some(id)) = (PhotoEditorWindow::handle(window), self.active_doc_id()) else { return };
         crate::dialogs::prompt(handle.into(), tr(s::PropertiesPanel_FeatherMask).to_string(), tr(s::PropertiesPanel_RadiusPxColon).to_string(), "5".to_string(), move |text, cx| {
             // `float.TryParse(text, out radius) && radius > 0`, up to Select > Modify > Feather's 1000.
-            let Some(radius) = text.and_then(|t| t.trim().parse::<f32>().ok()).filter(|r| *r > 0.0).map(|r| r.min(1000.0)) else { return };
+            let Some(radius) = text.and_then(|t| sharex_ui::numeric::typed_number(&t)).map(|r| r.min(1000.0) as f32).filter(|r| *r > 0.0) else { return };
             let _ = handle.update(cx, |v, _, cx| {
                 // The document the prompt was opened on (the panel's `layer` and `doc`).
                 let Some(i) = v.doc_index(id) else { return };
