@@ -1,4 +1,4 @@
-//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
+//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help or with a chosen x264 or x265 encoder: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
 //! [`Mp4Settings`] says what it is written with, decided before capture starts. [`VideoChoice::Automatic`] takes the first
 //! H.264 encoder that works, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,

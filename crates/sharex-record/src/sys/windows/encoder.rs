@@ -681,7 +681,7 @@ fn probe_media_foundation(
 }
 
 /// Writes what is recorded from pictures in the main memory: a GIF, or an MP4 where the graphics adapter has no video
-/// support (a virtual machine, a remote session).
+/// support (a virtual machine, a remote session) or when x264 or x265 is chosen.
 enum FrameWriter {
     Gif(GifWriter),
     Mp4(Mp4Writer),
