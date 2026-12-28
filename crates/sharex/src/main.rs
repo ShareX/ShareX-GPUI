@@ -263,10 +263,16 @@ fn restart(as_admin: bool, args: &[String]) {
 fn main() {
     // First, before anything loads a DLL: on Windows only System32 and the executable's folder are searched.
     sharex_core::sys::restrict_dll_search_path();
+    let initial_args = process_args();
+    // Hidden Linux GPU encoder helper runs before logging, crash handlers, single-instance locks, or UI startup.
+    #[cfg(target_os = "linux")]
+    if let Some(code) = sharex_app::maybe_run_gpu_encode_helper(&initial_args) {
+        std::process::exit(code);
+    }
     sharex_app::process_started();
     sharex_capture::profile::process_started();
     sharex_core::debug_log::log_panics();
-    let (raw_args, restart_after) = take_restart_after(process_args());
+    let (raw_args, restart_after) = take_restart_after(initial_args);
     if let Some(pid) = restart_after {
         sys::wait_for_exit(pid, std::time::Duration::from_secs(10));
     }
