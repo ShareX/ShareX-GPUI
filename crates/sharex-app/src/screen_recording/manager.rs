@@ -102,7 +102,7 @@ pub fn commit_temp_output(
     {
         std::fs::create_dir_all(parent)?;
     }
-    match std::fs::rename(temp_path, final_path) {
+    match sharex_files::rename(temp_path, final_path) {
         Ok(()) => Ok(()),
         Err(err) if replace_existing && final_path.exists() => {
             std::fs::remove_file(final_path)?;
@@ -1015,6 +1015,7 @@ fn launch_recording_window_and_runner(
         let spawned = std::thread::Builder::new()
             .name("sharex-screen-record".into())
             .spawn(move || {
+                let _awake = sharex_record::KeepAwake::start(tr(m::TaskSettingsWindow_Recording));
                 let session = RecordingSession::new(config, move |opts, cbs| {
                     let noted = opts.clone();
                     let recorder = sharex_record::create_native_recorder(opts, cbs)?;

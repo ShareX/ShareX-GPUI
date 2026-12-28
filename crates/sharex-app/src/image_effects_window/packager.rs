@@ -31,7 +31,7 @@ pub fn show(preset: &ImageEffectPreset, effects_folder: PathBuf, owner: sharex_u
         is_resizable: false,
         is_minimizable: false,
         display_id: owner.1,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {

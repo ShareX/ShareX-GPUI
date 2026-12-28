@@ -30,7 +30,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(580.0), px(200.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -233,9 +233,9 @@ impl ImageSplitterWindow {
             }))
             .when(focused, |d| {
                 d.on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
-                    let dy = e.delta.pixel_delta(px(16.0)).y;
-                    if dy != px(0.0) {
-                        this.step_count(is_columns, if dy > px(0.0) { 1 } else { -1 }, window, cx);
+                    let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+                    if step != 0 {
+                        this.step_count(is_columns, step.into(), window, cx);
                     }
                 }))
             })

@@ -5,12 +5,13 @@
 use sharex_uploaders::UploadData;
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::PrivateKey;
-use russh::server::{Auth, ChannelOpenHandle, Msg, Server as _, Session, VerifiedPublicKey};
+use russh::server::{Auth, ChannelOpenHandle, Msg, Response, Server as _, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId};
 use russh_sftp::protocol::{Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, SftpString, Status, StatusCode};
 use sharex_uploaders::ftp::{FtpAccount, FtpProtocol};
 use sharex_uploaders::http::Job;
 use sharex_uploaders::remote::{test_connection, upload, TransferOptions};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -25,6 +26,10 @@ struct Fs {
     dirs: BTreeSet<String>,
     /// SSH connections accepted.
     connections: usize,
+    /// Takes the password only as the answer to a question.
+    asks: bool,
+    /// What was answered to the server's questions.
+    answers: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -49,7 +54,26 @@ impl russh::server::Handler for Ssh {
     type Error = anyhow::Error;
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        if self.fs.lock().unwrap().asks {
+            let mut others = russh::MethodSet::empty();
+            others.push(russh::MethodKind::KeyboardInteractive);
+            return Ok(Auth::Reject { proceed_with_methods: Some(others), partial_success: false });
+        }
         Ok(if user == USER && password == PASSWORD { Auth::Accept } else { Auth::reject() })
+    }
+
+    /// Asks for the password, then ends with a request that asks nothing. The user `coded` is asked for a code after it.
+    async fn auth_keyboard_interactive<'a>(&'a mut self, user: &str, _: &str, response: Option<Response<'a>>) -> Result<Auth, Self::Error> {
+        let ask = |prompts: &'static [(Cow<'static, str>, bool)]| Auth::Partial { name: "".into(), instructions: "".into(), prompts: prompts.into() };
+        let Some(answers) = response else { return Ok(ask(const { &[(Cow::Borrowed("Password: "), false)] })) };
+        let answers: Vec<_> = answers.collect();
+        self.fs.lock().unwrap().answers.extend(answers.iter().map(|a| String::from_utf8_lossy(a).into_owned()));
+        Ok(match answers.as_slice() {
+            [] => Auth::Accept,
+            [password] if password[..] == *PASSWORD.as_bytes() && user == USER => ask(&[]),
+            [password] if password[..] == *PASSWORD.as_bytes() => ask(const { &[(Cow::Borrowed("Code: "), false)] }),
+            _ => Auth::reject(),
+        })
     }
 
     async fn auth_publickey(&mut self, user: &str, _key: VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
@@ -333,6 +357,25 @@ fn a_wrong_password_is_refused_and_never_shown() {
 }
 
 #[test]
+fn a_server_that_asks_for_the_password_gets_it_once() {
+    let a = start(9);
+    a.fs.lock().unwrap().asks = true;
+    let hosts = known_hosts("asks");
+    let answers = || std::mem::take(&mut a.fs.lock().unwrap().answers);
+    let t = test_connection(&Job::default(), &account(a.port), &opts(&hosts));
+    assert!(t.ok, "{}", t.message);
+    assert_eq!(answers(), [PASSWORD]);
+
+    let wrong = FtpAccount { password: Some("not-the-password-1".into()), ..account(a.port) };
+    assert!(!test_connection(&Job::default(), &wrong, &opts(&hosts)).ok);
+    assert_eq!(answers(), ["not-the-password-1"]);
+
+    let coded = FtpAccount { username: Some("coded".into()), ..account(a.port) };
+    assert!(!test_connection(&Job::default(), &coded, &opts(&hosts)).ok);
+    assert_eq!(answers(), [PASSWORD], "the password is not the answer to the second question");
+}
+
+#[test]
 fn uploads_a_file_creating_directories_and_builds_the_url() {
     let hosts = known_hosts("up");
     let s = start(4);
@@ -359,6 +402,10 @@ fn an_account_without_credentials_or_with_a_missing_key_file_is_refused_before_c
     a.keypath = Some("/no/such/key".into());
     let t = test_connection(&Job::default(), &a, &opts(&hosts));
     assert!(!t.ok && t.message.contains("not found"), "{}", t.message);
+    // The folder variables other paths have work here too.
+    a.keypath = Some("%UserProfile%/no such key".into());
+    let t = test_connection(&Job::default(), &a, &opts(&hosts));
+    assert!(!t.ok && t.message.contains("no such key") && !t.message.contains("%UserProfile%"), "{}", t.message);
 }
 
 fn temp_file(name: &str) -> PathBuf {

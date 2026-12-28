@@ -87,7 +87,7 @@ pub fn show(providers: Vec<Provider>, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(760.0), px(480.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -579,7 +579,7 @@ impl RemoteStorageBrowserWindow {
 
     /// `OnFileListKeyDown`: Enter opens a folder, Delete deletes.
     fn on_list_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             "enter" => {
                 if let Some(item) = self.model.selected_item().cloned().filter(|i| i.is_folder) {
                     self.open_folder(&item, window, cx);
@@ -687,7 +687,7 @@ fn download_to(target: &std::path::Path, download: impl FnOnce(&mut std::fs::Fil
     let mut file = std::fs::File::create(&partial).map_err(failed)?;
     let result = download(&mut file);
     drop(file);
-    let result = result.and_then(|()| std::fs::rename(&partial, target).map_err(failed));
+    let result = result.and_then(|()| sharex_files::rename(&partial, target).map_err(failed));
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }

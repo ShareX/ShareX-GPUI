@@ -39,7 +39,8 @@ pub(crate) fn decode_premultiplied(bytes: &[u8]) -> Result<Pixmap, String> {
 }
 
 /// `SkiaImageHelpers.Decode(stream, true)`: decoded and premultiplied, with the EXIF orientation applied to the
-/// pixels (mirrored orientations included).
+/// pixels (mirrored orientations included). The colours are sRGB, converted from the file's profile when it has one: what
+/// is saved has no profile, and a phone's photo (Display P3) came out duller, as it does in C#.
 pub(crate) fn decode_oriented(bytes: &[u8]) -> Result<Pixmap, String> {
     decode(bytes, true)
 }
@@ -72,14 +73,14 @@ fn decode(bytes: &[u8], orient: bool) -> Result<Pixmap, String> {
         return result;
     }
     let wide = png && png_strips_16(bytes);
-    if wide && let Some(pixmap) = decode_cut_png(bytes) {
+    if wide && let Some(pixmap) = decode_cut_png(bytes, orient) {
         return Ok(pixmap);
     }
     // A JPEG cut off part way keeps the rows Skia's codec decoded; the rest is transparent (#931).
     let keep_rows = if format == Some(image::ImageFormat::Jpeg) { crate::cut_off_jpeg::jpeg_kept_rows(bytes) } else { None };
     match decode_rows(bytes, format, orient, keep_rows) {
         // Skia's PNG codec opens a file cut off part way with the rows it read.
-        Err(e) if png && !wide => decode_cut_png(bytes).ok_or(e),
+        Err(e) if png && !wide => decode_cut_png(bytes, orient).ok_or(e),
         result => result,
     }
 }
@@ -92,6 +93,8 @@ fn decode_whole(bytes: &[u8], format: Option<image::ImageFormat>, orient: bool) 
 /// EXIF orientation turns it, as `SkCodec` fills what it did not decode before `Decode` orients the bitmap.
 fn decode_rows(bytes: &[u8], format: Option<image::ImageFormat>, orient: bool, keep_rows: Option<u32>) -> Result<Pixmap, String> {
     use image::ImageDecoder;
+    // A picture the user opens, not a layer of a project.
+    let opened = orient;
     // Skia opens an icon at its largest entry; the `image` crate would choose by the directory's bit counts.
     let icon;
     let bytes = if format == Some(image::ImageFormat::Ico) {
@@ -119,6 +122,8 @@ fn decode_rows(bytes: &[u8], format: Option<image::ImageFormat>, orient: bool, k
         return Err(TOO_LARGE.into());
     }
     let orientation = if orient { decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms) } else { image::metadata::Orientation::NoTransforms };
+    // The samples of a premultiplied TIFF are no colours of their own.
+    let profile = if opened && !premultiplied { decoder.icc_profile().ok().flatten() } else { None };
     let mut image = image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
     if let Some(keep) = keep_rows {
         let mut rgba = image.into_rgba8();
@@ -128,7 +133,10 @@ fn decode_rows(bytes: &[u8], format: Option<image::ImageFormat>, orient: bool, k
         image = image::DynamicImage::ImageRgba8(rgba);
     }
     image.apply_orientation(orientation);
-    let decoded = image.into_rgba8();
+    let mut decoded = image.into_rgba8();
+    if let Some(profile) = profile {
+        sharex_imaging::convert_icc_to_srgb(&mut decoded, &profile);
+    }
     let (w, h) = decoded.dimensions();
     let mut pixmap = Pixmap::new(w, h).ok_or("the image has no pixels")?;
     premultiply_into(&mut pixmap, decoded.as_raw(), premultiplied, webp);
@@ -136,15 +144,18 @@ fn decode_rows(bytes: &[u8], format: Option<image::ImageFormat>, orient: bool, k
 }
 
 /// A HEIF file (HEIC, AVIF) through the system's decoder (`sys::decode_heif`), premultiplied as `SKBitmap.Decode`
-/// premultiplies the PNG C#'s fallback hands it.
+/// premultiplies the PNG C#'s fallback hands it, in sRGB as [`decode_oriented`] gives it.
 pub(crate) fn decode_system_heif(bytes: &[u8]) -> Option<Pixmap> {
     let image = crate::sys::decode_heif(bytes, MAX_DECODE_BYTES)?;
     let mut pixmap = Pixmap::new(image.width, image.height)?;
-    let mut rgba = image.bgra;
-    for px in rgba.as_chunks_mut::<4>().0 {
-        px.swap(0, 2);
+    let mut rgba = image::RgbaImage::from_raw(image.width, image.height, image.bgra)?;
+    for px in rgba.pixels_mut() {
+        px.0.swap(0, 2);
     }
-    premultiply_into(&mut pixmap, &rgba, false, false);
+    if let Some(profile) = image.profile {
+        sharex_imaging::convert_icc_to_srgb(&mut rgba, &profile);
+    }
+    premultiply_into(&mut pixmap, rgba.as_raw(), false, false);
     Some(pixmap)
 }
 
@@ -176,7 +187,8 @@ const ADAM7_BLOCK: [(usize, usize); 7] = [(8, 8), (4, 8), (4, 4), (2, 4), (2, 2)
 /// that, or when the data is damaged rather than cut short, this gives `None`. An interlaced file is read as
 /// `SkPngInterlacedDecoder` reads it: each row handed over by libpng's progressive reader fills its pixels' blocks
 /// (the "blocky" display), and the rows the first pass has reached are kept.
-fn decode_cut_png(bytes: &[u8]) -> Option<Pixmap> {
+/// With `opened`, a picture the user opens, its colours are made sRGB.
+fn decode_cut_png(bytes: &[u8], opened: bool) -> Option<Pixmap> {
     if !reaches_first_idat(bytes) {
         return None;
     }
@@ -188,7 +200,10 @@ fn decode_cut_png(bytes: &[u8]) -> Option<Pixmap> {
     let rows = read_png_rows(bytes, w, h)?;
     let mut pixmap = Pixmap::new(w, h)?;
     if rows.kept > 0 {
-        let rgba = raw_png_image(rows.color, rows.depth, w, h, rows.raw)?.into_rgba8();
+        let mut rgba = raw_png_image(rows.color, rows.depth, w, h, rows.raw)?.into_rgba8();
+        if let Some(profile) = rows.profile.filter(|_| opened) {
+            sharex_imaging::convert_icc_to_srgb(&mut rgba, &profile);
+        }
         premultiply_into(&mut pixmap, &rgba.as_raw()[..rows.kept * w as usize * 4], false, false);
     }
     Some(pixmap)
@@ -201,6 +216,8 @@ struct PngRows {
     raw: Vec<u8>,
     /// The image rows filled from the top.
     kept: usize,
+    /// The colour profile of the file.
+    profile: Option<Vec<u8>>,
 }
 
 /// Reads `file`'s rows until it ends: an interlaced file's rows fill their pixels' blocks as in libpng's progressive
@@ -219,7 +236,7 @@ fn read_png_rows(file: &[u8], w: u32, h: u32) -> Option<PngRows> {
     let mut reader = match decoder.read_info() {
         Ok(reader) => reader,
         // Cut before the first row.
-        Err(e) if cut(&e) => return Some(PngRows { color: png::ColorType::Rgba, depth: png::BitDepth::Eight, raw: Vec::new(), kept: 0 }),
+        Err(e) if cut(&e) => return Some(PngRows { color: png::ColorType::Rgba, depth: png::BitDepth::Eight, raw: Vec::new(), kept: 0, profile: None }),
         Err(_) => return None,
     };
     let (color, depth) = reader.output_color_type();
@@ -228,6 +245,7 @@ fn read_png_rows(file: &[u8], w: u32, h: u32) -> Option<PngRows> {
     let mut raw = vec![0u8; stride.checked_mul(hu)?];
     let mut kept = 0;
     let interlaced = reader.info().interlaced;
+    let profile = reader.info().icc_profile.as_ref().map(|profile| profile.to_vec());
     // The rows of each pass in the order they come: pass, image row, first column and column step.
     let mut passes = (0..7usize).flat_map(|p| {
         let (x0, y0, dx, dy) = ADAM7[p];
@@ -264,7 +282,7 @@ fn read_png_rows(file: &[u8], w: u32, h: u32) -> Option<PngRows> {
             kept = (y + 8).min(hu);
         }
     }
-    Some(PngRows { color, depth, raw, kept })
+    Some(PngRows { color, depth, raw, kept, profile })
 }
 
 /// Whether a PNG's header asks for more than the decode limit: its pixels at the bytes the largest buffer holds them
@@ -522,7 +540,7 @@ mod tests {
         // the file goes on to be read row by row (as a cut-off or 16-bit file is).
         assert!(decode_premultiplied(&png_claiming(40_000, 40_000)).is_err());
         assert!(decode_premultiplied(&png_claiming_depth(40_000, 40_000, 16)).is_err());
-        assert!(decode_cut_png(&png_claiming(40_000, 40_000)).is_none());
+        assert!(decode_cut_png(&png_claiming(40_000, 40_000), true).is_none());
         // A header past what u64 holds is over the limit, not a panic.
         assert!(decode_premultiplied(&png_claiming_depth(u32::MAX, u32::MAX, 16)).is_err());
         // Under the limit the header is fine; the missing pixel data is what fails.
@@ -628,6 +646,29 @@ mod tests {
         let tagged = [&png[..33], &chunk[..], &png[33..]].concat();
         let pixmap = decode_oriented(&tagged).unwrap();
         assert_eq!((pixmap.width(), pixmap.height()), (30, 10));
+    }
+
+    /// A phone's photo (Display P3) keeps its colours, as sRGB; a project's layer is taken as it is.
+    #[test]
+    fn an_opened_picture_is_converted_from_its_profile() {
+        use image::{ExtendedColorType, ImageEncoder};
+        let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        let encode = |samples: &[u8], kind| {
+            let mut png = Vec::new();
+            let mut encoder = image::codecs::png::PngEncoder::new(&mut png);
+            encoder.set_icc_profile(profile.clone()).unwrap();
+            encoder.write_image(samples, 1, 1, kind).unwrap();
+            png
+        };
+        let mut srgb = image::RgbaImage::from_pixel(1, 1, image::Rgba([200, 100, 50, 255]));
+        sharex_imaging::convert_icc_to_srgb(&mut srgb, &profile);
+        assert_ne!(srgb.as_raw(), &[200, 100, 50, 255]);
+        let png = encode(&[200, 100, 50, 255], ExtendedColorType::Rgba8);
+        assert_eq!(decode_oriented(&png).unwrap().data(), srgb.as_raw().as_slice());
+        assert_eq!(decode_premultiplied(&png).unwrap().data(), &[200, 100, 50, 255]);
+        // One with 16-bit samples, which is read another way.
+        let samples: Vec<u8> = [200u16, 100, 50].iter().flat_map(|c| (c * 257).to_ne_bytes()).collect();
+        assert_eq!(decode_oriented(&encode(&samples, ExtendedColorType::Rgb16)).unwrap().data(), srgb.as_raw().as_slice());
     }
 
     #[test]

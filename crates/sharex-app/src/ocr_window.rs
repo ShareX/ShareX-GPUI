@@ -214,7 +214,7 @@ fn show(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, o
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let on_closed = Rc::new(Cell::new(on_closed));

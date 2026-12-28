@@ -194,12 +194,12 @@ impl RulerOverlay {
     }
 
     fn on_scroll(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let dy = sharex_ui::wheel::vertical(e.delta);
         let Some(p) = self.to_screen(window, e.position) else { return };
-        if dy == 0.0 {
+        let step = sharex_ui::wheel::step(e.delta, false);
+        if step == 0 {
             return;
         }
-        self.ruler.wheel(p, if dy > 0.0 { 1 } else { -1 });
+        self.ruler.wheel(p, step);
         self.show_status(cx);
         cx.notify();
     }
@@ -207,7 +207,7 @@ impl RulerOverlay {
     fn on_key_down(&mut self, e: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let amount = if k.modifiers.shift { 10 } else { 1 };
-        match k.key.as_str() {
+        match sharex_ui::keys::key_name(k) {
             "left" => self.ruler.nudge(-amount, 0),
             "right" => self.ruler.nudge(amount, 0),
             "up" => self.ruler.nudge(0, -amount),

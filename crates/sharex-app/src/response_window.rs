@@ -106,7 +106,7 @@ pub fn show(result: UploadResult, cx: &mut App) {
         }),
         window_min_size: Some(gpui::size(px(620.0), px(440.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
 

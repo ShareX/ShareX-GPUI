@@ -20,6 +20,7 @@ pub mod edit_combo;
 pub mod escape;
 pub mod fields;
 pub mod file_drag;
+pub mod file_uri;
 pub mod flyout;
 pub mod focus;
 pub mod form;

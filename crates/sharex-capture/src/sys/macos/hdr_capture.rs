@@ -7,13 +7,13 @@
 //! system older than macOS 15, is left as the ordinary capture.
 
 use crate::PixelRect;
-use crate::hdr::CorrectedOutput;
+use crate::hdr::{CorrectedOutput, HdrFormat};
 use crate::sys::macos_hdr::{self, DisplayCandidate, EdrHeadroom};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::NSScreen;
-use objc2_core_graphics::{CGDataProvider, CGImage};
+use objc2_core_graphics::{CGColorSpace, CGDataProvider, CGImage};
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
     SCCaptureDynamicRange, SCContentFilter, SCDisplay, SCScreenshotManager, SCShareableContent,
@@ -191,6 +191,7 @@ fn capture_display(display: &SCDisplay, candidate: DisplayCandidate) -> Option<C
         shot.width,
         shot.height,
         shot.bytes_per_row,
+        shot.format,
         candidate.headroom,
     )?;
     macos_hdr::corrected_output(tone, bounds)
@@ -201,6 +202,7 @@ struct HdrShot {
     width: u32,
     height: u32,
     bytes_per_row: usize,
+    format: HdrFormat,
 }
 
 fn read_hdr_image(image: *mut CGImage, error: *mut NSError) -> Option<HdrShot> {
@@ -222,12 +224,16 @@ fn read_hdr_image(image: *mut CGImage, error: *mut NSError) -> Option<HdrShot> {
         );
         return None;
     }
+    let space = CGColorSpace::name(CGImage::color_space(view).as_deref()).map(|name| name.to_string());
+    log::debug!("HDR screenshot in the colour space {space:?}");
+    let format = macos_hdr::half_format(space.as_deref())?;
     let provider = CGImage::data_provider(view);
     let data = CGDataProvider::data(provider.as_deref())?.to_vec();
     Some(HdrShot {
         width: u32::try_from(CGImage::width(view)).ok()?,
         height: u32::try_from(CGImage::height(view)).ok()?,
         bytes_per_row: CGImage::bytes_per_row(view),
+        format,
         data,
     })
 }

@@ -900,8 +900,9 @@ impl EditorView {
             ScrollDelta::Pages(p) => (p.x * 144.0, p.y * 144.0),
         };
         if e.modifiers.control || e.modifiers.platform {
-            if dy != 0.0 {
-                self.step_zoom(dy > 0.0, Some(e.position), cx);
+            match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
+                0 => {}
+                step => self.step_zoom(step > 0, Some(e.position), cx),
             }
             return;
         }
@@ -1009,7 +1010,7 @@ impl EditorView {
         let k = &e.keystroke;
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
-        let key = k.key.as_str();
+        let key = sharex_ui::keys::key_name(k);
         if key == "escape" && self.popup.is_none() && std::mem::take(&mut self.tool_options.open) {
             cx.notify();
             return;
@@ -1531,9 +1532,14 @@ impl EditorView {
         cx.notify();
     }
 
+    /// Whether closing the window asks about unsaved changes first.
+    pub fn asks_to_close(&self) -> bool {
+        !self.close_confirmed && self.editor.options.show_exit_confirmation && self.is_dirty()
+    }
+
     /// Whether the window may close now (its close button); otherwise the exit confirmation opens.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.close_confirmed || !self.editor.options.show_exit_confirmation || !self.is_dirty() {
+        if !self.asks_to_close() {
             self.hand_back_options(window, cx);
             return true;
         }

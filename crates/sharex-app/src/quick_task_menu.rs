@@ -193,7 +193,7 @@ pub fn show(task: TaskSettings, continued: impl FnOnce(TaskSettings, &mut App) +
         is_minimizable: false,
         display_id: place.as_ref().and_then(|p| p.display),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let rect = place.map(|p| p.rect);

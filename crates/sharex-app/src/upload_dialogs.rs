@@ -247,7 +247,7 @@ fn open_asking(kind: Kind, task: TaskSettings, show_dont_show_again: bool, done:
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(480.0), px(if resizable { 380.0 } else { 100.0 }))),
         is_resizable: resizable,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {
@@ -1280,7 +1280,7 @@ fn open_prompt(req: PromptRequest, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(min_w), px(min_h))),
         is_resizable: resizable,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let reply_for_view = reply_handle.clone_handle();

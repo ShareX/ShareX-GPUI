@@ -184,7 +184,7 @@ fn open(image: Arc<RgbaImage>, settings: PrintSettings, preview_only: bool, owne
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
         display_id: display,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let lock = owner.as_ref().map(|o| OwnerLock::new(o.native));
@@ -374,9 +374,9 @@ impl PrintWindow {
             }))
             .when(focused, |d| {
                 d.on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                    let dy = e.delta.pixel_delta(px(16.0)).y;
-                    if dy != px(0.0) {
-                        this.step_margin(if dy > px(0.0) { 1 } else { -1 }, window, cx);
+                    let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+                    if step != 0 {
+                        this.step_margin(step, window, cx);
                     }
                 }))
             })
@@ -569,7 +569,7 @@ fn open_preview(image: Arc<RgbaImage>, settings: PrintSettings, page: Arc<Render
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(400.0), px(300.0))),
         display_id: owner.1,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {

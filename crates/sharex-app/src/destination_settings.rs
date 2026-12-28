@@ -1048,7 +1048,7 @@ pub fn open(cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(880.0), px(620.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     pages::clamp_selections(&mut AppState::get_mut(cx).uploaders);

@@ -490,6 +490,17 @@ pub trait RecorderBackend: Send {
     }
 }
 
+/// Keeps the display and the computer from going to sleep while it lives. Nobody has to touch the computer for what is
+/// recorded to go on, and a display that is off records as nothing, or ends the recording.
+pub struct KeepAwake(#[allow(dead_code)] Option<sys::KeepAwake>);
+
+impl KeepAwake {
+    /// `reason` is shown to the user where the system lists what keeps it awake.
+    pub fn start(reason: &str) -> Self {
+        Self(sys::KeepAwake::start(reason).inspect_err(|e| log::warn!("the computer can't be kept awake: {e:#}")).ok())
+    }
+}
+
 /// Creates the native OS recorder backend for the current platform.
 pub fn create_native_recorder(
     options: RecordingOptions,
@@ -762,6 +773,13 @@ mod tests {
             target: RecordingTarget::Region(PixelRect::new(0, 0, 1280, 720)),
             ..RecordingOptions::default()
         }
+    }
+
+    #[test]
+    fn the_computer_can_be_kept_awake_twice_at_once() {
+        let first = KeepAwake::start("a test");
+        let second = KeepAwake::start("another test");
+        assert!(first.0.is_some() && second.0.is_some());
     }
 
     #[test]

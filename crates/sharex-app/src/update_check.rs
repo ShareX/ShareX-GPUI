@@ -828,7 +828,7 @@ fn open_window(release: Release, opener: Opener, cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         focus: activate,
         ..Default::default()
     };
@@ -1034,7 +1034,13 @@ impl Render for UpdateWindow {
             if offer_download {
                 buttons.push(
                     content_text(dialog_button("yes", tr(h::MyMessageBox_MyMessageBox_Yes), 96.0, true, true, &p))
-                        .on_click(cx.listener(|this, _, window, cx| this.start_download(window, cx)))
+                        .on_click(cx.listener(|_, _, window, cx| {
+                            // The new version starts as soon as it is downloaded, which closes ShareX.
+                            let (view, handle) = (cx.entity().downgrade(), window.window_handle());
+                            cx.defer(move |cx| crate::unsaved::before_closing(cx, move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.start_download(window, cx)));
+                            }));
+                        }))
                         .into_any_element(),
                 );
                 buttons.push(

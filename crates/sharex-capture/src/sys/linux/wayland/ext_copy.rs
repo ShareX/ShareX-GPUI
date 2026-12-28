@@ -59,6 +59,10 @@ pub(crate) enum ShmPixelFormat {
     Argb8,
     /// Bytes `[A, B, G, R]` (`RGBA8888`).
     Abgr8,
+    /// Words of 2 unused, 10 red, 10 green and 10 blue bits (`XRGB2101010`), from outputs in 10 bit colour.
+    Rgb10,
+    /// Words of 2 unused, 10 blue, 10 green and 10 red bits (`XBGR2101010`).
+    Bgr10,
 }
 
 impl ShmPixelFormat {
@@ -70,19 +74,26 @@ impl ShmPixelFormat {
             wl_shm::Format::Xbgr8888 => Some(Self::Rgbx8),
             wl_shm::Format::Bgra8888 => Some(Self::Argb8),
             wl_shm::Format::Rgba8888 => Some(Self::Abgr8),
+            wl_shm::Format::Xrgb2101010 | wl_shm::Format::Argb2101010 => Some(Self::Rgb10),
+            wl_shm::Format::Xbgr2101010 | wl_shm::Format::Abgr2101010 => Some(Self::Bgr10),
             _ => None,
         }
     }
 }
 
 /// Preferred `wl_shm` formats in order: native little-endian BGRx/BGRA first so BGRA tile generation is a plain copy.
-const PREFERRED_FORMATS: [wl_shm::Format; 6] = [
+/// The 10 bit ones are last: an output in 10 bit colour may offer nothing else.
+const PREFERRED_FORMATS: [wl_shm::Format; 10] = [
     wl_shm::Format::Xrgb8888,
     wl_shm::Format::Argb8888,
     wl_shm::Format::Xbgr8888,
     wl_shm::Format::Abgr8888,
     wl_shm::Format::Bgra8888,
     wl_shm::Format::Rgba8888,
+    wl_shm::Format::Xrgb2101010,
+    wl_shm::Format::Xbgr2101010,
+    wl_shm::Format::Argb2101010,
+    wl_shm::Format::Abgr2101010,
 ];
 
 fn pick_preferred_format(formats: &[wl_shm::Format]) -> Option<wl_shm::Format> {
@@ -1231,6 +1242,12 @@ fn decode_rgb(px: [u8; 4], format: ShmPixelFormat) -> (u8, u8, u8) {
         ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => (px[0], px[1], px[2]),
         ShmPixelFormat::Argb8 => (px[1], px[2], px[3]),
         ShmPixelFormat::Abgr8 => (px[3], px[2], px[1]),
+        ShmPixelFormat::Rgb10 | ShmPixelFormat::Bgr10 => {
+            let word = u32::from_le_bytes(px);
+            // The upper 8 of each 10 bits.
+            let [low, green, high] = [2, 12, 22].map(|shift| (word >> shift) as u8);
+            if format == ShmPixelFormat::Rgb10 { (high, green, low) } else { (low, green, high) }
+        }
     }
 }
 
@@ -1242,12 +1259,21 @@ fn swizzle<const A: usize, const B: usize, const C: usize>(src: &[u8], dst: &mut
     }
 }
 
+/// A row of 10 bit pixels as 8 bit RGBA, or as BGRA.
+fn convert_row_10_bit(src: &[u8], dst: &mut [MaybeUninit<u8>], format: ShmPixelFormat, bgra: bool) {
+    for (s, d) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
+        let (r, g, b) = decode_rgb(*s, format);
+        *d = if bgra { [b, g, r, 255] } else { [r, g, b, 255] }.map(MaybeUninit::new);
+    }
+}
+
 fn convert_row_rgba(src: &[u8], dst: &mut [MaybeUninit<u8>], format: ShmPixelFormat) {
     match format {
         ShmPixelFormat::Bgra8 | ShmPixelFormat::Bgrx8 => swizzle::<2, 1, 0>(src, dst),
         ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => swizzle::<0, 1, 2>(src, dst),
         ShmPixelFormat::Argb8 => swizzle::<1, 2, 3>(src, dst),
         ShmPixelFormat::Abgr8 => swizzle::<3, 2, 1>(src, dst),
+        ShmPixelFormat::Rgb10 | ShmPixelFormat::Bgr10 => convert_row_10_bit(src, dst, format, false),
     }
 }
 
@@ -1257,6 +1283,7 @@ fn convert_row_bgra(src: &[u8], dst: &mut [MaybeUninit<u8>], format: ShmPixelFor
         ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => swizzle::<2, 1, 0>(src, dst),
         ShmPixelFormat::Argb8 => swizzle::<3, 2, 1>(src, dst),
         ShmPixelFormat::Abgr8 => swizzle::<1, 2, 3>(src, dst),
+        ShmPixelFormat::Rgb10 | ShmPixelFormat::Bgr10 => convert_row_10_bit(src, dst, format, true),
     }
 }
 
@@ -1382,6 +1409,8 @@ mod tests {
     #[test]
     fn converts_all_shm_formats_and_forces_opaque_alpha() {
         // 2x1 pixels: red (200, 10, 20) and blue (30, 40, 250) with non-255 alpha/padding bytes.
+        // The 10 bit channels carry low bits that 8 bit drops.
+        let words = |a: [u32; 3], b: [u32; 3]| [a, b].iter().flat_map(|[h, m, l]| ((h * 4 + 3) << 20 | (m * 4 + 1) << 10 | (l * 4 + 2)).to_le_bytes()).collect::<Vec<u8>>();
         let cases = [
             (ShmPixelFormat::Bgrx8, vec![20, 10, 200, 0, 250, 40, 30, 77]),
             (ShmPixelFormat::Bgra8, vec![20, 10, 200, 128, 250, 40, 30, 0]),
@@ -1389,6 +1418,8 @@ mod tests {
             (ShmPixelFormat::Rgba8, vec![200, 10, 20, 12, 30, 40, 250, 200]),
             (ShmPixelFormat::Argb8, vec![0, 200, 10, 20, 55, 30, 40, 250]),
             (ShmPixelFormat::Abgr8, vec![0, 20, 10, 200, 55, 250, 40, 30]),
+            (ShmPixelFormat::Rgb10, words([200, 10, 20], [30, 40, 250])),
+            (ShmPixelFormat::Bgr10, words([20, 10, 200], [250, 40, 30])),
         ];
         for (fmt, raw) in cases {
             let (rgba, bgra) = convert_shm_frame(&raw, 2, 1, 8, fmt, false, Rotation::None, true).unwrap();
@@ -1466,6 +1497,11 @@ mod tests {
             pick_preferred_format(&[wl_shm::Format::Abgr8888, wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888]),
             Some(wl_shm::Format::Xrgb8888)
         );
+        assert_eq!(
+            pick_preferred_format(&[wl_shm::Format::Xbgr2101010, wl_shm::Format::Rgba8888]),
+            Some(wl_shm::Format::Rgba8888)
+        );
+        assert_eq!(pick_preferred_format(&[wl_shm::Format::Xbgr2101010]), Some(wl_shm::Format::Xbgr2101010));
         assert_eq!(pick_preferred_format(&[wl_shm::Format::Nv12]), None);
     }
 

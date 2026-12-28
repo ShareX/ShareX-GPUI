@@ -124,6 +124,11 @@ pub fn create_request_data(settings: &AmazonS3Settings, upload_path: &str) -> Re
     let is_path_style = settings.use_path_style || bucket.contains('.');
     let (scheme, endpoint) = endpoint_scheme_and_host(endpoint_raw);
     let host = if is_path_style { endpoint.to_string() } else { format!("{bucket}.{endpoint}") };
+    // As the HTTP client sends it, which is what the server checks the signature against: in lower case, and without the
+    // scheme's own port.
+    let host = host.to_ascii_lowercase();
+    let own_port = if scheme == "http://" { ":80" } else { ":443" };
+    let host = host.strip_suffix(own_port).unwrap_or(&host).to_string();
     let path = if is_path_style { url::combine(bucket, upload_path) } else { upload_path.to_string() };
     let path_with_slash = if path.starts_with('/') { path } else { format!("/{path}") };
     let canonical_uri = url::url_encode(&path_with_slash, true);
@@ -860,6 +865,20 @@ pub fn lambda_upload_to(job: &Job, settings: &LambdaSettings, data: UploadData, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_signed_host_is_the_one_that_is_sent() {
+        let host = |endpoint: &str, path_style| {
+            let settings = AmazonS3Settings { endpoint: Some(endpoint.into()), bucket: Some("Shots".into()), use_path_style: path_style, ..Default::default() };
+            create_request_data(&settings, "a.png").host
+        };
+        assert_eq!(host("https://Minio.example.com:443/", true), "minio.example.com");
+        assert_eq!(host("minio.example.com:443", false), "shots.minio.example.com");
+        assert_eq!(host("http://localhost:80", true), "localhost");
+        assert_eq!(host("http://localhost:443", true), "localhost:443");
+        assert_eq!(host("https://localhost:9000", true), "localhost:9000");
+        assert_eq!(host("http://[::1]:9000", true), "[::1]:9000");
+    }
     use chrono::TimeZone as _;
 
     /// Endpoint and bucket filled in, no object prefix, everything else default: the preview row before the

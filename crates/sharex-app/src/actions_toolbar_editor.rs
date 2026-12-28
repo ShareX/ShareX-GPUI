@@ -104,7 +104,7 @@ pub fn open(
         display_id,
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(520.0), px(430.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let closed = on_closed.clone();
@@ -243,7 +243,7 @@ impl ActionsToolbarEditor {
     }
 
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             // The first Escape closes the Add menu, the next one the editor.
             "escape" => {
                 if self.add_menu.take().is_some() {

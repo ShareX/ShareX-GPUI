@@ -380,7 +380,7 @@ impl ToolbarCustomizationDialog {
         if k.key != "escape" && self.width_box.as_ref().is_some_and(|b| b.state.focus_handle(cx).is_focused(window)) {
             return;
         }
-        match (k.key.as_str(), k.modifiers.control, k.modifiers.shift) {
+        match (sharex_ui::keys::key_name(k), k.modifiers.control, k.modifiers.shift) {
             ("escape", false, false) => (self.on_cancel.clone())(window, cx),
             ("delete", false, false) => {
                 let index = match &self.selected {

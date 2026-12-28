@@ -15,8 +15,8 @@ pub enum Layout {
     MacOs,
 }
 
-/// The Chrome-family browsers' configuration folders under the home folder: Google Chrome first, then Chromium,
-/// Brave and Edge.
+/// The Chrome-family browsers' configuration folders under the home folder: Google Chrome first, then the others
+/// `install-linux.sh` knows too.
 pub fn chrome_family_folders(home: &Path, layout: Layout) -> Vec<PathBuf> {
     match layout {
         Layout::Linux => {
@@ -24,11 +24,13 @@ pub fn chrome_family_folders(home: &Path, layout: Layout) -> Vec<PathBuf> {
             // (a test's) has its own.
             let own = dirs::home_dir().is_some_and(|own| own == home);
             let config = own.then(dirs::config_dir).flatten().unwrap_or_else(|| home.join(".config"));
-            ["google-chrome", "chromium", "BraveSoftware/Brave-Browser", "microsoft-edge"].iter().map(|f| config.join(f)).collect()
+            let folders = ["google-chrome", "chromium", "BraveSoftware/Brave-Browser", "microsoft-edge", "google-chrome-beta", "google-chrome-unstable", "vivaldi"];
+            folders.iter().map(|f| config.join(f)).collect()
         }
         Layout::MacOs => {
             let support = home.join("Library/Application Support");
-            ["Google/Chrome", "Chromium", "BraveSoftware/Brave-Browser", "Microsoft Edge"].iter().map(|f| support.join(f)).collect()
+            let folders = ["Google/Chrome", "Chromium", "BraveSoftware/Brave-Browser", "Microsoft Edge", "Google/Chrome Beta", "Google/Chrome Dev", "Vivaldi"];
+            folders.iter().map(|f| support.join(f)).collect()
         }
     }
 }
@@ -46,10 +48,11 @@ pub fn all_manifests(home: &Path, layout: Layout, browser: Browser) -> Vec<PathB
     let file = format!("{}.json", host_name(browser));
     match browser {
         Browser::Chrome => chrome_family_folders(home, layout).into_iter().map(|f| f.join("NativeMessagingHosts").join(&file)).collect(),
-        Browser::Firefox => vec![match layout {
-            Layout::Linux => home.join(".mozilla/native-messaging-hosts").join(file),
-            Layout::MacOs => home.join("Library/Application Support/Mozilla/NativeMessagingHosts").join(file),
-        }],
+        Browser::Firefox => match layout {
+            // Firefox, LibreWolf and Waterfox.
+            Layout::Linux => [".mozilla", ".librewolf", ".waterfox"].iter().map(|f| home.join(f).join("native-messaging-hosts").join(&file)).collect(),
+            Layout::MacOs => vec![home.join("Library/Application Support/Mozilla/NativeMessagingHosts").join(file)],
+        },
     }
 }
 
@@ -61,15 +64,15 @@ pub fn all_manifests(home: &Path, layout: Layout, browser: Browser) -> Vec<PathB
 fn installed_folders(home: &Path, layout: Layout, browser: Browser) -> Vec<PathBuf> {
     match browser {
         Browser::Chrome => chrome_family_folders(home, layout),
-        Browser::Firefox => vec![match layout {
-            Layout::Linux => home.join(".mozilla/firefox"),
-            Layout::MacOs => home.join("Library/Application Support/Firefox"),
-        }],
+        Browser::Firefox => match layout {
+            Layout::Linux => [".mozilla/firefox", ".librewolf", ".waterfox"].iter().map(|f| home.join(f)).collect(),
+            Layout::MacOs => vec![home.join("Library/Application Support/Firefox")],
+        },
     }
 }
 
-/// The manifests turning on writes. On Linux: Google Chrome's and Firefox's always, and Chromium's, Brave's and
-/// Edge's when that browser's configuration folder is there. On macOS: those of the browsers whose folder is there,
+/// The manifests turning on writes. On Linux: Google Chrome's and Firefox's always, and the other browsers' when that
+/// browser's configuration folder is there. On macOS: those of the browsers whose folder is there,
 /// so ShareX never creates a browser's own folder (macOS 27 refuses to create `~/Library/Application
 /// Support/Google/Chrome`, #1530); only the `NativeMessagingHosts` folder, and Firefox's `Mozilla` above it, are
 /// created. The box reads as on when there is at least one and every one points at this host, so a browser installed
@@ -177,7 +180,7 @@ fn write(path: &Path, contents: &str) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let temp = parent.join(format!(".sharex-{}.tmp", std::process::id()));
-    let result = std::fs::write(&temp, contents).and_then(|()| std::fs::rename(&temp, path));
+    let result = std::fs::write(&temp, contents).and_then(|()| sharex_files::rename(&temp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -296,10 +299,21 @@ mod tests {
                 "/home/me/.config/chromium/NativeMessagingHosts/com.getsharex.sharex.json",
                 "/home/me/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.getsharex.sharex.json",
                 "/home/me/.config/microsoft-edge/NativeMessagingHosts/com.getsharex.sharex.json",
+                "/home/me/.config/google-chrome-beta/NativeMessagingHosts/com.getsharex.sharex.json",
+                "/home/me/.config/google-chrome-unstable/NativeMessagingHosts/com.getsharex.sharex.json",
+                "/home/me/.config/vivaldi/NativeMessagingHosts/com.getsharex.sharex.json",
             ]
             .map(PathBuf::from)
         );
-        assert_eq!(all_manifests(home, Layout::Linux, Browser::Firefox), [PathBuf::from("/home/me/.mozilla/native-messaging-hosts/ShareX.json")]);
+        assert_eq!(
+            all_manifests(home, Layout::Linux, Browser::Firefox),
+            [
+                "/home/me/.mozilla/native-messaging-hosts/ShareX.json",
+                "/home/me/.librewolf/native-messaging-hosts/ShareX.json",
+                "/home/me/.waterfox/native-messaging-hosts/ShareX.json",
+            ]
+            .map(PathBuf::from)
+        );
         let home = Path::new("/Users/me");
         assert_eq!(
             all_manifests(home, Layout::MacOs, Browser::Chrome),
@@ -308,6 +322,9 @@ mod tests {
                 "/Users/me/Library/Application Support/Chromium/NativeMessagingHosts/com.getsharex.sharex.json",
                 "/Users/me/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.getsharex.sharex.json",
                 "/Users/me/Library/Application Support/Microsoft Edge/NativeMessagingHosts/com.getsharex.sharex.json",
+                "/Users/me/Library/Application Support/Google/Chrome Beta/NativeMessagingHosts/com.getsharex.sharex.json",
+                "/Users/me/Library/Application Support/Google/Chrome Dev/NativeMessagingHosts/com.getsharex.sharex.json",
+                "/Users/me/Library/Application Support/Vivaldi/NativeMessagingHosts/com.getsharex.sharex.json",
             ]
             .map(PathBuf::from)
         );

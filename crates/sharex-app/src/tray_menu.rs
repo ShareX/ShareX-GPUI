@@ -467,7 +467,7 @@ fn open_menu_window(
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
@@ -543,7 +543,7 @@ fn ask_for_pointer(cx: &mut App) -> Option<gpui::Task<anyhow::Result<WindowHandl
             keyboard_interactivity: KeyboardInteractivity::None,
         }),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     Some(cx.open_window(options, |window, cx| {

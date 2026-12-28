@@ -132,6 +132,10 @@ $license_entry
     dst: /etc/opt/edge/native-messaging-hosts/com.getsharex.sharex.json
   - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
     dst: /usr/lib/mozilla/native-messaging-hosts/ShareX.json
+  # Fedora's and openSUSE's own Firefox reads the 64-bit folder; Mozilla's reads the one above everywhere.
+  - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
+    dst: /usr/lib64/mozilla/native-messaging-hosts/ShareX.json
+    packager: rpm
 overrides:
   deb:
     depends:
@@ -146,9 +150,11 @@ overrides:
       - libxkbcommon-x11-0
       - libwayland-client0
       - libvulkan1
-    # libva*: encoding and decoding video on the graphics card.
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify-bin, libva2, libva-drm2, libva-x11-2]
-    suggests: [gstreamer1.0-pipewire]
+    # What ShareX starts or opens at run time and does without when it is missing: gio (the trash) and gsettings (the
+    # wallpaper), the desktop portal, secret-tool (passwords and tokens), libpulse (sound in the editors), libva* (video
+    # on the graphics card) and GSSAPI (proxies with Kerberos).
+    recommends: [xdg-utils, xdg-desktop-portal, libglib2.0-bin, libsecret-tools, libpulse0, libva2, libva-drm2, libva-x11-2]
+    suggests: [libgssapi-krb5-2]
   rpm:
     depends:
       - fontconfig
@@ -162,8 +168,8 @@ overrides:
       - libxkbcommon-x11
       - libwayland-client
       - vulkan-loader
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify, libva]
-    suggests: [pipewire-gstreamer]
+    recommends: [xdg-utils, xdg-desktop-portal, glib2, libsecret, pulseaudio-libs, libva]
+    suggests: [krb5-libs]
 rpm:
   summary: Screenshot, screen recording and file sharing tool
 NFPM

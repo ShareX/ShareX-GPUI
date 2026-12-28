@@ -401,7 +401,11 @@ pub fn save_private<T: Serialize>(
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let json = serde_json::to_string_pretty(value)?;
-    let temp = with_suffix(path, ".temp");
+    // A file that is a link (into a synced folder, or a dotfiles one) is written where it leads: the rename would put a
+    // plain file in the link's place, and what it led to would get no more changes.
+    let linked = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()).then(|| std::fs::canonicalize(path).ok()).flatten();
+    let target = linked.as_deref().unwrap_or(path);
+    let temp = with_suffix(target, ".temp");
     crate::sys::write_owner_only(&temp, json.as_bytes())
         .with_context(|| format!("writing {}", temp.display()))?;
     if path.exists()
@@ -409,9 +413,9 @@ pub fn save_private<T: Serialize>(
     {
         backup_to(path, folder, &folder.join(name));
     }
-    std::fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))?;
-    crate::sys::set_owner_only_permissions(path)
-        .with_context(|| format!("setting permissions on {}", path.display()))?;
+    sharex_files::rename(&temp, target).with_context(|| format!("replacing {}", target.display()))?;
+    crate::sys::set_owner_only_permissions(target)
+        .with_context(|| format!("setting permissions on {}", target.display()))?;
     if let Some(folder) = backup_folder {
         backup_weekly(path, folder);
         tighten_backups(path, folder);
@@ -463,7 +467,7 @@ fn copy_owner_only(src: &Path, dst: &Path) -> std::io::Result<()> {
     let bytes = std::fs::read(src)?;
     let temp = with_suffix(dst, ".temp");
     crate::sys::write_owner_only(&temp, &bytes)?;
-    if let Err(e) = std::fs::rename(&temp, dst) {
+    if let Err(e) = sharex_files::rename(&temp, dst) {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
@@ -509,6 +513,32 @@ mod tests {
         assert!(!is_weekly_backup("UploadersConfig-mypc.json", "UploadersConfig", "json"));
         assert!(!is_weekly_backup("UploadersConfig-mypc-2026-12-W50.json", "UploadersConfig", "json"));
         assert!(!is_weekly_backup("UploadersConfig-2026-12-W50.json.temp", "UploadersConfig", "json"));
+    }
+
+    /// A settings file linked into a synced folder stays a link, and the file there is the one that changes.
+    #[test]
+    fn a_linked_settings_file_is_written_where_it_leads() {
+        let dir = crate::test_support::temp_dir("settings-link");
+        let (synced, backup) = (dir.join("synced"), dir.join("Backup"));
+        std::fs::create_dir_all(&synced).unwrap();
+        let (real, link) = (synced.join("real.json"), dir.join("Config.json"));
+        std::fs::write(&real, "1").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        // Windows lets only some users make links.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(&real, &link).is_err() {
+            return;
+        }
+        save_private(&2, &link, Some(&backup)).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "2");
+        assert_eq!(std::fs::read_to_string(backup.join("Config.json")).unwrap(), "1");
+        assert_eq!(std::fs::read_dir(&synced).unwrap().count(), 1);
+        // One that leads nowhere is replaced.
+        std::fs::remove_file(&real).unwrap();
+        save_private(&3, &link, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "3");
     }
 
     #[test]

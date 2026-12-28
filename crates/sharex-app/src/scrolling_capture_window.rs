@@ -80,7 +80,7 @@ pub fn start_stop(task: TaskSettings, cx: &mut App) {
         // `WindowState = Minimized`: it opens without the focus and is minimized at once (`SelectWindowAsync`), and comes
         // up once the capture is done. (GPUI does not draw a window created hidden after it is restored.)
         focus: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {

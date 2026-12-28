@@ -197,7 +197,7 @@ fn move_into_place(model: &DownloadableModel, staging: &Path, target: &Path) -> 
         }
         std::fs::remove_dir(target).with_context(|| format!("can't replace {}, remove it and try again", target.display()))?;
     }
-    std::fs::rename(staging, target).with_context(|| format!("can't create {}", target.display()))
+    sharex_files::rename(staging, target).with_context(|| format!("can't create {}", target.display()))
 }
 
 #[cfg(test)]

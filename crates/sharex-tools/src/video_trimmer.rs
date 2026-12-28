@@ -115,7 +115,7 @@ pub fn trim(
         Written::Cancelled => return Ok(Outcome::Cancelled),
     }
     // `File.Move(temporary, output, true)`: the rename replaces an existing file, which stays when it fails.
-    std::fs::rename(&temporary.0, output).context("moving the trimmed video into place").map_err(failed)?;
+    sharex_files::rename(&temporary.0, output).context("moving the trimmed video into place").map_err(failed)?;
     Ok(Outcome::Saved)
 }
 

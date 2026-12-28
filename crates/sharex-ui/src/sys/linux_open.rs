@@ -4,7 +4,8 @@
 //! is sent, so the portal's own button text stays (#1046). Like GPUI's picker, it opens over the active ShareX window.
 //! When the portal can't be asked, GPUI's picker opens instead, which reports what is missing.
 
-use super::linux_portal::{any_case_filter, file_uri_path, owner_identifier};
+use super::linux_portal::{any_case_filter, owner_identifier};
+use crate::file_uri::file_uri_path;
 use crate::open_dialog::{OpenOptions, OpenReceiver};
 use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest};
 use ashpd::WindowIdentifier;

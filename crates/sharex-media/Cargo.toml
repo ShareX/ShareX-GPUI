@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-files.workspace = true
 sharex-ffmpeg.workspace = true
 anyhow.workspace = true
 log.workspace = true

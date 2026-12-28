@@ -227,11 +227,7 @@ impl MacRecorder {
         if granted || CGPreflightScreenCaptureAccess() {
             return Ok(());
         }
-        bail!(
-            "Screen Recording permission is required on macOS. Grant access to ShareX in \
-             System Settings -> Privacy & Security -> Screen & System Audio Recording, then \
-             restart ShareX."
-        );
+        bail!(sharex_l10n::tr(sharex_l10n::main::ScreenPermissionRequired))
     }
 
     fn build_streams_for_target(

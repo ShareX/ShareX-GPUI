@@ -1018,7 +1018,7 @@ impl Mp4Writer {
         if aborted {
             bail!("Recording aborted.");
         }
-        fs::rename(&self.temp_path, &self.final_path)
+        sharex_files::rename(&self.temp_path, &self.final_path)
             .with_context(|| format!("renaming {} to {}", self.temp_path.display(), self.final_path.display()))
     }
 

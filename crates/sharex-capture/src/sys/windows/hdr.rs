@@ -229,6 +229,7 @@ fn wic_tone_map(frame: &HdrFrame) -> Result<RgbaImage> {
     let source_format = match frame.format {
         HdrFormat::ScRgb16 => GUID_WICPixelFormat64bppRGBAHalf,
         HdrFormat::Hdr10 => GUID_WICPixelFormat32bppR10G10B10A2HDR10,
+        HdrFormat::Extended16 { .. } => anyhow::bail!("Windows has no frames in this format"),
     };
     let factory: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.context("the WIC factory")?;
     let factory3: IWICImagingFactory3 = factory.cast().context("IWICImagingFactory3")?;

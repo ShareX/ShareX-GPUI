@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod macos_clipboard;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -10,6 +12,14 @@ mod windows;
 mod windows_clipboard;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod wayland_clipboard;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod file_clipboard;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use file_clipboard::copy_files;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod file_manager;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use file_manager::show_file;
 // Compiled everywhere for its tests; only Linux (and the other non-macOS Unixes) uses it.
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 mod xdg;
@@ -35,6 +45,15 @@ pub fn portable_base_folder(application_folder: &Path) -> PathBuf {
         return folder;
     }
     application_folder.to_path_buf()
+}
+
+/// The running program `exe` at the path the user has it at, which on macOS need not be the one it runs from
+/// (`macos::original_executable`).
+pub fn original_executable(exe: PathBuf) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    return macos::original_executable(exe);
+    #[cfg(not(target_os = "macos"))]
+    exe
 }
 
 /// `Environment.GetFolderPath(SpecialFolder.MyDocuments)`: the user's Documents folder where .NET finds it. On Linux
@@ -136,16 +155,16 @@ pub fn open_append_owner_only(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The bytes of the image on the Wayland clipboard in a format arboard does not read ([`crate::clipboard::pick_image_mime`]
-/// picks it); `None` elsewhere, or without the data-control protocol or such an image.
+/// picks it), or of the one on the Mac's; `None` elsewhere, or without the data-control protocol or such an image.
 pub fn read_clipboard_image_bytes() -> Option<Vec<u8>> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         wayland_clipboard::read_image_bytes()
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    {
-        None
-    }
+    #[cfg(target_os = "macos")]
+    return macos_clipboard::image_bytes();
+    #[cfg(windows)]
+    None
 }
 
 /// The registry key ShareX's system options live under, in `HKEY_LOCAL_MACHINE` and `HKEY_CURRENT_USER`
@@ -277,8 +296,23 @@ pub fn run_program(program: &Path, arguments: &str, hidden: bool) -> std::io::Re
     #[cfg(not(windows))]
     {
         let _ = hidden;
-        std::process::Command::new(program).args(crate::external_program::split_arguments(arguments)).status().map(|_| ())
+        let arguments = crate::external_program::split_arguments(arguments);
+        let mut command = if is_app_bundle(program) {
+            let mut open = std::process::Command::new("/usr/bin/open");
+            open.args(crate::external_program::open_app_arguments(program, &arguments, |argument| Path::new(argument).is_file()));
+            open
+        } else {
+            let mut run = std::process::Command::new(program);
+            run.args(&arguments);
+            run
+        };
+        command.status().map(|_| ())
     }
+}
+
+/// Whether `path` is a Mac application (`/Applications/Preview.app`), which is a folder that `open` starts.
+pub fn is_app_bundle(path: &Path) -> bool {
+    cfg!(target_os = "macos") && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) && path.is_dir()
 }
 
 /// `RegistryHelpers.SearchProgramPath`: where an installed program is, from the registry's `Applications` open or

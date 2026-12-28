@@ -20,10 +20,11 @@
 // Everything but the tests' fixtures is reached from `lookup` and `supported`, which only Linux builds call.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
+use crate::sys::wallpaper_convert::{convert_in, dotnet_stem, file_name};
 use crate::{DesktopWallpaper, WallpaperLayout};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const SANDBOX_HOST_ROOT_PREFIXES: [&str; 2] = ["/run/host", "/var/run/host"];
@@ -218,11 +219,6 @@ pub(crate) fn requires_conversion(path: &str) -> bool {
     dotnet_extension(path).eq_ignore_ascii_case(".jxl")
 }
 
-/// The file name after the last `/`.
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
 /// The extension with its dot (`Path.GetExtension`): from the file name's last dot, empty when there is none or the
 /// name ends with it. `.jxl` alone counts as an extension.
 fn dotnet_extension(path: &str) -> &str {
@@ -231,30 +227,6 @@ fn dotnet_extension(path: &str) -> &str {
         Some(i) if i + 1 < name.len() => &name[i..],
         _ => "",
     }
-}
-
-/// The file name without its extension (`Path.GetFileNameWithoutExtension`).
-fn dotnet_stem(path: &str) -> &str {
-    let name = file_name(path);
-    name.rfind('.').map_or(name, |i| &name[..i])
-}
-
-/// The converted PNG's file name for a source file (`GetWallpaperConversionCachePath`): its name without the
-/// extension and a hash of its path, size and modification time, so a changed file is converted again.
-/// `modified_ticks` is the time in 100 ns steps since 0001-01-01 UTC, as .NET counts it.
-pub(crate) fn conversion_cache_file_name(source_path: &str, length: u64, modified_ticks: i64) -> String {
-    let key = format!("{source_path}|{length}|{modified_ticks}");
-    // FNV-1a: stable across builds, which is all a cache key needs (C# uses SHA-256; the names are not shared).
-    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
-    let stem = Some(dotnet_stem(source_path)).filter(|s| !s.trim().is_empty()).unwrap_or("wallpaper");
-    format!("{stem}-{hash:016x}.png")
-}
-
-/// The temporary file the PNG is written to before it is moved into place (`GetTemporaryConvertedWallpaperPath`).
-pub(crate) fn temporary_converted_path(output: &Path) -> PathBuf {
-    let dir = output.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-    let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "wallpaper".into());
-    dir.join(format!("{stem}.tmp.png"))
 }
 
 /// The Xfce properties that may hold the wallpaper, in the order they are tried (`TryGetXfceWallpaper`): every
@@ -547,9 +519,6 @@ pub(crate) fn largest_package_image(names: &[String]) -> Option<&str> {
     names.iter().map(String::as_str).filter(|n| !n.starts_with('.')).max_by_key(|n| (area(n), std::cmp::Reverse(*n)))
 }
 
-/// Serialises conversions, so two lookups never write the same cache file at once (`WallpaperConversionLocks`).
-static CONVERSION: Mutex<()> = Mutex::new(());
-
 /// The folder of the converted wallpapers: in the user's own cache (`$XDG_CACHE_HOME`, else `~/.cache`), as everybody
 /// shares the temporary folder, where another user could read them or put a picture of their own there first.
 fn conversion_cache_folder(cache_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
@@ -561,23 +530,7 @@ fn conversion_cache_folder(cache_home: Option<OsString>, home: Option<OsString>)
 /// The wallpaper converted to PNG in the user's cache folder, reused while the source is unchanged
 /// (`TryConvertWallpaper`).
 fn convert(source: &Path) -> Option<PathBuf> {
-    convert_in(&conversion_cache_folder(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))?, source)
-}
-
-fn convert_in(dir: &Path, source: &Path) -> Option<PathBuf> {
-    let meta = std::fs::metadata(source).ok()?;
-    let ticks = meta.modified().ok().map_or(0, dotnet_ticks);
-    let mut folder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-    folder.recursive(true).create(dir).ok()?;
-    let output = dir.join(conversion_cache_file_name(&source.to_string_lossy(), meta.len(), ticks));
-    let _guard = CONVERSION.lock().unwrap_or_else(|e| e.into_inner());
-    if output.is_file() {
-        return Some(output);
-    }
-    let written = write_png(source, &temporary_converted_path(&output), &output);
-    written.inspect_err(|e| log::warn!("the wallpaper {} can't be converted: {e:#}", source.display())).ok().map(|()| output)
+    convert_in(&conversion_cache_folder(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))?, source, write_png)
 }
 
 /// Writes the picture `source` to `temp` and moves it to `output`, so there is never half a PNG there.
@@ -589,15 +542,6 @@ fn write_png(source: &Path, temp: &Path, output: &Path) -> anyhow::Result<()> {
         let _ = std::fs::remove_file(temp);
     }
     done
-}
-
-/// A file time in .NET ticks (`DateTime.Ticks`): 100 ns steps since 0001-01-01 UTC.
-fn dotnet_ticks(t: std::time::SystemTime) -> i64 {
-    const UNIX_EPOCH_TICKS: i64 = 621_355_968_000_000_000;
-    match t.duration_since(std::time::UNIX_EPOCH) {
-        Ok(d) => UNIX_EPOCH_TICKS + (d.as_nanos() / 100) as i64,
-        Err(e) => UNIX_EPOCH_TICKS - (e.duration().as_nanos() / 100) as i64,
-    }
 }
 
 /// A command's output when it exits with 0 (`TryReadCommandOutput`).
@@ -627,6 +571,7 @@ fn resolve_command(command: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sys::wallpaper_convert::{conversion_cache_file_name, dotnet_ticks, temporary_converted_path};
 
     #[test]
     fn the_desktop_comes_from_the_current_desktop_then_kde_then_the_session() {
@@ -736,7 +681,7 @@ mod tests {
         let source = dir.join("dü ne.jxl");
         std::fs::write(&source, JXL).unwrap();
         let cache = dir.join("cache").join("wallpapers");
-        let png = convert_in(&cache, &source).unwrap();
+        let png = convert_in(&cache, &source, write_png).unwrap();
         // A source on Windows has no `/` to take its name after.
         #[cfg(unix)]
         {
@@ -749,11 +694,11 @@ mod tests {
         assert!(!temporary_converted_path(&png).exists());
         // The one that is there is taken, until the wallpaper changes.
         std::fs::write(&png, "kept").unwrap();
-        assert_eq!(convert_in(&cache, &source).as_ref(), Some(&png));
+        assert_eq!(convert_in(&cache, &source, write_png).as_ref(), Some(&png));
         assert_eq!(std::fs::read(&png).unwrap(), b"kept");
         // One that is damaged gives none, and leaves nothing.
         std::fs::write(&source, &JXL[..12]).unwrap();
-        assert_eq!(convert_in(&cache, &source), None);
+        assert_eq!(convert_in(&cache, &source, write_png), None);
     }
 
     #[test]

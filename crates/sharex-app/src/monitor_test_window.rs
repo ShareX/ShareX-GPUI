@@ -773,8 +773,8 @@ impl Render for MonitorTestWindow {
             // `OnSurfacePointerWheelChanged`: in Motion, the wheel changes the speed.
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                 if this.test.mode == Mode::Motion {
-                    let dy = f32::from(e.delta.pixel_delta(px(16.0)).y);
-                    this.test.motion_speed = mt::wheel_speed(this.test.motion_speed, f64::from(dy));
+                    let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+                    this.test.motion_speed = mt::wheel_speed(this.test.motion_speed, f64::from(step));
                     cx.notify();
                 }
             }))

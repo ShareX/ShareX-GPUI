@@ -8240,6 +8240,7 @@ dependencies = [
  "sharex-capture",
  "sharex-core",
  "sharex-editor",
+ "sharex-files",
  "sharex-history",
  "sharex-history-ui",
  "sharex-icons",
@@ -8347,6 +8348,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "rayon",
  "serde_json",
+ "sharex-l10n",
  "sharex-media",
  "sharex-panic",
  "sharex-test-support",
@@ -8366,17 +8368,23 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "ashpd 0.14.3",
  "async-channel",
  "chrono",
  "chrono-tz",
  "dirs 7.0.0",
  "fastrand",
+ "futures-lite",
  "image",
  "libc",
  "log",
+ "moxcms",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
  "sharex-annotate",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
@@ -8384,6 +8392,7 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "wl-clipboard-rs",
+ "x11rb",
  "zip",
 ]
 
@@ -8421,6 +8430,13 @@ dependencies = [
  "ureq",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "sharex-files"
+version = "0.5.0"
+dependencies = [
+ "sharex-test-support",
 ]
 
 [[package]]
@@ -8530,6 +8546,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sharex-ffmpeg",
+ "sharex-files",
  "sharex-test-support",
  "windows 0.101.0",
 ]
@@ -8604,7 +8621,9 @@ dependencies = [
  "image",
  "kurbo",
  "linesweeper",
+ "moxcms",
  "png",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
@@ -8674,6 +8693,8 @@ dependencies = [
  "serde_json",
  "sharex-core",
  "sharex-ffmpeg",
+ "sharex-files",
+ "sharex-l10n",
  "sharex-media",
  "sharex-session",
  "sharex-test-support",
@@ -8762,6 +8783,7 @@ dependencies = [
  "sha2",
  "sharex-capture",
  "sharex-ffmpeg",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-media",
@@ -8825,6 +8847,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sharex-files",
  "sharex-session",
  "sharex-test-support",
  "tar",
@@ -8861,6 +8884,7 @@ dependencies = [
  "sha1",
  "sha2",
  "sharex-core",
+ "sharex-files",
  "sharex-l10n",
  "sharex-test-support",
  "suppaftp",

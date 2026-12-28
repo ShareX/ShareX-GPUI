@@ -69,6 +69,11 @@ pub fn file_name(path: impl AsRef<Path>) -> String {
     path.as_ref().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// `path` for comparing it with others: in lower case where file names ignore case, which they don't on Linux.
+pub fn comparable_path(path: &str) -> std::borrow::Cow<'_, str> {
+    if crate::sys::FILE_NAMES_IGNORE_CASE { path.to_lowercase().into() } else { path.into() }
+}
+
 /// `Path.GetFileNameWithoutExtension`, as text: the file name without its last extension, or empty when the path has
 /// no file name.
 pub fn file_stem(path: impl AsRef<Path>) -> String {

@@ -383,7 +383,7 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(crate::progress_ui::shown_title(cx).into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_WIDTH), px(height))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     sharex_ui::own_frame::apply(&mut options);
@@ -470,8 +470,8 @@ fn closing(window: &mut Window, cx: &mut App) -> bool {
             cx.defer(|cx| crate::notification::show_tip(tr(m::ShareXIsMinimizedToTheSystemTray), "ShareX", Some(8000), cx));
         }
         false
-    } else if crate::screen_recording::manager::is_recording_active(cx) {
-        // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording.
+    } else if crate::screen_recording::manager::is_recording_active(cx) || crate::unsaved::any(cx) {
+        // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording and unsaved changes.
         cx.defer(crate::force_close);
         false
     } else {

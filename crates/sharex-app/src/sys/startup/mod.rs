@@ -74,7 +74,7 @@ impl StartupTarget {
             // the program in a slot.
             None => match sharex_core::paths::launcher_path() {
                 Some(launcher) => launcher,
-                None => current?,
+                None => sharex_core::sys::original_executable(current?),
             },
         };
         Ok(StartupTarget { path, case_insensitive: cfg!(windows) })
@@ -125,6 +125,19 @@ pub fn state() -> Result<StartupState, String> {
         }
         let folder = xdg::folder().ok_or(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_DataFolderNotFound))?;
         Ok(xdg::state_in(&folder, &target))
+    }
+}
+
+/// Brings a startup entry that an earlier version wrote up to date.
+pub fn refresh() {
+    #[cfg(target_os = "macos")]
+    {
+        let (Some(folder), Ok(target)) = (launchd::folder(), StartupTarget::current()) else { return };
+        match launchd::refresh_in(&folder, &target) {
+            Ok(true) => log::info!("the launch agent of an earlier version was brought up to date"),
+            Ok(false) => {}
+            Err(e) => log::warn!("cannot bring the launch agent up to date: {e}"),
+        }
     }
 }
 

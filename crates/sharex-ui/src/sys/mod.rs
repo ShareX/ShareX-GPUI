@@ -45,6 +45,8 @@ mod macos_drag;
 #[cfg(target_os = "macos")]
 mod macos_keypad;
 #[cfg(target_os = "macos")]
+pub(crate) mod macos_quit;
+#[cfg(target_os = "macos")]
 mod macos_window;
 mod dialog_types;
 // Used by the wrapper of GPUI's text system on Linux (`linux_platform.rs`); tested on every platform.

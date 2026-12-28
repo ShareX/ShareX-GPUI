@@ -708,10 +708,12 @@ fn number_box(index: usize, number: &Number, name: SharedString, window: &mut Wi
         }))
         .on_scroll(cx.listener(move |form, e: &gpui::ScrollEvent, window, cx| {
             let focused = form.number_at(index).is_some_and(|n| n.input.read(cx).focus_handle(cx).is_focused(window));
-            let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
-            if focused && dy != 0.0 {
+            if focused {
                 cx.stop_propagation();
-                form.spin(index, dy > 0.0, window, cx);
+                match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
+                    0 => {}
+                    step => form.spin(index, step > 0, window, cx),
+                }
             }
         }))
         .child(

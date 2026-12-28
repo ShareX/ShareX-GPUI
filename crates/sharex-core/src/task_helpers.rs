@@ -167,7 +167,7 @@ fn promised() -> std::sync::MutexGuard<'static, Vec<(PathBuf, Instant)>> {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    a == b || crate::sys::FILE_NAMES_IGNORE_CASE && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    a == b || crate::sys::FILE_NAMES_IGNORE_CASE && crate::files::comparable_path(&a.to_string_lossy()) == crate::files::comparable_path(&b.to_string_lossy())
 }
 
 /// The task a path was given to by [`handle_exists_file`] has written its file, or won't: from now on the disk tells

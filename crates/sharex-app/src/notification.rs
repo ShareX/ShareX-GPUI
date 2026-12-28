@@ -1532,7 +1532,7 @@ fn show_window(config: NotificationConfig, preview: Option<Arc<RenderImage>>, pl
         is_minimizable: false,
         display_id: place.display,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let fallback = is_layer.then(|| config.clone());

@@ -315,7 +315,7 @@ pub fn overlay_window_options(style: OverlayStyle, bounds: Bounds<Pixels>, displ
         is_resizable: false,
         is_minimizable: false,
         display_id,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     }
 }

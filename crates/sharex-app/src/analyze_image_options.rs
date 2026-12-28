@@ -52,7 +52,7 @@ pub fn show(options: AIOptions, owner: &mut Window, on_closed: impl Fn(Option<AI
         window_min_size: Some(size(px(580.0), px(540.0))),
         is_resizable: true,
         display_id: display,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let owner_handle = crate::platform::owner(owner);

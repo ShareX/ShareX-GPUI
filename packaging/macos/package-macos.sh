@@ -157,13 +157,18 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <!-- The system's own panels (Open, Save, Print) are in the user's language, not in the bundle's only one. -->
+  <key>CFBundleAllowMixedLocalizations</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.4</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>ShareX records audio with screen recordings when you choose a microphone.</string>
   <key>NSCameraUsageDescription</key><string>ShareX shows your camera in screen recordings when you choose a camera.</string>
-  <key>NSAppleEventsUsageDescription</key><string>ShareX reads the active window's title for file names and window capture.</string>
+  <key>NSAppleEventsUsageDescription</key><string>An action you set up in ShareX controls another app.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>ShareX keeps its settings, history and screenshots in the Documents folder.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>ShareX uploads to servers on your network when you set one up as a destination.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

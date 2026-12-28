@@ -1,7 +1,7 @@
 //! The History window's in-window dialogs (`ModalOverlay`): statistics, import folder, settings, edit item and
 //! the prompts (edit tag, rename file, delete).
 
-use sharex_core::files::{file_name, file_stem};
+use sharex_core::files::{comparable_path, file_name, file_stem};
 use sharex_ui::border::ScaledBorder;
 use crate::history_window::{HistoryView, WindowSettings};
 use sharex_core::settings::history::ImageHistoryThumbnailHeaderPosition as HeaderPosition;
@@ -246,7 +246,7 @@ impl HistoryView {
         *busy = true;
         *status = tr(s::HistoryWindow_ImportingFiles).into();
         let existing: HashSet<String> =
-            if *skip_duplicates { self.items.iter().filter(|i| !i.file_path.trim().is_empty()).map(|i| i.file_path.to_lowercase()).collect() } else { HashSet::new() };
+            if *skip_duplicates { self.items.iter().filter(|i| !i.file_path.trim().is_empty()).map(|i| comparable_path(&i.file_path).into_owned()).collect() } else { HashSet::new() };
         let images_only = *images_only;
         let db = self.db_path.clone();
         // The dialog can be closed, and opened again, while the files are read: the result is this one's.
@@ -546,7 +546,7 @@ fn import_folder(db: &Path, folder: &Path, images_only: bool, existing: &HashSet
     let mut items: Vec<(std::time::SystemTime, HistoryItem)> = Vec::new();
     for file in files {
         let path = file.to_string_lossy().into_owned();
-        if existing.contains(&path.to_lowercase()) {
+        if existing.contains(&*comparable_path(&path)) {
             continue;
         }
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);

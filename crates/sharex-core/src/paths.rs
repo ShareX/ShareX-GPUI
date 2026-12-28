@@ -20,8 +20,19 @@ pub struct AppPaths {
 /// variables. One left-to-right scan: a name the folder table resolves becomes that folder, a name that is
 /// an environment variable becomes that value, anything else stays literal so the user can see what failed
 /// to expand, and a value that itself contains `%Name%` text is copied as it is, never scanned again.
+/// On Linux and macOS a leading `~` is the home folder, as everywhere there; the C# app has it literally, and makes a
+/// folder named `~`.
 pub fn expand_folder_variables(path: &str) -> String {
-    expand_with(path, special_folder_variable, env_variable)
+    let expanded = expand_with(path, special_folder_variable, env_variable);
+    if cfg!(windows) { expanded } else { expand_home(expanded, dirs::home_dir().as_deref()) }
+}
+
+/// `~` and `~/...` with the home folder in place of the `~`. Another user's (`~name`) stays as it is.
+fn expand_home(path: String, home: Option<&Path>) -> String {
+    match (path.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.to_string_lossy().trim_end_matches('/')),
+        _ => path,
+    }
 }
 
 /// ShareX's own folder variables (`HelpersOptions.ShareXSpecialFolders`): `%ShareXImageEffects%`, set at startup.
@@ -438,7 +449,7 @@ pub fn launcher_path() -> Option<PathBuf> {
 ///
 /// Without the launcher this is the running program, so everything behaves as it did before the slots existed.
 pub fn effective_executable_path() -> Option<PathBuf> {
-    launcher_path().or_else(|| std::env::current_exe().ok())
+    launcher_path().or_else(|| std::env::current_exe().ok().map(crate::sys::original_executable))
 }
 
 /// The executable's folder (`AppDomain.BaseDirectory`).
@@ -569,12 +580,14 @@ pub fn read_personal_path_config(file: &Path) -> String {
 }
 
 /// `PersonalPathManager.WriteConfig`: stores `path` (trimmed) in `file` as UTF-8 with a byte order mark, like
-/// the C# app. Nothing is written when the path is unchanged (ignoring case), or empty and there is no file yet.
+/// the C# app. Nothing is written when the path is unchanged (ignoring case, but on Linux, where `ShareX` and `sharex`
+/// are two folders), or empty and there is no file yet.
 /// Returns whether the file was written, so the caller knows a restart is needed.
 pub fn write_personal_path_config(file: &Path, path: &str) -> std::io::Result<bool> {
     let path = path.trim();
     let is_default_path = path.is_empty() && !file.exists();
-    if is_default_path || path.to_lowercase() == read_personal_path_config(file).to_lowercase() {
+    let stored = read_personal_path_config(file);
+    if is_default_path || crate::files::comparable_path(path) == crate::files::comparable_path(&stored) {
         return Ok(false);
     }
     if let Some(parent) = file.parent() {
@@ -1223,6 +1236,20 @@ mod tests {
     }
 
     #[test]
+    fn a_leading_tilde_is_the_home_folder() {
+        let expand = |path: &str| expand_home(path.into(), Some(Path::new("/home/me")));
+        assert_eq!(expand("~"), "/home/me");
+        assert_eq!(expand("~/Pictures/ShareX"), "/home/me/Pictures/ShareX");
+        // Another user's home, and a `~` anywhere else, are names.
+        for path in ["~other/a", "/srv/~/a", "a~", ""] {
+            assert_eq!(expand(path), path);
+        }
+        assert_eq!(expand_home("~/a".into(), Some(Path::new("/"))), "/a");
+        assert_eq!(expand_home("~/a".into(), None), "~/a");
+        assert_eq!(expand_folder_variables("~/a") == "~/a", cfg!(windows));
+    }
+
+    #[test]
     fn a_replacement_that_contains_a_token_is_not_reexpanded() {
         // Every name the replacements mention resolves, in the folder table and in the environment, so a
         // scan that revisited its output would visibly change it.
@@ -1754,7 +1781,7 @@ mod tests {
         );
         assert_eq!(read_personal_path_config(&file), "D:\\ShareX data");
         // The same path in another case is not a change.
-        assert!(!write_personal_path_config(&file, "d:\\sharex DATA").unwrap());
+        assert_eq!(write_personal_path_config(&file, "d:\\sharex DATA").unwrap(), !crate::sys::FILE_NAMES_IGNORE_CASE);
         // Clearing it keeps the file, empty, which means the default folder.
         assert!(write_personal_path_config(&file, "").unwrap());
         assert_eq!(read_personal_path_config(&file), "");

@@ -656,10 +656,10 @@ impl PhotoEditorWindow {
                 if !focused.is_focused(window) {
                     return;
                 }
-                let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
-                if dy != 0.0 {
-                    cx.stop_propagation();
-                    wheel(v, dy > 0.0, window, cx);
+                cx.stop_propagation();
+                match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
+                    0 => {}
+                    step => wheel(v, step > 0, window, cx),
                 }
             }))
             .child(sharex_ui::text_menu::input(

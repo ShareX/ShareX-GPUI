@@ -1,0 +1,11 @@
+[package]
+name = "sharex-files"
+description = "Moving a finished file into place while a virus scanner or a sync program may hold it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+sharex-test-support.workspace = true

@@ -314,7 +314,8 @@ fn upload_file(job: &Job, upload_url: &B2UploadUrl, destination_path: &str, data
             if expired { UploadAttempt::RetryNewUrl } else { UploadAttempt::Fatal }
         }
         408 | 429 => UploadAttempt::RetrySameUrl,
-        503 => UploadAttempt::RetryNewUrl,
+        // B2 asks for a new URL after any of these: the storage behind the old one is busy or broken.
+        500..=599 => UploadAttempt::RetryNewUrl,
         _ => UploadAttempt::Fatal,
     }
 }
