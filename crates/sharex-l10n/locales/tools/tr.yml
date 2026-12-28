@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Boyutlandırma modu"
   ImageResizerWindow_Stretch: "Esnet"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Görsel, {0} sütuna ve {1} satıra bölünemeyecek kadar küçük."
   ImageSplitterWindow_Browse: "Gözat..."
   ImageSplitterWindow_Choose_image_dialog: "Görsel seç"
   ImageSplitterWindow_Choose_output_folder_dialog: "Çıktı klasörü seç"

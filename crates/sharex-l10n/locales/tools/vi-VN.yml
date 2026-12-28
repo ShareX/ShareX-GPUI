@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Chế độ thay đổi kích thước"
   ImageResizerWindow_Stretch: "Kéo giãn"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Ảnh quá nhỏ để tách thành {0} cột và {1} hàng."
   ImageSplitterWindow_Browse: "Duyệt..."
   ImageSplitterWindow_Choose_image_dialog: "Chọn ảnh"
   ImageSplitterWindow_Choose_output_folder_dialog: "Chọn thư mục đầu ra"

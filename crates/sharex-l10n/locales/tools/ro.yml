@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Mod de redimensionare"
   ImageResizerWindow_Stretch: "Întindere"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Imaginea este prea mică pentru a fi împărțită în {0} coloane și {1} rânduri."
   ImageSplitterWindow_Browse: "Răsfoiește..."
   ImageSplitterWindow_Choose_image_dialog: "Alege imaginea"
   ImageSplitterWindow_Choose_output_folder_dialog: "Alege folderul de ieșire"

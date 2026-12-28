@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "आकार बदलने का मोड"
   ImageResizerWindow_Stretch: "फैलाएँ"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "छवि इतनी छोटी है कि उसे {0} कॉलम और {1} पंक्तियों में विभाजित नहीं किया जा सकता।"
   ImageSplitterWindow_Browse: "ब्राउज़ करें..."
   ImageSplitterWindow_Choose_image_dialog: "छवि चुनें"
   ImageSplitterWindow_Choose_output_folder_dialog: "आउटपुट फ़ोल्डर चुनें"

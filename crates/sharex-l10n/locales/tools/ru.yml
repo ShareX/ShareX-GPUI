@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Режим изменения размера"
   ImageResizerWindow_Stretch: "Растянуть"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Изображение слишком маленькое, чтобы разделить его на {0} столбцов и {1} строк."
   ImageSplitterWindow_Browse: "Обзор..."
   ImageSplitterWindow_Choose_image_dialog: "Выбрать изображение"
   ImageSplitterWindow_Choose_output_folder_dialog: "Выбрать папку вывода"

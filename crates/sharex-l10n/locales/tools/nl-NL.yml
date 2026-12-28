@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Modus voor formaat wijzigen"
   ImageResizerWindow_Stretch: "Uitrekken"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "De afbeelding is te klein om in {0} kolommen en {1} rijen te splitsen."
   ImageSplitterWindow_Browse: "Bladeren..."
   ImageSplitterWindow_Choose_image_dialog: "Afbeelding kiezen"
   ImageSplitterWindow_Choose_output_folder_dialog: "Uitvoermap kiezen"

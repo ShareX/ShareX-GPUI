@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Režim změny velikosti"
   ImageResizerWindow_Stretch: "Roztáhnout"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Obrázek je příliš malý na rozdělení na {0} sloupců a {1} řádků."
   ImageSplitterWindow_Browse: "Procházet..."
   ImageSplitterWindow_Choose_image_dialog: "Vybrat obrázek"
   ImageSplitterWindow_Choose_output_folder_dialog: "Vybrat výstupní složku"

@@ -294,6 +294,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Resize mode"
   ImageResizerWindow_Stretch: "Stretch"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "The image is too small to split into {0} columns and {1} rows."
   ImageSplitterWindow_Browse: "Browse..."
   ImageSplitterWindow_Choose_image_dialog: "Choose image"
   ImageSplitterWindow_Choose_output_folder_dialog: "Choose output folder"

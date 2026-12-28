@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use image::{ImageFormat, RgbaImage};
+use sharex_l10n::{tools as s, tr};
 
 /// The window's `NumericUpDown Minimum="1"`, for both rows and columns.
 pub const MIN_GRID_COUNT: u32 = 1;
@@ -69,12 +70,7 @@ pub fn split_image(image: &RgbaImage, rows: u32, columns: u32) -> Result<Vec<Spl
     let piece_width = image.width() / columns;
     let piece_height = image.height() / rows;
     if piece_width == 0 || piece_height == 0 {
-        bail!(
-            "a {rows}x{columns} grid on a {}x{}px image leaves zero-size pieces; \
-             the grid is finer than the image",
-            image.width(),
-            image.height()
-        );
+        bail!(tr(s::ImageSplitterViewModel_Image_too_small).replace("{0}", &columns.to_string()).replace("{1}", &rows.to_string()));
     }
 
     let mut pieces = Vec::with_capacity((rows * columns) as usize);
@@ -295,9 +291,9 @@ mod tests {
         // Legacy builds empty 0x0 bitmaps here and fails while saving them; the port reports it.
         let image = pattern_image(2, 2);
         let error = split_image(&image, 1, 5).unwrap_err().to_string();
-        assert!(error.contains("zero-size pieces"), "{error}");
+        assert!(error.contains("too small"), "{error}");
         let error = split_image(&image, 5, 1).unwrap_err().to_string();
-        assert!(error.contains("zero-size pieces"), "{error}");
+        assert!(error.contains("too small"), "{error}");
     }
 
     #[test]

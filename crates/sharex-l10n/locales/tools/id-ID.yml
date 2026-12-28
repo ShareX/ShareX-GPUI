@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Mode pengubahan ukuran"
   ImageResizerWindow_Stretch: "Regangkan"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Gambar terlalu kecil untuk dibagi menjadi {0} kolom dan {1} baris."
   ImageSplitterWindow_Browse: "Telusuri..."
   ImageSplitterWindow_Choose_image_dialog: "Pilih gambar"
   ImageSplitterWindow_Choose_output_folder_dialog: "Pilih folder keluaran"

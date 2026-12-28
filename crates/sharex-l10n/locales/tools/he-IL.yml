@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "מצב שינוי גודל"
   ImageResizerWindow_Stretch: "מתיחה"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "התמונה קטנה מדי לפיצול ל-{0} עמודות ו-{1} שורות."
   ImageSplitterWindow_Browse: "עיון..."
   ImageSplitterWindow_Choose_image_dialog: "בחר תמונה"
   ImageSplitterWindow_Choose_output_folder_dialog: "בחר תיקיית פלט"
