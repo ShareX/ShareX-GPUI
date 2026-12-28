@@ -342,6 +342,11 @@ named_enum! {
 }
 
 named_enum! {
+    /// Video encoder choice for the built-in MP4 screen recorder.
+    pub enum ScreenRecordVideoEncoder { Automatic, X264, X265 }
+}
+
+named_enum! {
     /// `CameraOverlayPosition` (ShareX.ScreenRecordingLib).
     pub enum CameraOverlayPosition { TopLeft, TopRight, BottomLeft, BottomRight }
 }

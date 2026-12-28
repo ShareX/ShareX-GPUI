@@ -788,6 +788,10 @@ pub struct TaskSettingsCapture {
     pub screen_record_camera_margin: i32,
     pub screen_record_require_hardware_encoder: bool,
     pub screen_record_video_bitrate: i32,
+    pub screen_record_video_encoder: ScreenRecordVideoEncoder,
+    pub screen_record_video_preset: FFmpegPreset,
+    #[serde(rename = "ScreenRecordVideoCRF")]
+    pub screen_record_video_crf: i32,
     #[serde(rename = "ScreenRecordHDRToneMapping")]
     pub screen_record_hdr_tone_mapping: bool,
     #[serde(rename = "ScreenRecordFPS")]
@@ -847,6 +851,9 @@ impl Default for TaskSettingsCapture {
             screen_record_camera_margin: 20,
             screen_record_require_hardware_encoder: true,
             screen_record_video_bitrate: 10000,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::Automatic,
+            screen_record_video_preset: FFmpegPreset::veryfast,
+            screen_record_video_crf: 28,
             screen_record_hdr_tone_mapping: false,
             screen_record_fps: 30,
             gif_fps: 15,
@@ -2272,6 +2279,10 @@ mod image_capture_tools_tests {
         assert_eq!(cap.screen_record_camera_margin, 20);
         assert!(cap.screen_record_require_hardware_encoder);
         assert_eq!(cap.screen_record_video_bitrate, 10000);
+        assert_eq!(cap.screen_record_video_encoder, ScreenRecordVideoEncoder::Automatic);
+        assert_eq!(cap.screen_record_video_preset, FFmpegPreset::veryfast);
+        assert_eq!(cap.screen_record_video_crf, 28);
+        assert_ne!(cap.screen_record_video_bitrate, cap.ffmpeg_options.x264_bitrate);
         assert!(!cap.screen_record_hdr_tone_mapping);
         assert_eq!(cap.screen_record_fps, 30);
         assert_eq!(cap.gif_fps, 15);
@@ -2288,6 +2299,9 @@ mod image_capture_tools_tests {
 
         let val = serde_json::to_value(&cap).unwrap();
         assert_eq!(val["ScreenRecordCameraFPS"], 30);
+        assert_eq!(val["ScreenRecordVideoEncoder"], "Automatic");
+        assert_eq!(val["ScreenRecordVideoPreset"], "veryfast");
+        assert_eq!(val["ScreenRecordVideoCRF"], 28);
         assert_eq!(val["ScreenRecordHDRToneMapping"], false);
         assert_eq!(val["FFmpegOptions"]["OverrideCLIPath"], false);
         assert_eq!(val["FFmpegOptions"]["CLIPath"], "");
@@ -2350,6 +2364,73 @@ mod image_capture_tools_tests {
             DRect { x: 100, y: 200, width: 1280, height: 720 }
         );
         assert_eq!(serde_json::to_value(&cfg).unwrap()["ScreenRecordRegion"], "100, 200, 1280, 720");
+    }
+
+    #[test]
+    fn screen_record_encoder_settings_preserve_csharp_compatibility() {
+        // An existing C# config omits the new built-in encoder fields and must load cleanly with safe defaults.
+        let legacy_json = r#"{
+            "ScreenRecordUseNative": true,
+            "ScreenRecordVideoBitrate": 12000,
+            "ScreenRecordRequireHardwareEncoder": true,
+            "FFmpegOptions": {
+                "VideoCodec": "libx265",
+                "x264_Preset": "slow",
+                "x264_CRF": 20,
+                "x264_Bitrate": 4500
+            }
+        }"#;
+        let legacy: TaskSettingsCapture = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.screen_record_video_encoder, ScreenRecordVideoEncoder::Automatic);
+        assert_eq!(legacy.screen_record_video_preset, FFmpegPreset::veryfast);
+        assert_eq!(legacy.screen_record_video_crf, 28);
+        assert_eq!(legacy.screen_record_video_bitrate, 12_000);
+        assert_eq!(legacy.ffmpeg_options.video_codec, FFmpegVideoCodec::libx265);
+        assert_eq!(legacy.ffmpeg_options.x264_preset, FFmpegPreset::slow);
+        assert_eq!(legacy.ffmpeg_options.x264_crf, 20);
+        assert_eq!(legacy.ffmpeg_options.x264_bitrate, 4500);
+
+        // Saving custom built-in encoder settings leaves FFmpegOptions intact and keeps bitrates separate.
+        let mut custom = legacy;
+        custom.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;
+        custom.screen_record_video_preset = FFmpegPreset::faster;
+        custom.screen_record_video_crf = 19;
+        let saved = serde_json::to_string(&custom).unwrap();
+        let reloaded: TaskSettingsCapture = serde_json::from_str(&saved).unwrap();
+        assert_eq!(reloaded.screen_record_video_encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(reloaded.screen_record_video_preset, FFmpegPreset::faster);
+        assert_eq!(reloaded.screen_record_video_crf, 19);
+        assert_eq!(reloaded.screen_record_video_bitrate, 12_000);
+        assert_eq!(reloaded.ffmpeg_options.video_codec, FFmpegVideoCodec::libx265);
+        assert_eq!(reloaded.ffmpeg_options.x264_preset, FFmpegPreset::slow);
+        assert_eq!(reloaded.ffmpeg_options.x264_crf, 20);
+        assert_eq!(reloaded.ffmpeg_options.x264_bitrate, 4500);
+
+        let value: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(value["ScreenRecordVideoEncoder"], "X264");
+        assert_eq!(value["ScreenRecordVideoPreset"], "faster");
+        assert_eq!(value["ScreenRecordVideoCRF"], 19);
+
+        // Explicit X265 also round-trips and never turns on audio or camera inputs.
+        let mut x265 = TaskSettingsCapture {
+            screen_record_system_audio: false,
+            screen_record_microphone: false,
+            screen_record_camera: false,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::X265,
+            screen_record_video_preset: FFmpegPreset::medium,
+            screen_record_video_crf: 24,
+            ..TaskSettingsCapture::default()
+        };
+        let round: TaskSettingsCapture =
+            serde_json::from_str(&serde_json::to_string(&x265).unwrap()).unwrap();
+        assert_eq!(round.screen_record_video_encoder, ScreenRecordVideoEncoder::X265);
+        assert_eq!(round.screen_record_video_preset, FFmpegPreset::medium);
+        assert_eq!(round.screen_record_video_crf, 24);
+        assert!(!round.screen_record_system_audio);
+        assert!(!round.screen_record_microphone);
+        assert!(!round.screen_record_camera);
+        x265.screen_record_video_encoder = ScreenRecordVideoEncoder::Automatic;
+        assert_eq!(x265.screen_record_video_encoder, ScreenRecordVideoEncoder::Automatic);
     }
 
     #[test]
