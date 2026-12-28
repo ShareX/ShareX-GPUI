@@ -629,7 +629,8 @@ pub fn is_supported_url(text: &str) -> bool {
         && !host.is_empty() && !host.contains(char::is_whitespace) && !host.contains(['<', '>', '"', '\\', '^', '`', '{', '|', '}'])
 }
 
-/// The file name of a URL (`URLHelpers.GetFileName` after `URLDecode(url, 10)`), sanitized.
+/// The file name of a URL (`URLHelpers.GetFileName` after `URLDecode(url, 10)`), sanitized and no longer than a file's
+/// name can be.
 fn url_file_name(url: &str) -> String {
     let mut decoded = url.to_string();
     for _ in 0..10 {
@@ -642,7 +643,7 @@ fn url_file_name(url: &str) -> String {
     let mut name = decoded.rsplit('/').next().unwrap_or_default();
     name = name.split('?').next().unwrap_or_default();
     name = name.split('#').next().unwrap_or_default();
-    sharex_core::name_parser::sanitize_file_name(name)
+    sharex_core::name_parser::shorten_file_name(&sharex_core::name_parser::sanitize_file_name(name))
 }
 
 /// `UploadManager.DownloadAndUploadFile` (`WorkerTask.CreateDownloadTask`, `DownloadFromURL`): downloads the URL into
@@ -751,7 +752,8 @@ pub(crate) fn finish_head(item: &mut TaskItem, file_name: String, path: Option<P
 /// `DownloadFromURL`: the name the server gives the file, sanitized, replaces the one from the URL or the name pattern
 /// when it is not empty.
 fn downloaded_file_name(server_name: Option<String>, current: String) -> String {
-    server_name.map(|n| sharex_core::name_parser::sanitize_file_name(&n)).filter(|n| !n.is_empty()).unwrap_or(current)
+    use sharex_core::name_parser::{sanitize_file_name, shorten_file_name};
+    server_name.map(|n| shorten_file_name(&sanitize_file_name(&n))).filter(|n| !n.is_empty()).unwrap_or(current)
 }
 
 /// Handles `NativeMessagingAction::UploadImage`: decodes `data:image/...;base64,...` data URLs directly,
@@ -927,6 +929,9 @@ mod tests {
     fn url_file_names() {
         assert_eq!(url_file_name("https://example.com/a/My%2520File.png?x=1#y"), "My File.png");
         assert_eq!(url_file_name("https://example.com/"), "");
+        // Longer than a file can be called.
+        let long = url_file_name(&format!("https://example.com/{}.png", "a".repeat(400)));
+        assert!(long.len() < 255 && long.ends_with("a.png"));
     }
 
     #[test]
