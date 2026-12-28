@@ -222,28 +222,22 @@ fn byte_roundtrip_application_config() {
     let text = APPLICATION_CONFIG.trim_start_matches('\u{feff}');
     let config: ApplicationConfig = serde_json::from_str(text).unwrap();
     let actual = settings_save_bytes("application-config", &config);
-    // Not byte-identical: key order only. `CustomTimeZone` is not modelled, so it round trips
-    // through a sorted map and comes back alphabetical (`AdjustmentRules` first) instead of the C#
-    // order the fixture has (`Id` first); and the unmodelled top-level fields (`ProxySettings`,
-    // `ExperimentalFeatures`, `LastUpdateCheckUtc`) move to the end of the file, alphabetically,
-    // with `ProxySettings`' own keys re-sorted too. 18 of 498 lines differ; every value, null,
-    // number and the 2-space indentation match. Two assertions pin that: the first differing
-    // line, and the sorted line multiset (the same lines, a different order).
+    // Not byte-identical: key order only. What isn't modelled goes to the end of its object: in `CaptureSettings` the
+    // settings of the FFmpeg program, which only the C# version records with (`FFmpegOptions`, `ScreenRecordUseNative`,
+    // `ScreenRecordTwoPassEncoding`), and at the top level `ProxySettings`, `ExperimentalFeatures` and
+    // `LastUpdateCheckUtc`. Every value, null, number and the 2-space indentation match. Two assertions pin that: the
+    // first differing line, and the sorted line multiset (the same lines, a different order).
     //
-    // Whether the unmodelled fields keep the file's order depends on how the build is configured:
-    // when another crate in the workspace turns on `serde_json`'s `preserve_order` (Cargo unifies
-    // the feature, so `cargo test --workspace` has it and `cargo test -p sharex-uploaders` does
-    // not), the writer keeps the order and the bytes are identical. Both are fine for C#.
-    if actual == fixture_bytes(APPLICATION_CONFIG) {
-        return;
-    }
+    // Whether those keys, and the ones inside them and `CustomTimeZone`, are also sorted alphabetically depends on how the
+    // build is configured: not when another crate in the workspace turns on `serde_json`'s `preserve_order` (Cargo unifies
+    // the feature, so `cargo test --workspace` has it and `cargo test -p sharex-uploaders` does not). Both are fine for C#.
     assert_first_difference(
         "ApplicationConfig.json",
         &fixture_bytes(APPLICATION_CONFIG),
         &actual,
-        264,
-        r#"        "Id": "UTC","#,
-        r#"        "AdjustmentRules": null,"#,
+        146,
+        r#"      "FFmpegOptions": {"#,
+        r#"      "ScreenRecordShowBar": true,"#,
     );
     assert_same_lines_reordered(
         "ApplicationConfig.json",

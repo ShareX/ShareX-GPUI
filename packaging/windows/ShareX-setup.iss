@@ -69,11 +69,15 @@ Name: "CreateStartupIcon"; Description: "Run ShareX when Windows starts"; GroupD
 Name: "EnableBrowserExtensionSupport"; Description: "Enable browser extension support"; GroupDescription: "Other tasks:"; Check: not IsUpdating
 Name: "DisablePrintScreenKeyForSnippingTool"; Description: "Disable Print Screen key for Snipping Tool"; GroupDescription: "Other tasks:"; Check: not IsUpdating
 
+[InstallDelete]
+; The FFmpeg program that versions up to 0.5.0 recorded with, and the library only it used.
+Type: files; Name: "{app}\ffmpeg.exe"
+Type: files; Name: "{app}\avdevice-63.dll"
+
 [Files]
 Source: "{#MyAppReleaseDirectory}\sharex.exe"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\sharex-trigger.exe"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\sharex-native-messaging-host.exe"; DestDir: {app}; Flags: ignoreversion
-Source: "{#MyAppReleaseDirectory}\ffmpeg.exe"; DestDir: {app}; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#MyAppReleaseDirectory}\*.dll"; DestDir: {app}; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#MyAppReleaseDirectory}\host-manifest-chrome.json"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\host-manifest-firefox.json"; DestDir: {app}; Flags: ignoreversion

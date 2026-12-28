@@ -11,7 +11,7 @@ use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_core_foundation::{CFString, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGDisplayPixelsHigh,
-    CGDisplayPixelsWide, CGError, CGGetActiveDisplayList, kCGColorSpaceSRGB,
+    CGDisplayPixelsWide, kCGColorSpaceSRGB,
 };
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::kCVImageBufferYCbCrMatrix_ITU_R_709_2;
@@ -545,17 +545,4 @@ fn display_info(display_id: u32, fallback: (u32, u32)) -> MacDisplayInfo {
         pixel_width,
         pixel_height,
     }
-}
-
-/// The active displays in CoreGraphics' order, which FFmpeg numbers its `Capture screen` devices in; the main display is
-/// the first.
-pub(super) fn active_displays() -> Vec<MacDisplayInfo> {
-    let mut ids = [0u32; 32];
-    let mut count = 0u32;
-    // SAFETY: `ids` holds as many ids as the call is told, and `count` is writable.
-    let result = unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
-    if result != CGError::Success {
-        return Vec::new();
-    }
-    ids[..(count as usize).min(ids.len())].iter().map(|&id| display_info(id, (0, 0))).collect()
 }

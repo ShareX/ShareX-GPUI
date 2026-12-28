@@ -48,19 +48,18 @@ pub fn hotkeys_config(hotkeys: &mut HotkeysConfig, application_version: &str, up
     }
 }
 
-/// 15.0.1: the scrolling capture options start again from their defaults, and the old FFmpeg source names become
-/// device values (`FFmpegOptions.FixSources`). Task settings that use the defaults have no capture settings to change.
+/// 15.0.1: the scrolling capture options start again from their defaults. Task settings that use the defaults have no
+/// capture settings to change.
 fn upgrade_capture_from_15_0_1(task: &mut TaskSettings) {
     if let Some(capture) = task.capture_settings.as_mut() {
         capture.scrolling_capture_options = ScrollingCaptureOptions::default();
-        capture.ffmpeg_options.fix_sources();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{FFmpegOptions, HotkeySettings, TaskSettingsCapture};
+    use crate::settings::{HotkeySettings, TaskSettingsCapture};
 
     #[test]
     fn versions_compare_part_by_part() {
@@ -84,20 +83,16 @@ mod tests {
     fn old_capture() -> TaskSettingsCapture {
         let mut capture = TaskSettingsCapture::default();
         capture.scrolling_capture_options.scroll_amount = 9;
-        capture.ffmpeg_options.video_source = "GDI grab".into();
-        capture.ffmpeg_options.audio_source = "None".into();
         capture
     }
 
     #[test]
-    fn settings_from_15_0_1_reset_scrolling_capture_and_fix_the_sources() {
+    fn settings_from_15_0_1_reset_scrolling_capture() {
         let mut config = ApplicationConfig { application_version: "15.0.1".into(), ..Default::default() };
         config.default_task_settings.capture_settings = Some(old_capture());
         application_config(&mut config, false);
         let capture = config.default_task_settings.capture_settings.as_ref().unwrap();
         assert_eq!(capture.scrolling_capture_options, ScrollingCaptureOptions::default());
-        assert_eq!(capture.ffmpeg_options.video_source, FFmpegOptions::DEVICE_GDI_GRAB);
-        assert_eq!(capture.ffmpeg_options.audio_source, FFmpegOptions::DEVICE_NONE);
 
         let mut hotkey = HotkeySettings::default();
         hotkey.task_settings.capture_settings = Some(old_capture());
@@ -111,7 +106,6 @@ mod tests {
         application_config(&mut config, false);
         let capture = config.default_task_settings.capture_settings.as_ref().unwrap();
         assert_eq!(capture.scrolling_capture_options.scroll_amount, 9);
-        assert_eq!(capture.ffmpeg_options.video_source, "GDI grab");
     }
 
     #[test]

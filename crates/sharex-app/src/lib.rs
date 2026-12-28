@@ -39,7 +39,6 @@ mod dialog_style;
 pub mod directory_indexer_window;
 pub mod drag_drop_upload;
 pub mod error_window;
-pub mod ffmpeg_options_window;
 pub mod file_exist_window;
 pub mod clipboard_viewer_window;
 pub mod color_picker_window;

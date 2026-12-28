@@ -15,9 +15,11 @@ use sharex_core::enums::{
 use sharex_core::enums::FFmpegPreset;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 use sharex_core::enums::ScreenRecordVideoEncoder;
-use sharex_core::settings::{HotkeyId, TaskSettings, TaskSettingsCapture};
+use sharex_core::settings::{TaskSettings, TaskSettingsCapture};
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr, Key};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use sharex_l10n::screen_capture as sc;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::form::{combo_border, combo_list, compact_button, fluent_combo_box_with};
 use sharex_ui::settings::{Card, Page, Row};
@@ -293,59 +295,39 @@ enum EncoderProbeState {
 /// Effective enablement state of every control group on the Screen recorder page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ScreenRecorderEnablement {
-    pub native_toggle: bool,
-    pub native_controls: bool,
+    /// Every control that depends on nothing but the task having capture settings of its own.
+    pub controls: bool,
     pub system_audio_device: bool,
     pub microphone_device: bool,
-    pub camera_toggle: bool,
     pub camera_controls: bool,
-    pub recording_controls: bool,
     pub start_delay_seconds: bool,
     pub duration_seconds: bool,
-    pub two_pass_encoding: bool,
-    pub ask_confirmation_on_abort: bool,
-    pub ffmpeg_options: bool,
-    #[cfg(any(target_os = "linux", target_os = "windows", test))]
-    pub video_encoder: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub hardware_requirement: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub encoder_bitrate: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub encoder_quality: bool,
-    #[cfg(any(target_os = "linux", target_os = "windows", test))]
-    pub test_encoder: bool,
 }
 
 impl ScreenRecorderEnablement {
     pub(super) fn from_settings(capture_override: bool, capture: &TaskSettingsCapture) -> Self {
-        let native = capture_override && capture.screen_record_use_native;
-        let ffmpeg = capture_override && !capture.screen_record_use_native;
+        let on = capture_override;
         #[cfg(any(target_os = "linux", target_os = "windows", test))]
         let encoder = capture.screen_record_video_encoder;
         Self {
-            native_toggle: capture_override,
-            native_controls: native,
-            system_audio_device: native && capture.screen_record_system_audio,
-            microphone_device: native && capture.screen_record_microphone,
-            camera_toggle: native,
-            camera_controls: native && capture.screen_record_camera,
-            recording_controls: capture_override,
-            start_delay_seconds: capture_override && capture.screen_record_start_delay_enabled,
-            duration_seconds: capture_override && capture.screen_record_fixed_duration,
-            two_pass_encoding: ffmpeg,
-            ask_confirmation_on_abort: capture_override,
-            ffmpeg_options: ffmpeg,
+            controls: on,
+            system_audio_device: on && capture.screen_record_system_audio,
+            microphone_device: on && capture.screen_record_microphone,
+            camera_controls: on && capture.screen_record_camera,
+            start_delay_seconds: on && capture.screen_record_start_delay_enabled,
+            duration_seconds: on && capture.screen_record_fixed_duration,
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            video_encoder: native,
+            hardware_requirement: on && encoder.can_require_hardware(),
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            hardware_requirement: native && encoder.can_require_hardware(),
+            encoder_bitrate: on && !encoder.has_constant_quality(),
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            encoder_bitrate: native && !encoder.has_constant_quality(),
-            #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            encoder_quality: native && encoder.has_constant_quality(),
-            #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            test_encoder: native,
+            encoder_quality: on && encoder.has_constant_quality(),
         }
     }
 }
@@ -485,19 +467,6 @@ pub(super) fn update_capture(
 
 pub(super) fn clamp_float_seconds(value: f64, min: f64, max: f64) -> f32 {
     value.clamp(min, max) as f32
-}
-
-fn target_hotkey(t: Target) -> Option<HotkeyId> {
-    match t {
-        Target::Default => None,
-        Target::Hotkey(i) => Some(i),
-    }
-}
-
-/// Opens FFmpeg screen recording options for `t` (`ShowScreenRecordingOptions`).
-fn open_screen_recording_options(t: Target, window: &mut Window, cx: &mut App) {
-    let owner = sharex_ui::window_place::owner_place(window, cx);
-    crate::ffmpeg_options_window::open_for_task_settings(target_hotkey(t), owner, cx);
 }
 
 fn enablement(t: Target, cx: &App) -> ScreenRecorderEnablement {
@@ -772,6 +741,7 @@ pub(super) enum RecordingRow {
     StartDelaySeconds,
     UseFixedDuration,
     DurationSeconds,
+    ConfirmAbort,
 }
 
 /// Ordered rows of the Recording card.
@@ -797,6 +767,7 @@ pub(super) fn recording_rows(highlighter_available: bool) -> Vec<RecordingRow> {
         RecordingRow::StartDelaySeconds,
         RecordingRow::UseFixedDuration,
         RecordingRow::DurationSeconds,
+        RecordingRow::ConfirmAbort,
     ]);
     rows
 }
@@ -1076,7 +1047,7 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     let ui = ui.clone();
     Row::Custom(Rc::new(move |window, cx| {
         start_encoder_list_load(&ui, cx);
-        let is_enabled = enablement(t, cx).video_encoder;
+        let is_enabled = enablement(t, cx).controls;
         let saved = t.capture(cx).screen_record_video_encoder;
         let usable = ui.read(cx).screen_recorder.usable_encoders.clone();
         let (usable, list_err) = match usable {
@@ -1148,6 +1119,22 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+fn preset_label(preset: FFmpegPreset) -> &'static str {
+    tr(match preset {
+        FFmpegPreset::ultrafast => sc::FFmpegOptionsWindow_Preset_ultra_fast,
+        FFmpegPreset::superfast => sc::FFmpegOptionsWindow_Preset_super_fast,
+        FFmpegPreset::veryfast => sc::FFmpegOptionsWindow_Preset_very_fast,
+        FFmpegPreset::faster => sc::FFmpegOptionsWindow_Preset_faster,
+        FFmpegPreset::fast => sc::FFmpegOptionsWindow_Preset_fast,
+        FFmpegPreset::medium => sc::FFmpegOptionsWindow_Preset_medium,
+        FFmpegPreset::slow => sc::FFmpegOptionsWindow_Preset_slow,
+        FFmpegPreset::slower => sc::FFmpegOptionsWindow_Preset_slower,
+        FFmpegPreset::veryslow => sc::FFmpegOptionsWindow_Preset_very_slow,
+        FFmpegPreset::placebo => sc::FFmpegOptionsWindow_Preset_placebo,
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     let ui = ui.clone();
     Row::Custom(Rc::new(move |window, cx| {
@@ -1155,7 +1142,7 @@ fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
         let saved = t.capture(cx).screen_record_video_preset;
         let labels: Vec<SharedString> = FFmpegPreset::ALL
             .iter()
-            .map(|&preset| SharedString::from(crate::ffmpeg_options_window::x264_preset_label(preset)))
+            .map(|&preset| SharedString::from(preset_label(preset)))
             .collect();
         let selected = FFmpegPreset::ALL
             .iter()
@@ -1199,7 +1186,7 @@ fn test_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
         let current_key = ProbeKey::from_capture(&t.capture(cx));
         let probe = ui.read(cx).screen_recorder.encoder_probe.clone();
         let is_running = matches!(probe, EncoderProbeState::Running(k) if k == current_key);
-        let is_enabled = enablement(t, cx).test_encoder && !is_running;
+        let is_enabled = enablement(t, cx).controls && !is_running;
         let ui_click = ui.clone();
         let btn = compact_button(
             "sr-test-encoder",
@@ -1255,32 +1242,19 @@ fn test_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     .search_text([s(m::TaskSettingsWindow_NativeRecorderTestEncoder)])
 }
 
-/// `BindDisabledTip(control, native, FFmpegRecorderOnly)`: why the FFmpeg recorder's controls are off while the
-/// built-in recorder is on.
-fn ffmpeg_only_tip(t: Target, cx: &App) -> Option<SharedString> {
-    t.capture(cx).screen_record_use_native.then(|| tr(m::TaskSettingsWindow_FFmpegRecorderOnly).into())
-}
-
 impl Pages {
-    /// `BuildScreenRecorderPage`: Native recorder, Camera, Recording, and Encoding and capture cards.
+    /// `BuildScreenRecorderPage`: the Encoding and capture, Camera and Recording cards.
     pub(super) fn screen_recorder_page(&self, ui: &Entity<TaskSettingsUiState>) -> Page {
         let t = self.t;
 
-        // 1. Native recorder card
+        // 1. Encoding and capture card
         let mut native_rows = vec![
-            capture_check(
-                t,
-                m::TaskSettingsWindow_NativeRecorderEnabled,
-                |c| c.screen_record_use_native,
-                |c, v| c.screen_record_use_native = v,
-                |e| e.native_toggle,
-            ),
             capture_check(
                 t,
                 m::TaskSettingsWindow_NativeRecorderSystemAudio,
                 |c| c.screen_record_system_audio,
                 |c, v| c.screen_record_system_audio = v,
-                |e| e.native_controls,
+                |e| e.controls,
             ),
             device_combo_row(t, ui, DeviceKind::SystemAudio, |e| e.system_audio_device),
             capture_check(
@@ -1288,7 +1262,7 @@ impl Pages {
                 m::TaskSettingsWindow_NativeRecorderMicrophone,
                 |c| c.screen_record_microphone,
                 |c, v| c.screen_record_microphone = v,
-                |e| e.native_controls,
+                |e| e.controls,
             ),
             device_combo_row(t, ui, DeviceKind::Microphone, |e| e.microphone_device),
         ];
@@ -1340,7 +1314,7 @@ impl Pages {
                 m::TaskSettingsWindow_NativeRecorderHardware,
                 |c| c.screen_record_require_hardware_encoder,
                 |c, v| c.screen_record_require_hardware_encoder = v,
-                |e| e.native_controls,
+                |e| e.controls,
             ),
             capture_number_row(
                 t,
@@ -1350,7 +1324,7 @@ impl Pages {
                 |_| NumberSpec::int_step(100.0, 200000.0, 100.0).width(160.0),
                 |c| c.screen_record_video_bitrate as f64,
                 |c, v| c.screen_record_video_bitrate = v.trunc().clamp(100.0, 200000.0) as i32,
-                |e| e.native_controls,
+                |e| e.controls,
             ),
         ]);
 
@@ -1359,7 +1333,7 @@ impl Pages {
             m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
             |c| c.screen_record_hdr_tone_mapping,
             |c, v| c.screen_record_hdr_tone_mapping = v,
-            |e| e.native_controls,
+            |e| e.controls,
         ));
 
         let mut native_search = vec![
@@ -1375,7 +1349,7 @@ impl Pages {
             s(m::TaskSettingsWindow_NativeRecorderTestEncoder),
         ]);
 
-        let native_card = Card::new(s(m::TaskSettingsWindow_NativeRecorder), native_rows)
+        let native_card = Card::new(s(m::TaskSettingsWindow_EncodingAndCapture), native_rows)
             .search_terms(native_search);
 
         // 2. Camera card
@@ -1400,7 +1374,7 @@ impl Pages {
                     m::TaskSettingsWindow_NativeRecorderCamera_Enabled,
                     |c| c.screen_record_camera,
                     |c, v| c.screen_record_camera = v,
-                    |e| e.camera_toggle,
+                    |e| e.controls,
                 ),
                 device_combo_row(t, ui, DeviceKind::Camera, |e| e.camera_controls),
                 Row::combo(
@@ -1513,7 +1487,7 @@ impl Pages {
                     m::ScreenRecorderBar_ShowBeforeRecording,
                     |c| c.screen_record_show_bar,
                     |c, v| c.screen_record_show_bar = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::ScreenRecordingFps => capture_number_row(
                     t,
@@ -1523,7 +1497,7 @@ impl Pages {
                     |_| NumberSpec::int(1.0, 120.0),
                     |c| c.screen_record_fps as f64,
                     |c, v| c.screen_record_fps = v.trunc().clamp(1.0, 120.0) as i32,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::GifFps => capture_number_row(
                     t,
@@ -1533,28 +1507,28 @@ impl Pages {
                     |cx| NumberSpec::int(1.0, gif_fps_max(AppState::get(cx).config.dev_mode) as f64),
                     |c| c.gif_fps as f64,
                     |c, v| c.gif_fps = v.trunc().clamp(1.0, 60.0) as i32,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::ShowCursor => capture_check(
                     t,
                     m::TaskSettingsWindow_ShowCursorInRecording,
                     |c| c.screen_record_show_cursor,
                     |c, v| c.screen_record_show_cursor = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::HighlightMouse => capture_check(
                     t,
                     m::TaskSettingsWindow_HighlightMouseWhileRecording,
                     |c| c.screen_record_mouse_highlighter,
                     |c, v| c.screen_record_mouse_highlighter = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::MouseHighlighterOptions => {
                     let ui_nav = ui.clone();
                     action_button_row(
                         "sr-mouse-highlighter-options",
                         m::TaskSettingsWindow_MouseHighlighterOptions,
-                        move |cx| enablement(t, cx).recording_controls,
+                        move |cx| enablement(t, cx).controls,
                         |_| None,
                         move |_, cx| {
                             if let Some(view) = ui_nav.read(cx).settings_view.clone() {
@@ -1568,21 +1542,21 @@ impl Pages {
                     m::TaskSettingsWindow_ShowRecordingTimer,
                     |c| c.screen_record_show_timer,
                     |c, v| c.screen_record_show_timer = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::ShowButtonLabels => capture_check(
                     t,
                     m::TaskSettingsWindow_ShowRecordingButtonLabels,
                     |c| c.screen_record_show_button_labels,
                     |c, v| c.screen_record_show_button_labels = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::UseStartDelay => capture_check(
                     t,
                     m::TaskSettingsWindow_UseStartDelay,
                     |c| c.screen_record_start_delay_enabled,
                     |c, v| c.screen_record_start_delay_enabled = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::StartDelaySeconds => capture_number_row(
                     t,
@@ -1599,7 +1573,7 @@ impl Pages {
                     m::TaskSettingsWindow_UseFixedDuration,
                     |c| c.screen_record_fixed_duration,
                     |c, v| c.screen_record_fixed_duration = v,
-                    |e| e.recording_controls,
+                    |e| e.controls,
                 ),
                 RecordingRow::DurationSeconds => capture_number_row(
                     t,
@@ -1611,52 +1585,25 @@ impl Pages {
                     |c, v| c.screen_record_duration = clamp_float_seconds(v, 0.0, 86400.0),
                     |e| e.duration_seconds,
                 ),
+                RecordingRow::ConfirmAbort => capture_check(
+                    t,
+                    m::TaskSettingsWindow_AskForConfirmationWhenAborting,
+                    |c| c.screen_record_ask_confirmation_on_abort,
+                    |c, v| c.screen_record_ask_confirmation_on_abort = v,
+                    |e| e.controls,
+                ),
             })
             .collect();
 
         let recording_card = Card::new(s(m::TaskSettingsWindow_Recording), recording_card_rows)
             .search_terms(recording_card_search_terms(highlighter_available));
 
-        // 4. Encoding and capture card
-        let ffmpeg_options_btn = action_button_row(
-            "sr-ffmpeg-options",
-            m::TaskSettingsWindow_ScreenRecordingOptionsWithEllipsis,
-            move |cx| enablement(t, cx).ffmpeg_options,
-            move |cx| ffmpeg_only_tip(t, cx),
-            move |window, cx| open_screen_recording_options(t, window, cx),
-        );
-
-        let encoding_card = Card::new(
-            s(m::TaskSettingsWindow_EncodingAndCapture),
-            vec![
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_RecordLosslesslyFirstThenApplyEncodingOptions,
-                    |c| c.screen_record_two_pass_encoding,
-                    |c, v| c.screen_record_two_pass_encoding = v,
-                    |e| e.two_pass_encoding,
-                )
-                .tooltip_when(tr(m::TaskSettingsWindow_FFmpegRecorderOnly), move |cx| ffmpeg_only_tip(t, cx).is_some()),
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_AskForConfirmationWhenAborting,
-                    |c| c.screen_record_ask_confirmation_on_abort,
-                    |c, v| c.screen_record_ask_confirmation_on_abort = v,
-                    |e| e.ask_confirmation_on_abort,
-                ),
-                ffmpeg_options_btn,
-            ],
-        )
-        .search_terms(vec![s(
-            m::TaskSettingsWindow_ScreenRecordingOptionsWithEllipsis,
-        )]);
-
         Page {
             id: "capture-screen-recorder",
             level: 0,
             icon: i::VIDEO,
             title: s(m::TaskSettingsWindow_ScreenRecorder),
-            cards: vec![native_card, camera_card, recording_card, encoding_card],
+            cards: vec![native_card, camera_card, recording_card],
         }
     }
 }
@@ -1773,80 +1720,34 @@ mod tests {
     }
 
     #[test]
-    fn enablement_gates_native_ffmpeg_camera_audio_and_capture_override() {
-        // Default capture settings: native=true, system_audio=true, mic=false, camera=false,
-        // start_delay=false, fixed_duration=false.
+    fn enablement_follows_the_inputs_and_the_capture_override() {
+        // System audio is on by default; the microphone, camera, start delay and fixed duration are off.
         let mut capture = TaskSettingsCapture::default();
-        let native_default = ScreenRecorderEnablement::from_settings(true, &capture);
-        assert!(native_default.native_toggle);
-        assert!(native_default.native_controls);
-        assert!(native_default.system_audio_device);
-        assert!(!native_default.microphone_device);
-        assert!(native_default.camera_toggle);
-        assert!(!native_default.camera_controls);
-        assert!(native_default.recording_controls);
-        assert!(!native_default.start_delay_seconds);
-        assert!(!native_default.duration_seconds);
-        assert!(!native_default.two_pass_encoding);
-        assert!(native_default.ask_confirmation_on_abort);
-        assert!(!native_default.ffmpeg_options);
+        let default = ScreenRecorderEnablement::from_settings(true, &capture);
+        assert!(default.controls && default.system_audio_device);
+        assert!(!default.microphone_device && !default.camera_controls && !default.start_delay_seconds && !default.duration_seconds);
 
-        // Enabling mic, camera, start delay, and fixed duration unlocks their dependent controls.
+        // Turning them on unlocks the controls that depend on them.
         capture.screen_record_microphone = true;
         capture.screen_record_camera = true;
         capture.screen_record_start_delay_enabled = true;
         capture.screen_record_fixed_duration = true;
-        let native_all_on = ScreenRecorderEnablement::from_settings(true, &capture);
-        assert!(native_all_on.microphone_device);
-        assert!(native_all_on.camera_controls);
-        assert!(native_all_on.start_delay_seconds);
-        assert!(native_all_on.duration_seconds);
-        assert!(!native_all_on.two_pass_encoding);
-        assert!(!native_all_on.ffmpeg_options);
-
-        // Switching to FFmpeg mode (native=false) disables native & camera controls and unlocks two-pass & FFmpeg options.
-        capture.screen_record_use_native = false;
-        let ffmpeg_mode = ScreenRecorderEnablement::from_settings(true, &capture);
-        assert!(ffmpeg_mode.native_toggle);
-        assert!(!ffmpeg_mode.native_controls);
-        assert!(!ffmpeg_mode.system_audio_device);
-        assert!(!ffmpeg_mode.microphone_device);
-        assert!(!ffmpeg_mode.camera_toggle);
-        assert!(!ffmpeg_mode.camera_controls);
-        assert!(ffmpeg_mode.recording_controls);
-        assert!(ffmpeg_mode.start_delay_seconds);
-        assert!(ffmpeg_mode.duration_seconds);
-        assert!(ffmpeg_mode.two_pass_encoding);
-        assert!(ffmpeg_mode.ask_confirmation_on_abort);
-        assert!(ffmpeg_mode.ffmpeg_options);
+        let all_on = ScreenRecorderEnablement::from_settings(true, &capture);
+        assert!(all_on.microphone_device && all_on.camera_controls && all_on.start_delay_seconds && all_on.duration_seconds);
 
         // With capture override off (hotkey inheriting defaults), every single control is disabled.
-        let disabled = ScreenRecorderEnablement::from_settings(false, &capture);
         assert_eq!(
-            disabled,
+            ScreenRecorderEnablement::from_settings(false, &capture),
             ScreenRecorderEnablement {
-                native_toggle: false,
-                native_controls: false,
+                controls: false,
                 system_audio_device: false,
                 microphone_device: false,
-                camera_toggle: false,
                 camera_controls: false,
-                recording_controls: false,
                 start_delay_seconds: false,
                 duration_seconds: false,
-                two_pass_encoding: false,
-                ask_confirmation_on_abort: false,
-                ffmpeg_options: false,
-                #[cfg(any(target_os = "linux", target_os = "windows", test))]
-                video_encoder: false,
-                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 hardware_requirement: false,
-                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 encoder_bitrate: false,
-                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 encoder_quality: false,
-                #[cfg(any(target_os = "linux", target_os = "windows", test))]
-                test_encoder: false,
             }
         );
     }
@@ -1894,8 +1795,6 @@ mod tests {
         let mut capture = TaskSettingsCapture::default();
         let controls = |capture: &TaskSettingsCapture| {
             let e = ScreenRecorderEnablement::from_settings(true, capture);
-            assert_eq!(e.video_encoder, capture.screen_record_use_native);
-            assert_eq!(e.test_encoder, capture.screen_record_use_native);
             (e.hardware_requirement, e.encoder_bitrate, e.encoder_quality)
         };
         assert_eq!(controls(&capture), (true, true, false));
@@ -1911,9 +1810,6 @@ mod tests {
 
         capture.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegX264;
         assert_eq!(controls(&capture), (false, false, true));
-
-        capture.screen_record_use_native = false;
-        assert_eq!(controls(&capture), (false, false, false));
     }
 
     #[test]
@@ -1924,7 +1820,6 @@ mod tests {
 
         hotkey.use_default_capture_settings = false;
         update_capture(&mut hotkey, &defaults, |c| {
-            c.screen_record_use_native = false;
             c.screen_record_system_audio = false;
             c.screen_record_system_audio_device_id = "sys-out-1".into();
             c.screen_record_microphone = true;
@@ -1951,7 +1846,6 @@ mod tests {
             c.screen_record_start_delay = clamp_float_seconds(2.5, 0.0, 3600.0);
             c.screen_record_fixed_duration = true;
             c.screen_record_duration = clamp_float_seconds(12.3, 0.0, 86400.0);
-            c.screen_record_two_pass_encoding = true;
             c.screen_record_ask_confirmation_on_abort = true;
         });
 
@@ -1960,7 +1854,6 @@ mod tests {
             serde_json::from_str(&json).expect("deserialize hotkey task settings");
         let cap = round_tripped.resolved(&defaults).capture();
 
-        assert!(!cap.screen_record_use_native);
         assert!(!cap.screen_record_system_audio);
         assert_eq!(cap.screen_record_system_audio_device_id, "sys-out-1");
         assert!(cap.screen_record_microphone);
@@ -1987,14 +1880,12 @@ mod tests {
         assert!((cap.screen_record_start_delay - 2.5).abs() < 1e-5);
         assert!(cap.screen_record_fixed_duration);
         assert!((cap.screen_record_duration - 12.3).abs() < 1e-5);
-        assert!(cap.screen_record_two_pass_encoding);
         assert!(cap.screen_record_ask_confirmation_on_abort);
 
         // When UseDefaultCaptureSettings is turned back on, resolved() inherits defaults.
         let mut inherited = round_tripped;
         inherited.use_default_capture_settings = true;
         let resolved_default = inherited.resolved(&defaults).capture();
-        assert!(resolved_default.screen_record_use_native);
         assert_eq!(resolved_default.screen_record_video_bitrate, 10_000);
         assert_eq!(resolved_default.screen_record_fps, 30);
         assert_eq!(resolved_default.gif_fps, 15);
@@ -2025,10 +1916,6 @@ mod tests {
         // A typed value keeps its digits (`(float)value`): 0.125 isn't stored as 0.13.
         assert_eq!(clamp_float_seconds(0.125, 0.0, 3600.0), 0.125);
         assert_eq!(clamp_float_seconds(99999.0, 0.0, 86400.0), 86400.0);
-
-        assert_eq!(target_hotkey(Target::Default), None);
-        let id = sharex_core::settings::HotkeySettings::default().id().unwrap();
-        assert_eq!(target_hotkey(Target::Hotkey(id)), Some(id));
     }
 
     #[test]
@@ -2049,6 +1936,7 @@ mod tests {
                 RecordingRow::StartDelaySeconds,
                 RecordingRow::UseFixedDuration,
                 RecordingRow::DurationSeconds,
+                RecordingRow::ConfirmAbort,
             ]
         );
 

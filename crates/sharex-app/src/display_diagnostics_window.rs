@@ -294,13 +294,6 @@ fn gather(window: &Window, cx: &App) -> (dd::AppInfo, crate::sys::display::Input
         detect_windows: capture.region_capture_options.detect_windows,
         detect_controls: capture.region_capture_options.detect_controls,
         show_magnifier: capture.region_capture_options.show_magnifier,
-        screen_record_use_native: capture.screen_record_use_native,
-        // The source a recording uses here: the default config's gdigrab is x11grab on X11, for example.
-        ffmpeg_video_source: sharex_record::ffmpeg::effective_video_source(
-            sharex_record::ffmpeg::CapturePlatform::current(),
-            &capture.ffmpeg_options.video_source,
-        )
-        .to_string(),
         toast_monitor: general.toast_window_monitor.name().to_string(),
         toast_monitor_device_name: general.toast_window_monitor_device_name,
     };

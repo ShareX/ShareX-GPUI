@@ -337,8 +337,8 @@ named_enum! {
 }
 
 named_enum! {
-    /// `ScreenRecordOutput` (ShareX.ScreenCaptureLib).
-    pub enum ScreenRecordOutput { FFmpeg, GIF }
+    /// What a recording is saved as (`ScreenRecordOutput`, ShareX.ScreenCaptureLib).
+    pub enum ScreenRecordOutput { Video, GIF }
 }
 
 named_enum! {
@@ -404,33 +404,6 @@ impl CameraCaptureResolution {
 }
 
 named_enum! {
-    /// `FFmpegVideoCodec` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegVideoCodec {
-        libx264,
-        libx265,
-        libvpx,
-        libvpx_vp9,
-        libxvid,
-        h264_nvenc,
-        hevc_nvenc,
-        h264_amf,
-        hevc_amf,
-        h264_qsv,
-        hevc_qsv,
-        gif,
-        libwebp,
-        apng,
-    }
-}
-
-named_enum! {
-    /// `FFmpegAudioCodec` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegAudioCodec { libvoaacenc, libopus, libvorbis, libmp3lame }
-}
-
-named_enum! {
     /// `FFmpegPreset` (ShareX.ScreenCaptureLib).
     #[allow(non_camel_case_types)]
     pub enum FFmpegPreset {
@@ -444,65 +417,6 @@ named_enum! {
         slower,
         veryslow,
         placebo,
-    }
-}
-
-named_enum! {
-    /// `FFmpegNVENCPreset` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegNVENCPreset { p1, p2, p3, p4, p5, p6, p7 }
-}
-
-named_enum! {
-    /// `FFmpegNVENCTune` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegNVENCTune { hq, ll, ull, lossless }
-}
-
-named_enum! {
-    /// `FFmpegAMFUsage` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegAMFUsage {
-        transcoding,
-        ultralowlatency,
-        lowlatency,
-        webcam,
-        high_quality,
-        lowlatency_high_quality,
-    }
-}
-
-named_enum! {
-    /// `FFmpegAMFQuality` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegAMFQuality { speed, balanced, quality }
-}
-
-named_enum! {
-    /// `FFmpegQSVPreset` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegQSVPreset { veryfast, faster, fast, medium, slow, slower, veryslow }
-}
-
-named_enum! {
-    /// `FFmpegPaletteGenStatsMode` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegPaletteGenStatsMode { full, diff, single }
-}
-
-named_enum! {
-    /// `FFmpegPaletteUseDither` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegPaletteUseDither {
-        none,
-        bayer,
-        heckbert,
-        floyd_steinberg,
-        sierra2,
-        sierra2_4a,
-        sierra3,
-        burkes,
-        atkinson,
     }
 }
 

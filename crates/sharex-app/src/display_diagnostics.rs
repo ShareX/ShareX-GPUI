@@ -272,8 +272,6 @@ pub struct CaptureSettings {
     pub detect_windows: bool,
     pub detect_controls: bool,
     pub show_magnifier: bool,
-    pub screen_record_use_native: bool,
-    pub ffmpeg_video_source: String,
     pub toast_monitor: String,
     pub toast_monitor_device_name: String,
 }
@@ -792,8 +790,6 @@ fn capture_settings(w: &mut Writer, capture: Option<&CaptureSettings>) {
     w.line("Detect windows", yes_no(c.detect_windows));
     w.line("Detect controls", yes_no(c.detect_controls));
     w.line("Show magnifier", yes_no(c.show_magnifier));
-    let recorder = if c.screen_record_use_native { "Native".to_string() } else { format!("FFmpeg ({})", c.ffmpeg_video_source) };
-    w.line("Screen recorder", &recorder);
     let device = if c.toast_monitor_device_name.is_empty() { String::new() } else { format!(" ({})", c.toast_monitor_device_name) };
     w.line("Toast monitor", &format!("{}{device}", c.toast_monitor));
 }
@@ -1047,7 +1043,6 @@ mod tests {
                 window: WindowInfo { bounds: Some(Rect::new(500, 100, 900, 740)), dpi: Some(96), scale_factor: 1.0 },
                 capture: Some(CaptureSettings {
                     show_cursor: true,
-                    screen_record_use_native: true,
                     toast_monitor: "ActiveMonitor".into(),
                     ..Default::default()
                 }),
@@ -1151,7 +1146,6 @@ mod tests {
             "  Detect windows:               No",
             "  Detect controls:              No",
             "  Show magnifier:               No",
-            "  Screen recorder:              Native",
             "  Toast monitor:                ActiveMonitor",
         ]
         .join(NL)

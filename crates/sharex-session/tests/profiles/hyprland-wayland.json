@@ -22,8 +22,7 @@
       "Record": [
         "PortalScreenCast",
         "ExtImageCopyCapture",
-        "WlrScreencopy",
-        "FfmpegCli"
+        "WlrScreencopy"
       ],
       "Overlay": [
         "LayerShell",

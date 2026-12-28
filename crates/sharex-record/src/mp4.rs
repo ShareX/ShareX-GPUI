@@ -185,7 +185,7 @@ impl Mp4EncoderKind {
     fn options(&self, video: &VideoChoice) -> Vec<(&'static str, String)> {
         let bitrate = match *video {
             VideoChoice::Automatic { bitrate, .. } | VideoChoice::GraphicsCard { bitrate, .. } => bitrate,
-            // As the FFmpeg recorder sets them while it records. x265 requires explicit lossless=1 at CRF 0.
+            // `zerolatency` as it encodes while it records. x265 requires explicit lossless=1 at CRF 0.
             VideoChoice::X264 { preset, crf } => {
                 return vec![("preset", preset.name().to_owned()), ("tune", "zerolatency".to_owned()), ("crf", crf.to_string())];
             }

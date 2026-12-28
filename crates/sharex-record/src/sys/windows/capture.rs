@@ -116,11 +116,6 @@ pub(crate) fn probe_monitor_handle(target: RecordingTarget) -> HMONITOR {
         .unwrap_or_default()
 }
 
-/// The desktop's monitors in desktop pixels, and whether each is the primary one (the one at the origin).
-pub(crate) fn desktop_screens() -> Vec<(PixelRect, bool)> {
-    enumerate_monitors().unwrap_or_default().into_iter().map(|m| (m.bounds, m.bounds.x == 0 && m.bounds.y == 0)).collect()
-}
-
 fn enumerate_monitors() -> Result<Vec<MonitorRect>> {
     unsafe extern "system" fn collect(
         monitor: HMONITOR,
