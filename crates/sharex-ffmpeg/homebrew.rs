@@ -5,10 +5,6 @@
 // Homebrew installs them in; here they are all in one folder, next to the executables, so those names are changed, which
 // takes a new signature.
 
-/// The FFmpeg program, which screen recording can use. It is in FFmpeg's own package and uses the same libraries, with
-/// `libavdevice`, which only it needs.
-const PROGRAM: &str = "ffmpeg";
-
 /// A package: its name on Homebrew's server, its archive's SHA-256, the libraries taken from it and its licences.
 struct Bottle {
     name: &'static str,
@@ -23,7 +19,7 @@ const BOTTLES: [Bottle; 12] = [
     Bottle {
         name: "ffmpeg",
         sha256: "ea595af930edd643ed39dc46f0f7bc216268dc3b21a3982405612e7f48ac6566",
-        libraries: &["libavutil.61.dylib", "libswresample.7.dylib", "libswscale.10.dylib", "libavcodec.63.dylib", "libavformat.63.dylib", "libavfilter.12.dylib", "libavdevice.63.dylib"],
+        libraries: &["libavutil.61.dylib", "libswresample.7.dylib", "libswscale.10.dylib", "libavcodec.63.dylib", "libavformat.63.dylib", "libavfilter.12.dylib"],
         licenses: &["LICENSE.md", "COPYING.GPLv3"],
     },
     Bottle {
@@ -98,7 +94,7 @@ fn bottled_libraries() -> impl Iterator<Item = &'static str> {
     BOTTLES.iter().flat_map(|b| b.libraries).copied()
 }
 
-/// Every library and the program, ready to be put next to an executable, and all the licences as one file.
+/// Every library, ready to be put next to an executable, and all the licences as one file.
 fn read_bottles(cache: &Path, offline: bool) -> Result<Files, String> {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("bottles");
     let _ = fs::remove_dir_all(&out);
@@ -117,10 +113,6 @@ fn read_bottles(cache: &Path, offline: bool) -> Result<Files, String> {
             // The names with only a major version are links to the library; reading follows them.
             let bytes = load_from_own_folder(read(root.join("lib").join(name))?).map_err(|e| format!("{name}: {e}"))?;
             files.push((name.to_owned(), sign(&bytes, &out.join(name))?));
-        }
-        if bottle.name == "ffmpeg" {
-            let bytes = load_from_own_folder(read(root.join("bin").join(PROGRAM))?).map_err(|e| format!("{PROGRAM}: {e}"))?;
-            files.push((PROGRAM.to_owned(), sign(&bytes, &out.join("program"))?));
         }
         for license in bottle.licenses {
             let version = root.file_name().unwrap_or_default().to_string_lossy();
@@ -181,7 +173,7 @@ fn load_from_own_folder(mut library: Vec<u8>) -> Result<Vec<u8>, String> {
     Ok(library)
 }
 
-/// A library or program with a signature again, which Apple silicon needs to load it. The package signs it with ShareX's.
+/// A library with a signature again, which Apple silicon needs to load it. The package signs it with ShareX's.
 fn sign(library: &[u8], path: &Path) -> Result<Vec<u8>, String> {
     fs::write(path, library).map_err(|e| format!("{}: {e}", path.display()))?;
     let signed = std::process::Command::new("codesign").args(["--force", "--sign", "-"]).arg(path).output();

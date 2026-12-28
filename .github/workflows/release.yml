@@ -180,9 +180,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # FFmpeg: BtbN's GPL shared build of FFmpeg 9.1. Its ffmpeg.exe is small and uses the libraries that the Video editor
-        # links, which the build puts next to sharex.exe (crates/sharex-ffmpeg/build.rs, from the same archive). Pinned to
-        # the same autobuild as packaging/linux/install-linux.sh; move all three together.
+        # FFmpeg: BtbN's GPL shared build of FFmpeg 9.1, whose libraries the build puts next to sharex.exe
+        # (crates/sharex-ffmpeg/build.rs, from the same archive). Move both together.
         include:
           - arch: x64
             ffmpeg: ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1
@@ -206,9 +205,9 @@ jobs:
           name: windows-build-${{ matrix.arch }}
           path: prebuilt
 
-      # ffmpeg.exe goes next to sharex.exe, where resolve_ffmpeg_path finds it, and is signed below with ShareX's
-      # executables. The archive is checked against its pinned hash and only unpacked; nothing in it runs here.
-      - name: Download FFmpeg
+      # FFmpeg's libraries are signed below with ShareX's executables, so they have to be the ones of the pinned archive.
+      # It is checked against its hash and only unpacked; nothing in it runs here.
+      - name: Check FFmpeg's libraries
         shell: pwsh
         env:
           FFMPEG: ${{ matrix.ffmpeg }}
@@ -220,9 +219,8 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
           if ($hash -ne $env:FFMPEG_SHA256) { throw "$env:FFMPEG.zip has SHA-256 $hash, expected $env:FFMPEG_SHA256" }
           Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
-          # The build has put the other libraries there already; avdevice is only for ffmpeg.exe.
-          foreach ($name in 'ffmpeg.exe', 'avdevice-63.dll') { Copy-Item "$dir\$env:FFMPEG\bin\$name" "$env:PREBUILT\$name" -Force }
-          foreach ($file in Get-ChildItem "$dir\$env:FFMPEG\bin\*.dll") {
+          # avdevice is only for the ffmpeg program, which ShareX doesn't use.
+          foreach ($file in Get-ChildItem "$dir\$env:FFMPEG\bin\*.dll" -Exclude 'avdevice-*.dll') {
             $built = Join-Path $env:PREBUILT $file.Name
             if (-not (Test-Path $built)) { throw "$($file.Name) is missing from the build (sharex-ffmpeg's build script copies it there; see its build warnings)" }
             if ((Get-FileHash $built).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "$($file.Name) of the build is not the pinned FFmpeg's" }
@@ -269,7 +267,7 @@ jobs:
           signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ env.PREBUILT }}
-          files-folder-filter: sharex*.exe,ffmpeg.exe,av*.dll,sw*.dll
+          files-folder-filter: sharex*.exe,av*.dll,sw*.dll
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -387,10 +385,6 @@ jobs:
           libraries.avfilter_version.restype = ctypes.c_uint
           print("libavfilter", libraries.avfilter_version() >> 16)
           PY
-          # The FFmpeg program runs with them, encodes, and can record the screen.
-          "$app/Contents/MacOS/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=duration=1 -f lavfi -i sine=duration=1 -c:v libx264 -c:a aac "$RUNNER_TEMP/ffmpeg-check.mp4"
-          test -s "$RUNNER_TEMP/ffmpeg-check.mp4"
-          "$app/Contents/MacOS/ffmpeg" -hide_banner -devices | grep -w avfoundation
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

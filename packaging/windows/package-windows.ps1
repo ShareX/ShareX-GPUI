@@ -53,7 +53,7 @@ foreach ($requiredExe in @("sharex.exe", "sharex-trigger.exe", "sharex-native-me
         throw "Missing prebuilt Windows binary: $exePath"
     }
 }
-# FFmpeg's libraries for the Video editor (sharex-ffmpeg's build script) and
+# FFmpeg's libraries for screen recording and the Video editor (sharex-ffmpeg's build script) and
 # ONNX Runtime for OCR and the Background remover, put next to the executables by sharex-onnx's build script and
 # copied below with the other DLLs. Without it the release would start but OCR would report ONNX Runtime missing.
 # Their licences and notices are in Licenses\.
@@ -99,15 +99,6 @@ try {
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex.exe") -Destination (Join-Path $stageDir "sharex.exe") -Force
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex-trigger.exe") -Destination (Join-Path $stageDir "sharex-trigger.exe") -Force
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex-native-messaging-host.exe") -Destination (Join-Path $stageDir "sharex-native-messaging-host.exe") -Force
-    # The FFmpeg program for screen recording, put in the prebuilt folder by the release workflow (its licence comes
-    # with the Licenses folder). A local package without it records with the FFmpeg the user sets up.
-    $ffmpegPath = Join-Path $resolvedPrebuilt "ffmpeg.exe"
-    if (Test-Path -LiteralPath $ffmpegPath -PathType Leaf) {
-        Copy-Item -LiteralPath $ffmpegPath -Destination (Join-Path $stageDir "ffmpeg.exe") -Force
-    } else {
-        Write-Warning "No ffmpeg.exe in $resolvedPrebuilt; the package will not include FFmpeg."
-    }
-
     Get-ChildItem -Path $resolvedPrebuilt -Filter "*.dll" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stageDir $_.Name) -Force
     }

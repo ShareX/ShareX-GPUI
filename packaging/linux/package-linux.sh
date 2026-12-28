@@ -58,13 +58,10 @@ DESTDIR="$staging/root" PREFIX=/usr "$staging/$name/install.sh" >/dev/null
 # Under a strict umask the extraction and install.sh leave folders and files only their owner can read.
 chmod -R u+rwX,go+rX "$staging/root"
 
-# Build the AppImage tree before stripping bundled FFmpeg from the .deb/.rpm staging root:
-# portable/AppImage builds ship FFmpeg beside sharex, while .deb/.rpm depend on the distro package.
 appdir="$staging/ShareX.AppDir"
 mkdir -p "$appdir"
 cp -a "$staging/root/usr" "$appdir/usr"
-[ -x "$appdir/usr/lib/sharex/app/ffmpeg" ] || { echo "Missing bundled ffmpeg in tarball for AppImage" >&2; exit 1; }
-[ -f "$appdir/usr/lib/sharex/app/Licenses/FFmpeg_license.txt" ] || { echo "Missing bundled FFmpeg_license.txt in tarball for AppImage" >&2; exit 1; }
+[ -f "$appdir/usr/lib/sharex/app/Licenses/FFmpeg_license.txt" ] || { echo "Missing FFmpeg_license.txt in tarball for AppImage" >&2; exit 1; }
 rm -f "$appdir/usr/bin/sharex" "$appdir/usr/bin/sharex-trigger"
 rm -rf "$appdir/usr/lib/mozilla"
 ln -s ../lib/sharex/app/sharex "$appdir/usr/bin/sharex"
@@ -87,9 +84,6 @@ exec "$here/usr/lib/sharex/app/sharex" "$@"
 APPRUN
 chmod +x "$appdir/AppRun"
 chmod -R u+rwX,go+rX "$appdir"
-
-# The licence stays: the FFmpeg libraries of the Video editor ship in every package. libavdevice is only for ffmpeg.
-rm -f "$staging/root/usr/lib/sharex/app/ffmpeg" "$staging/root/usr/lib/sharex/app"/libavdevice.so.*
 
 license_entry=""
 if [ -f "$staging/root/usr/share/licenses/sharex/LICENSE.txt" ]; then
@@ -152,8 +146,8 @@ overrides:
       - libxkbcommon-x11-0
       - libwayland-client0
       - libvulkan1
-      - ffmpeg
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify-bin]
+    # libva*: encoding and decoding video on the graphics card.
+    recommends: [wl-clipboard, xclip, xdg-utils, libnotify-bin, libva2, libva-drm2, libva-x11-2]
     suggests: [gstreamer1.0-pipewire]
   rpm:
     depends:
@@ -168,8 +162,7 @@ overrides:
       - libxkbcommon-x11
       - libwayland-client
       - vulkan-loader
-      - "(ffmpeg-free or ffmpeg)"
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify]
+    recommends: [wl-clipboard, xclip, xdg-utils, libnotify, libva]
     suggests: [pipewire-gstreamer]
 rpm:
   summary: Screenshot, screen recording and file sharing tool
