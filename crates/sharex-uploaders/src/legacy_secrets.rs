@@ -15,7 +15,8 @@
 //!
 //! On Windows the values C# marks `[JsonEncrypt]` are encrypted again when they are saved ([`protect`]), so a
 //! password or a token that the user entered in the destination settings is never written in plain text. Elsewhere
-//! there is no DPAPI, so the values stay as they are and the file's permissions keep them private.
+//! they are kept in the system's secret store ([`STORE_PREFIX`]) when there is one, else they stay as they are and the
+//! file's permissions keep them private.
 
 use crate::UploadersConfig;
 use base64::Engine as _;
@@ -1178,7 +1179,8 @@ pub(crate) fn lock_settings(path: &std::path::Path) -> Option<crate::sys::lock::
 
 /// Encrypts the values of the members C# saves encrypted, on Windows: the file must stay readable by C# ShareX,
 /// which decrypts them with DPAPI, and a password or a token the user entered must never be written in plain text.
-/// Elsewhere there is no DPAPI, so the values stay as they are and the file's permissions keep them private.
+/// Elsewhere they go to the system's secret store when there is one, else they stay as they are and the file's
+/// permissions keep them private.
 pub(crate) fn protect(value: &mut Value, legacy: &LegacySecrets, restored: &BTreeSet<String>) -> Result<(), String> {
     if crate::sys::HAS_DPAPI {
         return protect_with(value, legacy, restored, &protect_value);
