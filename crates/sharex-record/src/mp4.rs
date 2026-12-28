@@ -313,7 +313,7 @@ struct Pictures {
     written: i64,
 }
 
-/// `libx264` and `libx265` pass frame PTS straight through to packets, so gaps can be represented with timestamps.
+/// `libx264` and `libx265` pass frame PTS straight through to packets, so explicit choices can represent gaps with timestamps.
 fn supports_vfr_pts(kind: &Mp4EncoderKind) -> bool {
     matches!(kind, Mp4EncoderKind::SoftwareX264 | Mp4EncoderKind::SoftwareX265)
 }
@@ -344,7 +344,7 @@ impl Pictures {
             upload,
             format: kind.format(),
             size: (s.width, s.height),
-            vfr_pts: supports_vfr_pts(kind),
+            vfr_pts: s.video.chosen().is_some() && supports_vfr_pts(kind),
             written: 0,
         })
     }
@@ -474,7 +474,9 @@ fn frames_due(relative_ns: i64, fps: u32) -> u64 {
 }
 
 /// Maximum number of pictures waiting behind the one currently being encoded.
-const WAITING: usize = 1;
+/// `Automatic` keeps its original 3-entry blocking queue; explicit encoders use a 1-entry dropping queue.
+const WAITING_AUTOMATIC: usize = 3;
+const WAITING_EXPLICIT: usize = 1;
 
 struct PendingPicture {
     frame: Frame,
@@ -485,16 +487,18 @@ struct PendingPicture {
 }
 
 struct PictureQueue {
+    capacity: usize,
     pending: VecDeque<PendingPicture>,
     closed: bool,
     aborted: bool,
 }
 
 impl PictureQueue {
-    fn new() -> Arc<(Mutex<Self>, Condvar)> {
+    fn new(capacity: usize) -> Arc<(Mutex<Self>, Condvar)> {
         Arc::new((
             Mutex::new(Self {
-                pending: VecDeque::with_capacity(WAITING),
+                capacity,
+                pending: VecDeque::with_capacity(capacity),
                 closed: false,
                 aborted: false,
             }),
@@ -512,6 +516,8 @@ pub struct Mp4Writer {
     info: VideoEncoderInfo,
     size: (u32, u32),
     fps: u32,
+    /// True for explicit `x264` / `x265` selections (bounded dropping queue + sparse VFR PTS).
+    explicit: bool,
     /// Timeline frames handed to the encoder.
     written: u64,
     /// Bounded handoff queue shared with the encoder thread.
@@ -549,14 +555,17 @@ impl Mp4Writer {
             // The index is at the front, so the file plays while it loads.
             Container::Mp4 => ("mp4", &[("movflags", "+faststart")]),
         };
+        let explicit = s.video.chosen().is_some();
+        let capacity = if explicit { WAITING_EXPLICIT } else { WAITING_AUTOMATIC };
         // The temporary file goes when this does. It is made before the output, so that a failed start closes the file first:
         // Windows removes no file that is open.
-        let queue = PictureQueue::new();
+        let queue = PictureQueue::new(capacity);
         let (done, spare) = channel();
         let mut this = Self {
             info: kind.info(),
             size: (s.width, s.height),
             fps: s.fps.max(1),
+            explicit,
             written: 0,
             queue: Arc::clone(&queue),
             spare,
@@ -600,14 +609,24 @@ impl Mp4Writer {
         self.info.clone()
     }
 
-    /// True when the encoder has queue space without blocking, or has already stopped/failed so the caller can observe it.
+    /// True when the encoder can accept a frame without dropping, or uses blocking backpressure (`Automatic`).
     #[cfg(any(target_os = "windows", test))]
     pub(crate) fn can_accept(&self) -> bool {
-        if self.failure.is_some() {
+        if !self.explicit || self.failure.is_some() {
             return true;
         }
         let q = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
-        q.closed || q.aborted || q.pending.len() < WAITING
+        q.closed || q.aborted || q.pending.len() < q.capacity
+    }
+
+    /// Writes a frame for capture loops: explicit encoders drop when full (`try_write_bgra`),
+    /// while `Automatic` preserves its original blocking backpressure (`write_bgra`).
+    pub(crate) fn write_capture_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
+        if self.explicit {
+            self.try_write_bgra(bgra, relative_ns)
+        } else {
+            self.write_bgra(bgra, relative_ns)
+        }
     }
 
     /// Shows the tightly packed picture from the frame that is due at `relative_ns`, waiting if the queue is full.
@@ -617,7 +636,7 @@ impl Mp4Writer {
     }
 
     /// Non-blocking variant of [`Self::write_bgra`] for real-time capture loops. Returns `Ok(false)` when the frame
-    /// is already covered or the encoder already has a frame queued, so Stop/Abort stays responsive under overload.
+    /// is already covered or the encoder queue is full, so Stop/Abort stays responsive under overload.
     pub fn try_write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
         self.submit_bgra(bgra, relative_ns, false)
     }
@@ -640,7 +659,7 @@ impl Mp4Writer {
         {
             let (lock, cv) = &*self.queue;
             let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            while q.pending.len() >= WAITING && !q.closed && !q.aborted {
+            while q.pending.len() >= q.capacity && !q.closed && !q.aborted {
                 if !wait {
                     return Ok(false);
                 }
@@ -1034,17 +1053,28 @@ mod tests {
         mp4.finish(false).unwrap();
 
         let shown = pictures(&path, codec);
-        assert_eq!(shown.len(), 5);
-        let expected = [
-            (0.0, colours[0].1),
-            (21.0 / 30.0, colours[1].1),
-            (1.0, colours[2].1),
-            (36.0 / 30.0, colours[3].1),
-            (44.0 / 30.0, colours[3].1),
-        ];
-        for (n, ((time, rgb), (want_time, wanted))) in shown.iter().zip(expected).enumerate() {
-            assert!((time - want_time).abs() < 0.001, "{n}: {time} != {want_time}");
-            assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 6), "{n}: {rgb:?}, not {wanted:?}");
+        if video.chosen().is_some() {
+            assert_eq!(shown.len(), 5);
+            let expected = [
+                (0.0, colours[0].1),
+                (21.0 / 30.0, colours[1].1),
+                (1.0, colours[2].1),
+                (36.0 / 30.0, colours[3].1),
+                (44.0 / 30.0, colours[3].1),
+            ];
+            for (n, ((time, rgb), (want_time, wanted))) in shown.iter().zip(expected).enumerate() {
+                assert!((time - want_time).abs() < 0.001, "{n}: {time} != {want_time}");
+                assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 6), "{n}: {rgb:?}, not {wanted:?}");
+            }
+        } else {
+            assert_eq!(shown.len(), 45);
+            for (n, (time, rgb)) in shown.iter().enumerate() {
+                assert!((time - n as f64 / 30.0).abs() < 0.001, "{n}: {time}");
+                // A late picture is shown for the frames that were missed before it too.
+                let ends = [1, 22, 31, 45];
+                let wanted = colours[ends.iter().position(|&end| n < end).unwrap()].1;
+                assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 6), "{n}: {rgb:?}, not {wanted:?}");
+            }
         }
         assert_tone(&path);
         // The index is at the front, so it plays while it loads.
@@ -1231,7 +1261,7 @@ mod tests {
         let temp_path = temp_output_path(&final_path);
         fs::write(&temp_path, b"partial").unwrap();
 
-        let queue = PictureQueue::new();
+        let queue = PictureQueue::new(WAITING_EXPLICIT);
         let worker_queue = Arc::clone(&queue);
         let (_done, spare) = channel();
         let (accepted_tx, accepted_rx) = channel();
@@ -1254,6 +1284,7 @@ mod tests {
             info: Mp4EncoderKind::SoftwareX264.info(),
             size: SIZE,
             fps: 30,
+            explicit: true,
             written: 0,
             queue,
             spare,
@@ -1393,7 +1424,7 @@ mod tests {
         }
         let dir = sharex_test_support::temp_dir("mp4-try-write-abort");
         let path = dir.join("abort.mp4");
-        let queue = PictureQueue::new();
+        let queue = PictureQueue::new(WAITING_EXPLICIT);
         let worker_queue = Arc::clone(&queue);
         let (started_tx, started_rx) = channel();
         let (release_tx, release_rx) = channel();
@@ -1412,6 +1443,7 @@ mod tests {
             info: Mp4EncoderKind::SoftwareX264.info(),
             size: SIZE,
             fps: 60,
+            explicit: true,
             written: 0,
             queue,
             spare,
@@ -1526,6 +1558,83 @@ mod tests {
                 }
             }
             assert_eq!(diffs, 0, "{} changed {diffs} YUV420 samples at CRF 0", kind.codec());
+        }
+    }
+
+    #[test]
+    fn automatic_resolving_to_x264_preserves_queue_backpressure_and_cfr_timing() {
+        if !available() {
+            return;
+        }
+        // Queue depth and blocking backpressure stay at baseline (3 entries, can_accept always true).
+        let dir = sharex_test_support::temp_dir("mp4-auto-x264-queue");
+        let path = dir.join("auto.mp4");
+        let queue = PictureQueue::new(WAITING_AUTOMATIC);
+        let worker_queue = Arc::clone(&queue);
+        let (release_tx, release_rx) = channel();
+        let (_done, spare) = channel();
+        let thread = std::thread::spawn(move || {
+            let _ = release_rx.recv();
+            let (lock, cv) = &*worker_queue;
+            let mut q = lock.lock().unwrap();
+            q.closed = true;
+            q.aborted = true;
+            cv.notify_all();
+            Ok(())
+        });
+        let mut mp4 = Mp4Writer {
+            info: Mp4EncoderKind::SoftwareX264.info(),
+            size: SIZE,
+            fps: 60,
+            explicit: false,
+            written: 0,
+            queue,
+            spare,
+            thread: Some(thread),
+            failure: None,
+            temp_path: temp_output_path(&path),
+            final_path: path.clone(),
+        };
+        assert_eq!(mp4.queue.0.lock().unwrap().capacity, 3);
+        for i in 0..3i64 {
+            assert!(mp4.can_accept());
+            assert!(mp4.write_capture_bgra(&plain([1, 2, 3, 255]), i * 20_000_000).unwrap());
+        }
+        assert_eq!(mp4.queue.0.lock().unwrap().pending.len(), 3);
+        assert!(mp4.can_accept(), "Automatic keeps blocking backpressure instead of skipping frames");
+        let _ = release_tx.send(());
+        assert!(mp4.finish(true).is_err());
+
+        // Real Automatic resolved to libx264 (empty render_devices) writes all 45 CFR frames.
+        let s = settings();
+        let mut mp4 = Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, temp_output_path(&path), path.clone(), None).unwrap();
+        assert!(!mp4.explicit);
+        assert_eq!(mp4.queue.0.lock().unwrap().capacity, WAITING_AUTOMATIC);
+        assert!(mp4.write_capture_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        assert!(mp4.write_capture_bgra(&plain([0, 200, 0, 255]), 700_000_000).unwrap());
+        assert!(mp4.write_capture_bgra(&plain([255; 4]), 1_500_000_000 - 1).unwrap());
+        mp4.finish(false).unwrap();
+
+        let mut file = Input::open(&path).unwrap();
+        let vs = file.best(Kind::Video).unwrap().clone();
+        assert_eq!(vs.codec, "h264");
+        let mut decoder = Decoder::open(&file, vs.index, DecodeOptions::default()).unwrap();
+        let mut packet = Packet::new().unwrap();
+        let mut times = Vec::new();
+        let mut more = true;
+        while more {
+            more = file.read(&mut packet).unwrap();
+            if more && packet.stream() != vs.index {
+                continue;
+            }
+            decoder.send(more.then_some(&packet)).unwrap();
+            while let Some(f) = decoder.receive().unwrap() {
+                times.push((f.timestamp() - vs.start) as f64 * vs.time_base.as_f64());
+            }
+        }
+        assert_eq!(times.len(), 45, "Automatic libx264 must emit CFR frames, got {:?}", times);
+        for (n, got) in times.iter().enumerate() {
+            assert!((got - n as f64 / 30.0).abs() < 0.001, "{n}: {got}");
         }
     }
 }

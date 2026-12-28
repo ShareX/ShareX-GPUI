@@ -777,7 +777,7 @@ impl FrameBridge {
                         }
                         packed.as_slice()
                     };
-                    mp4.try_write_bgra(data, shown_ns)
+                    mp4.write_capture_bgra(data, shown_ns)
                 }
             }
         })();
