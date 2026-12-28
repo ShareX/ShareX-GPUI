@@ -1172,7 +1172,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "HDR 톤 매핑"
-  TaskSettingsWindow_NativeRecorderHardware: "비디오 하드웨어 인코딩 필수"
   TaskSettingsWindow_NativeRecorderMicrophone: "마이크 녹음"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "마이크:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "시스템 오디오 녹음"

@@ -237,8 +237,7 @@ impl std::fmt::Display for NoHardwareEncoder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
-             Disable RequireHardwareEncoder to allow Windows software encoding.",
+            "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU.",
             self.0
         )
     }
@@ -263,18 +262,20 @@ pub(crate) struct MediaFoundationWriter {
 }
 
 impl MediaFoundationWriter {
+    /// With `require_hardware` Windows' software encoder is an error.
     pub(crate) fn create(
         graphics: &GraphicsDevice,
         options: &RecordingOptions,
         width: u32,
         height: u32,
+        require_hardware: bool,
     ) -> Result<Self> {
         let attempts = build_encoder_attempts(
             width,
             height,
             options.frames_per_second,
             options.video_bitrate,
-            options.require_hardware_encoder,
+            require_hardware,
             chosen_codec(options.video_encoder),
         );
         let wanted = chosen_codec(options.video_encoder).unwrap_or(EncoderCodec::H264);
@@ -282,7 +283,7 @@ impl MediaFoundationWriter {
         let mut no_hardware: Option<anyhow::Error> = None;
 
         for (index, attempt) in attempts.iter().copied().enumerate() {
-            match Self::try_open(graphics, options, attempt) {
+            match Self::try_open(graphics, options, attempt, require_hardware) {
                 Ok(writer) if !encoder_takes_size(&writer.encoder.name, attempt.width, attempt.height) => {
                     log::debug!("{} does not take {}x{}", writer.encoder.name, attempt.width, attempt.height);
                 }
@@ -356,6 +357,7 @@ impl MediaFoundationWriter {
         graphics: &GraphicsDevice,
         options: &RecordingOptions,
         attempt: EncoderAttempt,
+        require_hardware: bool,
     ) -> Result<Self> {
         let device_manager = create_device_manager(&graphics.device)?;
         let attrs = create_attributes(5)?;
@@ -420,7 +422,7 @@ impl MediaFoundationWriter {
         };
 
         let (encoder, encoder_bind_flags) = inspect_video_encoder(&writer, video_stream, attempt.frames_per_second)?;
-        if options.require_hardware_encoder
+        if require_hardware
             && (!encoder.is_hardware_accelerated || !encoder.is_gpu_surface_aware)
         {
             return Err(NoHardwareEncoder(encoder.name).into());
@@ -666,16 +668,14 @@ pub(crate) enum RecordingWriter {
 /// What to try for `options`, in order.
 fn steps_for(graphics: &GraphicsDevice, options: &RecordingOptions, width: u32, height: u32) -> Vec<WriterStep> {
     let chances = WriterChances { vendor: graphics.vendor(), vendors: &adapter_vendors(), has_video: graphics.has_video() };
-    writer_steps(options.is_gif(), options.video_encoder, options.require_hardware_encoder, (width, height), chances)
+    writer_steps(options.is_gif(), options.video_encoder, (width, height), chances)
 }
 
 /// The options that make a writer do what `step` says.
 fn options_for(options: &RecordingOptions, step: WriterStep) -> RecordingOptions {
     let mut options = options.clone();
-    match step {
-        WriterStep::MediaFoundation { require_hardware } => options.require_hardware_encoder = require_hardware,
-        WriterStep::FFmpeg(encoder) => options.video_encoder = encoder,
-        WriterStep::Processor => options.require_hardware_encoder = false,
+    if let WriterStep::FFmpeg(encoder) = step {
+        options.video_encoder = encoder;
     }
     options
 }
@@ -692,7 +692,13 @@ pub(crate) fn open_writer(
     first_that_opens(&steps_for(graphics, options, width, height), |step| {
         let options = options_for(options, step);
         Ok(match step {
-            WriterStep::MediaFoundation { .. } => RecordingWriter::MediaFoundation(MediaFoundationWriter::create(graphics, &options, width, height)?),
+            WriterStep::MediaFoundation { require_hardware } => {
+                let writer = MediaFoundationWriter::create(graphics, &options, width, height, require_hardware)?;
+                if !writer.encoder.is_hardware_accelerated {
+                    log::warn!("no graphics card's encoder records this: the processor encodes it with {}", writer.encoder.name);
+                }
+                RecordingWriter::MediaFoundation(writer)
+            }
             _ => RecordingWriter::Bridge(FrameBridge::new(graphics, &options, width, height, Arc::clone(clock), Arc::clone(mixer))?),
         })
     })
@@ -714,7 +720,7 @@ pub(crate) fn probe_builtin_encoder(
     first_that_opens(&steps_for(&graphics, options, w, h), |step| {
         let options = options_for(options, step);
         match step {
-            WriterStep::MediaFoundation { .. } => probe_media_foundation(&graphics, &options, w, h),
+            WriterStep::MediaFoundation { require_hardware } => probe_media_foundation(&graphics, &options, w, h, require_hardware),
             _ => probe_bridge(&graphics, &options, w, h),
         }
     })
@@ -749,10 +755,11 @@ fn probe_media_foundation(
     options: &RecordingOptions,
     width: u32,
     height: u32,
+    require_hardware: bool,
 ) -> Result<VideoEncoderInfo> {
     // Declared before the writer so the sink closes its file handle before the temp folder drops.
     let (_dir, probe_opts) = probe_folder(options)?;
-    let mut writer = MediaFoundationWriter::create(graphics, &probe_opts, width, height)?;
+    let mut writer = MediaFoundationWriter::create(graphics, &probe_opts, width, height, require_hardware)?;
     let info = writer.encoder.clone();
     let mut processor = GpuVideoProcessor::new(
         graphics,

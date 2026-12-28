@@ -1199,7 +1199,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   # Screen recorder option: on HDR displays, convert the captured HDR frames to SDR so bright content is not blown out.
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "HDR tone mapping"
-  TaskSettingsWindow_NativeRecorderHardware: "Require hardware video encoding"
   TaskSettingsWindow_NativeRecorderMicrophone: "Record microphone"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "Microphone:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "Record system audio"

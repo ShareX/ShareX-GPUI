@@ -1172,7 +1172,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "Pemetaan nada HDR"
-  TaskSettingsWindow_NativeRecorderHardware: "Wajibkan pengodean video perangkat keras"
   TaskSettingsWindow_NativeRecorderMicrophone: "Rekam mikrofon"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "Mikrofon:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "Rekam audio sistem"
