@@ -20,8 +20,19 @@ pub struct AppPaths {
 /// variables. One left-to-right scan: a name the folder table resolves becomes that folder, a name that is
 /// an environment variable becomes that value, anything else stays literal so the user can see what failed
 /// to expand, and a value that itself contains `%Name%` text is copied as it is, never scanned again.
+/// On Linux and macOS a leading `~` is the home folder, as everywhere there; the C# app has it literally, and makes a
+/// folder named `~`.
 pub fn expand_folder_variables(path: &str) -> String {
-    expand_with(path, special_folder_variable, env_variable)
+    let expanded = expand_with(path, special_folder_variable, env_variable);
+    if cfg!(windows) { expanded } else { expand_home(expanded, dirs::home_dir().as_deref()) }
+}
+
+/// `~` and `~/...` with the home folder in place of the `~`. Another user's (`~name`) stays as it is.
+fn expand_home(path: String, home: Option<&Path>) -> String {
+    match (path.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.to_string_lossy().trim_end_matches('/')),
+        _ => path,
+    }
 }
 
 /// ShareX's own folder variables (`HelpersOptions.ShareXSpecialFolders`): `%ShareXImageEffects%`, set at startup.
@@ -1220,6 +1231,20 @@ mod tests {
     fn a_token_no_resolver_knows_stays_literal() {
         assert_eq!(fake_expand("%NotAFolder%"), "%NotAFolder%");
         assert_eq!(fake_expand("%NOPE%"), "%NOPE%");
+    }
+
+    #[test]
+    fn a_leading_tilde_is_the_home_folder() {
+        let expand = |path: &str| expand_home(path.into(), Some(Path::new("/home/me")));
+        assert_eq!(expand("~"), "/home/me");
+        assert_eq!(expand("~/Pictures/ShareX"), "/home/me/Pictures/ShareX");
+        // Another user's home, and a `~` anywhere else, are names.
+        for path in ["~other/a", "/srv/~/a", "a~", ""] {
+            assert_eq!(expand(path), path);
+        }
+        assert_eq!(expand_home("~/a".into(), Some(Path::new("/"))), "/a");
+        assert_eq!(expand_home("~/a".into(), None), "~/a");
+        assert_eq!(expand_folder_variables("~/a") == "~/a", cfg!(windows));
     }
 
     #[test]
