@@ -254,7 +254,7 @@ impl MouseHighlighterSettings {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(target.get(&(self.get)(cx)), window, cx).kind(COLOR_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(target.get(&(self.get)(cx)), window, cx).kind(COLOR_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, _, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 this.change(|o| target.set(o, c), cx);

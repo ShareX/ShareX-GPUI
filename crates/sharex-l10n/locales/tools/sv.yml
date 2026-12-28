@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Storleksändringsläge"
   ImageResizerWindow_Stretch: "Sträck ut"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Bilden är för liten för att delas upp i {0} kolumner och {1} rader."
   ImageSplitterWindow_Browse: "Bläddra..."
   ImageSplitterWindow_Choose_image_dialog: "Välj bild"
   ImageSplitterWindow_Choose_output_folder_dialog: "Välj utdatamapp"

@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "وضع تغيير الحجم"
   ImageResizerWindow_Stretch: "تمديد"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "الصورة أصغر من أن تُقسَّم إلى {0} من الأعمدة و{1} من الصفوف."
   ImageSplitterWindow_Browse: "استعراض..."
   ImageSplitterWindow_Choose_image_dialog: "اختيار صورة"
   ImageSplitterWindow_Choose_output_folder_dialog: "اختيار مجلد المخرجات"

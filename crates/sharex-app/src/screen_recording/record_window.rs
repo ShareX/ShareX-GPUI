@@ -1322,7 +1322,7 @@ impl Render for ScreenRecordWindow {
                     .child(div().size(px(8.0)).rounded_full().bg(hsla(dot_color)))
                     .child(
                         div()
-                            .text_font(crate::main_window::monospace_font())
+                            .text_font(sharex_ui::fonts::monospace())
                             .text_size(px(14.0))
                             .child(timer_str),
                     )

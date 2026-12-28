@@ -404,7 +404,7 @@ impl ScrollingCaptureWindow {
                 let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();
-                let started = sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
+                sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
                     let selection = match result {
                         sharex_region::RegionResult::Captured { rect, window: Some(w), .. } if rect.width > 0 && rect.height > 0 => Some((rect, w)),
                         _ => None,
@@ -415,12 +415,6 @@ impl ScrollingCaptureWindow {
                         }
                     });
                 });
-                if let Err(e) = started {
-                    log::error!("region capture failed: {e:#}");
-                    this.selected(None, window, cx);
-                    // Nothing was cancelled.
-                    this.status = Status { text: format!("{e:#}").into(), ..Status::of(ScrollingStatus::Failed) };
-                }
             });
         })
         .detach();

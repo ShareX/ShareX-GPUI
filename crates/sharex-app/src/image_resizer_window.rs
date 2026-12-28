@@ -334,7 +334,7 @@ impl ImageResizerWindow {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(self.background, window, cx).kind(BACKGROUND_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(self.background, window, cx).kind(BACKGROUND_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 // `IsAlphaEnabled="False"`: the color is always opaque.

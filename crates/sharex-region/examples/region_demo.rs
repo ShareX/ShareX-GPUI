@@ -73,7 +73,6 @@ fn main() {
                 sharex_region::RegionResult::Cancelled => println!("cancelled"),
             }
             cx.quit();
-        })
-        .expect("region capture");
+        });
     });
 }

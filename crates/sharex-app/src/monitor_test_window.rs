@@ -372,7 +372,7 @@ impl MonitorTestWindow {
             return;
         }
         let color = rgba8(self.color(target));
-        let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(picker_kind(target)));
+        let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(picker_kind(target), window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, _, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 let c = [c.r, c.g, c.b, c.a];

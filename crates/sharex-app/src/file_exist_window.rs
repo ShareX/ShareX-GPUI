@@ -394,7 +394,7 @@ impl Render for FileExistWindow {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_font(crate::main_window::monospace_font())
+                    .text_font(sharex_ui::fonts::monospace())
                     .font_weight(FontWeight::NORMAL)
                     .tip(path_tip)
                     .child(path.clone()),

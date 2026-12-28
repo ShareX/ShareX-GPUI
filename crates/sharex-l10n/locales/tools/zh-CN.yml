@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "调整大小模式"
   ImageResizerWindow_Stretch: "拉伸"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "图片太小，无法拆分为 {0} 列和 {1} 行。"
   ImageSplitterWindow_Browse: "浏览..."
   ImageSplitterWindow_Choose_image_dialog: "选择图像"
   ImageSplitterWindow_Choose_output_folder_dialog: "选择输出文件夹"

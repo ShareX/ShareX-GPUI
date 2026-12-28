@@ -41,6 +41,11 @@ pub(crate) struct ToolbarState {
     hold: Option<gpui::Task<()>>,
 }
 
+/// The toolbar's width (`ApplyColumns`): two columns of cells plus 8, or one column wide enough for the colour widget.
+pub(crate) fn toolbar_width(two_columns: bool) -> f32 {
+    if two_columns { CELL.0 * 2.0 + 8.0 } else { (CELL.0 + 6.0).max(COLOR_WIDGET.0 + 2.0) }
+}
+
 /// `IconMap.ForTool`.
 pub(crate) fn tool_icon(id: ToolId) -> &'static str {
     match id {
@@ -542,6 +547,12 @@ fn default_colors_icon() -> AnyElement {
 mod tests {
     use super::*;
     use sharex_photo_editor::tools::default_layout;
+
+    #[test]
+    fn toolbar_width_follows_the_columns() {
+        assert_eq!(toolbar_width(true), 76.0);
+        assert_eq!(toolbar_width(false), 48.0);
+    }
 
     #[test]
     fn one_column_keeps_the_four_sections_and_two_columns_flow_on() {

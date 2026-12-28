@@ -339,7 +339,7 @@ impl Render for DebugLogWindow {
                                     .rounded(px(3.0))
                                     // `Cascadia Mono, Consolas, monospace`: the system's monospace font where Cascadia
                                     // Mono isn't installed (Linux, macOS), not the UI font.
-                                    .text_font(crate::main_window::monospace_font())
+                                    .text_font(sharex_ui::fonts::monospace())
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(hsla(p.text))

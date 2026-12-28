@@ -776,9 +776,7 @@ fn classic_ruler_now(task: &TaskSettings, cx: &mut App) {
         Ok(s) => s,
         Err(e) => return capture_failed(&e, task, cx),
     };
-    if let Err(e) = sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx) {
-        capture_failed(&e, task, cx);
-    }
+    sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx);
 }
 
 /// `ActiveMonitorMode`: only the monitor under the pointer, and the pointer stays on it.
@@ -803,8 +801,7 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
         options.cursor = sharex_capture::cursor_image(Some(&screenshot));
     }
     let editor_options = task.image_editor_options();
-    let failed = task.clone();
-    let result = sharex_region::start(screenshot, options, editor_options, cx, move |result, options, cx| {
+    sharex_region::start(screenshot, options, editor_options, cx, move |result, options, cx| {
         save_region_options(&task, options, cx);
         if let Some(eo) = &options.editor_options {
             editor_options_saver(Some(task.clone()))(eo, cx);
@@ -853,10 +850,6 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
             }
         }
     });
-    if let Err(e) = result {
-        sharex_capture::profile::finish("region capture failed");
-        capture_failed(&e, &failed, cx);
-    }
 }
 
 /// `TaskHelpers.OpenImageEditor`: opens the editor without an image, on its start screen (`ShowStartScreen = !taskMode`),
@@ -1283,28 +1276,14 @@ fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
     options.enable_annotations = false;
     let screenshot = restrict_to_active_monitor(screenshot, &options);
     let own = task.clone();
-    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
-    let finish = done.clone();
-    let result = sharex_region::start(screenshot, options, task.image_editor_options(), cx, move |result, options, cx| {
+    sharex_region::start(screenshot, options, task.image_editor_options(), cx, move |result, options, cx| {
         save_region_options(&own, options, cx);
         let selection = match result {
             sharex_region::RegionResult::Captured { image, rect, .. } => Some((image, (rect.x, rect.y))),
             _ => None,
         };
-        let done = finish.borrow_mut().take();
-        if let Some(done) = done {
-            done(selection, cx);
-        }
+        done(selection, cx);
     });
-    if let Err(e) = result {
-        sharex_capture::profile::finish("region capture failed");
-        capture_failed(&e, task, cx);
-        // The caller still hears that nothing was captured (a window hidden for the capture comes back).
-        let done = done.borrow_mut().take();
-        if let Some(done) = done {
-            done(None, cx);
-        }
-    }
 }
 
 /// `TaskHelpers.OpenScreenshotsFolder`: the screenshots folder with its sub folder when that exists, else the parent.

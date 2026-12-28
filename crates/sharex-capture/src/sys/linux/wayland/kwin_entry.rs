@@ -315,22 +315,9 @@ fn wait_until_allowed() {
 mod tests {
     use super::*;
 
-    /// A folder of its own under the system's temporary folder, removed when dropped.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("sharex-kwin-entry-{}-{name}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).unwrap();
-            Self(fs::canonicalize(path).unwrap())
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    /// A folder of its own, its path without links as the entries' programs are compared.
+    fn test_folder(name: &str) -> PathBuf {
+        fs::canonicalize(sharex_test_support::temp_dir(name)).unwrap()
     }
 
     fn entry(exec: &str, extra: &str) -> String {
@@ -354,16 +341,16 @@ mod tests {
 
     #[test]
     fn an_installed_entry_for_this_program_decides() {
-        let folder = Folder::new("installed");
-        let exe = folder.0.join("sharex");
+        let folder = test_folder("installed");
+        let exe = folder.join("sharex");
         fs::write(&exe, "").unwrap();
-        std::os::unix::fs::symlink(&exe, folder.0.join("link")).unwrap();
-        fs::write(folder.0.join("launcher"), "").unwrap();
-        let (user, system) = (folder.0.join("user"), folder.0.join("system"));
+        std::os::unix::fs::symlink(&exe, folder.join("link")).unwrap();
+        fs::write(folder.join("launcher"), "").unwrap();
+        let (user, system) = (folder.join("user"), folder.join("system"));
         fs::create_dir_all(user.join("vendor")).unwrap();
         fs::create_dir_all(system.join("vendor")).unwrap();
         let dirs = [user.clone(), system.clone()];
-        let at = |name: &str| folder.0.join(name).display().to_string();
+        let at = |name: &str| folder.join(name).display().to_string();
 
         // None of these names this program.
         fs::write(system.join("launcher.desktop"), entry(&at("launcher"), ALLOW)).unwrap();
@@ -394,16 +381,16 @@ mod tests {
 
     #[test]
     fn never_writes_over_what_is_not_ours() {
-        let folder = Folder::new("foreign");
-        let target = folder.0.join("target");
+        let folder = test_folder("foreign");
+        let target = folder.join("target");
         fs::write(&target, format!("{MARKER}\n")).unwrap();
-        let link = folder.0.join(format!("{PREFIX}7{SUFFIX}"));
+        let link = folder.join(format!("{PREFIX}7{SUFFIX}"));
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(write(&folder.0, Path::new("/opt/sharex"), 7).is_err());
-        let foreign = folder.0.join(format!("{PREFIX}8{SUFFIX}"));
+        assert!(write(&folder, Path::new("/opt/sharex"), 7).is_err());
+        let foreign = folder.join(format!("{PREFIX}8{SUFFIX}"));
         fs::write(&foreign, "mine").unwrap();
-        assert!(write(&folder.0, Path::new("/opt/sharex"), 8).is_err());
-        remove_stale(&folder.0, &folder.0.join("no-proc"), 9);
+        assert!(write(&folder, Path::new("/opt/sharex"), 8).is_err());
+        remove_stale(&folder, &folder.join("no-proc"), 9);
         assert!(fs::symlink_metadata(&link).is_ok());
         assert_eq!(fs::read_to_string(&foreign).unwrap(), "mine");
         assert_eq!(fs::read_to_string(&target).unwrap(), format!("{MARKER}\n"));
@@ -411,11 +398,11 @@ mod tests {
 
     #[test]
     fn stale_entries_go_and_a_running_copys_stays() {
-        let folder = Folder::new("stale");
-        let exe = folder.0.join("sharex");
+        let folder = test_folder("stale");
+        let exe = folder.join("sharex");
         fs::write(&exe, "").unwrap();
-        let apps = folder.0.join("applications");
-        let proc = folder.0.join("proc");
+        let apps = folder.join("applications");
+        let proc = folder.join("proc");
         let running = |pid: u32, program: &Path| {
             fs::create_dir_all(proc.join(pid.to_string())).unwrap();
             std::os::unix::fs::symlink(program, proc.join(pid.to_string()).join("exe")).unwrap();
@@ -438,14 +425,14 @@ mod tests {
     #[test]
     fn an_entry_whose_id_went_to_another_users_program_goes() {
         use std::os::unix::fs::PermissionsExt as _;
-        let folder = Folder::new("denied");
-        let exe = folder.0.join("sharex");
+        let folder = test_folder("denied");
+        let exe = folder.join("sharex");
         fs::write(&exe, "").unwrap();
-        let entry = write(&folder.0.join("applications"), &exe, 2).unwrap();
-        let proc = folder.0.join("proc");
+        let entry = write(&folder.join("applications"), &exe, 2).unwrap();
+        let proc = folder.join("proc");
         fs::create_dir_all(proc.join("2")).unwrap();
         fs::set_permissions(proc.join("2"), fs::Permissions::from_mode(0o000)).unwrap();
-        remove_stale(&folder.0.join("applications"), &proc, 9);
+        remove_stale(&folder.join("applications"), &proc, 9);
         fs::set_permissions(proc.join("2"), fs::Permissions::from_mode(0o700)).unwrap();
         assert!(!entry.exists());
     }

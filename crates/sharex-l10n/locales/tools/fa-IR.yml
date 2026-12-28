@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "حالت تغییر اندازه"
   ImageResizerWindow_Stretch: "کشیدن"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "تصویر برای تقسیم به {0} ستون و {1} ردیف بیش از حد کوچک است."
   ImageSplitterWindow_Browse: "مرور..."
   ImageSplitterWindow_Choose_image_dialog: "انتخاب تصویر"
   ImageSplitterWindow_Choose_output_folder_dialog: "انتخاب پوشه خروجی"

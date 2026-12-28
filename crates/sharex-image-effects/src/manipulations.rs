@@ -2,7 +2,7 @@
 //! `SkiaImageHelpers`, drawn as SkiaSharp draws them (`SkiaDrawing.DrawImage` picks a plain copy for a same-size,
 //! whole-pixel draw and Mitchell cubic sampling for anything else).
 
-use crate::{Px, apply_aspect_ratio, round_f32, Applied};
+use crate::{Px, apply_aspect_ratio, round_f32};
 use image::{Rgba, RgbaImage};
 use sharex_core::image_effects::{Margins, PresetEffect};
 use sharex_imaging::effects::skia::{filled_pixmap, from_pixmap, to_pixmap};
@@ -825,13 +825,14 @@ fn source_over(s: tiny_skia::PremultipliedColorU8, d: tiny_skia::PremultipliedCo
         .unwrap_or(s)
 }
 
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
+/// The new image, or `None` when the C# effect returns null.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
     let out = match effect.type_name() {
         "AutoCrop" => auto_crop(image, effect.enum_value("Sides"), effect.int("Padding")),
         "Canvas" => canvas(effect, image),
-        "Crop" => return Applied::Done(crop(effect, image)),
+        "Crop" => return crop(effect, image),
         "Flip" => flip(image, effect.bool("Horizontally"), effect.bool("Vertically")),
-        "ForceProportions" => return Applied::Done(force_proportions(effect, image)),
+        "ForceProportions" => return force_proportions(effect, image),
         "Resize" => resize(effect, image),
         "Rotate" => {
             let angle = effect.float("Angle");
@@ -851,7 +852,7 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
                 add_skew(&image, x, y)
             }
         }
-        _ => return Applied::NotPorted(image),
+        other => unreachable!("{other} is no manipulation"),
     };
-    Applied::Done(Some(out))
+    Some(out)
 }

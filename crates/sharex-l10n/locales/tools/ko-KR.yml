@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "크기 조정 모드"
   ImageResizerWindow_Stretch: "늘이기"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "이미지가 너무 작아 {0}열 {1}행으로 분할할 수 없습니다."
   ImageSplitterWindow_Browse: "찾아보기..."
   ImageSplitterWindow_Choose_image_dialog: "이미지 선택"
   ImageSplitterWindow_Choose_output_folder_dialog: "출력 폴더 선택"

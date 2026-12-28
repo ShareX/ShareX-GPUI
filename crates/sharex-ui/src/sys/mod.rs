@@ -653,12 +653,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn an_icon_is_given_only_when_asked_for() {
-        let dir = std::env::temp_dir().join(format!("sharex-ui-thumbnail-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("not a picture.txt");
+        let path = sharex_test_support::temp_path("not a picture.txt");
         std::fs::write(&path, b"text").unwrap();
         let (icon, picture) = (file_thumbnail(&path, 64, 64, true), file_thumbnail(&path, 64, 64, false));
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(icon.is_some() && picture.is_none());
     }
 

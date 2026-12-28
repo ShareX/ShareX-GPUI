@@ -360,7 +360,7 @@ impl VideoEditorWindow {
             .child(div().size_full().rounded(px(1.0)).bg(hsla(color)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.picker.take().is_none_or(|o| o.id != id) {
-                    let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(if alpha { ColorPickerKind::FlyoutView } else { ColorPickerKind::FlyoutViewOpaque }));
+                    let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(if alpha { ColorPickerKind::FlyoutView } else { ColorPickerKind::FlyoutViewOpaque }, window, cx));
                     let set = set.clone();
                     let _subscription = cx.subscribe(&picker, move |this: &mut Self, _, e: &ColorPickerEvent, cx| {
                         if let ColorPickerEvent::Changed(c) = *e {

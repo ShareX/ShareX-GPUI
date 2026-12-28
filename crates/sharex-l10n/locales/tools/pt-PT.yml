@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Modo de redimensionamento"
   ImageResizerWindow_Stretch: "Esticar"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "A imagem é demasiado pequena para ser dividida em {0} colunas e {1} linhas."
   ImageSplitterWindow_Browse: "Procurar..."
   ImageSplitterWindow_Choose_image_dialog: "Escolher imagem"
   ImageSplitterWindow_Choose_output_folder_dialog: "Escolher pasta de saída"
