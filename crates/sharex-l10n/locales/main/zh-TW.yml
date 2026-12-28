@@ -1167,6 +1167,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264: "FFmpeg: H.264 (Intel Quick Sync)"
+  TaskSettingsWindow_NativeRecorderEncoderQuickSyncH265: "FFmpeg: H.265 (Intel Quick Sync)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "預設："
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "編碼器測試失敗：{0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "編碼器已寫入測試影格：{0}（未測量速度）"

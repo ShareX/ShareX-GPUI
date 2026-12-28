@@ -1167,6 +1167,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264: "FFmpeg: H.264 (Intel Quick Sync)"
+  TaskSettingsWindow_NativeRecorderEncoderQuickSyncH265: "FFmpeg: H.265 (Intel Quick Sync)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Prasetel:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Uji encoder gagal: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder menulis frame uji: {0} (kecepatan tidak diukur)"

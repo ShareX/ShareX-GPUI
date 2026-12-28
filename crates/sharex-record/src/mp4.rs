@@ -32,12 +32,13 @@ pub enum Mp4EncoderKind {
     AmfH264,
     AmfHevc,
     QuickSyncH264,
+    QuickSyncHevc,
     SoftwareX265,
 }
 
 impl Mp4EncoderKind {
     pub fn is_hardware(&self) -> bool {
-        matches!(self, Self::Vaapi { .. } | Self::Nvenc | Self::V4l2M2m | Self::NvencHevc | Self::AmfH264 | Self::AmfHevc | Self::QuickSyncH264)
+        matches!(self, Self::Vaapi { .. } | Self::Nvenc | Self::V4l2M2m | Self::NvencHevc | Self::AmfH264 | Self::AmfHevc | Self::QuickSyncH264 | Self::QuickSyncHevc)
     }
 
     pub fn codec(&self) -> &'static str {
@@ -49,6 +50,7 @@ impl Mp4EncoderKind {
             Self::AmfH264 => "h264_amf",
             Self::AmfHevc => "hevc_amf",
             Self::QuickSyncH264 => "h264_qsv",
+            Self::QuickSyncHevc => "hevc_qsv",
             Self::SoftwareX264 => "libx264",
             Self::SoftwareOpenH264 => "libopenh264",
             Self::SoftwareX265 => "libx265",
@@ -66,6 +68,7 @@ impl Mp4EncoderKind {
             Self::AmfH264 => "AMF H.264".into(),
             Self::AmfHevc => "AMF H.265".into(),
             Self::QuickSyncH264 => "Quick Sync H.264".into(),
+            Self::QuickSyncHevc => "Quick Sync H.265".into(),
             Self::SoftwareX264 => "Software H.264 (libx264)".into(),
             Self::SoftwareOpenH264 => "Software H.264 (libopenh264)".into(),
             Self::SoftwareX265 => "Software H.265 (libx265)".into(),
@@ -99,6 +102,7 @@ pub enum GraphicsCardEncoder {
     AmfH264,
     AmfH265,
     QuickSyncH264,
+    QuickSyncH265,
 }
 
 impl VideoChoice {
@@ -113,6 +117,7 @@ impl VideoChoice {
             Self::GraphicsCard { encoder: GraphicsCardEncoder::AmfH264, .. } => Some(Mp4EncoderKind::AmfH264),
             Self::GraphicsCard { encoder: GraphicsCardEncoder::AmfH265, .. } => Some(Mp4EncoderKind::AmfHevc),
             Self::GraphicsCard { encoder: GraphicsCardEncoder::QuickSyncH264, .. } => Some(Mp4EncoderKind::QuickSyncH264),
+            Self::GraphicsCard { encoder: GraphicsCardEncoder::QuickSyncH265, .. } => Some(Mp4EncoderKind::QuickSyncHevc),
         }
     }
 
@@ -186,12 +191,12 @@ impl Mp4EncoderKind {
             Self::Nvenc | Self::NvencHevc => vec![("preset", "p4".to_owned())],
             Self::SoftwareX264 => vec![("preset", "veryfast".to_owned()), ("tune", "zerolatency".to_owned())],
             Self::AmfH264 | Self::AmfHevc => vec![("quality", "balanced".to_owned())],
-            Self::QuickSyncH264 => vec![("preset", "medium".to_owned())],
+            Self::QuickSyncH264 | Self::QuickSyncHevc => vec![("preset", "medium".to_owned())],
             Self::Vaapi { .. } | Self::V4l2M2m | Self::SoftwareOpenH264 | Self::SoftwareX265 => Vec::new(),
         };
         if !matches!(self, Self::V4l2M2m | Self::SoftwareOpenH264) {
             // Quick Sync takes the same number twice as a constant bit rate, which fills a still picture up with nothing.
-            let most = if let Self::QuickSyncH264 = self { bitrate.saturating_mul(3) / 2 } else { bitrate };
+            let most = if let Self::QuickSyncH264 | Self::QuickSyncHevc = self { bitrate.saturating_mul(3) / 2 } else { bitrate };
             options.extend([("maxrate", most.to_string()), ("bufsize", bitrate.saturating_mul(2).to_string())]);
         }
         if let VideoChoice::GraphicsCard { .. } = video {
@@ -211,7 +216,7 @@ impl Mp4EncoderKind {
     /// The pixel format it is given.
     fn format(&self) -> sys::AVPixelFormat {
         match self {
-            Self::Vaapi { .. } | Self::AmfH264 | Self::AmfHevc | Self::QuickSyncH264 => sys::AV_PIX_FMT_NV12,
+            Self::Vaapi { .. } | Self::AmfH264 | Self::AmfHevc | Self::QuickSyncH264 | Self::QuickSyncHevc => sys::AV_PIX_FMT_NV12,
             _ => sys::AV_PIX_FMT_YUV420P,
         }
     }
@@ -274,6 +279,7 @@ impl Mp4Settings {
             ScreenRecordVideoEncoder::AmfH264 => graphics_card(GraphicsCardEncoder::AmfH264),
             ScreenRecordVideoEncoder::AmfH265 => graphics_card(GraphicsCardEncoder::AmfH265),
             ScreenRecordVideoEncoder::QuickSyncH264 => graphics_card(GraphicsCardEncoder::QuickSyncH264),
+            ScreenRecordVideoEncoder::QuickSyncH265 => graphics_card(GraphicsCardEncoder::QuickSyncH265),
             ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
                 bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
             }
@@ -305,6 +311,8 @@ pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::AmfH265,
     #[cfg(target_os = "windows")]
     ScreenRecordVideoEncoder::QuickSyncH264,
+    #[cfg(target_os = "windows")]
+    ScreenRecordVideoEncoder::QuickSyncH265,
     ScreenRecordVideoEncoder::X264,
     ScreenRecordVideoEncoder::X265,
 ];
@@ -330,6 +338,7 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
         ScreenRecordVideoEncoder::AmfH264 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("h264_amf"),
         ScreenRecordVideoEncoder::AmfH265 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("hevc_amf"),
         ScreenRecordVideoEncoder::QuickSyncH264 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("h264_qsv"),
+        ScreenRecordVideoEncoder::QuickSyncH265 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("hevc_qsv"),
         ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
         ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
     }
@@ -1551,12 +1560,13 @@ mod tests {
     const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: false };
     const CHOSEN: [VideoChoice; 2] = [VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 18 }, VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 18 }];
 
-    const GRAPHICS_CARD: [(GraphicsCardEncoder, &str); 5] = [
+    const GRAPHICS_CARD: [(GraphicsCardEncoder, &str); 6] = [
         (GraphicsCardEncoder::NvencH264, "h264"),
         (GraphicsCardEncoder::NvencH265, "hevc"),
         (GraphicsCardEncoder::AmfH264, "h264"),
         (GraphicsCardEncoder::AmfH265, "hevc"),
         (GraphicsCardEncoder::QuickSyncH264, "h264"),
+        (GraphicsCardEncoder::QuickSyncH265, "hevc"),
     ];
 
     /// The graphics card's encoders that work on this computer, with their codecs.

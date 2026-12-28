@@ -355,6 +355,7 @@ named_enum! {
         AmfH264,
         AmfH265,
         QuickSyncH264,
+        QuickSyncH265,
     }
 }
 

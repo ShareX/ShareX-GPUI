@@ -1167,6 +1167,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264: "FFmpeg: H.264 (Intel Quick Sync)"
+  TaskSettingsWindow_NativeRecorderEncoderQuickSyncH265: "FFmpeg: H.265 (Intel Quick Sync)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Predefinição:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Falha no teste do codificador: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "O codificador gravou um quadro de teste: {0} (velocidade não medida)"
