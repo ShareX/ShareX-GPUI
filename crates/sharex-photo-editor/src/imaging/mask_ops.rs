@@ -50,10 +50,10 @@ pub fn from_path(path: Option<&Path>, fill: FillType, width: i32, height: i32, a
     };
     if !fill.is_inverse() && w <= 8191 && h <= 8191 {
         let b = path.bounds();
-        let l = (b.left().floor() as i64 - 1).max(0);
-        let t = (b.top().floor() as i64 - 1).max(0);
-        let r = (b.right().ceil() as i64 + 1).min(w as i64);
-        let bt = (b.bottom().ceil() as i64 + 1).min(h as i64);
+        let l = (b.left().floor() as i64).saturating_sub(1).max(0);
+        let t = (b.top().floor() as i64).saturating_sub(1).max(0);
+        let r = (b.right().ceil() as i64).saturating_add(1).min(w as i64);
+        let bt = (b.bottom().ceil() as i64).saturating_add(1).min(h as i64);
         if l >= r || t >= bt {
             return Mask::new(w as i32, h as i32, 0);
         }

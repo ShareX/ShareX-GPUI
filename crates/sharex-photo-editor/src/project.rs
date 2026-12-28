@@ -1384,6 +1384,7 @@ mod tests {
             format!("{shape}, {}, \"StrokeWidth\": 9999999999999, \"StrokeAlignment\": \"Inside\"", path("1e38")),
             format!("{text}, \"Position\": [1e30, 6]"),
             format!("{text}, \"Position\": [5, 6], \"Transform\": [2147483647, 0.1, 3, 0, 2147483647, 4, 0, 0, 1]"),
+            format!("{text}, \"Position\": [5, 6], \"Transform\": [1, 0, 0, 0, 1, 0, 0, 0, 1e-30]"),
         ] {
             let json = format!("{{\"Version\": 1, \"Width\": 28, \"Height\": 22, \"Layers\": [{{\"Name\": \"L\", {layer}}}]}}");
             let doc = read_from(archive(&json)).unwrap_or_else(|e| panic!("{layer}: {e}"));
