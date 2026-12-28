@@ -1023,7 +1023,16 @@ pub fn system_requests() -> sharex_ui::launch::Requests {
             log::warn!("a request of the system was not taken: {e}");
         }
     }
-    sharex_ui::launch::Requests { open: |uris| forward(arguments_to_open(&uris)), reopen: || forward(Vec::new()) }
+    sharex_ui::launch::Requests { open: |uris| forward(arguments_to_open(&uris)), reopen: || forward(Vec::new()), quit: may_quit }
+}
+
+/// Whether ShareX may end when macOS asks. With unsaved changes in an editor it stays, and asks the user first.
+fn may_quit(cx: &mut App) -> bool {
+    if EXITING.load(std::sync::atomic::Ordering::Relaxed) || !unsaved::any(cx) {
+        return true;
+    }
+    cx.defer(|cx| unsaved::before_closing(cx, exit));
+    false
 }
 
 /// The arguments that open `uris`: custom uploaders and image effects as their file types do on Windows
@@ -1075,7 +1084,11 @@ pub fn take_restart_request() -> Option<bool> {
     }
 }
 
+/// [`exit`] ran: nothing is asked any more.
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn exit(cx: &mut App) {
+    EXITING.store(true, std::sync::atomic::Ordering::Relaxed);
     hotkeys::shutdown(cx);
     mouse_highlighter::stop(cx);
     // The app stops, which runs [`close_sequence`]; `main` writes "ShareX closed." after it.

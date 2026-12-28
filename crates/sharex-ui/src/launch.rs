@@ -29,6 +29,9 @@ pub struct Requests {
     pub open: fn(Vec<String>),
     /// To show itself: it was started again, or its icon in the Dock was clicked, and it has no window on the screen.
     pub reopen: fn(),
+    /// To end, by Quit in the Dock's menu, a logout or a shutdown: whether it may now. It is asked when the app quits by
+    /// itself too.
+    pub quit: fn(&mut App) -> bool,
 }
 
 /// [`run`], answering `requests` too.
@@ -36,7 +39,11 @@ pub fn run_with_requests(requests: Requests, launch: impl 'static + FnOnce(&mut 
     let application = crate::application();
     application.on_open_urls(requests.open);
     application.on_reopen(move |_| (requests.reopen)());
-    run_on(application, launch)
+    run_on(application, move |cx| {
+        #[cfg(target_os = "macos")]
+        crate::sys::macos_quit::answer(requests.quit, cx);
+        launch(cx);
+    })
 }
 
 /// [`run`] on a given application, for tests with their own platform.

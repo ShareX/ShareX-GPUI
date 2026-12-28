@@ -10,12 +10,23 @@ use sharex_media_ui::documents::HasDocument as _;
 use sharex_photo_editor_ui::PhotoEditorWindow;
 use sharex_video_editor_ui::VideoEditorWindow;
 
+/// The question is open.
+struct Asking;
+
+impl gpui::Global for Asking {}
+
 /// Runs `then`, which closes ShareX, at once when nothing would be lost by it; otherwise when the user agrees.
 pub fn before_closing(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     if !any(cx) {
         return then(cx);
     }
+    // Told to close again while it asks.
+    if cx.has_global::<Asking>() {
+        return;
+    }
+    cx.set_global(Asking);
     message_box::show(question(), None, |answer, _, cx| {
+        cx.remove_global::<Asking>();
         if answer == DialogResult::Yes {
             then(cx);
         }
@@ -78,6 +89,8 @@ mod tests {
         assert!(cx.update(|cx| any(cx)));
         close(cx);
         assert_eq!((closed.get(), cx.windows().len()), (1, 2), "the question is open");
+        close(cx);
+        assert_eq!((closed.get(), cx.windows().len()), (1, 2), "and it is asked once");
         // An editor that closes without a question loses its changes without one here too.
         editor.update(cx, |v, _, _| v.editor.options.show_exit_confirmation = false).unwrap();
         assert!(!cx.update(|cx| any(cx)));
