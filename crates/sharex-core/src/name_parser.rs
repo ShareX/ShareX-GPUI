@@ -857,7 +857,19 @@ pub fn sanitize_path(path: &str) -> String {
         .chars()
         .filter(|c| matches!(c, '\\' | '/') || !invalid_file_name_char(*c))
         .collect();
-    format!("{root}{rest}")
+    if cfg!(windows) { format!("{root}{}", without_trailing_dots(&rest)) } else { format!("{root}{rest}") }
+}
+
+/// The path without the points and spaces at the end of its folders' names. Windows leaves them out of the folder it
+/// makes, but not when a file in it is opened: nothing can be saved in the folder of a window called `Loading...`.
+fn without_trailing_dots(path: &str) -> String {
+    path.split_inclusive(['\\', '/'])
+        .map(|part| {
+            let name = part.trim_end_matches(['\\', '/']);
+            let kept = if matches!(name, "." | "..") { name } else { name.trim_end_matches(['.', ' ']) };
+            format!("{kept}{}", &part[name.len()..])
+        })
+        .collect()
 }
 
 /// `HttpUtility.UrlPathEncode`: encodes spaces and non-ASCII characters.
@@ -1256,6 +1268,20 @@ mod tests {
         p.preview = true;
         assert_eq!(p.parse("a%rf{missing.txt}"), format!("a{message}"));
         assert_eq!(p.parse("a%rf{image.png}"), format!("a{message}"));
+    }
+
+    #[test]
+    fn folder_names_do_not_end_in_points_on_windows() {
+        let cut = without_trailing_dots;
+        assert_eq!(cut("2026-12\\Loading..."), "2026-12\\Loading");
+        assert_eq!(cut("Loading... \\a.b/c. ."), "Loading\\a.b/c");
+        assert_eq!(cut(".\\..\\a"), ".\\..\\a");
+        assert_eq!(cut("\\\\server\\share\\"), "\\\\server\\share\\");
+        let mut p = NameParser::new(NameParserType::FilePath);
+        p.window_text = Some("Loading...".into());
+        let folder = crate::test_support::temp_dir("points").join(p.parse("%t"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.png"), b"x").unwrap();
     }
 
     #[test]
