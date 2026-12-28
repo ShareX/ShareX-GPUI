@@ -367,11 +367,6 @@ impl ScreenRecordVideoEncoder {
         matches!(self, Self::FFmpegX264 | Self::FFmpegX265)
     }
 
-    /// Whether it can end up on the graphics card or on the processor, so that the former can be required.
-    pub const fn can_require_hardware(self) -> bool {
-        matches!(self, Self::Automatic) || self.is_media_foundation()
-    }
-
     /// Whether Windows' Media Foundation encodes, instead of FFmpeg.
     pub const fn is_media_foundation(self) -> bool {
         matches!(self, Self::MediaFoundationH264 | Self::MediaFoundationH265)

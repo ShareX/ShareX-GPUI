@@ -810,7 +810,6 @@ mod tests {
             include_cursor: true,
             capture_system_audio: false,
             capture_microphone: false,
-            require_hardware_encoder: false,
             duration: Duration::ZERO,
             ..RecordingOptions::default()
         };
@@ -846,7 +845,6 @@ mod tests {
             include_cursor: false,
             capture_system_audio: true,
             capture_microphone: false,
-            require_hardware_encoder: false,
             duration: Duration::from_millis(800),
             ..RecordingOptions::default()
         };
@@ -869,7 +867,6 @@ mod tests {
             frames_per_second: 15,
             capture_system_audio: false,
             capture_microphone: false,
-            require_hardware_encoder: false,
             ..RecordingOptions::default()
         };
         let mut abort_rec = create_native_recorder(abort_opts, RecorderCallbacks::default()).unwrap();

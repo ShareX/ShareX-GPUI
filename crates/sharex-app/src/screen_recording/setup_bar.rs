@@ -146,7 +146,6 @@ impl ScreenRecorderBarSettings {
         target.screen_record_camera_shape = c.screen_record_camera_shape;
         target.screen_record_camera_width_percent = c.screen_record_camera_width_percent;
         target.screen_record_camera_margin = c.screen_record_camera_margin;
-        target.screen_record_require_hardware_encoder = c.screen_record_require_hardware_encoder;
         target.screen_record_video_bitrate = c.screen_record_video_bitrate;
         target.screen_record_fps = c.screen_record_fps;
         target.gif_fps = c.gif_fps;

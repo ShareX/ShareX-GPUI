@@ -84,7 +84,7 @@ impl Mp4EncoderKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoChoice {
     /// The first H.264 encoder that works, at a bit rate.
-    Automatic { bitrate: u32, require_hardware: bool },
+    Automatic { bitrate: u32 },
     /// `libx264` and nothing else, at a constant quality (0 is lossless for YUV 4:2:0 input, 51 the worst).
     X264 { preset: FFmpegPreset, crf: u8 },
     /// `libx265` and nothing else, as [`Self::X264`] (0 enables x265's explicit lossless mode).
@@ -165,7 +165,7 @@ pub enum SoundCodec {
 /// Ordered candidate encoder ladder for `Automatic` built from available hardware/software encoders.
 ///
 /// `h264_vaapi` is not in it: it has to be chosen, so that `Automatic` keeps to what it uses on AMD's graphics cards.
-pub fn build_encoder_candidates(available_codecs: &[&str], require_hardware: bool) -> Vec<Mp4EncoderKind> {
+pub fn build_encoder_candidates(available_codecs: &[&str]) -> Vec<Mp4EncoderKind> {
     let has = |name: &str| available_codecs.contains(&name);
     let mut list = Vec::new();
 
@@ -175,13 +175,11 @@ pub fn build_encoder_candidates(available_codecs: &[&str], require_hardware: boo
     if has("h264_v4l2m2m") {
         list.push(Mp4EncoderKind::V4l2M2m);
     }
-    if !require_hardware {
-        if has("libx264") {
-            list.push(Mp4EncoderKind::SoftwareX264);
-        }
-        if has("libopenh264") {
-            list.push(Mp4EncoderKind::SoftwareOpenH264);
-        }
+    if has("libx264") {
+        list.push(Mp4EncoderKind::SoftwareX264);
+    }
+    if has("libopenh264") {
+        list.push(Mp4EncoderKind::SoftwareOpenH264);
     }
     list
 }
@@ -290,10 +288,7 @@ impl Mp4Settings {
         let crf = options.video_crf.min(51);
         let graphics_card = |encoder| VideoChoice::GraphicsCard { encoder, bitrate: options.video_bitrate };
         let video = match options.video_encoder {
-            ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic {
-                bitrate: options.video_bitrate,
-                require_hardware: options.require_hardware_encoder,
-            },
+            ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic { bitrate: options.video_bitrate },
             ScreenRecordVideoEncoder::FFmpegX264 => VideoChoice::X264 {
                 preset: options.video_preset,
                 crf,
@@ -670,21 +665,22 @@ fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<(Mp4Enc
         }
         return Err(failure);
     }
-    let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
     // On Windows the graphics cards have had their turn when this is reached.
     let names: &[&str] = if cfg!(windows) { &["libx264", "libopenh264"] } else { &["h264_nvenc", "h264_v4l2m2m", "libx264", "libopenh264"] };
     let available: Vec<&str> = names.iter().copied().filter(|name| Encoder::exists(name)).collect();
     let mut failures = Vec::new();
-    for kind in build_encoder_candidates(&available, require_hardware) {
+    for kind in build_encoder_candidates(&available) {
         match try_encoder(&kind, s, None) {
-            Ok(vaapi_path) => return Ok((kind, vaapi_path)),
+            Ok(vaapi_path) => {
+                if !kind.is_hardware() {
+                    log::warn!("no graphics card's encoder records this: the processor encodes it with {}", kind.codec());
+                }
+                return Ok((kind, vaapi_path));
+            }
             Err(e) => failures.push(format!("{}: {e:#}", kind.info().name)),
         }
     }
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
-    if require_hardware {
-        bail!("No working hardware H.264 encoder is available ({detail}). Disable \"Require hardware video encoding\" to allow software H.264 encoding.");
-    }
     bail!("No working H.264 encoder is available ({detail}).")
 }
 
@@ -1272,16 +1268,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn encoder_ladder_orders_hardware_first_and_honors_require_hardware() {
+    fn encoder_ladder_orders_hardware_first() {
         // VA-API's is never taken by itself.
         let codecs = ["libx264", "h264_vaapi", "h264_nvenc", "h264_v4l2m2m", "libopenh264"];
-        let hw_only = build_encoder_candidates(&codecs, true);
-        assert_eq!(hw_only, [Mp4EncoderKind::Nvenc, Mp4EncoderKind::V4l2M2m]);
-        assert!(hw_only.iter().all(Mp4EncoderKind::is_hardware));
-        let with_sw = build_encoder_candidates(&codecs, false);
-        assert_eq!(with_sw[..2], hw_only);
-        assert_eq!(with_sw[2..], [Mp4EncoderKind::SoftwareX264, Mp4EncoderKind::SoftwareOpenH264]);
-        assert!(build_encoder_candidates(&["h264_vaapi"], true).is_empty());
+        use Mp4EncoderKind::{Nvenc, SoftwareOpenH264, SoftwareX264, V4l2M2m};
+        assert_eq!(build_encoder_candidates(&codecs), [Nvenc, V4l2M2m, SoftwareX264, SoftwareOpenH264]);
+        assert!(build_encoder_candidates(&["h264_vaapi"]).is_empty());
     }
 
     #[test]
@@ -1294,7 +1286,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_encoder_gets_its_own_options() {
-        let automatic = VideoChoice::Automatic { bitrate: 1000, require_hardware: false };
+        let automatic = VideoChoice::Automatic { bitrate: 1000 };
         let options = |kind: &Mp4EncoderKind| kind.options(&automatic).iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         let vaapi = Mp4EncoderKind::Vaapi { render_device: PathBuf::from("/dev/dri/renderD128") };
         assert_eq!(options(&vaapi), "maxrate=1000 bufsize=2000");
@@ -1355,23 +1347,21 @@ pub(crate) mod tests {
 
     #[test]
     fn the_recording_options_leave_the_encoder_automatic() {
-        for require_hardware_encoder in [false, true] {
-            let options = RecordingOptions { frames_per_second: 0, video_bitrate: 5_000_000, audio_bitrate: 128_000, require_hardware_encoder, ..Default::default() };
-            let s = Mp4Settings::from_options(&options, 640, 360).unwrap();
-            assert_eq!(
-                s,
-                Mp4Settings {
-                    width: 640,
-                    height: 360,
-                    fps: 1,
-                    video: VideoChoice::Automatic { bitrate: 5_000_000, require_hardware: require_hardware_encoder },
-                    container: Container::Mp4,
-                    sound_codec: SoundCodec::Aac,
-                    audio_bitrate: 128_000,
-                }
-            );
-            assert_eq!(s.video.chosen(), None);
-        }
+        let options = RecordingOptions { frames_per_second: 0, video_bitrate: 5_000_000, audio_bitrate: 128_000, ..Default::default() };
+        let s = Mp4Settings::from_options(&options, 640, 360).unwrap();
+        assert_eq!(
+            s,
+            Mp4Settings {
+                width: 640,
+                height: 360,
+                fps: 1,
+                video: VideoChoice::Automatic { bitrate: 5_000_000 },
+                container: Container::Mp4,
+                sound_codec: SoundCodec::Aac,
+                audio_bitrate: 128_000,
+            }
+        );
+        assert_eq!(s.video.chosen(), None);
     }
 
     /// The libraries are there on every system ShareX has a pinned build for; Intel Macs have none.
@@ -1383,7 +1373,7 @@ pub(crate) mod tests {
 
     pub(crate) const SIZE: (u32, u32) = (322, 180);
 
-    const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: false };
+    const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000 };
     const CHOSEN: [VideoChoice; 2] = [VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 18 }, VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 18 }];
 
     const GRAPHICS_CARD: [(GraphicsCardEncoder, &str); 6] = [
@@ -1678,7 +1668,6 @@ pub(crate) mod tests {
             frames_per_second: 60,
             video_bitrate: 8_000_000,
             audio_bitrate: 192_000,
-            require_hardware_encoder: true,
             video_encoder: ScreenRecordVideoEncoder::Automatic,
             video_preset: FFmpegPreset::slow,
             video_crf: 18,
@@ -1686,10 +1675,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             Mp4Settings::from_options(&auto_opts, 1280, 720).unwrap().video,
-            VideoChoice::Automatic {
-                bitrate: 8_000_000,
-                require_hardware: true,
-            }
+            VideoChoice::Automatic { bitrate: 8_000_000 }
         );
 
         let x264_opts = RecordingOptions {
@@ -1745,7 +1731,6 @@ pub(crate) mod tests {
             frames_per_second: 30,
             video_bitrate: 4_000_000,
             audio_bitrate: 192_000,
-            require_hardware_encoder: false,
             capture_system_audio: true,
             capture_microphone: false,
             ..Default::default()
@@ -2366,7 +2351,7 @@ pub(crate) mod tests {
         let dir = sharex_test_support::temp_dir("mp4-extend-auto");
         let path = dir.join("auto.mp4");
         let s = Mp4Settings {
-            video: VideoChoice::Automatic { bitrate: 500_000, require_hardware: false },
+            video: VideoChoice::Automatic { bitrate: 500_000 },
             ..settings()
         };
         let sound = Some(heard_for_a_second_and_a_half(None));

@@ -1172,7 +1172,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "HDR トーンマッピング"
-  TaskSettingsWindow_NativeRecorderHardware: "動画のハードウェアエンコードを必須にする"
   TaskSettingsWindow_NativeRecorderMicrophone: "マイクを録音する"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "マイク:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "システム音声を録音する"

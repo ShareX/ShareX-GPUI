@@ -1172,7 +1172,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "نگاشت تُن HDR"
-  TaskSettingsWindow_NativeRecorderHardware: "الزام کدگذاری سخت‌افزاری ویدیو"
   TaskSettingsWindow_NativeRecorderMicrophone: "ضبط میکروفون"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "میکروفون:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "ضبط صدای سیستم"

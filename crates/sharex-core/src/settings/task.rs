@@ -624,7 +624,6 @@ pub struct TaskSettingsCapture {
     pub screen_record_camera_shape: CameraOverlayShape,
     pub screen_record_camera_width_percent: i32,
     pub screen_record_camera_margin: i32,
-    pub screen_record_require_hardware_encoder: bool,
     pub screen_record_video_bitrate: i32,
     #[serde(
         default = "default_screen_record_video_encoder",
@@ -696,7 +695,6 @@ impl Default for TaskSettingsCapture {
             screen_record_camera_shape: CameraOverlayShape::Rectangle,
             screen_record_camera_width_percent: 20,
             screen_record_camera_margin: 20,
-            screen_record_require_hardware_encoder: true,
             screen_record_video_bitrate: 10000,
             screen_record_video_encoder: DEFAULT_SCREEN_RECORD_VIDEO_ENCODER,
             screen_record_video_preset: DEFAULT_SCREEN_RECORD_VIDEO_PRESET,
@@ -2122,7 +2120,6 @@ mod image_capture_tools_tests {
         assert_eq!(cap.screen_record_camera_shape, CameraOverlayShape::Rectangle);
         assert_eq!(cap.screen_record_camera_width_percent, 20);
         assert_eq!(cap.screen_record_camera_margin, 20);
-        assert!(cap.screen_record_require_hardware_encoder);
         assert_eq!(cap.screen_record_video_bitrate, 10000);
         assert_eq!(cap.screen_record_video_encoder, ScreenRecordVideoEncoder::Automatic);
         assert_eq!(cap.screen_record_video_preset, FFmpegPreset::veryfast);
@@ -2147,7 +2144,7 @@ mod image_capture_tools_tests {
         assert!(val.get("ScreenRecordVideoPreset").is_none());
         assert!(val.get("ScreenRecordVideoCRF").is_none());
         assert_eq!(val["ScreenRecordHDRToneMapping"], false);
-        for gone in ["ScreenRecordUseNative", "ScreenRecordTwoPassEncoding", "FFmpegOptions"] {
+        for gone in ["ScreenRecordUseNative", "ScreenRecordTwoPassEncoding", "ScreenRecordRequireHardwareEncoder", "FFmpegOptions"] {
             assert!(val.get(gone).is_none(), "{gone}");
         }
 
@@ -2197,7 +2194,7 @@ mod image_capture_tools_tests {
         assert_eq!(encoder_only_reloaded.screen_record_video_preset, FFmpegPreset::veryfast);
         assert_eq!(encoder_only_reloaded.screen_record_video_crf, 28);
 
-        // The settings of the FFmpeg program, which recorded before, are kept as they are for the C# version.
+        // The settings that are gone, as those of the FFmpeg program, are kept as they are for the C# version.
         let mut custom = legacy;
         custom.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegX264;
         custom.screen_record_video_preset = FFmpegPreset::faster;
@@ -2215,6 +2212,7 @@ mod image_capture_tools_tests {
         assert_eq!(value["ScreenRecordVideoCRF"], 19);
         assert_eq!(value["ScreenRecordUseNative"], false);
         assert_eq!(value["ScreenRecordTwoPassEncoding"], true);
+        assert_eq!(value["ScreenRecordRequireHardwareEncoder"], true);
         let program: Value = serde_json::from_str(legacy_json).unwrap();
         assert_eq!(value["FFmpegOptions"], program["FFmpegOptions"]);
 

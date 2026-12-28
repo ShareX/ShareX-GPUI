@@ -1172,7 +1172,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "HDR-tonmappning"
-  TaskSettingsWindow_NativeRecorderHardware: "Kräv maskinvarukodning av video"
   TaskSettingsWindow_NativeRecorderMicrophone: "Spela in mikrofon"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "Mikrofon:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "Spela in systemljud"
