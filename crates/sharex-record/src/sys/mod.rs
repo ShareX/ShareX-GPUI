@@ -9,7 +9,7 @@ pub mod windows;
 #[path = "windows/layout.rs"]
 mod windows_layout;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 
@@ -98,6 +98,8 @@ pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::discover_render_devices;
+#[cfg(target_os = "linux")]
+pub use linux::gpu_helper::maybe_run_gpu_encode_helper;
 
 /// The screen frames FFmpeg reads on stdin when it cannot grab the screen itself.
 pub(crate) fn open_raw_frame_source(

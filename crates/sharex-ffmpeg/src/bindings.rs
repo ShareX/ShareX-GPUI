@@ -2561,7 +2561,10 @@ crate::load::functions! {
     fn avfilter_version() -> c_uint;
     fn avfilter_get_by_name(name: *const c_char) -> *const AVFilter;
     fn avfilter_graph_alloc() -> *mut AVFilterGraph;
+    fn avfilter_graph_alloc_filter(graph: *mut AVFilterGraph, filter: *const AVFilter, name: *const c_char) -> *mut AVFilterContext;
     fn avfilter_graph_create_filter(filt_ctx: *mut *mut AVFilterContext, filt: *const AVFilter, name: *const c_char, args: *const c_char, opaque: *mut c_void, graph_ctx: *mut AVFilterGraph) -> c_int;
+    fn avfilter_init_str(ctx: *mut AVFilterContext, args: *const c_char) -> c_int;
+    fn avfilter_link(src: *mut AVFilterContext, srcpad: c_uint, dst: *mut AVFilterContext, dstpad: c_uint) -> c_int;
     fn avfilter_graph_config(graphctx: *mut AVFilterGraph, log_ctx: *mut c_void) -> c_int;
     fn avfilter_graph_free(graph: *mut *mut AVFilterGraph);
     fn avfilter_inout_alloc() -> *mut AVFilterInOut;

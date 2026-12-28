@@ -1,9 +1,9 @@
 //! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help or with a chosen x264 or x265 encoder: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
 //! [`Mp4Settings`] says what it is written with, decided before capture starts. [`VideoChoice::Automatic`] takes the first
-//! H.264 encoder that works, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,
-//! `h264_v4l2m2m`, `libx264`, `libopenh264`. A chosen encoder (`libx264`, `libx265`) is the only one tried. Nothing here is
-//! Linux's own, so the tests run everywhere.
+//! H.264 encoder that works, the graphics card's before those of the processor: `h264_nvenc`, `h264_v4l2m2m`, `libx264`,
+//! `libopenh264`. Repaired `h264_vaapi` stays opt-in so `Automatic` preserves its effective default on AMD systems. A chosen
+//! encoder (`libx264`, `libx265`) is the only one tried. Nothing here is Linux's own, so the tests run everywhere.
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
@@ -21,6 +21,7 @@ use std::time::Duration;
 /// The video encoder of the MP4 output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mp4EncoderKind {
+    #[cfg_attr(not(test), allow(dead_code))] // Kept opt-in internally until Step 5 exposes VA-API choice.
     Vaapi { render_device: PathBuf },
     Nvenc,
     V4l2M2m,
@@ -87,7 +88,7 @@ impl VideoChoice {
     }
 
     /// Bits a second; 0 where the quality is constant.
-    fn bit_rate(&self) -> u32 {
+    pub(crate) fn bit_rate(&self) -> u32 {
         match self {
             Self::Automatic { bitrate, .. } => *bitrate,
             Self::X264 { .. } | Self::X265 { .. } => 0,
@@ -107,22 +108,18 @@ pub enum SoundCodec {
     Aac,
 }
 
-/// Ordered candidate encoder ladder built from available hardware/software encoders.
+/// Ordered candidate encoder ladder for `Automatic` built from available hardware/software encoders.
+///
+/// `h264_vaapi` is intentionally excluded here so the repaired VA-API path remains opt-in and
+/// `Automatic` preserves its effective default (including `require_hardware`) on AMD systems.
 pub fn build_encoder_candidates(
     available_codecs: &[&str],
-    render_devices: &[PathBuf],
+    _render_devices: &[PathBuf],
     require_hardware: bool,
 ) -> Vec<Mp4EncoderKind> {
     let has = |name: &str| available_codecs.contains(&name);
     let mut list = Vec::new();
 
-    if has("h264_vaapi") {
-        for dev in render_devices {
-            list.push(Mp4EncoderKind::Vaapi {
-                render_device: dev.clone(),
-            });
-        }
-    }
     if has("h264_nvenc") {
         list.push(Mp4EncoderKind::Nvenc);
     }
@@ -142,7 +139,7 @@ pub fn build_encoder_candidates(
 
 impl Mp4EncoderKind {
     /// The encoder's own options.
-    fn options(&self, video: &VideoChoice) -> Vec<(&'static str, String)> {
+    pub(crate) fn options(&self, video: &VideoChoice) -> Vec<(&'static str, String)> {
         let bitrate = match *video {
             VideoChoice::Automatic { bitrate, .. } => bitrate,
             // As the FFmpeg recorder sets them while it records. x265 requires explicit lossless=1 at CRF 0.
@@ -390,6 +387,10 @@ fn fill(frame: &mut Frame, bgra: &[u8]) -> Result<()> {
 /// Encodes a picture with everything the recording will use, so an encoder that is there but doesn't work is passed over
 /// before the recording starts.
 fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if kind.is_hardware() {
+        return crate::sys::linux::gpu_helper::GpuEncoderHelper::probe(kind, s);
+    }
     let mut output = Output::nowhere()?;
     let mut pictures = Pictures::open(kind, s, &output)?;
     let stream = output.add(&pictures.encoder)?;
@@ -403,21 +404,46 @@ fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings) -> Result<()> {
     Ok(output.finish()?)
 }
 
-fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4EncoderKind> {
-    sharex_ffmpeg::init()?;
-    if let Some(kind) = s.video.chosen() {
-        // No other one takes its place: the file would not be what was asked for.
-        try_encoder(&kind, s).with_context(|| format!("The chosen encoder, {}, cannot record this", kind.info().name))?;
-        return Ok(kind);
+enum StartError {
+    /// Failure while spawning or opening the out-of-process GPU helper before capture starts.
+    /// `Automatic` may fall through to the next candidate on this error only.
+    HelperStart(anyhow::Error),
+    /// Non-candidate error (output file creation, audio setup, thread spawn) that must fail immediately.
+    Fatal(anyhow::Error),
+}
+
+impl StartError {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::HelperStart(err) | Self::Fatal(err) => err,
+        }
     }
-    let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
+}
+
+fn automatic_candidates(render_devices: &[PathBuf], require_hardware: bool) -> Vec<Mp4EncoderKind> {
     let names = ["h264_vaapi", "h264_nvenc", "h264_v4l2m2m", "libx264", "libopenh264"];
     let available: Vec<&str> = names.into_iter().filter(|name| Encoder::exists(name)).collect();
+    build_encoder_candidates(&available, render_devices, require_hardware)
+}
+
+fn start_automatic<T>(
+    candidates: Vec<Mp4EncoderKind>,
+    require_hardware: bool,
+    mut probe: impl FnMut(&Mp4EncoderKind) -> Result<()>,
+    mut start_candidate: impl FnMut(&Mp4EncoderKind) -> std::result::Result<T, StartError>,
+) -> Result<T> {
     let mut failures = Vec::new();
-    for kind in build_encoder_candidates(&available, render_devices, require_hardware) {
-        match try_encoder(&kind, s) {
-            Ok(()) => return Ok(kind),
-            Err(e) => failures.push(format!("{}: {e:#}", kind.info().name)),
+    for kind in candidates {
+        if let Err(e) = probe(&kind) {
+            failures.push(format!("{}: {e:#}", kind.info().name));
+            continue;
+        }
+        match start_candidate(&kind) {
+            Ok(started) => return Ok(started),
+            Err(StartError::HelperStart(e)) => {
+                failures.push(format!("{}: {e:#}", kind.info().name));
+            }
+            Err(StartError::Fatal(e)) => return Err(e),
         }
     }
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
@@ -478,12 +504,116 @@ fn frames_due(relative_ns: i64, fps: u32) -> u64 {
 const WAITING_AUTOMATIC: usize = 3;
 const WAITING_EXPLICIT: usize = 1;
 
+enum PicturePayload {
+    Local(Frame),
+    #[cfg(target_os = "linux")]
+    RingSlot(u32),
+}
+
 struct PendingPicture {
-    frame: Frame,
+    payload: PicturePayload,
     /// First timeline frame index covered by this picture.
     start_frame: u64,
     /// Exclusive timeline frame index covered by this picture (`due`).
     end_frame: u64,
+}
+
+enum FramePool {
+    Local {
+        spare: Receiver<Frame>,
+        size: (u32, u32),
+    },
+    #[cfg(target_os = "linux")]
+    Ring {
+        ring: Arc<crate::sys::linux::gpu_helper::ExclusiveRing>,
+        spare: Receiver<u32>,
+        return_slot: Sender<u32>,
+    },
+}
+
+impl FramePool {
+    fn acquire_and_fill(&self, bgra: &[u8]) -> Result<PicturePayload> {
+        match self {
+            Self::Local { spare, size } => {
+                let mut frame = spare.try_recv().or_else(|_| bgra_frame(size.0, size.1))?;
+                fill(&mut frame, bgra)?;
+                Ok(PicturePayload::Local(frame))
+            }
+            #[cfg(target_os = "linux")]
+            Self::Ring { ring, spare, return_slot } => {
+                let slot = spare.recv().context("no free GPU encoder frame slot")?;
+                // SAFETY: `slot` was exclusively owned by this receiver until sent to the encoder thread.
+                if let Err(err) = unsafe { ring.write_slot(slot, bgra) } {
+                    let _ = return_slot.send(slot);
+                    return Err(err);
+                }
+                Ok(PicturePayload::RingSlot(slot))
+            }
+        }
+    }
+}
+
+enum FrameReturn {
+    Local(Sender<Frame>),
+    #[cfg(target_os = "linux")]
+    Ring(Sender<u32>),
+}
+
+#[cfg(target_os = "linux")]
+type WorkerReturn = Option<crate::sys::linux::gpu_helper::GpuEncoderHelper>;
+#[cfg(not(target_os = "linux"))]
+type WorkerReturn = ();
+
+enum VideoBackend {
+    Local(Pictures),
+    #[cfg(target_os = "linux")]
+    Remote {
+        kind: Mp4EncoderKind,
+        helper: crate::sys::linux::gpu_helper::GpuEncoderHelper,
+        packet: sharex_ffmpeg::Packet,
+        written: i64,
+    },
+}
+
+impl VideoBackend {
+    fn is_vfr_pts(&self) -> bool {
+        match self {
+            Self::Local(video) => video.vfr_pts,
+            #[cfg(target_os = "linux")]
+            Self::Remote { .. } => false,
+        }
+    }
+
+    fn written(&self) -> i64 {
+        match self {
+            Self::Local(video) => video.written,
+            #[cfg(target_os = "linux")]
+            Self::Remote { written, .. } => *written,
+        }
+    }
+
+    fn into_helper(self) -> WorkerReturn {
+        match self {
+            Self::Local(_) => {
+                #[cfg(target_os = "linux")]
+                {
+                    None
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Self::Remote { helper, .. } => Some(helper),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn uses_gpu_helper(kind: &Mp4EncoderKind) -> bool {
+    kind.is_hardware()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn uses_gpu_helper(_kind: &Mp4EncoderKind) -> bool {
+    false
 }
 
 struct PictureQueue {
@@ -517,7 +647,6 @@ fn is_aborted(queue: &(Mutex<PictureQueue>, Condvar)) -> bool {
 /// An MP4 being recorded. It takes its place when it is whole; until then there is only a temporary file.
 pub struct Mp4Writer {
     info: VideoEncoderInfo,
-    size: (u32, u32),
     fps: u32,
     /// True for explicit `x264` / `x265` selections (bounded dropping queue + sparse VFR PTS).
     explicit: bool,
@@ -525,9 +654,23 @@ pub struct Mp4Writer {
     written: u64,
     /// Bounded handoff queue shared with the encoder thread.
     queue: Arc<(Mutex<PictureQueue>, Condvar)>,
-    /// Pictures the encoder is done with, to be used again.
-    spare: Receiver<Frame>,
-    thread: Option<JoinHandle<Result<()>>>,
+    /// Signals an in-flight GPU helper read/write to abort promptly instead of waiting for its timeout.
+    #[cfg(target_os = "linux")]
+    abort_flag: Arc<std::sync::atomic::AtomicBool>,
+    /// Pictures or shared-memory slots the encoder is done with, to be used again.
+    spare: FramePool,
+    thread: Option<JoinHandle<Result<WorkerReturn>>>,
+    /// Helper returned by the encoder thread after `output.finish()`, kept alive until `fs::rename` completes.
+    #[cfg(target_os = "linux")]
+    helper: Option<crate::sys::linux::gpu_helper::GpuEncoderHelper>,
+    /// True when this writer uses the out-of-process Linux GPU encoder helper.
+    #[cfg(target_os = "linux")]
+    is_gpu: bool,
+    /// Pinned identity of `temp_path` for GPU writers so parent unlink/publish refuses replaced files or symlinks.
+    #[cfg(target_os = "linux")]
+    temp_pin: Option<crate::sys::linux::gpu_helper::PinnedCleanup>,
+    #[cfg(all(test, target_os = "linux"))]
+    helper_pid: Option<u32>,
     /// Remembered failure from the encoder thread so later calls report the same reason.
     failure: Option<String>,
     temp_path: PathBuf,
@@ -543,8 +686,30 @@ impl Mp4Writer {
         final_path: PathBuf,
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
-        let kind = choose_encoder(&s, render_devices)?;
-        Self::start_with(&kind, s, temp_path, final_path, sound)
+        sharex_ffmpeg::init()?;
+        if let Some(kind) = s.video.chosen() {
+            // No other one takes its place: the file would not be what was asked for.
+            try_encoder(&kind, &s).with_context(|| format!("The chosen encoder, {}, cannot record this", kind.info().name))?;
+            return Self::start_with(&kind, s, temp_path, final_path, sound);
+        }
+        let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
+        let candidates = automatic_candidates(render_devices, require_hardware);
+        start_automatic(
+            candidates,
+            require_hardware,
+            |kind| try_encoder(kind, &s),
+            |kind| {
+                Self::start_with_inner(
+                    kind,
+                    s.clone(),
+                    temp_path.clone(),
+                    final_path.clone(),
+                    sound.clone(),
+                    #[cfg(target_os = "linux")]
+                    None,
+                )
+            },
+        )
     }
 
     fn start_with(
@@ -554,6 +719,29 @@ impl Mp4Writer {
         final_path: PathBuf,
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
+        Self::start_with_inner(
+            kind,
+            s,
+            temp_path,
+            final_path,
+            sound,
+            #[cfg(target_os = "linux")]
+            None,
+        )
+        .map_err(StartError::into_error)
+    }
+
+    fn start_with_inner(
+        kind: &Mp4EncoderKind,
+        s: Mp4Settings,
+        temp_path: PathBuf,
+        final_path: PathBuf,
+        sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
+        #[cfg(target_os = "linux")] helper_override: Option<(
+            std::process::Command,
+            crate::sys::linux::gpu_helper::HelperTimeouts,
+        )>,
+    ) -> std::result::Result<Self, StartError> {
         let (format, header_options): (_, &[_]) = match s.container {
             // The index is at the front, so the file plays while it loads.
             Container::Mp4 => ("mp4", &[("movflags", "+faststart")]),
@@ -563,38 +751,108 @@ impl Mp4Writer {
         // The temporary file goes when this does. It is made before the output, so that a failed start closes the file first:
         // Windows removes no file that is open.
         let queue = PictureQueue::new(capacity);
+        #[cfg(target_os = "linux")]
+        let is_gpu = uses_gpu_helper(kind);
+        #[cfg(target_os = "linux")]
+        let abort_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (done, spare) = channel();
         let mut this = Self {
             info: kind.info(),
-            size: (s.width, s.height),
             fps: s.fps.max(1),
             explicit,
             written: 0,
             queue: Arc::clone(&queue),
-            spare,
+            #[cfg(target_os = "linux")]
+            abort_flag: Arc::clone(&abort_flag),
+            spare: FramePool::Local { spare, size: (s.width, s.height) },
             thread: None,
+            #[cfg(target_os = "linux")]
+            helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path,
             final_path,
         };
-        let mut output = Output::create(&this.temp_path, format)?;
-        let video = Pictures::open(kind, &s, &output)?;
-        let stream = output.add(&video.encoder)?;
+        let mut output = Output::create(&this.temp_path, format).map_err(|e| StartError::Fatal(e.into()))?;
+        #[cfg(target_os = "linux")]
+        if is_gpu {
+            this.temp_pin = Some(
+                crate::sys::linux::gpu_helper::PinnedCleanup::open(&this.temp_path)
+                    .map_err(StartError::HelperStart)?,
+            );
+        }
+        let (backend, stream, frame_return) = if uses_gpu_helper(kind) {
+            #[cfg(target_os = "linux")]
+            {
+                let (cmd, timeouts) = match helper_override {
+                    Some((cmd, timeouts)) => (Some(cmd), timeouts),
+                    None => (None, crate::sys::linux::gpu_helper::HelperTimeouts::default()),
+                };
+                let mut helper = crate::sys::linux::gpu_helper::GpuEncoderHelper::spawn_and_open_pinned(
+                    kind,
+                    &s,
+                    crate::sys::linux::gpu_helper::RECORD_RING_SLOTS,
+                    this.temp_pin.as_ref(),
+                    timeouts,
+                    cmd,
+                )
+                .map_err(StartError::HelperStart)?;
+                helper.set_abort_flag(Arc::clone(&abort_flag));
+                #[cfg(test)]
+                {
+                    this.helper_pid = helper.pid();
+                }
+                let stream = output.add_encoded_video(helper.params()).map_err(|e| StartError::Fatal(e.into()))?;
+                let (slot_tx, slot_rx) = channel();
+                for slot in 0..crate::sys::linux::gpu_helper::RECORD_RING_SLOTS {
+                    let _ = slot_tx.send(slot);
+                }
+                this.spare = FramePool::Ring {
+                    ring: helper.ring(),
+                    spare: slot_rx,
+                    return_slot: slot_tx.clone(),
+                };
+                let packet = sharex_ffmpeg::Packet::new().map_err(|e| StartError::Fatal(e.into()))?;
+                (
+                    VideoBackend::Remote {
+                        kind: kind.clone(),
+                        helper,
+                        packet,
+                        written: 0,
+                    },
+                    stream,
+                    FrameReturn::Ring(slot_tx),
+                )
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                unreachable!("GPU helper is only enabled on Linux");
+            }
+        } else {
+            let video = Pictures::open(kind, &s, &output).map_err(StartError::Fatal)?;
+            let stream = output.add(&video.encoder).map_err(|e| StartError::Fatal(e.into()))?;
+            (VideoBackend::Local(video), stream, FrameReturn::Local(done))
+        };
         let sound = match sound {
             Some((mixer, clock)) => {
                 let settings = AudioSettings { sample_rate: AudioMixer::SAMPLE_RATE, bit_rate: s.audio_bitrate.into(), ..Default::default() };
                 let (codec, samples) = match s.sound_codec {
                     SoundCodec::Aac => ("aac", sys::AV_SAMPLE_FMT_FLTP),
                 };
-                let writer = SoundWriter::open(codec, samples, settings, &mut output)?;
+                let writer = SoundWriter::open(codec, samples, settings, &mut output).map_err(StartError::Fatal)?;
                 Some(Sound { mixer, clock, writer, read: 0 })
             }
             None => None,
         };
-        output.begin(header_options)?;
+        output.begin(header_options).map_err(|e| StartError::Fatal(e.into()))?;
         let fps = this.fps;
         let encode = move || {
-            let res = encode(video, stream, sound, output, fps, &queue, &done);
+            let res = encode(backend, stream, sound, output, fps, &queue, &frame_return);
             let (lock, cv) = &*queue;
             let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
             q.closed = true;
@@ -604,7 +862,14 @@ impl Mp4Writer {
             cv.notify_all();
             res
         };
-        this.thread = Some(std::thread::Builder::new().name("sharex-mp4-encoder".into()).stack_size(8 << 20).spawn(encode).context("spawning the MP4 encoder thread")?);
+        this.thread = Some(
+            std::thread::Builder::new()
+                .name("sharex-mp4-encoder".into())
+                .stack_size(8 << 20)
+                .spawn(encode)
+                .context("spawning the MP4 encoder thread")
+                .map_err(StartError::Fatal)?,
+        );
         Ok(this)
     }
 
@@ -678,8 +943,7 @@ impl Mp4Writer {
                 return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
             }
         }
-        let mut frame = self.spare.try_recv().or_else(|_| bgra_frame(self.size.0, self.size.1))?;
-        fill(&mut frame, bgra)?;
+        let payload = self.spare.acquire_and_fill(bgra)?;
         let (lock, cv) = &*self.queue;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         if q.closed || q.aborted {
@@ -687,7 +951,7 @@ impl Mp4Writer {
             return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
         }
         q.pending.push_back(PendingPicture {
-            frame,
+            payload,
             start_frame: self.written,
             end_frame: due,
         });
@@ -701,6 +965,10 @@ impl Mp4Writer {
     }
 
     fn signal_close_with(&self, aborted: bool, target_end_frame: Option<u64>) {
+        if aborted {
+            #[cfg(target_os = "linux")]
+            self.abort_flag.store(true, std::sync::atomic::Ordering::Release);
+        }
         let (lock, cv) = &*self.queue;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         q.closed = true;
@@ -725,21 +993,91 @@ impl Mp4Writer {
         let target_end = (!aborted && self.explicit && duration_ns > 0)
             .then(|| frames_due(duration_ns - 1, self.fps));
         self.signal_close_with(aborted, target_end);
-        self.join()?;
+        let joined = self.join();
         if aborted {
+            self.remove_temp_file();
+            #[cfg(target_os = "linux")]
+            if let Some(mut helper) = self.helper.take() {
+                helper.abort_and_reap();
+            }
             bail!("Recording aborted.");
         }
+        if let Err(err) = joined {
+            self.remove_temp_file();
+            #[cfg(target_os = "linux")]
+            if let Some(mut helper) = self.helper.take() {
+                helper.kill_and_reap();
+            }
+            return Err(err);
+        }
+        match self.publish_temp_file() {
+            Ok(()) => {
+                #[cfg(target_os = "linux")]
+                if let Some(mut helper) = self.helper.take() {
+                    helper.disarm_and_wait();
+                }
+                Ok(())
+            }
+            Err(err) => {
+                self.remove_temp_file();
+                #[cfg(target_os = "linux")]
+                if let Some(mut helper) = self.helper.take() {
+                    helper.disarm_and_wait();
+                }
+                Err(err).with_context(|| {
+                    format!("renaming {} to {}", self.temp_path.display(), self.final_path.display())
+                })
+            }
+        }
+    }
+
+    fn remove_temp_file(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.is_gpu {
+            if let Some(pin) = self.temp_pin.as_ref()
+                && crate::sys::linux::gpu_helper::unlink_if_matches(pin)
+            {
+                self.temp_pin = None;
+            }
+            return;
+        }
+        let _ = fs::remove_file(&self.temp_path);
+    }
+
+    fn publish_temp_file(&mut self) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        if self.is_gpu {
+            let Some(pin) = self.temp_pin.as_ref() else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "GPU temporary output file is no longer pinned",
+                ));
+            };
+            let res = crate::sys::linux::gpu_helper::rename_if_matches(pin, &self.final_path);
+            if res.is_ok() {
+                // Clear pin after publish so Drop cannot unlink a later file at temp_path.
+                self.temp_pin = None;
+            }
+            return res;
+        }
         fs::rename(&self.temp_path, &self.final_path)
-            .with_context(|| format!("renaming {} to {}", self.temp_path.display(), self.final_path.display()))
     }
 
     fn join(&mut self) -> Result<()> {
         self.signal_close(false);
         if let Some(thread) = self.thread.take() {
             let ended = thread.join().unwrap_or_else(|_| Err(anyhow!("the encoder's thread panicked")));
-            if let Err(err) = ended.with_context(|| format!("MP4 encoder ({})", self.info.name)) {
-                self.failure = Some(format!("{err:#}"));
-                return Err(err);
+            match ended.with_context(|| format!("MP4 encoder ({})", self.info.name)) {
+                Ok(_returned) => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        self.helper = _returned;
+                    }
+                }
+                Err(err) => {
+                    self.failure = Some(format!("{err:#}"));
+                    return Err(err);
+                }
             }
         }
         if let Some(msg) = &self.failure {
@@ -754,36 +1092,54 @@ impl Drop for Mp4Writer {
         // After `finish` the thread has ended, and a whole file is in its place.
         self.signal_close(true);
         let _ = self.join();
-        let _ = fs::remove_file(&self.temp_path);
+        #[cfg(target_os = "linux")]
+        if let Some(mut helper) = self.helper.take() {
+            helper.abort_and_reap();
+        }
+        self.remove_temp_file();
     }
+}
+
+#[cfg(target_os = "linux")]
+fn write_wire_packets(
+    packets: Vec<crate::gpu_protocol::WirePacket>,
+    raw_packet: &mut sharex_ffmpeg::Packet,
+    output: &mut Output,
+    stream: usize,
+) -> Result<()> {
+    for pkt in packets {
+        raw_packet.set_raw(&pkt.data, pkt.pts, pkt.dts, pkt.duration, pkt.flags)?;
+        output.write_packet(raw_packet, stream, Rational::new(pkt.time_base_num, pkt.time_base_den))?;
+    }
+    Ok(())
 }
 
 /// The encoder's thread: takes pictures until there are no more, and the sound along with them.
 /// Checks abort and drains audio after every single encoded frame so slow encoders neither stall
 /// abort nor overflow the mixer's ring buffer.
 fn encode(
-    mut video: Pictures,
+    mut backend: VideoBackend,
     stream: usize,
     mut sound: Option<Sound>,
     mut output: Output,
     fps: u32,
     queue: &(Mutex<PictureQueue>, Condvar),
-    done: &Sender<Frame>,
-) -> Result<()> {
+    done: &FrameReturn,
+) -> Result<WorkerReturn> {
     let mut last_picture: Option<Frame> = None;
     loop {
         let item = {
             let (lock, cv) = queue;
             let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
             if q.aborted {
-                return Ok(());
+                return Ok(backend.into_helper());
             }
             if q.pending.is_empty() && !q.closed {
                 let (guard, _) = cv.wait_timeout(q, Duration::from_millis(10)).unwrap_or_else(|e| e.into_inner());
                 q = guard;
             }
             if q.aborted {
-                return Ok(());
+                return Ok(backend.into_helper());
             }
             match q.pending.pop_front() {
                 Some(item) => {
@@ -795,62 +1151,118 @@ fn encode(
             }
         };
         if let Some(item) = item {
-            let mut picture = video.prepare(&item.frame)?;
-            let _ = done.send(item.frame);
-            if video.vfr_pts {
-                if is_aborted(queue) {
-                    return Ok(());
-                }
-                let pts = item.end_frame.saturating_sub(1) as i64;
-                video.encode_frame(&mut picture, pts, &mut output, stream)?;
-                video.written = item.end_frame as i64;
-                last_picture = Some(picture);
-                if let Some(sound) = &mut sound {
-                    sound.follow(&mut output)?;
-                }
-            } else {
-                for pts in item.start_frame..item.end_frame {
-                    if is_aborted(queue) {
-                        return Ok(());
+            match (&mut backend, item.payload) {
+                (VideoBackend::Local(video), PicturePayload::Local(frame)) => {
+                    let mut picture = video.prepare(&frame)?;
+                    if let FrameReturn::Local(tx) = done {
+                        let _ = tx.send(frame);
                     }
-                    video.encode_frame(&mut picture, pts as i64, &mut output, stream)?;
-                    video.written = (pts + 1) as i64;
-                    if let Some(sound) = &mut sound {
-                        sound.follow(&mut output)?;
+                    if video.vfr_pts {
+                        if is_aborted(queue) {
+                            return Ok(backend.into_helper());
+                        }
+                        let pts = item.end_frame.saturating_sub(1) as i64;
+                        video.encode_frame(&mut picture, pts, &mut output, stream)?;
+                        video.written = item.end_frame as i64;
+                        last_picture = Some(picture);
+                        if let Some(sound) = &mut sound {
+                            sound.follow(&mut output)?;
+                        }
+                    } else {
+                        for pts in item.start_frame..item.end_frame {
+                            if is_aborted(queue) {
+                                return Ok(backend.into_helper());
+                            }
+                            video.encode_frame(&mut picture, pts as i64, &mut output, stream)?;
+                            video.written = (pts + 1) as i64;
+                            if let Some(sound) = &mut sound {
+                                sound.follow(&mut output)?;
+                            }
+                        }
                     }
                 }
+                #[cfg(target_os = "linux")]
+                (VideoBackend::Remote { kind, helper, packet, written }, PicturePayload::RingSlot(slot)) => {
+                    for pts in item.start_frame..item.end_frame {
+                        if is_aborted(queue) {
+                            if let FrameReturn::Ring(tx) = done {
+                                let _ = tx.send(slot);
+                            }
+                            return Ok(backend.into_helper());
+                        }
+                        let packets = match helper.encode_slot(slot, pts as i64) {
+                            Ok(p) => p,
+                            Err(err) => {
+                                if let FrameReturn::Ring(tx) = done {
+                                    let _ = tx.send(slot);
+                                }
+                                return Err(crate::sys::linux::gpu_helper::helper_error_context(kind, err));
+                            }
+                        };
+                        write_wire_packets(packets, packet, &mut output, stream)?;
+                        *written = (pts + 1) as i64;
+                        if let Some(sound) = &mut sound {
+                            sound.follow(&mut output)?;
+                        }
+                    }
+                    if let FrameReturn::Ring(tx) = done {
+                        let _ = tx.send(slot);
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                _ => bail!("internal error: mismatched video backend and frame payload"),
             }
         } else if let Some(sound) = &mut sound {
             sound.follow(&mut output)?;
         }
     }
     if is_aborted(queue) {
-        return Ok(());
+        return Ok(backend.into_helper());
     }
     let target_end = queue.0.lock().unwrap_or_else(|e| e.into_inner()).target_end_frame;
-    if video.vfr_pts
+    if backend.is_vfr_pts()
         && let Some(target_end) = target_end
         && let Some(mut last) = last_picture
-        && (video.written as u64) < target_end
+        && (backend.written() as u64) < target_end
+        && let VideoBackend::Local(video) = &mut backend
     {
         let pts = target_end.saturating_sub(1) as i64;
         video.encode_frame(&mut last, pts, &mut output, stream)?;
         video.written = target_end as i64;
     }
-    video.encoder.encode(None, &mut output, stream)?;
+    match &mut backend {
+        VideoBackend::Local(video) => {
+            video.encoder.encode(None, &mut output, stream)?;
+        }
+        #[cfg(target_os = "linux")]
+        VideoBackend::Remote { kind, helper, packet, .. } => {
+            let packets = helper
+                .flush()
+                .map_err(|err| crate::sys::linux::gpu_helper::helper_error_context(kind, err))?;
+            write_wire_packets(packets, packet, &mut output, stream)?;
+        }
+    }
     if let Some(sound) = &mut sound {
         // No longer than the pictures.
-        let pictures = video.written * i64::from(AudioMixer::SAMPLE_RATE) / i64::from(fps);
+        let pictures = backend.written() * i64::from(AudioMixer::SAMPLE_RATE) / i64::from(fps);
         let heard = AudioMixer::ns_to_frames(sound.clock.elapsed_ns());
         sound.finish(heard.min(pictures), &mut output)?;
     }
-    Ok(output.finish()?)
+    output.finish()?;
+    Ok(backend.into_helper())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use sharex_ffmpeg::{DecodeOptions, Decoder, Input, Kind, Packet};
+
+    fn empty_worker_return() -> WorkerReturn {
+        #[cfg(target_os = "linux")]
+        {
+            None
+        }
+    }
 
     #[test]
     fn late_frames_are_made_up_for() {
@@ -867,32 +1279,100 @@ mod tests {
         let renders = vec![PathBuf::from("/dev/dri/renderD128")];
 
         let hw_only = build_encoder_candidates(&codecs, &renders, true);
-        assert_eq!(
-            hw_only,
-            vec![
-                Mp4EncoderKind::Vaapi {
-                    render_device: PathBuf::from("/dev/dri/renderD128"),
-                },
-                Mp4EncoderKind::Nvenc,
-                Mp4EncoderKind::V4l2M2m,
-            ]
-        );
+        assert_eq!(hw_only, vec![Mp4EncoderKind::Nvenc, Mp4EncoderKind::V4l2M2m]);
         assert!(hw_only.iter().all(Mp4EncoderKind::is_hardware));
 
         let with_sw = build_encoder_candidates(&codecs, &renders, false);
-        assert_eq!(with_sw.len(), 5);
-        assert_eq!(with_sw[3], Mp4EncoderKind::SoftwareX264);
-        assert_eq!(with_sw[4], Mp4EncoderKind::SoftwareOpenH264);
+        assert_eq!(
+            with_sw,
+            vec![
+                Mp4EncoderKind::Nvenc,
+                Mp4EncoderKind::V4l2M2m,
+                Mp4EncoderKind::SoftwareX264,
+                Mp4EncoderKind::SoftwareOpenH264,
+            ]
+        );
     }
 
     #[test]
-    fn encoder_ladder_skips_vaapi_when_no_render_nodes_exist() {
+    fn encoder_ladder_excludes_vaapi_even_when_render_nodes_exist() {
         let codecs = ["h264_vaapi", "libx264"];
-        let hw_only = build_encoder_candidates(&codecs, &[], true);
-        assert!(hw_only.is_empty());
+        let renders = vec![PathBuf::from("/dev/dri/renderD128")];
+        assert!(build_encoder_candidates(&codecs, &renders, true).is_empty());
+        assert_eq!(build_encoder_candidates(&codecs, &renders, false), vec![Mp4EncoderKind::SoftwareX264]);
+        assert!(build_encoder_candidates(&codecs, &[], true).is_empty());
+        assert_eq!(build_encoder_candidates(&codecs, &[], false), vec![Mp4EncoderKind::SoftwareX264]);
+    }
 
-        let sw = build_encoder_candidates(&codecs, &[], false);
-        assert_eq!(sw, vec![Mp4EncoderKind::SoftwareX264]);
+    #[test]
+    fn automatic_startup_fallback_and_require_hardware_are_deterministic() {
+        let candidates = vec![
+            Mp4EncoderKind::Nvenc,
+            Mp4EncoderKind::V4l2M2m,
+            Mp4EncoderKind::SoftwareX264,
+        ];
+
+        // 1. Probe success followed by HelperStart failure falls through to the next candidate.
+        let tried = std::cell::RefCell::new(Vec::new());
+        let chosen = start_automatic(
+            candidates.clone(),
+            false,
+            |k| {
+                tried.borrow_mut().push(("probe", k.clone()));
+                if *k == Mp4EncoderKind::V4l2M2m {
+                    bail!("v4l2 device missing");
+                }
+                Ok(())
+            },
+            |k| {
+                tried.borrow_mut().push(("start", k.clone()));
+                if *k == Mp4EncoderKind::Nvenc {
+                    return Err(StartError::HelperStart(anyhow!("helper spawn failed")));
+                }
+                Ok(k.clone())
+            },
+        )
+        .unwrap();
+        assert_eq!(chosen, Mp4EncoderKind::SoftwareX264);
+        assert_eq!(
+            *tried.borrow(),
+            vec![
+                ("probe", Mp4EncoderKind::Nvenc),
+                ("start", Mp4EncoderKind::Nvenc),
+                ("probe", Mp4EncoderKind::V4l2M2m),
+                ("probe", Mp4EncoderKind::SoftwareX264),
+                ("start", Mp4EncoderKind::SoftwareX264),
+            ]
+        );
+
+        // 2. Fatal non-helper error aborts immediately without trying later candidates.
+        let mut started = Vec::new();
+        let fatal = start_automatic(
+            candidates.clone(),
+            false,
+            |_| Ok(()),
+            |k| {
+                started.push(k.clone());
+                Err::<Mp4EncoderKind, _>(StartError::Fatal(anyhow!("disk full")))
+            },
+        )
+        .unwrap_err();
+        assert!(format!("{fatal:#}").contains("disk full"), "{fatal:#}");
+        assert_eq!(started, vec![Mp4EncoderKind::Nvenc]);
+
+        // 3. require_hardware: true fails cleanly when all hardware candidates fail probe or helper start.
+        let hw_only = vec![Mp4EncoderKind::Nvenc, Mp4EncoderKind::V4l2M2m];
+        let err = start_automatic(
+            hw_only,
+            true,
+            |_| Ok(()),
+            |k| Err::<Mp4EncoderKind, _>(StartError::HelperStart(anyhow!("{} failed", k.codec()))),
+        )
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("No working hardware H.264 encoder"), "{msg}");
+        assert!(msg.contains("h264_nvenc failed"), "{msg}");
+        assert!(msg.contains("h264_v4l2m2m failed"), "{msg}");
     }
 
     #[test]
@@ -1317,13 +1797,22 @@ mod tests {
 
         let mut mp4 = Mp4Writer {
             info: Mp4EncoderKind::SoftwareX264.info(),
-            size: SIZE,
             fps: 30,
             explicit: true,
             written: 0,
             queue,
-            spare,
+            #[cfg(target_os = "linux")]
+            abort_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            spare: FramePool::Local { spare, size: SIZE },
             thread: Some(thread),
+            #[cfg(target_os = "linux")]
+            helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu: false,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path: temp_path.clone(),
             final_path: final_path.clone(),
@@ -1472,17 +1961,26 @@ mod tests {
             q.closed = true;
             q.aborted = true;
             cv.notify_all();
-            Ok(())
+            Ok(empty_worker_return())
         });
         let mut mp4 = Mp4Writer {
             info: Mp4EncoderKind::SoftwareX264.info(),
-            size: SIZE,
             fps: 60,
             explicit: true,
             written: 0,
             queue,
-            spare,
+            #[cfg(target_os = "linux")]
+            abort_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            spare: FramePool::Local { spare, size: SIZE },
             thread: Some(thread),
+            #[cfg(target_os = "linux")]
+            helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu: false,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path: temp_output_path(&path),
             final_path: path.clone(),
@@ -1596,6 +2094,418 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_automatic_default_preserves_software_x264_when_other_hw_unavailable() {
+        if !available() {
+            return;
+        }
+        let s = settings();
+        // Skip on hosts where NVENC or V4L2-M2M actually works (e.g., NVIDIA machines).
+        if (Encoder::exists("h264_nvenc") && try_encoder(&Mp4EncoderKind::Nvenc, &s).is_ok())
+            || (Encoder::exists("h264_v4l2m2m") && try_encoder(&Mp4EncoderKind::V4l2M2m, &s).is_ok())
+        {
+            eprintln!("skipping AMD default x264 regression: non-VA-API hardware encoder is available");
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-linux-auto-default");
+        let renders = crate::sys::discover_render_devices();
+        let path = dir.join("default.mp4");
+        let mut writer = Mp4Writer::start(s.clone(), &renders, temp_output_path(&path), path.clone(), None).unwrap();
+        assert_eq!(writer.info(), Mp4EncoderKind::SoftwareX264.info(), "Automatic must stay on libx264 on AMD");
+        assert!(!writer.info().is_hardware_accelerated);
+        assert!(!writer.is_explicit());
+        assert!(writer.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        writer.finish(false).unwrap();
+        assert!(path.exists());
+
+        let hw_only_s = Mp4Settings {
+            video: VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: true },
+            ..s
+        };
+        let hw_err = Mp4Writer::start(hw_only_s, &renders, temp_output_path(&dir.join("nohw.mp4")), dir.join("nohw.mp4"), None)
+            .err()
+            .expect("require_hardware must fail when only VA-API exists (VA-API is opt-in)");
+        assert!(format!("{hw_err:#}").contains("No working hardware H.264 encoder"), "{hw_err:#}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_vaapi_isolated_helper_two_pauses_and_abort() {
+        let device = Path::new("/dev/dri/renderD128");
+        if !device.exists() || !available() || !Encoder::exists("h264_vaapi") {
+            return;
+        }
+        let vaapi_kind = Mp4EncoderKind::Vaapi {
+            render_device: device.to_path_buf(),
+        };
+        if let Err(err) = crate::sys::linux::gpu_helper::GpuEncoderHelper::probe(&vaapi_kind, &settings()) {
+            eprintln!("skipping real VA-API isolated test: {err:#}");
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-linux-vaapi-helper");
+
+        // Real VA-API isolated helper recording with sound and TWO pauses (invoked directly, opt-in).
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut now = 0i64;
+        while clock.elapsed_at(now * 1_000_000) < 1_500_000_000 {
+            if now == 400 || now == 1_800 {
+                clock.pause_at(now * 1_000_000);
+                now += 800;
+                clock.resume_at(now * 1_000_000);
+            }
+            tone(&mixer, now);
+            now += 10;
+        }
+        clock.stop_at(now * 1_000_000);
+        assert_eq!(clock.elapsed_ns(), 1_500_000_000);
+
+        let path = dir.join("vaapi-two-pauses.mp4");
+        let mut mp4 = Mp4Writer::start_with(&vaapi_kind, settings(), temp_output_path(&path), path.clone(), Some((mixer, clock))).unwrap();
+        assert_eq!(mp4.info().name, "VA-API H.264 (/dev/dri/renderD128)");
+        assert!(mp4.info().is_hardware_accelerated);
+        assert!(!mp4.is_explicit());
+
+        let colours = [([0, 0, 220, 255], [220, 0, 0]), ([0, 200, 0, 255], [0, 200, 0]), ([210, 0, 0, 255], [0, 0, 210]), ([255; 4], [255; 3])];
+        let starts = [0i64, 700, 1000, 1200];
+        for ((bgra, _), ms) in colours.iter().zip(starts) {
+            assert!(mp4.write_bgra(&plain(*bgra), ms * 1_000_000).unwrap());
+        }
+        mp4.write_bgra(&plain(colours[3].0), 1_500_000_000 - 1).unwrap();
+        mp4.finish(false).unwrap();
+
+        let shown = pictures(&path, "h264");
+        assert_eq!(shown.len(), 45, "VA-API helper must keep CFR frame count");
+        for (n, (time, rgb)) in shown.iter().enumerate() {
+            assert!((time - n as f64 / 30.0).abs() < 0.002, "{n}: {time}");
+            let ends = [1, 22, 31, 45];
+            let wanted = colours[ends.iter().position(|&end| n < end).unwrap()].1;
+            assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 10), "{n}: {rgb:?}, not {wanted:?}");
+        }
+        assert_tone(&path);
+        let bytes = fs::read(&path).unwrap();
+        let at = |name: &[u8]| bytes.windows(4).position(|w| w == name).unwrap();
+        assert!(at(b"moov") < at(b"mdat"), "expected +faststart moov before mdat");
+
+        // Abort leaves no temp file or final file.
+        let abort_path = dir.join("vaapi-abort.mp4");
+        let abort_temp = temp_output_path(&abort_path);
+        let mut mp4 = Mp4Writer::start_with(&vaapi_kind, settings(), abort_temp.clone(), abort_path.clone(), None).unwrap();
+        mp4.write_bgra(&plain([10, 20, 30, 255]), 200_000_000).unwrap();
+        assert_eq!(format!("{:#}", mp4.finish(true).unwrap_err()), "Recording aborted.");
+        assert!(!abort_temp.exists());
+        assert!(!abort_path.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mp4_writer_helper_kill_hang_and_inflight_abort_clean_up() {
+        use crate::sys::linux::gpu_helper::{HelperTimeouts, test_support::test_helper_command};
+
+        if !available() {
+            return;
+        }
+        let kind = Mp4EncoderKind::Vaapi {
+            render_device: PathBuf::from("/dev/dri/renderD128"),
+        };
+        let wait_gone = |pid: u32| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                let alive = match fs::read_to_string(format!("/proc/{pid}/stat")) {
+                    Ok(stat) => !stat.contains(") Z "),
+                    Err(_) => false,
+                };
+                if !alive {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("helper pid {pid} still alive after cleanup");
+        };
+        let short = HelperTimeouts {
+            open: Duration::from_millis(300),
+            encode: Duration::from_millis(300),
+            flush: Duration::from_millis(300),
+            abort: Duration::from_millis(200),
+            disarm: Duration::from_millis(200),
+        };
+        let dir = sharex_test_support::temp_dir("mp4-writer-helper-faults");
+
+        // 1. Mid-recording SIGKILL of helper leaves clear error, removes temp, leaves no final/orphan.
+        let kill_final = dir.join("kill.mp4");
+        let kill_temp = temp_output_path(&kill_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            kill_temp.clone(),
+            kill_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGKILL) }, 0);
+        let _ = mp4.write_bgra(&plain([0, 200, 0, 255]), 100_000_000);
+        let err = mp4.finish(false).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("helper failed"), "{msg}");
+        assert!(!kill_temp.exists(), "temp file must be deleted after helper SIGKILL");
+        assert!(!kill_final.exists(), "final file must not exist after helper SIGKILL");
+        wait_gone(pid);
+
+        // 2. Hang on encode times out boundedly, cleans temp, reaps helper.
+        let he_final = dir.join("hang-encode.mp4");
+        let he_temp = temp_output_path(&he_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            he_temp.clone(),
+            he_final.clone(),
+            None,
+            Some((test_helper_command("hang_encode"), short)),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        let t0 = std::time::Instant::now();
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("timed out"), "{err:#}");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert!(!he_temp.exists());
+        assert!(!he_final.exists());
+        wait_gone(pid);
+
+        // 3. Hang on flush times out boundedly, cleans temp, reaps helper.
+        let hf_final = dir.join("hang-flush.mp4");
+        let hf_temp = temp_output_path(&hf_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            hf_temp.clone(),
+            hf_final.clone(),
+            None,
+            Some((test_helper_command("hang_flush"), short)),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        let t0 = std::time::Instant::now();
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("timed out"), "{err:#}");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert!(!hf_temp.exists());
+        assert!(!hf_final.exists());
+        wait_gone(pid);
+
+        // 4. Explicit abort during an in-flight hung helper wait must preserve "Recording aborted."
+        //    instead of leaking "GPU encoder helper aborted while ...".
+        let long = HelperTimeouts {
+            open: Duration::from_secs(2),
+            encode: Duration::from_secs(10),
+            flush: Duration::from_secs(10),
+            abort: Duration::from_millis(200),
+            disarm: Duration::from_millis(200),
+        };
+        let ab_final = dir.join("inflight-abort.mp4");
+        let ab_temp = temp_output_path(&ab_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            ab_temp.clone(),
+            ab_final.clone(),
+            None,
+            Some((test_helper_command("hang_encode"), long)),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        // Let the encoder thread dequeue the frame and block inside helper encode_slot.
+        std::thread::sleep(Duration::from_millis(60));
+        let t0 = std::time::Instant::now();
+        let err = mp4.finish_with_duration(0, true).unwrap_err();
+        assert_eq!(format!("{err:#}"), "Recording aborted.", "abort must not leak helper wait error");
+        assert!(t0.elapsed() < Duration::from_secs(1), "in-flight abort took {:?}", t0.elapsed());
+        assert!(!ab_temp.exists());
+        assert!(!ab_final.exists());
+        wait_gone(pid);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mp4_writer_gpu_guards_replaced_temp_on_abort_error_drop_and_publish() {
+        use crate::sys::linux::gpu_helper::{HelperTimeouts, test_support::test_helper_command};
+
+        if !available() {
+            return;
+        }
+        let kind = Mp4EncoderKind::Vaapi {
+            render_device: PathBuf::from("/dev/dri/renderD128"),
+        };
+        let wait_gone = |pid: u32| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                let alive = match fs::read_to_string(format!("/proc/{pid}/stat")) {
+                    Ok(stat) => !stat.contains(") Z "),
+                    Err(_) => false,
+                };
+                if !alive {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("helper pid {pid} still alive after cleanup");
+        };
+        let dir = sharex_test_support::temp_dir("mp4-gpu-replace-guards");
+
+        // 1. Publish refuses replaced regular file and does not delete it.
+        let pub_final = dir.join("pub-replace.mp4");
+        let pub_temp = temp_output_path(&pub_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            pub_temp.clone(),
+            pub_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        fs::remove_file(&pub_temp).unwrap();
+        fs::write(&pub_temp, b"replacement-publish").unwrap();
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("replaced"), "{err:#}");
+        assert!(!pub_final.exists());
+        assert_eq!(fs::read(&pub_temp).unwrap(), b"replacement-publish");
+        wait_gone(pid);
+
+        // 2. Publish refuses symlink replacement and keeps both symlink and target.
+        let sym_final = dir.join("pub-symlink.mp4");
+        let sym_temp = temp_output_path(&sym_final);
+        let victim = dir.join("victim.mp4");
+        fs::write(&victim, b"keep-victim").unwrap();
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            sym_temp.clone(),
+            sym_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        fs::remove_file(&sym_temp).unwrap();
+        std::os::unix::fs::symlink(&victim, &sym_temp).unwrap();
+        assert!(mp4.finish(false).is_err());
+        assert!(!sym_final.exists());
+        assert!(sym_temp.symlink_metadata().is_ok());
+        assert_eq!(fs::read(&victim).unwrap(), b"keep-victim");
+        wait_gone(pid);
+
+        // 3. Abort refuses to delete replaced temp file.
+        let ab_final = dir.join("abort-replace.mp4");
+        let ab_temp = temp_output_path(&ab_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            ab_temp.clone(),
+            ab_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        fs::remove_file(&ab_temp).unwrap();
+        fs::write(&ab_temp, b"replacement-abort").unwrap();
+        let err = mp4.finish(true).unwrap_err();
+        assert_eq!(format!("{err:#}"), "Recording aborted.");
+        assert!(!ab_final.exists());
+        assert_eq!(fs::read(&ab_temp).unwrap(), b"replacement-abort");
+        wait_gone(pid);
+
+        // 4. Failed join followed by finish(false) refuses to delete replaced temp file.
+        let err_final = dir.join("join-err-replace.mp4");
+        let err_temp = temp_output_path(&err_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            err_temp.clone(),
+            err_final.clone(),
+            None,
+            Some((test_helper_command("crash_encode"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        fs::remove_file(&err_temp).unwrap();
+        fs::write(&err_temp, b"replacement-join-err").unwrap();
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        std::thread::sleep(Duration::from_millis(60));
+        let _ = mp4.write_bgra(&plain([10, 20, 30, 255]), 100_000_000);
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("helper failed"), "{err:#}");
+        assert!(!err_final.exists());
+        assert_eq!(fs::read(&err_temp).unwrap(), b"replacement-join-err");
+        wait_gone(pid);
+
+        // 5. Drop (including after failed join) refuses to delete replaced temp file.
+        let drop_final = dir.join("drop-replace.mp4");
+        let drop_temp = temp_output_path(&drop_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            drop_temp.clone(),
+            drop_final.clone(),
+            None,
+            Some((test_helper_command("crash_encode"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        fs::remove_file(&drop_temp).unwrap();
+        fs::write(&drop_temp, b"replacement-drop").unwrap();
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        std::thread::sleep(Duration::from_millis(60));
+        let _ = mp4.write_bgra(&plain([10, 20, 30, 255]), 100_000_000);
+        drop(mp4);
+        assert!(!drop_final.exists());
+        assert_eq!(fs::read(&drop_temp).unwrap(), b"replacement-drop");
+        wait_gone(pid);
+
+        // 6. Unreplaced temp file still publishes cleanly.
+        let ok_final = dir.join("ok-publish.mp4");
+        let ok_temp = temp_output_path(&ok_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            ok_temp.clone(),
+            ok_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        mp4.finish(false).unwrap();
+        assert!(!ok_temp.exists());
+        assert!(ok_final.exists());
+        wait_gone(pid);
+    }
+
     #[test]
     fn automatic_resolving_to_x264_preserves_queue_backpressure_and_cfr_timing() {
         if !available() {
@@ -1615,17 +2525,26 @@ mod tests {
             q.closed = true;
             q.aborted = true;
             cv.notify_all();
-            Ok(())
+            Ok(empty_worker_return())
         });
         let mut mp4 = Mp4Writer {
             info: Mp4EncoderKind::SoftwareX264.info(),
-            size: SIZE,
             fps: 60,
             explicit: false,
             written: 0,
             queue,
-            spare,
+            #[cfg(target_os = "linux")]
+            abort_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            spare: FramePool::Local { spare, size: SIZE },
             thread: Some(thread),
+            #[cfg(target_os = "linux")]
+            helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu: false,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path: temp_output_path(&path),
             final_path: path.clone(),

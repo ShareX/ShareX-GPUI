@@ -255,17 +255,32 @@ impl Packet {
 
     /// Makes it one with a copy of `data`, shown at `at` for `length`.
     pub fn hold(&mut self, data: &[u8], at: i64, length: i64) -> Result<()> {
+        self.set_raw(data, Some(at), Some(at), length, sys::AV_PKT_FLAG_KEY as i32)
+    }
+
+    /// Makes it one with a copy of encoded `data`, keeping its exact timestamps, duration, and flags.
+    pub fn set_raw(&mut self, data: &[u8], pts: Option<i64>, dts: Option<i64>, duration: i64, flags: i32) -> Result<()> {
         self.clear();
         let size = i32::try_from(data.len()).map_err(|_| Error::new("too much data for a packet"))?;
         // SAFETY: an empty packet, which gets room for `size` bytes of its own.
         unsafe {
             check("making a packet", sys::av_new_packet(self.as_ptr(), size))?;
             let p = &mut *self.as_ptr();
-            std::ptr::copy_nonoverlapping(data.as_ptr(), p.data, data.len());
-            (p.pts, p.dts, p.duration) = (at, at, length);
-            p.flags |= sys::AV_PKT_FLAG_KEY as i32;
+            if !data.is_empty() {
+                std::ptr::copy_nonoverlapping(data.as_ptr(), p.data, data.len());
+            }
+            p.pts = pts.unwrap_or(NO_PTS);
+            p.dts = dts.unwrap_or(NO_PTS);
+            p.duration = duration;
+            p.flags = flags;
         }
         Ok(())
+    }
+
+    /// Raw packet flags (`AV_PKT_FLAG_*`).
+    pub fn flags(&self) -> i32 {
+        // SAFETY: a valid packet.
+        unsafe { self.0.as_ref().flags }
     }
 
     /// When it must be decoded, if it says.
