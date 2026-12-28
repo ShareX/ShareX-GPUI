@@ -92,18 +92,21 @@ pub(super) fn read_avi(path: &std::path::Path, c: &mut Collector) -> std::io::Re
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     let mut index = 0;
-    avi_chunks(&mut f, len, 12, len, c, &mut index, None)
+    avi_chunks(&mut f, len, (12, len), c, &mut index, None, 0)
 }
 
 fn avi_chunks(
     f: &mut std::fs::File,
     file_len: u64,
-    start: u64,
-    end: u64,
+    (start, end): (u64, u64),
     c: &mut Collector,
     index: &mut i32,
     mut ctx: Option<&mut StreamContext>,
+    depth: u32,
 ) -> std::io::Result<()> {
+    if depth > super::MAXIMUM_DEPTH {
+        return Ok(());
+    }
     let mut pos = start;
     while pos + 8 <= end {
         let h = super::read_at(f, pos, 12)?;
@@ -124,13 +127,13 @@ fn avi_chunks(
                 "strl" => {
                     *index += 1;
                     let mut sc = StreamContext { index: *index, ty: String::new(), group: format!("Track {}", *index) };
-                    avi_chunks(f, file_len, content + 4, chunk_end, c, index, Some(&mut sc))?;
+                    avi_chunks(f, file_len, (content + 4, chunk_end), c, index, Some(&mut sc), depth + 1)?;
                 }
                 "INFO" => {
                     let info = super::read_at(f, content + 4, (chunk_end - content - 4) as usize)?;
                     avi_info(&info, c);
                 }
-                "hdrl" | "odml" => avi_chunks(f, file_len, content + 4, chunk_end, c, index, ctx.as_deref_mut())?,
+                "hdrl" | "odml" => avi_chunks(f, file_len, (content + 4, chunk_end), c, index, ctx.as_deref_mut(), depth + 1)?,
                 _ => {}
             }
         } else if size <= MAXIMUM_CHUNK {

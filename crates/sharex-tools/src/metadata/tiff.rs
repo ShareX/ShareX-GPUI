@@ -83,8 +83,8 @@ impl Parser<'_> {
         self.add_gps_position(c);
     }
 
-    fn read_ifd(&mut self, offset: u32, group: &str, depth: i32, c: &mut Collector) -> u32 {
-        if depth > 8 || offset as i64 > self.data.len() as i64 - 2 || !self.visited.insert(offset) {
+    fn read_ifd(&mut self, offset: u32, group: &str, depth: u32, c: &mut Collector) -> u32 {
+        if depth > super::MAXIMUM_DEPTH || offset as i64 > self.data.len() as i64 - 2 || !self.visited.insert(offset) {
             return 0;
         }
         let mut pos = offset as usize;

@@ -498,6 +498,31 @@ fn asf_content_description_is_read_and_stripped_in_place() {
 }
 
 /// Cut-off and corrupt files read what they can and never panic.
+/// Boxes made to nest 200,000 deep would overflow the stack, which ends the whole app, if each was followed.
+#[test]
+fn boxes_nested_without_end_are_left_alone() {
+    const LEVELS: usize = 200_000;
+    let nested = |header: usize, one: &dyn Fn(usize) -> Vec<u8>| -> Vec<u8> { (1..=LEVELS).rev().flat_map(|level| one((level - 1) * header)).collect() };
+    let dir = temp_dir("nested");
+
+    let lists = nested(12, &|inside| [b"LIST".as_slice(), &(inside as u32 + 4).to_le_bytes(), b"hdrl"].concat());
+    let avi = write(&dir, "nested.avi", &riff(b"AVI ", &[lists]));
+    read(&avi);
+    assert!(metadata::strip(&avi).is_err());
+
+    let boxes = nested(8, &|inside| [(inside as u32 + 8).to_be_bytes().as_slice(), b"moov"].concat());
+    let mp4 = write(&dir, "nested.mp4", &[iso_box(b"ftyp", b"isom\0\0\0\0"), boxes].concat());
+    read(&mp4);
+    assert!(metadata::strip(&mp4).is_err());
+
+    // SimpleTag elements, each with a size of four bytes.
+    let tags = nested(6, &|inside| [[0x67, 0xC8].as_slice(), &(0x1000_0000 | inside as u32).to_be_bytes()].concat());
+    let size = |body: &[u8]| (0x1000_0000 | body.len() as u32).to_be_bytes().to_vec();
+    let element = |id: &[u8], body: &[u8]| [id, &size(body), body].concat();
+    let segment = element(&[0x18, 0x53, 0x80, 0x67], &element(&[0x12, 0x54, 0xC3, 0x67], &element(&[0x73, 0x73], &tags)));
+    read(&write(&dir, "nested.mkv", &[ebml(&[0x1A, 0x45, 0xDF, 0xA3], &ebml(&[0x42, 0x82], b"webm")), segment].concat()));
+}
+
 #[test]
 fn truncated_files_do_not_panic() {
     let dir = temp_dir("truncated");
