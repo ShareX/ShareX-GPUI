@@ -6,18 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// The file name after the last `/`.
-fn file_name(path: &str) -> &str {
+pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
-}
-
-/// The extension with its dot (`Path.GetExtension`): from the file name's last dot, empty when there is none or the
-/// name ends with it. `.jxl` alone counts as an extension.
-pub(crate) fn dotnet_extension(path: &str) -> &str {
-    let name = file_name(path);
-    match name.rfind('.') {
-        Some(i) if i + 1 < name.len() => &name[i..],
-        _ => "",
-    }
 }
 
 /// The file name without its extension (`Path.GetFileNameWithoutExtension`).

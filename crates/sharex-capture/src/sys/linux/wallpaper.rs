@@ -20,7 +20,7 @@
 // Everything but the tests' fixtures is reached from `lookup` and `supported`, which only Linux builds call.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
-use crate::sys::wallpaper_convert::{convert_in, dotnet_extension, dotnet_stem};
+use crate::sys::wallpaper_convert::{convert_in, dotnet_stem, file_name};
 use crate::{DesktopWallpaper, WallpaperLayout};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -217,6 +217,16 @@ pub(crate) fn accessible_path_candidates(path: &str) -> Vec<String> {
 /// Whether the editor cannot decode `path` and it has to be converted first (`RequiresWallpaperConversion`): JPEG XL.
 pub(crate) fn requires_conversion(path: &str) -> bool {
     dotnet_extension(path).eq_ignore_ascii_case(".jxl")
+}
+
+/// The extension with its dot (`Path.GetExtension`): from the file name's last dot, empty when there is none or the
+/// name ends with it. `.jxl` alone counts as an extension.
+fn dotnet_extension(path: &str) -> &str {
+    let name = file_name(path);
+    match name.rfind('.') {
+        Some(i) if i + 1 < name.len() => &name[i..],
+        _ => "",
+    }
 }
 
 /// The Xfce properties that may hold the wallpaper, in the order they are tried (`TryGetXfceWallpaper`): every
