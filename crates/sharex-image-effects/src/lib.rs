@@ -41,9 +41,9 @@ fn run_effect(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
         return Some(image);
     };
     match def.group {
-        EffectGroup::Adjustments => adjustments::apply(effect, image),
-        EffectGroup::Drawings => drawings::apply(effect, image),
-        EffectGroup::Filters => filters::apply(effect, image),
+        EffectGroup::Adjustments => Some(adjustments::apply(effect, image)),
+        EffectGroup::Drawings => Some(drawings::apply(effect, image)),
+        EffectGroup::Filters => Some(filters::apply(effect, image)),
         EffectGroup::Manipulations => manipulations::apply(effect, image),
     }
 }

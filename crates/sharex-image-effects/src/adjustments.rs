@@ -173,8 +173,8 @@ fn selective_color(image: &RgbaImage, light: [u8; 3], dark: [u8; 3], palette_siz
     crate::filters::unlock(image.width(), image.height(), px)
 }
 
-/// The new image, or `None` when the C# effect returns null.
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
+/// The new image.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> RgbaImage {
     let m = match effect.type_name() {
         "Alpha" => alpha(effect.float("Value"), effect.float("Addition")),
         "BlackWhite" => black_white(),
@@ -191,19 +191,19 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage
         "Polaroid" => polaroid(),
         "Saturation" => saturation(effect.float("Value")),
         "Sepia" => sepia(effect.float("Value")),
-        "Gamma" => return Some(change_gamma(&image, effect.float("Value"))),
+        "Gamma" => return change_gamma(&image, effect.float("Value")),
         "ReplaceColor" => {
             let (s, t) = (effect.color("SourceColor"), effect.color("TargetColor"));
             let out = replace_color(&image, s.to_array(), t.to_array(), effect.bool("AutoSourceColor"), effect.int("Threshold"));
-            return Some(out);
+            return out;
         }
         "SelectiveColor" => {
             let (l, d) = (effect.color("LightColor"), effect.color("DarkColor"));
             // `MathHelpers.Clamp(PaletteSize, 2, 100)` in `Apply`.
             let out = selective_color(&image, [l.r, l.g, l.b], [d.r, d.g, d.b], effect.int("PaletteSize").clamp(2, 100));
-            return Some(out);
+            return out;
         }
         other => unreachable!("{other} is no adjustment"),
     };
-    Some(apply_matrix(&image, &m))
+    apply_matrix(&image, &m)
 }

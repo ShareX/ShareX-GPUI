@@ -8,129 +8,6 @@ use gpui::{Context, Window};
 use sharex_l10n::{photo_editor as s, tr};
 use sharex_photo_editor::items::ChannelView;
 
-/// The window's own commands (the document's are `doc_commands::PORTED`); every command C# registers has a port.
-pub const PORTED: &[&str] = &[
-    "edit.preferences",
-    "edit.shortcuts",
-    "edit.toolbar",
-    "file.open",
-    "file.newFromClipboard",
-    "file.newFromRegion",
-    "file.newFromScreen",
-    "file.save",
-    "file.saveAs",
-    "file.saveCopy",
-    "file.revert",
-    "file.quickExport",
-    "file.close",
-    "file.closeAll",
-    "file.upload",
-    "file.runTasks",
-    "file.pin",
-    "file.print",
-    "file.exit",
-    "edit.undo",
-    "edit.redo",
-    "edit.stepBackward",
-    "edit.stepForward",
-    "edit.purge.history",
-    "color.swap",
-    "color.reset",
-    "view.screenMode",
-    "view.zoomIn",
-    "view.zoomOut",
-    "view.fit",
-    "view.fill",
-    "view.100",
-    "view.200",
-    "view.resetRotation",
-    "view.channel.rgb",
-    "view.channel.red",
-    "view.channel.green",
-    "view.channel.blue",
-    "view.extras",
-    "view.show.selection",
-    "view.show.grid",
-    "view.show.guides",
-    "view.show.slices",
-    "view.show.notes",
-    "view.show.count",
-    "view.show.pixelGrid",
-    "view.rulers",
-    "view.snap",
-    "view.snap.guides",
-    "view.snap.grid",
-    "view.snap.document",
-    "view.lockGuides",
-    "view.clearGuides",
-    "window.tools",
-    "window.toolsTwoColumns",
-    "window.options",
-    "window.dock",
-    "window.workspace.reset",
-    "layer.rename",
-    "window.workspace.save",
-    "window.nextDocument",
-    "window.previousDocument",
-    "file.new",
-    "file.exportAs",
-    "file.exportLayers",
-    "file.exportSlices",
-    "file.place",
-    "image.imageSize",
-    "image.canvasSize",
-    "image.rotateArbitrary",
-    "image.trim",
-    "edit.fill",
-    "edit.fillForeground",
-    "edit.fillBackground",
-    "edit.stroke",
-    "edit.contentAwareFill",
-    "edit.fade",
-    "edit.defineBrush",
-    "edit.definePattern",
-    "select.selectAndMask",
-    "select.modify.border",
-    "select.modify.smooth",
-    "select.modify.expand",
-    "select.modify.contract",
-    "select.modify.feather",
-    "select.transform",
-    "select.colorRange",
-    "view.newGuide",
-    "view.newGuideLayout",
-    "layer.style",
-    "layer.fill.solid",
-    "layer.fill.pattern",
-    "layer.fill.gradient",
-    "edit.cut",
-    "edit.copy",
-    "edit.copyMerged",
-    "edit.paste",
-    "edit.pasteInPlace",
-    "edit.pasteInto",
-    "edit.pasteNew",
-    "edit.clear",
-    "edit.purge.clipboard",
-    "edit.freeTransform",
-    "edit.transform.again",
-    "edit.transform.scale",
-    "edit.transform.rotate",
-    "edit.transform.skew",
-    "edit.transform.distort",
-    "edit.transform.perspective",
-    "edit.transform.rotate180",
-    "edit.transform.rotate90cw",
-    "edit.transform.rotate90ccw",
-    "edit.transform.flipH",
-    "edit.transform.flipV",
-    "select.grow",
-    "select.similar",
-    "select.subject",
-    "view.guidesFromShape",
-    "edit.defineShape",
-];
-
 /// A View menu toggle of the settings (`Toggle`): what it reads and what it sets.
 type Get = fn(&crate::EditorSettings) -> bool;
 type Set = fn(&mut crate::EditorSettings, bool);
@@ -171,16 +48,6 @@ fn channel(id: &str) -> Option<ChannelView> {
     })
 }
 
-/// Whether the command has a port that runs it (whether it can run now is [`PhotoEditorWindow::can_execute`]).
-pub(crate) fn ported(id: &str) -> bool {
-    PORTED.contains(&id)
-        || crate::doc_commands::ports(id)
-        || id.starts_with("window.panel.")
-        || crate::adjustment_editor::dialog_kind(id).is_some()
-        || id.starts_with("filter.")
-        || id == "image.adjust.shadowsHighlights"
-}
-
 impl PhotoEditorWindow {
     /// `CanExecute`: whether the command runs now.
     pub(crate) fn can_execute(&self, id: &str) -> bool {
@@ -199,7 +66,7 @@ impl PhotoEditorWindow {
             "filter.convertSmart" => return crate::doc_commands::can_execute("layer.smart.convert", self.active_doc()),
             _ => {}
         }
-        if !PORTED.contains(&id) {
+        if crate::commands::get(id).is_none() {
             return false;
         }
         let doc = self.active_doc();
@@ -297,9 +164,6 @@ impl PhotoEditorWindow {
 
     fn execute_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_execute(id) {
-            if !ported(id) {
-                log::warn!("Photo editor: the {id} command is not ported yet");
-            }
             return;
         }
         // Menu commands act on committed content; undo and redo discard the pending edit themselves.
@@ -668,19 +532,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ported_commands_are_registered() {
-        for id in PORTED {
-            assert!(crate::commands::get(id).is_some(), "{id}");
-        }
+    fn view_toggles_and_channels_are_told_from_the_other_commands() {
         assert!(toggle("view.rulers").is_some() && toggle("view.zoomIn").is_none());
         assert_eq!(channel("view.channel.green"), Some(ChannelView::Green));
     }
 
-    /// Every command C# registers has a port that runs it: none is left disabled for want of one.
+    /// Every command C# registers has something in `run_command` that runs it.
     #[test]
-    fn every_registered_command_is_ported() {
-        let missing: Vec<&str> = crate::commands::all().iter().map(|c| c.id.as_str()).filter(|id| !ported(id)).collect();
-        assert!(missing.is_empty(), "not ported: {missing:?}");
+    fn every_registered_command_runs_something() {
+        let source = include_str!("actions.rs");
+        let run = &source[source.find("fn run_command").unwrap()..source.find("mod tests").unwrap()];
+        let runs = |id: &str| {
+            toggle(id).is_some()
+                || channel(id).is_some()
+                || crate::doc_commands::ports(id)
+                || crate::adjustment_editor::dialog_kind(id).is_some()
+                || crate::filter_commands::filter_for_id(id).is_some()
+                || crate::transform_commands::quick_for(id).is_some()
+                || crate::transform_commands::mode_for(id).is_some()
+                || crate::select_dialogs::Modify::from_id(id).is_some()
+                || id.strip_prefix("window.panel.").is_some_and(|panel| crate::dock::title(panel).is_some())
+                || run.contains(&format!("\"{id}\""))
+        };
+        let missing: Vec<&str> = crate::commands::all().iter().map(|c| c.id.as_str()).filter(|id| !runs(id)).collect();
+        assert!(missing.is_empty(), "nothing runs {missing:?}");
     }
 
     #[test]

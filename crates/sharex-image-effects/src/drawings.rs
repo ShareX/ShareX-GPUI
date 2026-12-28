@@ -17,9 +17,9 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tiny_skia::{FillRule, LineJoin, Path, PathBuilder, PathSegment, Pixmap, PremultipliedColorU8, Rect, Shader, Stroke, Transform};
 
-/// The new image, or `None` when the C# effect returns null.
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
-    let result = match effect.type_name() {
+/// The new image.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> RgbaImage {
+    match effect.type_name() {
         "DrawBackground" => draw_background(effect, image),
         "DrawBackgroundImage" => draw_background_image(effect, image),
         "DrawBorder" => draw_border(effect, image),
@@ -29,8 +29,7 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage
         "DrawText" => draw_text(effect, image),
         "DrawTextEx" => draw_text_ex(effect, image),
         other => unreachable!("{other} is no drawing"),
-    };
-    Some(result)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1038,7 +1037,7 @@ mod tests {
     }
 
     fn run(e: &PresetEffect, image: RgbaImage) -> RgbaImage {
-        apply(e, image).unwrap()
+        apply(e, image)
     }
 
     #[test]

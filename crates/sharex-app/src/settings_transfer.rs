@@ -872,7 +872,8 @@ mod tests {
         history.append(std::slice::from_mut(&mut item)).unwrap();
         export_archive(&archive, vec![("ApplicationConfig.json".into(), b"{}".to_vec())], Some(&dir.join("History.db"))).unwrap();
         assert!(transfer::read_package_from_path(&archive).unwrap().has_history);
-        std::fs::write(dir.join("copy.db"), transfer::read_entry_bytes(&archive, "History.db").unwrap().unwrap()).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
+        std::io::copy(&mut zip.by_name("History.db").unwrap(), &mut std::fs::File::create(dir.join("copy.db")).unwrap()).unwrap();
         assert_eq!(sharex_history::History::open(&dir.join("copy.db")).unwrap().load().unwrap().len(), 1);
         // No stray copy next to the archive.
         assert_eq!(std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".history")).count(), 0);
