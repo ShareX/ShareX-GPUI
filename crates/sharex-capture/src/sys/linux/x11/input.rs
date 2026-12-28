@@ -48,13 +48,19 @@ fn keysym(key: Key) -> u32 {
     }
 }
 
-/// The first keycode whose keyboard mapping holds `sym`.
+/// The keycode that gives `sym` without a modifier.
 fn keycode(conn: &RustConnection, sym: u32) -> Option<u8> {
     let setup = conn.setup();
     let (min, max) = (setup.min_keycode, setup.max_keycode);
     let map = conn.get_keyboard_mapping(min, max - min + 1).ok()?.reply().ok()?;
     let per = map.keysyms_per_keycode.max(1) as usize;
-    map.keysyms.chunks(per).position(|syms| syms.contains(&sym)).map(|i| min + i as u8)
+    unmodified_key(&map.keysyms, per, sym).map(|i| min + i as u8)
+}
+
+/// Which key of the mapping, `per` keysyms a key, gives `sym` when pressed alone. Layouts like Neo have the arrows and
+/// Home on a letter key's other layer too, and that key comes first: pressed alone it would type the letter.
+fn unmodified_key(keysyms: &[u32], per: usize, sym: u32) -> Option<usize> {
+    keysyms.chunks(per).position(|syms| syms.first() == Some(&sym))
 }
 
 /// Sends fake events (`XTestFakeInput`): each is an event type and its detail (keycode or button), pressed at the
@@ -120,5 +126,13 @@ mod tests {
         assert!(!is_x_server(v(":0"), None, v("wayland")));
         assert!(!is_x_server(v(":0"), v("wayland-0"), v("x11")));
         assert!(!is_x_server(v(""), None, None));
+    }
+
+    #[test]
+    fn a_letter_key_with_the_arrow_on_another_layer_is_not_pressed() {
+        let down = keysym(Key::Down);
+        let (letter, plain) = ([0x65, 0x45, down], [down, 0, down]);
+        assert_eq!(unmodified_key(&[letter, plain].concat(), 3, down), Some(1));
+        assert_eq!(unmodified_key(&letter, 3, down), None);
     }
 }
