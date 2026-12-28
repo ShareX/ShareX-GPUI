@@ -280,6 +280,7 @@ pub enum Outcome {
 /// that was stopped or failed leaves nothing, and a file that was there stays.
 pub fn convert(s: &Settings, output: &Path, stop: &AtomicBool, progress: impl FnMut(f64), finished: impl FnOnce()) -> Result<Outcome> {
     let extension = output.extension().map_or(s.codec.extension().into(), |e| e.to_string_lossy());
+    let output = &sharex_files::linked(output);
     let temporary = Temporary::beside(output, "convert", &format!(".{extension}"));
     match write(s, &temporary.0, stop, progress) {
         Ok(Written::Whole) => {}
@@ -287,7 +288,7 @@ pub fn convert(s: &Settings, output: &Path, stop: &AtomicBool, progress: impl Fn
         Ok(Written::Cancelled) => return Ok(Outcome::Stopped),
         Err(e) => return Ok(Outcome::Failed(Some(format!("{e:#}")))),
     }
-    sharex_files::rename(&temporary.0, output).with_context(|| format!("{} can't be written", output.display()))?;
+    sharex_files::replace(&temporary.0, output).with_context(|| format!("{} can't be written", output.display()))?;
     finished();
     Ok(Outcome::Succeeded(output_info(output)))
 }

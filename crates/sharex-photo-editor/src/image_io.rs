@@ -208,12 +208,13 @@ pub fn save_bitmap(pixmap: &Pixmap, path: &Path, quality: u8, lossless: bool) ->
 /// other file. The new file is on the disk before it replaces the old one: a power cut after an unflushed rename leaves
 /// an empty file.
 pub(crate) fn through_temp<E: From<std::io::Error>>(path: &Path, write: impl FnOnce(&Path) -> Result<(), E>) -> Result<(), E> {
+    let path = &sharex_files::linked(path);
     let mut temp = path.as_os_str().to_owned();
     temp.push(".tmp");
     let temp = PathBuf::from(temp);
     let replace = || {
         std::fs::OpenOptions::new().write(true).open(&temp)?.sync_all()?;
-        sharex_files::rename(&temp, path)
+        sharex_files::replace(&temp, path)
     };
     let result = write(&temp).and_then(|()| Ok(replace()?));
     if temp.exists() {
