@@ -19,10 +19,15 @@ pub use audio_mixer::AudioMixer;
 pub use clock::RecordingClock;
 pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
+#[cfg(target_os = "linux")]
+pub use mp4::{BuiltinEncoderAvailability, available_builtin_encoders, probe_builtin_encoder};
 
 use anyhow::{Context, Result, bail};
 use sharex_core::drawing::DRect;
-use sharex_core::enums::{CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape};
+use sharex_core::enums::{
+    CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape, FFmpegPreset,
+    ScreenRecordVideoEncoder,
+};
 use sharex_core::settings::TaskSettingsCapture;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -115,6 +120,12 @@ pub struct RecordingOptions {
     pub system_audio_gain: f32,
     pub microphone_gain: f32,
     pub require_hardware_encoder: bool,
+    /// Built-in MP4 video encoder choice (used on Linux; Windows keeps `Automatic` until Step 3).
+    pub video_encoder: ScreenRecordVideoEncoder,
+    /// Preset for explicit `libx264` / `libx265` recording.
+    pub video_preset: FFmpegPreset,
+    /// Constant rate factor (`0..=51`) for explicit `libx264` / `libx265` recording.
+    pub video_crf: u8,
     /// Fixed duration limit; `Duration::ZERO` records until stopped.
     pub duration: Duration,
     /// The FFmpeg executable the FFmpeg backend runs: the FFmpeg options' path ([`ffmpeg::default_ffmpeg_path`]).
@@ -146,6 +157,9 @@ impl Default for RecordingOptions {
             system_audio_gain: 1.0,
             microphone_gain: 1.0,
             require_hardware_encoder: true,
+            video_encoder: ScreenRecordVideoEncoder::Automatic,
+            video_preset: FFmpegPreset::veryfast,
+            video_crf: 28,
             duration: Duration::ZERO,
             ffmpeg_path: PathBuf::from(ffmpeg::ffmpeg_binary_name(sharex_session::Os::current())),
         }
@@ -195,6 +209,9 @@ impl RecordingOptions {
             system_audio_gain: capture.screen_record_system_audio_gain,
             microphone_gain: capture.screen_record_microphone_gain,
             require_hardware_encoder: capture.screen_record_require_hardware_encoder,
+            video_encoder: capture.screen_record_video_encoder,
+            video_preset: capture.screen_record_video_preset,
+            video_crf: capture.screen_record_video_crf.clamp(0, 51) as u8,
             duration,
             ffmpeg_path: ffmpeg::default_ffmpeg_path(&capture.ffmpeg_options),
         }
@@ -236,6 +253,9 @@ impl RecordingOptions {
         }
         if !self.is_gif() && !(100_000..=200_000_000).contains(&self.video_bitrate) {
             bail!("VideoBitrate must be between 100_000 and 200_000_000 bps.");
+        }
+        if !self.is_gif() && self.video_crf > 51 {
+            bail!("VideoCRF must be between 0 and 51.");
         }
         if !self.is_gif()
             && !matches!(
@@ -809,6 +829,10 @@ mod tests {
         assert!(bad.validate().is_err());
 
         let mut bad = base.clone();
+        bad.video_crf = 52;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
         bad.audio_bitrate = 112_000;
         assert!(bad.validate().is_err());
 
@@ -877,6 +901,45 @@ mod tests {
             RecordingTarget::Region(PixelRect::new(0, 0, 320, 240)),
         );
         assert_eq!(inf_opts.duration, Duration::ZERO);
+    }
+
+    #[test]
+    fn from_task_settings_maps_encoder_choice_without_touching_inputs() {
+        let capture = TaskSettingsCapture {
+            screen_record_system_audio: false,
+            screen_record_microphone: false,
+            screen_record_camera: false,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::X265,
+            screen_record_video_preset: FFmpegPreset::slow,
+            screen_record_video_crf: 99,
+            ..TaskSettingsCapture::default()
+        };
+        let opts = RecordingOptions::from_task_settings(
+            &capture,
+            "clip.mp4",
+            RecordingTarget::Region(PixelRect::new(0, 0, 640, 480)),
+        );
+        opts.validate().unwrap();
+        assert_eq!(opts.video_encoder, ScreenRecordVideoEncoder::X265);
+        assert_eq!(opts.video_preset, FFmpegPreset::slow);
+        assert_eq!(opts.video_crf, 51);
+        assert!(!opts.capture_system_audio);
+        assert!(!opts.capture_microphone);
+        assert!(!opts.capture_camera);
+        assert!(!opts.has_audio());
+
+        let neg_capture = TaskSettingsCapture {
+            screen_record_video_encoder: ScreenRecordVideoEncoder::X264,
+            screen_record_video_crf: -5,
+            ..TaskSettingsCapture::default()
+        };
+        let neg_opts = RecordingOptions::from_task_settings(
+            &neg_capture,
+            "clip.mp4",
+            RecordingTarget::Region(PixelRect::new(0, 0, 640, 480)),
+        );
+        assert_eq!(neg_opts.video_encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(neg_opts.video_crf, 0);
     }
 
     #[test]
