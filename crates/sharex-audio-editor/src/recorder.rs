@@ -8,6 +8,7 @@ use sharex_media::save::{is_cancelled, Unfinished};
 use sharex_media::sound::SoundWriter;
 use sharex_media::time::Time;
 use sharex_record::sound::SoundCapture;
+use sharex_record::KeepAwake;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -49,9 +50,9 @@ pub struct Recorder {
 
 impl Recorder {
     /// Starts to record `sources` into the new file `path`. `notify` runs on the recorder's thread whenever something is
-    /// new.
-    pub fn start(sources: SoundSources, path: PathBuf, notify: impl Fn() + Send + 'static) -> Self {
-        Self::run(path, move || SoundCapture::start(&sources).map(|c| Box::new(c) as Box<dyn Capture>), notify)
+    /// new. The computer is kept awake meanwhile; `reason` tells the user why, where the system shows it.
+    pub fn start(sources: SoundSources, path: PathBuf, reason: &'static str, notify: impl Fn() + Send + 'static) -> Self {
+        Self::run(path, move || Ok(Box::new(Awake { capture: SoundCapture::start(&sources)?, _awake: KeepAwake::start(reason) })), notify)
     }
 
     fn run(path: PathBuf, open: impl FnOnce() -> Result<Box<dyn Capture>> + Send + 'static, notify: impl Fn() + Send + 'static) -> Self {
@@ -122,17 +123,23 @@ trait Capture {
     fn finish(self: Box<Self>, out: &mut Vec<f32>);
 }
 
-impl Capture for SoundCapture {
+/// The devices, with the computer kept awake: nobody touches it during a long recording.
+struct Awake {
+    capture: SoundCapture,
+    _awake: KeepAwake,
+}
+
+impl Capture for Awake {
     fn read(&mut self, out: &mut Vec<f32>) {
-        self.read(out);
+        self.capture.read(out);
     }
 
     fn failure(&self) -> Option<String> {
-        self.failure()
+        self.capture.failure()
     }
 
     fn finish(self: Box<Self>, out: &mut Vec<f32>) {
-        (*self).finish(out);
+        self.capture.finish(out);
     }
 }
 

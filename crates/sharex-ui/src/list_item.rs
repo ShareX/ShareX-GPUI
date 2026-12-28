@@ -14,6 +14,16 @@ use gpui::{
 };
 use sharex_theme::{ListItemBrushes, ListItemState, Rgba8};
 
+/// Where the context menu of a list opens from the keyboard: at the lower left corner of `row`, one of `rows` of the same
+/// height, as far as it is in view, or in the list's corner without one.
+pub fn menu_place(scroll: &gpui::UniformListScrollHandle, row: Option<usize>, rows: usize) -> gpui::Point<gpui::Pixels> {
+    let state = scroll.0.borrow();
+    let list = state.base_handle.bounds();
+    let height = state.last_item_size.map_or(gpui::px(0.0), |size| size.contents.height) / rows.max(1) as f32;
+    let y = row.map_or(gpui::px(0.0), |row| state.base_handle.offset().y + height * (row + 1) as f32);
+    gpui::point(list.left(), list.top() + y.max(gpui::px(0.0)).min(list.size.height))
+}
+
 /// Which item of a list the pointer is over, and which one a left press is held on, by key.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListPointer {

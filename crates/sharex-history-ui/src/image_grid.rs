@@ -493,6 +493,13 @@ impl HistoryView {
         Some((bounds.origin, (f32::from(size.width), f32::from(size.height)), geometry))
     }
 
+    /// Where the menu of the card `index` opens from the keyboard: at its lower left corner, as far as it is in view.
+    pub(crate) fn card_menu_place(&self, index: usize) -> Option<gpui::Point<Pixels>> {
+        let (origin, (_, height), geometry) = self.grid_geometry()?;
+        let card = geometry.card(index);
+        Some(gpui::point(origin.x + px(card.x), origin.y + px(card.bottom().clamp(0.0, height))))
+    }
+
     /// A left press on the grid (`OnMarqueePointerPressed`): one with no modifiers on empty space in the viewport, not on
     /// a card, while no dialog is over the window and there are cards, starts a marquee.
     fn marquee_press(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {

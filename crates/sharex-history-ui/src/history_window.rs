@@ -137,7 +137,7 @@ pub struct HistoryView {
     /// The width of the Host combo's column, which holds the combo to it; its list is at least as wide as the combo
     /// (`MinWidth="{Binding Bounds.Width}"`).
     host_box_width: Rc<std::cell::Cell<f32>>,
-    menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
+    pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
     pub(crate) modal: Option<Modal>,
     preview: Preview,
     pub(crate) stale_images: Vec<Arc<RenderImage>>,
@@ -928,6 +928,14 @@ impl HistoryView {
         cx.notify();
     }
 
+    /// The selected items' menu, at the item with the keyboard while it is selected, or else at the first selected one.
+    fn open_menu_from_key(&mut self, cx: &mut Context<Self>) {
+        let is_selected = |row: usize| self.filtered.get(row).is_some_and(|&i| self.selection.contains(&self.items[i].id));
+        let Some(item) = self.cursor.filter(|&row| is_selected(row)).or_else(|| (0..self.filtered.len()).find(|&row| is_selected(row))) else { return };
+        let place = self.card_menu_place(item).unwrap_or_else(|| sharex_ui::list_item::menu_place(&self.scroll, Some(item), self.filtered.len()));
+        self.open_context_menu(place, cx);
+    }
+
     fn open_columns_menu(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         let mut entries = Vec::new();
@@ -994,6 +1002,11 @@ impl HistoryView {
         // The list's shortcuts (`OnHistoryListKeyDown`) work while it has the keyboard focus.
         if !(self.focus.is_focused(window) || self.list_focus.is_focused(window)) || self.modal.is_some() {
             return;
+        }
+        // As the main window's list; the C# window's menu needs the mouse.
+        if sharex_ui::keys::opens_menu(&e.keystroke) {
+            self.open_menu_from_key(cx);
+            return cx.stop_propagation();
         }
         // The arrow keys move the keyboard into the list, without the focus adorner (`ListBox` focuses with `Focus()`).
         let nav = !(m.control || m.alt || m.platform) && matches!(key, "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown");

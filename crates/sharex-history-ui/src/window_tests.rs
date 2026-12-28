@@ -79,6 +79,26 @@ fn check(show: impl FnOnce(PathBuf, &mut App), (db, items): (PathBuf, usize), cx
         }
         let tree = window.update(|window, _| window.debug_a11y_tree_json().unwrap());
         assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0], "{w} by {h}");
+        // The menu opens in the window, at the item with the keyboard, also when that isn't in view.
+        for keys in ["home", "end"] {
+            if let Some(history) = windows[0].downcast::<HistoryView>() {
+                history.update(&mut window, |v, window, cx| window.focus(&v.list_focus, cx)).unwrap();
+            }
+            window.simulate_keystrokes(keys);
+            window.simulate_keystrokes("shift-f10");
+            settle(&mut window);
+            if let Some(history) = windows[0].downcast::<HistoryView>() {
+                let at = history.update(&mut window, |v, _, _| v.menu.as_ref().map(|(at, _)| *at)).unwrap();
+                assert_eq!(at.is_some(), items > 0, "{keys}");
+                assert!(at.is_none_or(|at| at.x >= px(0.0) && at.x <= px(w) && at.y > px(0.0) && at.y <= px(h.max(200.0))), "{at:?} in {w} by {h}");
+                if at.is_none() {
+                    continue;
+                }
+                window.simulate_keystrokes("escape");
+                settle(&mut window);
+                assert!(history.update(&mut window, |v, _, _| v.menu.is_none()).unwrap());
+            }
+        }
         // The keys that move and select; the others open, copy or delete.
         for keys in ["down down shift-down", "end", "pageup", "home up", "right left", "secondary-a", "tab tab tab tab", "shift-tab"] {
             window.simulate_keystrokes(keys);

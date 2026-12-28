@@ -34,6 +34,13 @@ fn shortcut_text_on(text: &str, macos: bool) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether a key press opens the context menu of a list: the context menu key (Shift too) or Shift+F10, the system's keys
+/// for one.
+pub fn opens_menu(k: &gpui::Keystroke) -> bool {
+    let m = &k.modifiers;
+    !(m.control || m.alt || m.platform) && (k.key == "menu" || (k.key == "f10" && m.shift))
+}
+
 /// Whether `key` (a GPUI key name) is the Delete key a list's `Keys.Delete` checks: Delete itself, or on macOS the key
 /// marked delete, which sends Backspace, as a Mac keyboard has Forward Delete only with fn. Backspace counts only on its
 /// own or with Shift (`m`): Cmd+Backspace is the Mac's Move to Trash, and Alt+Backspace deletes a word.
@@ -101,6 +108,13 @@ mod tests {
         assert_eq!(name("ctrl-c"), "c");
         assert_eq!(name("alt-backspace"), "backspace");
         assert_eq!(name("backspace"), if cfg!(target_os = "macos") { "delete" } else { "backspace" });
+    }
+
+    #[test]
+    fn the_context_menu_key_and_shift_f10_open_the_menu() {
+        let opens = |source: &'static str| opens_menu(&gpui::Keystroke::parse(source).unwrap());
+        assert!(opens("menu") && opens("shift-menu") && opens("shift-f10"));
+        assert!(!opens("f10") && !opens("shift-f9") && !opens("m") && !opens("ctrl-menu") && !opens("alt-shift-f10"));
     }
 
     /// Shift+Backspace deletes the files too, as Shift+Delete does; Cmd+Backspace (Move to Trash) and Alt+Backspace
