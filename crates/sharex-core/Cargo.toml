@@ -34,6 +34,9 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Global
 # The Wayland clipboard's image in a format arboard does not read (`clipboard::read_image_by_mime`, #883); the same
 # crate arboard's `wayland-data-control` already uses.
 wl-clipboard-rs = "0.9"
+# Showing a file in the file manager (`sys/file_manager.rs`), over D-Bus: the version the other crates use.
+ashpd = { version = "0.14", default-features = false, features = ["async-io"] }
+futures-lite = "2"
 # Files on the X11 clipboard in the form most file managers paste (`sys/file_clipboard.rs`); the version arboard uses.
 x11rb = { version = "0.13", default-features = false }
 

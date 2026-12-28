@@ -32,7 +32,7 @@ impl Files {
 }
 
 /// `file://` and the path, with every byte but the plainest as `%XX`.
-fn file_uri(path: &Path) -> String {
+pub(super) fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {

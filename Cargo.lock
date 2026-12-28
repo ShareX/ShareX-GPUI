@@ -8367,11 +8367,13 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "ashpd 0.14.3",
  "async-channel",
  "chrono",
  "chrono-tz",
  "dirs 7.0.0",
  "fastrand",
+ "futures-lite",
  "image",
  "libc",
  "log",

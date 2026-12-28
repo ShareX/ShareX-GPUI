@@ -245,7 +245,18 @@ pub fn show_in_explorer(path: &Path) {
     #[cfg(target_os = "macos")]
     let result = spawn(Command::new("open").arg("-R").arg(path));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let result = spawn(Command::new("xdg-open").arg(path.parent().unwrap_or(path)));
+    let result = {
+        // A thread of its own, as the file manager may have to start first. Without one that selects, the folder opens.
+        let path = path.to_path_buf();
+        std::thread::Builder::new().name("show-in-folder".into()).spawn(move || {
+            if let Err(e) = crate::sys::show_file(&path) {
+                log::debug!("the file manager can't show {}: {e:#}", path.display());
+                if let Err(e) = spawn(Command::new("xdg-open").arg(path.parent().unwrap_or(&path))) {
+                    log::error!("cannot show {}: {e}", path.display());
+                }
+            }
+        })
+    };
     if let Err(e) = result {
         log::error!("cannot show {}: {e}", path.display());
     }

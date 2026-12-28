@@ -14,6 +14,10 @@ mod wayland_clipboard;
 mod file_clipboard;
 #[cfg(all(unix, not(target_os = "macos")))]
 pub use file_clipboard::copy_files;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod file_manager;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use file_manager::show_file;
 // Compiled everywhere for its tests; only Linux (and the other non-macOS Unixes) uses it.
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 mod xdg;
