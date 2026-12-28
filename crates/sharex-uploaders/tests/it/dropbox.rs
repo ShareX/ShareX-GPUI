@@ -2,7 +2,8 @@ use sharex_uploaders::UploadData;
 use sharex_uploaders::config::UploadersConfig;
 use sharex_uploaders::dropbox;
 use sharex_uploaders::http::Job;
-use sharex_uploaders::oauth::OAuth2Info;
+use sharex_uploaders::instance_oauth::oauth2_client_config_for;
+use sharex_uploaders::oauth::{OAuth2Info, oauth2};
 use sharex_uploaders::NoInteraction;
 use crate::support::serve_sequence;
 use std::sync::Arc;
@@ -15,10 +16,6 @@ fn dropbox_path_and_direct_url_helpers() {
     assert_eq!(
         dropbox::get_direct_shareable_url("https://www.dropbox.com/scl/fi/abc123/shot.png?rlkey=xyz&dl=0"),
         Some("https://dl.dropboxusercontent.com/scl/fi/abc123/shot.png?rlkey=xyz&dl=0".into())
-    );
-    assert_eq!(
-        dropbox::authorization_url("dbx-cid"),
-        "https://www.dropbox.com/oauth2/authorize?response_type=code&client_id=dbx-cid"
     );
 }
 
@@ -40,7 +37,9 @@ fn dropbox_oauth_upload_share_and_existing_link_fallback() {
 
     let mut auth = OAuth2Info::new("dbx-cid", "dbx-sec");
     let mut errors = Vec::new();
-    assert!(dropbox::exchange_code_at(&Job::default(), &mut errors, &mut auth, "code-1", &base));
+    let mut sign_in = oauth2_client_config_for("Dropbox").unwrap();
+    sign_in.token_endpoint = format!("{base}/oauth2/token");
+    assert!(oauth2::exchange_code(&Job::default(), &mut errors, &mut auth, &sign_in, "code-1", None));
     assert_eq!(auth.token.as_ref().unwrap().access_token, "dbx-tok-1");
 
     // Direct link mode

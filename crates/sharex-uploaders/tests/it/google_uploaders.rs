@@ -193,7 +193,6 @@ fn gcs_path_extension_stripping_and_url_generation() {
         "http://cdn.example.com/uploads/shot.png"
     );
     assert_eq!(gcs::generate_url("", "cdn.example.com", "a.png"), "");
-    assert_eq!(gcs::get_preview_url(&cfg), "https://storage.googleapis.com/my-bucket/uploads/static/example");
 }
 
 #[test]

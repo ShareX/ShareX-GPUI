@@ -15,7 +15,6 @@ pub const AUTHORIZATION_ENDPOINT: &str = "https://login.microsoftonline.com/comm
 pub const TOKEN_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 pub const GRAPH_API_BASE: &str = "https://graph.microsoft.com";
 pub const SCOPE: &str = "offline_access files.readwrite";
-pub const CALLBACK_URL: &str = "https://getsharex.com/callback/";
 /// The size of each upload session request: Microsoft Graph takes ranges that are a multiple of 320 KiB and under 60 MiB
 /// (C# sends 64 MiB, which is neither).
 pub const MAX_SEGMENT_SIZE: usize = 180 * 320 * 1024;
@@ -93,24 +92,6 @@ fn oauth2_config_with_token(token_endpoint: &str) -> OAuth2ClientConfig {
     let mut cfg = oauth2_config();
     cfg.token_endpoint = token_endpoint.to_string();
     cfg
-}
-
-/// Builds the OneDrive OAuth 2.0 + PKCE authorization URL (`OneDrive.GetAuthorizationURLAsync`).
-pub fn authorization_url(info: &mut OAuth2Info) -> String {
-    let cfg = oauth2_config();
-    oauth2::build_authorization_url(info, &cfg, Some(CALLBACK_URL), None)
-}
-
-/// Exchanges an authorization `code` against a configurable token endpoint, for tests.
-pub fn exchange_code_at(
-    job: &Job,
-    errors: &mut Vec<String>,
-    info: &mut OAuth2Info,
-    code: &str,
-    token_endpoint: &str,
-) -> bool {
-    let cfg = oauth2_config_with_token(token_endpoint);
-    oauth2::exchange_code(job, errors, info, &cfg, code, Some(CALLBACK_URL))
 }
 
 /// Refreshes an expired OneDrive access token, preserving the existing `refresh_token` (`OneDrive.RefreshAccessTokenAsync`).
@@ -392,7 +373,7 @@ mod tests {
     #[test]
     fn onedrive_oauth_pkce_refresh_and_path_info() {
         let mut auth = OAuth2Info::new("od-cid", "od-sec");
-        let auth_url = authorization_url(&mut auth);
+        let auth_url = oauth2::build_authorization_url(&mut auth, &oauth2_config(), None, None);
         assert!(auth_url.starts_with(AUTHORIZATION_ENDPOINT), "{auth_url}");
         assert!(auth_url.contains("scope=offline_access+files.readwrite"), "{auth_url}");
         assert!(auth_url.contains("code_challenge="), "{auth_url}");
@@ -418,7 +399,7 @@ mod tests {
 
         let token_ep = format!("{base}/token");
         let mut errors = Vec::new();
-        assert!(exchange_code_at(&Job::default(), &mut errors, &mut auth, "od-code", &token_ep));
+        assert!(oauth2::exchange_code(&Job::default(), &mut errors, &mut auth, &oauth2_config_with_token(&token_ep), "od-code", None));
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(auth.token.as_ref().unwrap().access_token, "od-tok-1");
         assert!(auth.proof.is_none());
