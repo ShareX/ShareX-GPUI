@@ -23,7 +23,7 @@ pub fn annotation_shortcut<H: ToolbarHost>(host: &mut H, k: &Keystroke, window: 
         return true;
     }
     let editor = host.editor_mut();
-    let changes = match (ctrl, shift, k.key.as_str()) {
+    let changes = match (ctrl, shift, sharex_ui::keys::key_name(k)) {
         (true, false, "z") => editor.undo(),
         (true, false, "y") | (true, true, "z") => editor.redo(),
         (true, false, "d") => editor.duplicate_selected(),
@@ -63,7 +63,7 @@ fn arrow_step(key: &str, shift: bool) -> Option<(i32, i32)> {
     }
 }
 
-/// Whether `key` deletes or moves the selected annotation, which a tool's hotkey on the same key doesn't replace.
+/// Whether `key` (from `sharex_ui::keys::key_name`) deletes or moves the selected annotation, which a tool's hotkey on the same key doesn't replace.
 pub fn edits_selection(key: &str) -> bool {
     matches!(key, "delete" | "up" | "down" | "left" | "right")
 }

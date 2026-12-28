@@ -243,7 +243,7 @@ impl ActionsToolbarEditor {
     }
 
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             // The first Escape closes the Add menu, the next one the editor.
             "escape" => {
                 if self.add_menu.take().is_some() {

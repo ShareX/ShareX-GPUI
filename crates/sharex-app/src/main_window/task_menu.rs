@@ -819,7 +819,7 @@ impl MainWindow {
             cx.stop_propagation();
             return;
         }
-        match route_key(&k.key, k.modifiers.control || k.modifiers.platform, k.modifiers.shift, k.modifiers.alt, menu_open, dialog_open) {
+        match route_key(sharex_ui::keys::key_name(k), k.modifiers.control || k.modifiers.platform, k.modifiers.shift, k.modifiers.alt, menu_open, dialog_open) {
             KeyRoute::Ignore => return,
             KeyRoute::CloseMenu => {
                 self.task_area_menu = None;

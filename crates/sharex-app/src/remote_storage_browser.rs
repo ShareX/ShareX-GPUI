@@ -579,7 +579,7 @@ impl RemoteStorageBrowserWindow {
 
     /// `OnFileListKeyDown`: Enter opens a folder, Delete deletes.
     fn on_list_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             "enter" => {
                 if let Some(item) = self.model.selected_item().cloned().filter(|i| i.is_folder) {
                     self.open_folder(&item, window, cx);

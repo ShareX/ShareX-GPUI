@@ -41,6 +41,12 @@ pub fn delete_key(key: &str, m: &Modifiers) -> bool {
     delete_key_on(key, m, crate::sys::BACKSPACE_IS_DELETE)
 }
 
+/// The name of the key pressed, with the key [`delete_key`] takes for Delete named `delete`: for the handlers that match
+/// on key names.
+pub fn key_name(k: &gpui::Keystroke) -> &str {
+    if delete_key(&k.key, &k.modifiers) { "delete" } else { &k.key }
+}
+
 fn delete_key_on(key: &str, m: &Modifiers, macos: bool) -> bool {
     key == "delete" || (macos && key == "backspace" && !m.platform && !m.alt && !m.control)
 }
@@ -86,6 +92,15 @@ mod tests {
         assert!(delete_key_on("backspace", &none, true));
         assert!(!delete_key_on("backspace", &none, false));
         assert!(!delete_key_on("d", &none, true));
+    }
+
+    #[test]
+    fn key_names_are_kept_but_for_the_mac_delete_key() {
+        let name = |source: &'static str| key_name(&gpui::Keystroke::parse(source).unwrap()).to_string();
+        assert_eq!(name("delete"), "delete");
+        assert_eq!(name("ctrl-c"), "c");
+        assert_eq!(name("alt-backspace"), "backspace");
+        assert_eq!(name("backspace"), if cfg!(target_os = "macos") { "delete" } else { "backspace" });
     }
 
     /// Shift+Backspace deletes the files too, as Shift+Delete does; Cmd+Backspace (Move to Trash) and Alt+Backspace

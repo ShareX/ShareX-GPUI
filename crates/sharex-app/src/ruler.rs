@@ -207,7 +207,7 @@ impl RulerOverlay {
     fn on_key_down(&mut self, e: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let amount = if k.modifiers.shift { 10 } else { 1 };
-        match k.key.as_str() {
+        match sharex_ui::keys::key_name(k) {
             "left" => self.ruler.nudge(-amount, 0),
             "right" => self.ruler.nudge(amount, 0),
             "up" => self.ruler.nudge(0, -amount),

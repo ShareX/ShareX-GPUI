@@ -929,7 +929,7 @@ impl ImageEffectsWindow {
         if e.keystroke.modifiers.modified() {
             return;
         }
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             "delete" if self.model.effect().is_some() && !self.typing(window, cx) => self.command(EffectsModel::remove_effect, window, cx),
             "f5" => self.refresh_preview(Duration::ZERO, window, cx),
             "escape" if self.open_combo.is_none() && self.picker.is_none() && self.gradient.is_none() && self.add_menu.is_none() => {

@@ -1139,7 +1139,7 @@ impl RegionCapture {
             return;
         }
         let ctrl = k.modifiers.control || k.modifiers.platform;
-        let key = k.key.as_str();
+        let key = sharex_ui::keys::key_name(k);
 
         if key == "escape" {
             if self.popup.take().is_some() {

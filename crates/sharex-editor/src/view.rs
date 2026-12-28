@@ -1010,7 +1010,7 @@ impl EditorView {
         let k = &e.keystroke;
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
-        let key = k.key.as_str();
+        let key = sharex_ui::keys::key_name(k);
         if key == "escape" && self.popup.is_none() && std::mem::take(&mut self.tool_options.open) {
             cx.notify();
             return;

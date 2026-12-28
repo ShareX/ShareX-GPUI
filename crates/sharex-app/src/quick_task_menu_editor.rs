@@ -252,7 +252,7 @@ impl QuickTaskMenuEditor {
         if e.keystroke.modifiers.modified() {
             return;
         }
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             // `OnWindowKeyDown`: the reset question, then the item editor, then the window.
             "escape" => {
                 if self.confirm_reset {
