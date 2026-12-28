@@ -686,7 +686,7 @@ pub fn parse_list_objects_response(xml: &str) -> Option<S3ListPage> {
 
 /// Lists objects with `ListObjectsV2` (`AmazonS3.ListObjectsAsync`): every page, or until `max_keys` (`maxKeys`, which
 /// is also asked of the server) were listed. An empty `delimiter` lists everything under the prefix. A cancelled job
-/// ends it with an empty error.
+/// ends it with an empty error, and so does a reply that can't be used, where C# returns null: the caller says what failed.
 pub fn list_objects_max(job: &Job, settings: &AmazonS3Settings, prefix: &str, delimiter: &str, max_keys: Option<u32>) -> Result<Vec<S3ObjectInfo>, String> {
     let (access_key, secret_key, _, _) = check_s3_config(settings)?;
     let prefix = normalize_object_key(prefix);
@@ -726,15 +726,21 @@ pub fn list_objects_max(job: &Job, settings: &AmazonS3Settings, prefix: &str, de
         if !resp.is_success() {
             return Err(errors.join("\n"));
         }
-        let page = parse_list_objects_response(&resp.text).ok_or("The server's ListBucketResult could not be read.")?;
+        let Some(page) = parse_list_objects_response(&resp.text) else {
+            log::warn!("S3 listing: the server's ListBucketResult could not be read");
+            return Err(String::new());
+        };
         objects.extend(page.objects);
         if max_keys.is_some_and(|m| objects.len() >= m as usize) || !page.is_truncated {
             break;
         }
         match page.next_continuation_token {
             Some(next) => continuation = Some(next),
-            // `ListObjectsAsync` returns null: the rest of the listing cannot be asked for.
-            None => return Err("The server cut the listing short without a continuation token.".into()),
+            // The rest of the listing cannot be asked for.
+            None => {
+                log::warn!("S3 listing: the server cut it short without a continuation token");
+                return Err(String::new());
+            }
         }
     }
     Ok(objects)
