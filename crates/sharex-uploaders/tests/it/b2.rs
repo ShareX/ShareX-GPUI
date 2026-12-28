@@ -101,6 +101,40 @@ fn b2_scoped_key_retries_expired_token_and_uses_custom_url() {
 }
 
 #[test]
+fn b2_tries_another_url_after_a_server_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let upload_url = |n: u8| Reply::ok(format!(r#"{{"bucketId":"bkt","uploadUrl":"{base}/upload{n}","authorizationToken":"tok{n}"}}"#));
+    let recorded = serve_on(
+        listener,
+        vec![
+            Reply::ok(format!(
+                r#"{{"accountId":"acc1","apiUrl":"{base}","authorizationToken":"auth-tok","downloadUrl":"https://f002.backblazeb2.com","allowed":{{"bucketId":"bkt"}}}}"#
+            )),
+            upload_url(1),
+            Reply::new("500 Internal Server Error", r#"{"status":500,"code":"internal_error","message":"incident id"}"#),
+            upload_url(2),
+            Reply::new("503 Service Unavailable", r#"{"status":503,"code":"service_unavailable","message":"no tomes available"}"#),
+            upload_url(3),
+            Reply::ok(r#"{"fileId":"f3","fileName":"img.png"}"#),
+        ],
+    );
+    let config = UploadersConfig {
+        b2_application_key_id: "app-key".into(),
+        b2_application_key: "secret".into(),
+        b2_bucket_name: "bucket".into(),
+        b2_upload_path: String::new(),
+        ..Default::default()
+    };
+    let endpoint = format!("{base}/b2api/v1/b2_authorize_account");
+    let result = sharex_uploaders::b2::upload_with_endpoint(&Job::default(), &config, UploadData::from(b"img".to_vec()), "img.png", &endpoint, false);
+    assert!(result.is_success, "{:?}", result.errors);
+    assert_eq!(result.url, "https://f002.backblazeb2.com/file/bucket/img.png");
+    let requests = recorded.lock().unwrap();
+    assert!(requests[6].starts_with("POST /upload3 HTTP/1.1"), "{}", requests[6]);
+}
+
+#[test]
 fn b2_enforces_prefix_and_missing_credentials() {
     let missing = sharex_uploaders::b2::upload(&Job::default(), &UploadersConfig::default(), UploadData::from(b"x".to_vec()), "a.png");
     assert!(missing.is_error());
