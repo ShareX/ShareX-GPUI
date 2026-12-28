@@ -4,6 +4,7 @@
 use crate::files::file_stem;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// One action (`ExternalProgram`), as ShareX writes it in the task settings' `ExternalPrograms`.
@@ -119,7 +120,8 @@ impl ExternalProgram {
     /// input; `None` when the program or the input is missing, the extension doesn't match, or it couldn't start.
     pub fn run(&self, input: &str) -> Option<RunResult> {
         let program = self.full_path();
-        if program.is_empty() || !Path::new(&program).is_file() || input.trim().is_empty() {
+        let found = Path::new(&program).is_file() || crate::sys::is_app_bundle(Path::new(&program));
+        if program.is_empty() || !found || input.trim().is_empty() {
             return None;
         }
         let input = input.trim_matches('"');
@@ -220,6 +222,21 @@ pub fn split_arguments(arguments: &str) -> Vec<String> {
     args
 }
 
+/// What macOS's `open` is given to run an action's application `app` and wait until it is quit, as an action waits for its
+/// program: a new instance, or a running one would have to be quit, with the arguments that are files as the files it
+/// opens and the rest as its arguments.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn open_app_arguments(app: &Path, arguments: &[String], is_file: impl Fn(&str) -> bool) -> Vec<OsString> {
+    let (files, others): (Vec<&String>, Vec<&String>) = arguments.iter().partition(|a| is_file(a));
+    let mut out: Vec<OsString> = vec!["-n".into(), "-W".into(), "-a".into(), app.into()];
+    out.extend(files.into_iter().map(OsString::from));
+    if !others.is_empty() {
+        out.push("--args".into());
+        out.extend(others.into_iter().map(OsString::from));
+    }
+    out
+}
+
 /// `DoFileJobs`' Perform actions: runs each action on the task's file in turn, each on the file the one before left.
 /// `Ok(None)` when none ran, `Ok(Some(path))` with the file the task carries on with (the same path when the actions
 /// edited it in place), or `Err(path)` with a result file that doesn't exist, which stops the task.
@@ -307,6 +324,17 @@ mod tests {
         assert!(a.output_path("dir/x.png").ends_with("x."));
         a.output_extension.clear();
         assert_eq!(a.output_path("dir/x.png"), "dir/x.png");
+    }
+
+    #[test]
+    fn a_mac_application_opens_the_files_and_gets_the_other_arguments() {
+        let open = |arguments: &[&str]| {
+            let arguments: Vec<String> = arguments.iter().map(|a| a.to_string()).collect();
+            open_app_arguments(Path::new("/Applications/Preview.app"), &arguments, |a| a.starts_with("/shots/"))
+        };
+        assert_eq!(open(&["/shots/a b.png"]), ["-n", "-W", "-a", "/Applications/Preview.app", "/shots/a b.png"]);
+        assert_eq!(open(&["--fast", "/shots/a.png"]), ["-n", "-W", "-a", "/Applications/Preview.app", "/shots/a.png", "--args", "--fast"]);
+        assert_eq!(open(&[]), ["-n", "-W", "-a", "/Applications/Preview.app"]);
     }
 
     #[test]

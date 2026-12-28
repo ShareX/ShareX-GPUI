@@ -277,8 +277,23 @@ pub fn run_program(program: &Path, arguments: &str, hidden: bool) -> std::io::Re
     #[cfg(not(windows))]
     {
         let _ = hidden;
-        std::process::Command::new(program).args(crate::external_program::split_arguments(arguments)).status().map(|_| ())
+        let arguments = crate::external_program::split_arguments(arguments);
+        let mut command = if is_app_bundle(program) {
+            let mut open = std::process::Command::new("/usr/bin/open");
+            open.args(crate::external_program::open_app_arguments(program, &arguments, |argument| Path::new(argument).is_file()));
+            open
+        } else {
+            let mut run = std::process::Command::new(program);
+            run.args(&arguments);
+            run
+        };
+        command.status().map(|_| ())
     }
+}
+
+/// Whether `path` is a Mac application (`/Applications/Preview.app`), which is a folder that `open` starts.
+pub fn is_app_bundle(path: &Path) -> bool {
+    cfg!(target_os = "macos") && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) && path.is_dir()
 }
 
 /// `RegistryHelpers.SearchProgramPath`: where an installed program is, from the registry's `Applications` open or
