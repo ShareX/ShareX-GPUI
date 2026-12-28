@@ -79,6 +79,13 @@ impl Frame {
         self.raw().sample_rate.max(0) as u32
     }
 
+    /// Ensures this frame owns an unshared writable buffer before writing into its planes in place.
+    /// Zero-cost when no other reference exists; allocates a fresh backing buffer only if shared.
+    pub fn make_writable(&mut self) -> Result<()> {
+        // SAFETY: a valid frame this owns.
+        check("making a picture writable", unsafe { sys::av_frame_make_writable(self.as_ptr()) }).map(|_| ())
+    }
+
     pub fn color_space(&self) -> sys::AVColorSpace {
         self.raw().colorspace
     }
