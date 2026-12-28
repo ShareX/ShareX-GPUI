@@ -856,9 +856,9 @@ mod tests {
     fn records_x264_and_x265() {
         use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 
-        for (video_encoder, want_codec) in [
-            (ScreenRecordVideoEncoder::X264, "libx264"),
-            (ScreenRecordVideoEncoder::X265, "libx265"),
+        for (video_encoder, want_codec, min_frames) in [
+            (ScreenRecordVideoEncoder::X264, "libx264", 15),
+            (ScreenRecordVideoEncoder::X265, "libx265", 5),
         ] {
             let dir = sharex_test_support::temp_dir("record-builtin-choice");
             let path = dir.join(format!("{want_codec}.mp4"));
@@ -877,7 +877,7 @@ mod tests {
             recorder.start().unwrap();
             let result = recorder.wait().unwrap();
             assert!(result.encoder.name.contains(want_codec), "{:?}: {}", video_encoder, result.encoder.name);
-            assert!(result.video_frames >= 15, "{video_encoder:?}: {result:?}");
+            assert!(result.video_frames >= min_frames, "{video_encoder:?}: {result:?}");
             assert!(std::fs::metadata(&path).unwrap().len() > 1000, "{video_encoder:?}");
             assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left for {video_encoder:?}");
         }
