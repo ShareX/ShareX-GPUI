@@ -376,59 +376,6 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
     }
 }
 
-/// Probes the configured FFmpeg built-in encoder in a temporary MP4 file with real dimensions,
-/// frame rate, container, and audio settings. Always removes the temporary folder before returning.
-#[cfg(any(target_os = "linux", test))]
-pub(crate) fn probe_ffmpeg_encoder(
-    options: &RecordingOptions,
-    width: u32,
-    height: u32,
-    render_devices: &[PathBuf],
-) -> Result<VideoEncoderInfo> {
-    let dir = tempfile::Builder::new()
-        .prefix("sharex-encoder-probe-")
-        .tempdir()
-        .context("creating temporary folder for encoder probe")?;
-    let final_path = dir.path().join("probe.mp4");
-    let temp_path = temp_output_path(&final_path);
-    let w = crate::even_size(width);
-    let h = crate::even_size(height);
-    let settings = Mp4Settings::from_options(options, w, h)?;
-    let sound = if options.has_audio() {
-        let clock = Arc::new(RecordingClock::new());
-        clock.start(0);
-        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
-        clock.stop_at(50_000_000);
-        Some((mixer, clock))
-    } else {
-        None
-    };
-    let mut writer = Mp4Writer::start(settings, render_devices, temp_path, final_path, sound)?;
-    let info = writer.info();
-    let frame = vec![0u8; (w as usize) * (h as usize) * 4];
-    writer.write_bgra(&frame, 0)?;
-    writer.finish(false)?;
-    Ok(info)
-}
-
-/// Probes the configured built-in encoder for the current platform without opening a capture device.
-/// Call off the UI thread.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-pub fn probe_builtin_encoder(
-    options: &RecordingOptions,
-    width: u32,
-    height: u32,
-) -> Result<VideoEncoderInfo> {
-    #[cfg(target_os = "linux")]
-    {
-        probe_ffmpeg_encoder(options, width, height, &crate::sys::discover_render_devices())
-    }
-    #[cfg(target_os = "windows")]
-    {
-        crate::sys::windows::probe_builtin_encoder(options, width, height)
-    }
-}
-
 /// An open video encoder with what a picture from main memory goes through before it.
 struct Pictures {
     encoder: Encoder,
@@ -1717,7 +1664,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn usable_builtin_encoders_and_probe_clean_up_temp_files() {
+    fn usable_builtin_encoders_are_automatic_and_what_ffmpeg_has() {
         if !available() {
             return;
         }
@@ -1725,37 +1672,6 @@ pub(crate) mod tests {
         assert_eq!(usable[0], ScreenRecordVideoEncoder::Automatic);
         assert_eq!(usable.contains(&ScreenRecordVideoEncoder::FFmpegX264), Encoder::exists("libx264"));
         assert_eq!(usable.contains(&ScreenRecordVideoEncoder::FFmpegX265), Encoder::exists("libx265"));
-
-        let base = RecordingOptions {
-            output_path: PathBuf::from("probe.mp4"),
-            frames_per_second: 30,
-            video_bitrate: 4_000_000,
-            audio_bitrate: 192_000,
-            capture_system_audio: true,
-            capture_microphone: false,
-            ..Default::default()
-        };
-        for (encoder, want_codec) in [
-            // The graphics card's, on a computer that has one.
-            (ScreenRecordVideoEncoder::Automatic, "H.264"),
-            (ScreenRecordVideoEncoder::FFmpegX264, "libx264"),
-            (ScreenRecordVideoEncoder::FFmpegX265, "libx265"),
-        ] {
-            if !usable.contains(&encoder) {
-                continue;
-            }
-            for audio in [false, true] {
-                let opts = RecordingOptions {
-                    video_encoder: encoder,
-                    video_preset: FFmpegPreset::ultrafast,
-                    video_crf: 26,
-                    capture_system_audio: audio,
-                    ..base.clone()
-                };
-                let info = probe_ffmpeg_encoder(&opts, 321, 181, &[]).unwrap();
-                assert!(info.name.contains(want_codec), "{encoder:?}: {}", info.name);
-            }
-        }
     }
 
     #[test]

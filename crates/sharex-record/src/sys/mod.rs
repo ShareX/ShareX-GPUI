@@ -66,7 +66,9 @@ mod native {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{discover_render_devices, has_va_api_device};
+pub(crate) use linux::has_va_api_device;
+#[cfg(all(target_os = "linux", test))]
+pub(crate) use linux::discover_render_devices;
 
 /// NVIDIA's number as a maker of PCI devices.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
