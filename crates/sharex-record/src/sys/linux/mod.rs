@@ -19,7 +19,9 @@ pub(crate) use audio::{
     default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
 };
 pub(crate) use camera::list_cameras;
-pub(crate) use encoder::{discover_render_devices, has_va_api_device};
+pub(crate) use encoder::has_va_api_device;
+#[cfg(test)]
+pub(crate) use encoder::discover_render_devices;
 
 use crate::sound::SoundStreams;
 use crate::sys::linux::audio::{AudioCaptureStream, AudioRequest};

@@ -244,23 +244,6 @@ pub fn compute_monitor_tiles(
     Ok((tiles, width, height))
 }
 
-/// Picks the monitor handle whose graphics adapter should be probed for `target`, matching capture
-/// selection (`compute_monitor_tiles`) for regions and falling back to the primary monitor (at the
-/// origin) or the first enumerated monitor.
-pub fn select_probe_monitor(target: crate::RecordingTarget, monitors: &[MonitorRect]) -> Option<isize> {
-    if let crate::RecordingTarget::Region(region) = target
-        && let Ok((tiles, _, _)) = compute_monitor_tiles(region, false, monitors)
-        && let Some(first) = tiles.first()
-    {
-        return Some(first.monitor);
-    }
-    monitors
-        .iter()
-        .find(|m| m.bounds.x == 0 && m.bounds.y == 0)
-        .or_else(|| monitors.first())
-        .map(|m| m.handle)
-}
-
 /// Display HDR color metadata used by the FP16 scRGB -> SDR sRGB tone mapper.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MonitorColorInfo {
@@ -978,41 +961,5 @@ mod tests {
         assert_eq!(unpack_mf_ratio(pack_mf_ratio(1920, 1080)), (1920, 1080));
         assert_eq!(audio_frame_to_hns(48_000), HNS_PER_SECOND);
         assert_eq!(ns_to_hns(hns_to_ns(123_456)), 123_456);
-    }
-
-    #[test]
-    fn select_probe_monitor_aligns_with_capture_target_and_falls_back_to_primary() {
-        use crate::RecordingTarget;
-
-        let monitors = [
-            MonitorRect {
-                handle: 101,
-                bounds: PixelRect::new(-1920, 0, 1920, 1080),
-            },
-            MonitorRect {
-                handle: 202,
-                bounds: PixelRect::new(0, 0, 2560, 1440),
-            },
-        ];
-
-        // Region on secondary monitor picks secondary monitor's adapter.
-        assert_eq!(
-            select_probe_monitor(RecordingTarget::Region(PixelRect::new(-1000, 100, 640, 360)), &monitors),
-            Some(101)
-        );
-        // Region on primary monitor picks primary monitor.
-        assert_eq!(
-            select_probe_monitor(RecordingTarget::Region(PixelRect::new(100, 100, 640, 360)), &monitors),
-            Some(202)
-        );
-        // Disjoint region falls back to primary (origin 0, 0).
-        assert_eq!(
-            select_probe_monitor(RecordingTarget::Region(PixelRect::new(9000, 9000, 640, 360)), &monitors),
-            Some(202)
-        );
-        // Window target without a live Win32 handle falls back to primary.
-        assert_eq!(select_probe_monitor(RecordingTarget::Window(42), &monitors), Some(202));
-        // Empty monitor list returns None.
-        assert_eq!(select_probe_monitor(RecordingTarget::Region(PixelRect::new(0, 0, 640, 360)), &[]), None);
     }
 }

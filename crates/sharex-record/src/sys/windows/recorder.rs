@@ -910,55 +910,23 @@ mod tests {
         }
     }
 
-    /// Windows encoder probe tests the graphics card for Automatic, Media Foundation when it is chosen,
-    /// and FFmpeg for explicit x264 / x265, leaving no probe temp directories behind.
-    #[test]
-    #[ignore = "probes Media Foundation and FFmpeg encoders: needs a desktop and a graphics card"]
-    fn probes_builtin_encoders_on_windows() {
-        use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
-
-        for (encoder, not_ffmpeg_sw) in [
-            (ScreenRecordVideoEncoder::Automatic, true),
-            (ScreenRecordVideoEncoder::MediaFoundationH264, true),
-            (ScreenRecordVideoEncoder::MediaFoundationH265, true),
-            (ScreenRecordVideoEncoder::FFmpegX264, false),
-            (ScreenRecordVideoEncoder::FFmpegX265, false),
-        ] {
-            for audio in [false, true] {
-                let options = RecordingOptions {
-                    output_path: "probe.mp4".into(),
-                    frames_per_second: 60,
-                    video_bitrate: 10_000_000,
-                    audio_bitrate: 192_000,
-                    capture_system_audio: audio,
-                    capture_microphone: false,
-                    video_encoder: encoder,
-                    video_preset: FFmpegPreset::ultrafast,
-                    video_crf: 26,
-                    ..Default::default()
-                };
-                let info = super::super::probe_builtin_encoder(&options, 641, 361).unwrap();
-                if not_ffmpeg_sw {
-                    assert!(
-                        !info.name.contains("libx264") && !info.name.contains("libopenh264"),
-                        "{encoder:?} should probe the graphics card, got: {}",
-                        info.name
-                    );
-                } else if encoder == ScreenRecordVideoEncoder::FFmpegX264 {
-                    assert!(info.name.contains("libx264"), "got {}", info.name);
-                } else {
-                    assert!(info.name.contains("libx265"), "got {}", info.name);
-                }
-            }
-        }
-    }
-
     /// H.264 encoders of graphics cards end at 4096 pixels, and Media Foundation goes on with H.265.
     #[test]
-    #[ignore = "probes the graphics card's encoders: needs a desktop and a graphics card"]
+    #[ignore = "opens the graphics card's encoders: needs a desktop and a graphics card"]
     fn automatic_takes_another_encoder_for_a_large_recording() {
-        let options = RecordingOptions { output_path: "probe.mp4".into(), capture_system_audio: false, ..Default::default() };
-        let name = |width, height| super::super::probe_builtin_encoder(&options, width, height).unwrap().name;
+        let _com = ComGuard::init_mta(true).unwrap();
+        let _mf = MfGuard::startup().unwrap();
+        let graphics = GraphicsDevice::new(Default::default()).unwrap();
+        let clock = Arc::new(RecordingClock::new());
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let dir = sharex_test_support::temp_dir("record-large");
+        let name = |width, height| {
+            let options = RecordingOptions { output_path: dir.join("a.mp4"), capture_system_audio: false, ..Default::default() };
+            match open_writer(&graphics, &options, width, height, &clock, &mixer).unwrap() {
+                RecordingWriter::MediaFoundation(writer) => writer.encoder.name.clone(),
+                RecordingWriter::Bridge(bridge) => bridge.encoder_info().name,
+            }
+        };
         let (usual, large) = (name(1920, 1080), name(5120, 1440));
         println!("{usual}, {large}");
         assert!(large.contains("HEVC") || large.contains("H265") || large.contains("H.265"), "{large}");

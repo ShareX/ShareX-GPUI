@@ -252,44 +252,6 @@ pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static
     })
 }
 
-/// Settings snapshot an encoder probe ran against so any edit invalidates stale feedback.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ProbeKey {
-    encoder: ScreenRecordVideoEncoder,
-    preset: FFmpegPreset,
-    crf: i32,
-    bitrate: i32,
-    system_audio: bool,
-    microphone: bool,
-    fps: i32,
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-impl ProbeKey {
-    fn from_capture(c: &TaskSettingsCapture) -> Self {
-        Self {
-            encoder: c.screen_record_video_encoder,
-            preset: c.screen_record_video_preset,
-            crf: c.screen_record_video_crf.clamp(0, 51),
-            bitrate: c.screen_record_video_bitrate,
-            system_audio: c.screen_record_system_audio,
-            microphone: c.screen_record_microphone,
-            fps: c.screen_record_fps,
-        }
-    }
-}
-
-/// Status of the background built-in encoder probe in Screen recorder settings (Linux and Windows).
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum EncoderProbeState {
-    Idle,
-    Running(ProbeKey),
-    Passed { key: ProbeKey, encoder_name: String },
-    Failed { key: ProbeKey, message: String },
-}
-
 /// Effective enablement state of every control group on the Screen recorder page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ScreenRecorderEnablement {
@@ -336,10 +298,6 @@ pub(super) struct ScreenRecorderUiState {
     usable_encoders: Option<Result<Vec<ScreenRecordVideoEncoder>, String>>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     loading_encoders: bool,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    encoder_probe: EncoderProbeState,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    probe_request_id: u64,
 }
 
 impl ScreenRecorderUiState {
@@ -353,17 +311,7 @@ impl ScreenRecorderUiState {
             usable_encoders: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             loading_encoders: false,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
-            encoder_probe: EncoderProbeState::Idle,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
-            probe_request_id: 0,
         }
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub(super) fn clear_encoder_probe(&mut self) {
-        self.probe_request_id = self.probe_request_id.wrapping_add(1);
-        self.encoder_probe = EncoderProbeState::Idle;
     }
 
     pub(super) fn close_combo(&mut self) {
@@ -781,31 +729,6 @@ pub(super) fn recording_card_search_terms(highlighter_available: bool) -> Vec<Sh
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn probe_dimensions(window: &Window, cx: &App) -> (u32, u32) {
-    let display = window.display(cx).or_else(|| cx.primary_display());
-    let Some(display) = display else {
-        return (1280, 720);
-    };
-    let bounds = display.bounds();
-    let scale = window.scale_factor();
-    let w = (f32::from(bounds.size.width) * scale).round() as i32;
-    let h = (f32::from(bounds.size.height) * scale).round() as i32;
-    if w >= 2 && h >= 2 {
-        ((w as u32) & !1, (h as u32) & !1)
-    } else {
-        (1280, 720)
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn clear_probe(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
-    ui.update(cx, |u, cx| {
-        u.screen_recorder.clear_encoder_probe();
-        cx.notify();
-    });
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     let should_load = ui.update(cx, |u, _| {
         if u.screen_recorder.usable_encoders.is_some() || u.screen_recorder.loading_encoders {
@@ -828,70 +751,6 @@ fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
         ui.update(cx, |u, cx| {
             u.screen_recorder.usable_encoders = Some(result);
             u.screen_recorder.loading_encoders = false;
-            cx.notify();
-        });
-        cx.refresh();
-    })
-    .detach();
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn probe_target(window: &Window, cx: &App) -> (sharex_record::RecordingTarget, u32, u32) {
-    let (width, height) = probe_dimensions(window, cx);
-    #[cfg(target_os = "windows")]
-    {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let Ok(raw) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::Win32(handle) = raw.as_raw()
-        {
-            return (
-                sharex_record::RecordingTarget::Window(handle.hwnd.get() as u64),
-                width,
-                height,
-            );
-        }
-    }
-    (
-        sharex_record::RecordingTarget::Region(sharex_record::PixelRect::new(0, 0, width, height)),
-        width,
-        height,
-    )
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn start_encoder_probe(
-    t: Target,
-    ui: &Entity<TaskSettingsUiState>,
-    window: &Window,
-    cx: &mut App,
-) {
-    let capture = t.capture(cx);
-    let key = ProbeKey::from_capture(&capture);
-    let (target, width, height) = probe_target(window, cx);
-    let options = sharex_record::RecordingOptions::from_task_settings(&capture, "probe.mp4", target);
-    let request_id = ui.update(cx, |u, cx| {
-        u.screen_recorder.probe_request_id = u.screen_recorder.probe_request_id.wrapping_add(1);
-        u.screen_recorder.encoder_probe = EncoderProbeState::Running(key);
-        cx.notify();
-        u.screen_recorder.probe_request_id
-    });
-    let ui = ui.clone();
-    cx.spawn(async move |cx| {
-        let result = sharex_ui::large_stack::spawn("sr-encoder-probe", move || {
-            sharex_record::probe_builtin_encoder(&options, width, height)
-                .map(|info| info.name)
-                .map_err(|e| format!("{e:#}"))
-        })
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
-        ui.update(cx, |u, cx| {
-            if u.screen_recorder.probe_request_id != request_id {
-                return;
-            }
-            u.screen_recorder.encoder_probe = match result {
-                Ok(encoder_name) => EncoderProbeState::Passed { key, encoder_name },
-                Err(message) => EncoderProbeState::Failed { key, message },
-            };
             cx.notify();
         });
         cx.refresh();
@@ -1064,7 +923,6 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
         let encoders: Rc<Vec<ScreenRecordVideoEncoder>> =
             Rc::new(built.items.into_iter().map(|c| c.encoder).collect());
         let selected = built.selected_index;
-        let ui_set = ui.clone();
         let combo_el = screen_recorder_combo_element(
             &ui,
             OpenCombo::VideoEncoder,
@@ -1081,7 +939,6 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
                             c.screen_record_video_encoder = encoder;
                         });
                     });
-                    clear_probe(&ui_set, cx);
                 }
             },
             window,
@@ -1142,7 +999,6 @@ fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
             .iter()
             .position(|&p| p == saved)
             .unwrap_or(FFmpegPreset::veryfast.index());
-        let ui_set = ui.clone();
         screen_recorder_combo_element(
             &ui,
             OpenCombo::EncoderPreset,
@@ -1159,7 +1015,6 @@ fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
                             c.screen_record_video_preset = preset;
                         });
                     });
-                    clear_probe(&ui_set, cx);
                 }
             },
             window,
@@ -1168,72 +1023,6 @@ fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     }))
     .search_text([s(m::TaskSettingsWindow_NativeRecorderEncoderPreset)])
     .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality())
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn test_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
-    let ui = ui.clone();
-    Row::Custom(Rc::new(move |_, cx| {
-        let theme = Theme::get(cx).clone();
-        let p = theme.palette.clone();
-        let pad = theme.density.settings_button_padding;
-        let current_key = ProbeKey::from_capture(&t.capture(cx));
-        let probe = ui.read(cx).screen_recorder.encoder_probe.clone();
-        let is_running = matches!(probe, EncoderProbeState::Running(k) if k == current_key);
-        let is_enabled = enablement(t, cx).controls && !is_running;
-        let ui_click = ui.clone();
-        let btn = compact_button(
-            "sr-test-encoder",
-            tr(m::TaskSettingsWindow_NativeRecorderTestEncoder),
-            is_enabled,
-            &p,
-            move |window, cx| start_encoder_probe(t, &ui_click, window, cx),
-        )
-        .h(px(theme.density.settings_control_min_height))
-        .pl(px(pad.left))
-        .pt(px(pad.top))
-        .pr(px(pad.right))
-        .pb(px(pad.bottom));
-
-        let status = match probe {
-            EncoderProbeState::Idle => None,
-            EncoderProbeState::Running(k) if k == current_key => Some((
-                tr(m::TaskSettingsWindow_NativeRecorderTestingEncoder).to_string(),
-                p.text_secondary,
-            )),
-            EncoderProbeState::Passed { key, encoder_name } if key == current_key => Some((
-                tr(m::TaskSettingsWindow_NativeRecorderEncoderTestPassed).replace("{0}", &encoder_name),
-                p.status_success,
-            )),
-            EncoderProbeState::Failed { key, message } if key == current_key => Some((
-                tr(m::TaskSettingsWindow_NativeRecorderEncoderTestFailed).replace("{0}", &message),
-                p.status_error,
-            )),
-            EncoderProbeState::Running(_)
-            | EncoderProbeState::Passed { .. }
-            | EncoderProbeState::Failed { .. } => None,
-        };
-
-        div()
-            .my(px(4.0))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.0))
-            .child(btn)
-            .when_some(status, |el, (msg, color)| {
-                el.child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(hsla(color))
-                        .child(sharex_ui::line_text::wrapping(msg)),
-                )
-            })
-            .into_any_element()
-    }))
-    .search_text([s(m::TaskSettingsWindow_NativeRecorderTestEncoder)])
 }
 
 impl Pages {
@@ -1304,9 +1093,6 @@ impl Pages {
             )
             .tooltip(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
             .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
-            Row::hint(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
-                .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
-            test_encoder_row(t, ui),
         ];
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -1330,7 +1116,6 @@ impl Pages {
             s(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
             s(m::TaskSettingsWindow_NativeRecorderEncoderPreset),
             s(m::TaskSettingsWindow_NativeRecorderEncoderCRF),
-            s(m::TaskSettingsWindow_NativeRecorderTestEncoder),
         ]);
 
         let encoding_card =

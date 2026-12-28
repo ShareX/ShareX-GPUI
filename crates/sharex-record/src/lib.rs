@@ -18,7 +18,7 @@ pub use clock::RecordingClock;
 pub use gif_writer::GifWriter;
 pub use sys::CAN_TONE_MAP_HDR;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub use mp4::{BUILTIN_ENCODERS, probe_builtin_encoder, usable_builtin_encoders};
+pub use mp4::{BUILTIN_ENCODERS, usable_builtin_encoders};
 
 use anyhow::{Context, Result, bail};
 use sharex_core::drawing::DRect;
@@ -311,6 +311,7 @@ impl RecordingOptions {
 }
 
 /// `v` rounded down to an even number, at least 2: 4:2:0 video encoders need even frame sizes.
+#[cfg(target_os = "linux")]
 pub(crate) const fn even_size(v: u32) -> u32 {
     if v < 2 { 2 } else { v & !1 }
 }
