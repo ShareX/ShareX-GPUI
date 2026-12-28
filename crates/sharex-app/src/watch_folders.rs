@@ -24,6 +24,8 @@ enum Owner {
 struct WatchFolders {
     /// The folders being watched, with their owners: what [`sync`] compares against.
     folders: Vec<(Owner, WatchFolderSettings)>,
+    /// Which of them were there when they were last looked at: only those are watched.
+    there: Vec<bool>,
     /// Bumped on every rebuild, so an event from a watcher that is gone is dropped.
     generation: u64,
     watchers: Vec<notify::RecommendedWatcher>,
@@ -56,7 +58,7 @@ pub fn start(cx: &mut App) {
         return sync(cx);
     }
     let (sender, receiver) = async_channel::unbounded::<(u64, usize, PathBuf)>();
-    cx.set_global(WatchFolders { folders: Vec::new(), generation: 0, watchers: Vec::new(), events: sender, duplicates: DuplicateEvents::default() });
+    cx.set_global(WatchFolders { folders: Vec::new(), there: Vec::new(), generation: 0, watchers: Vec::new(), events: sender, duplicates: DuplicateEvents::default() });
     // Created files, from the watcher threads.
     cx.spawn(async move |cx| {
         while let Ok((generation, index, path)) = receiver.recv().await {
@@ -65,6 +67,42 @@ pub fn start(cx: &mut App) {
     })
     .detach();
     sync(cx);
+    look_again(cx);
+}
+
+/// How often it is looked whether a watch folder came or went.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+
+/// Starts to watch a folder that comes later (on a network drive that connects after ShareX started, or a USB drive), and
+/// again one that went away and came back, whose watcher is dead. The C# app watches those that are there when it starts.
+fn look_again(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(LOOK_AGAIN).await;
+            let (generation, folders) = cx.update(|cx| {
+                let state = cx.global::<WatchFolders>();
+                (state.generation, state.folders.clone())
+            });
+            if folders.is_empty() {
+                continue;
+            }
+            // Not on the UI thread: a drive that is gone can take long to say so.
+            let there = cx.background_executor().spawn(async move { are_there(&folders) }).await;
+            cx.update(|cx| {
+                let state = cx.global::<WatchFolders>();
+                if state.generation == generation && state.there != there {
+                    let folders = state.folders.clone();
+                    watch(folders, there, cx);
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Which of the folders are there now.
+fn are_there(folders: &[(Owner, WatchFolderSettings)]) -> Vec<bool> {
+    folders.iter().map(|(_, folder)| !folder.folder_path.is_empty() && folder.folder().is_dir()).collect()
 }
 
 /// The first halves of the renames in a folder. A file moved into the folder from elsewhere is only the second half of a
@@ -114,15 +152,18 @@ pub fn sync(cx: &mut App) {
     if cx.global::<WatchFolders>().folders == wanted {
         return;
     }
+    let there = are_there(&wanted);
+    watch(wanted, there, cx);
+}
+
+/// Watches the `folders` that are `there`, in place of what was watched before.
+fn watch(folders: Vec<(Owner, WatchFolderSettings)>, there: Vec<bool>, cx: &mut App) {
     let state = cx.global_mut::<WatchFolders>();
     state.generation += 1;
     state.watchers.clear();
     let generation = state.generation;
-    for (index, (_, folder)) in wanted.iter().enumerate() {
+    for (index, (_, folder)) in folders.iter().enumerate().filter(|(index, _)| there[*index]) {
         let path = folder.folder();
-        if folder.folder_path.is_empty() || !path.is_dir() {
-            continue;
-        }
         let events = state.events.clone();
         let mut renames = Renames::default();
         let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
@@ -145,7 +186,7 @@ pub fn sync(cx: &mut App) {
         }
     }
     log::info!("watching {} folder(s)", state.watchers.len());
-    state.folders = wanted;
+    (state.folders, state.there) = (folders, there);
 }
 
 /// `fileWatcher_Created`: a file that passes the filter and isn't a duplicate waits, on a thread of its own, until it
@@ -265,6 +306,36 @@ pub(crate) fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder on a drive that isn't connected yet when ShareX starts, or goes away meanwhile.
+    #[gpui::test]
+    fn a_folder_that_comes_later_is_watched(cx: &mut gpui::TestAppContext) {
+        let dir = crate::test_support::temp_dir("watch-later");
+        let folder = dir.join("later");
+        cx.update(|cx| {
+            let mut state = AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true });
+            let task = &mut state.config.default_task_settings;
+            task.watch_folder_enabled = true;
+            task.watch_folder_list = vec![WatchFolderSettings { folder_path: folder.to_string_lossy().into_owned(), ..Default::default() }];
+            cx.set_global(state);
+            start(cx);
+        });
+        let watched = |cx: &mut gpui::TestAppContext| {
+            cx.executor().advance_clock(LOOK_AGAIN);
+            cx.run_until_parked();
+            cx.update(|cx| {
+                let state = cx.global::<WatchFolders>();
+                (state.watchers.len(), state.generation)
+            })
+        };
+        let (none, first) = watched(cx);
+        assert_eq!((none, watched(cx)), (0, (0, first)), "nothing changed");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(watched(cx), (1, first + 1));
+        assert_eq!(watched(cx), (1, first + 1));
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(watched(cx), (0, first + 2));
+    }
 
     #[test]
     fn a_file_moved_in_counts_as_created() {
