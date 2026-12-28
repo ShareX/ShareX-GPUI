@@ -109,6 +109,7 @@ objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, 
 raw-window-handle = "0.6"
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 # GPUI's headless test windows (`tests/text_box_colour.rs`).
 gpui = { workspace = true, features = ["test-support"] }
 

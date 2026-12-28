@@ -2345,7 +2345,7 @@ mod tests {
         let tip = NotificationConfig::from_general(&g);
         assert!(!tip.action_buttons.iter().any(|b| b.action == CopyFilePath));
 
-        let path = std::env::temp_dir().join(format!("sharex-toast-copy-path-{}.png", std::process::id()));
+        let path = sharex_test_support::temp_path("toast-copy-path.png");
         std::fs::write(&path, b"x").unwrap();
         let mut saved = NotificationConfig::from_general(&g).with_click_actions(&g);
         saved.file_path = Some(path.clone());
@@ -2372,14 +2372,13 @@ mod tests {
     #[test]
     fn short_image_card_grows_for_wrapped_action_buttons() {
         let g = general();
-        let path = std::env::temp_dir().join(format!("sharex-toast-wrap-{}.png", std::process::id()));
+        let path = sharex_test_support::temp_path("toast-wrap.png");
         std::fs::write(&path, b"x").unwrap();
         let mut c = NotificationConfig::from_general(&g).with_click_actions(&g);
         c.image = Some(Arc::new(image::RgbaImage::new(200, 54)));
-        c.file_path = Some(path.clone());
+        c.file_path = Some(path);
         let layout = card_layout(&c, |_| unreachable!("an image notification has no text layout"));
         let bar = ButtonBar::new((layout.width, layout.height), c.visible_buttons().len(), c.button_size());
-        std::fs::remove_file(&path).unwrap();
         assert_eq!(layout.width, 202.0);
         assert_eq!(bar.buttons.len(), 5);
         assert_eq!(bar.height, 104.0);
