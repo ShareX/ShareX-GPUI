@@ -170,11 +170,42 @@ pub fn is_active(cx: &App) -> bool {
     cx.has_global::<Tray>()
 }
 
-/// Creates the tray icon when `ShowTray` is on.
+/// Shows the tray icon while `ShowTray` is on, also when that changes (`MainWindowIntegration.SetTrayVisible`).
 pub fn init(cx: &mut App) {
-    if !AppState::get(cx).config.show_tray {
+    let mut shown = AppState::get(cx).config.show_tray;
+    if shown {
+        create(cx);
+    }
+    cx.observe_global::<AppState>(move |cx| {
+        let show = AppState::get(cx).config.show_tray;
+        if show == shown {
+            return;
+        }
+        shown = show;
+        if show {
+            create(cx);
+            // The percentage of the uploads that run now.
+            crate::progress_ui::update(cx);
+        } else {
+            remove(cx);
+        }
+    })
+    .detach();
+}
+
+/// Takes the tray icon away. A main window hidden in the tray is shown again, as nothing else could bring it back.
+fn remove(cx: &mut App) {
+    if !cx.has_global::<Tray>() {
         return;
     }
+    let tray = cx.remove_global::<Tray>();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    drop(tray.handle.shutdown());
+    drop(tray);
+    crate::main_window::show_if_hidden(cx);
+}
+
+fn create(cx: &mut App) {
     let title = crate::progress_ui::shown_title(cx);
     #[cfg(any(windows, target_os = "macos"))]
     {
