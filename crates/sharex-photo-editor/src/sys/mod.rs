@@ -301,6 +301,8 @@ pub(crate) struct SystemImage {
     pub width: u32,
     pub height: u32,
     pub bgra: Vec<u8>,
+    /// Its ICC colour profile, when it has one.
+    pub profile: Option<Vec<u8>>,
 }
 
 /// Decodes a HEIF file (HEIC, AVIF) through the system's codecs: WIC's HEIF decoder on Windows (#1022). C# can open

@@ -8608,6 +8608,7 @@ dependencies = [
  "image",
  "kurbo",
  "linesweeper",
+ "moxcms",
  "png",
  "sharex-imaging",
  "sharex-l10n",
