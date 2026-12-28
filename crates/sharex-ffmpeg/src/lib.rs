@@ -26,7 +26,7 @@ pub mod sys {
 }
 
 pub use decode::{DecodeOptions, Decoder};
-pub use encode::{Encoder, Output, VideoSettings, AudioSettings};
+pub use encode::{AudioSettings, EncodedVideoParams, Encoder, Output, VideoSettings};
 pub use error::{Error, Result};
 pub use filter::FilterGraph;
 pub use frame::{Frame, Packet};
