@@ -27,9 +27,10 @@ pub fn generate_link(url: &str, input: &str) -> Option<String> {
             }
             '{' => {
                 // Only `{0}` has an argument; `{0,n}` and `{0:f}` format the one string the same way.
-                let item: String = chars.by_ref().take_while(|&c| c != '}').collect();
+                let mut closed = false;
+                let item: String = chars.by_ref().take_while(|&c| { closed = c == '}'; !closed }).collect();
                 let index = item.split([',', ':']).next().unwrap_or_default().trim();
-                if index != "0" {
+                if index != "0" || !closed {
                     return None;
                 }
                 out.push_str(&encoded);
@@ -85,6 +86,7 @@ mod tests {
         assert_eq!(generate_link(" ", "text"), None);
         assert_eq!(generate_link("https://x/{1}", "text"), None);
         assert_eq!(generate_link("https://x/}", "text"), None);
+        assert_eq!(generate_link("https://x/{0", "text"), None);
     }
 
     #[test]
