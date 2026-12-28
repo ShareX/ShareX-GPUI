@@ -761,11 +761,16 @@ impl FrameBridge {
             match writer {
                 FrameWriter::Gif(gif) => gif.try_write_bgra(slice, stride, timestamp_ns),
                 FrameWriter::Mp4(mp4) => {
-                    packed.clear();
-                    for line in slice.chunks_exact(stride) {
-                        packed.extend_from_slice(&line[..row]);
-                    }
-                    mp4.write_bgra(packed, shown_ns)
+                    let data = if stride == row {
+                        slice
+                    } else {
+                        packed.clear();
+                        for line in slice.chunks_exact(stride) {
+                            packed.extend_from_slice(&line[..row]);
+                        }
+                        packed.as_slice()
+                    };
+                    mp4.write_bgra(data, shown_ns)
                 }
             }
         })();
