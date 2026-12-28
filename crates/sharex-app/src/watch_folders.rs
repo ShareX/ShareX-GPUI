@@ -164,13 +164,16 @@ fn watch(folders: Vec<(Owner, WatchFolderSettings)>, there: Vec<bool>, cx: &mut 
     let generation = state.generation;
     for (index, (_, folder)) in folders.iter().enumerate().filter(|(index, _)| there[*index]) {
         let path = folder.folder();
-        let events = state.events.clone();
+        // Not a sender of its own: a watcher's thread that ends after everything else would close the channel, and so wake
+        // the task that reads it from there.
+        let events = state.events.downgrade();
         let mut renames = Renames::default();
         let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
             // `FileSystemWatcher.Created`.
             if let Ok(event) = result
                 && renames.is_created(event.kind, event.attrs.tracker(), cfg!(target_os = "linux"), Instant::now(), || event.paths.iter().any(|p| p.exists()))
             {
+                let Some(events) = events.upgrade() else { return };
                 for path in event.paths {
                     let _ = events.send_blocking((generation, index, path));
                 }
@@ -333,6 +336,7 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         assert_eq!(watched(cx), (1, first + 1));
         assert_eq!(watched(cx), (1, first + 1));
+        assert_eq!(cx.update(|cx| cx.global::<WatchFolders>().events.sender_count()), 1, "the watcher's thread doesn't keep the channel open");
         std::fs::remove_dir(&folder).unwrap();
         assert_eq!(watched(cx), (0, first + 2));
     }
