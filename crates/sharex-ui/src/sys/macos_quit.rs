@@ -2,25 +2,16 @@
 //! shutdown. GPUI's application delegate doesn't answer it, so AppKit goes ahead; ShareX adds the answer to the
 //! delegate's class.
 
-use gpui::{App, AsyncApp};
 use objc2::ffi::class_addMethod;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{sel, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
-use std::cell::RefCell;
 
-type MayQuit = fn(&mut App) -> bool;
-
-thread_local! {
-    /// Set on the main thread, where AppKit asks.
-    static MAY_QUIT: RefCell<Option<(AsyncApp, MayQuit)>> = const { RefCell::new(None) };
-}
-
-/// Has AppKit ask `may_quit` before it ends the app. Call it once the app runs, when GPUI has set its delegate.
-pub fn answer(may_quit: MayQuit, cx: &App) {
+/// Has AppKit ask [`crate::launch::why_not_quit`] before it ends the app. Call it once the app runs, when GPUI has set its
+/// delegate.
+pub fn answer() {
     let Some(mtm) = MainThreadMarker::new() else { return };
     let Some(delegate) = NSApplication::sharedApplication(mtm).delegate() else { return log::warn!("the application has no delegate") };
-    MAY_QUIT.set(Some((cx.to_async(), may_quit)));
     let delegate: &AnyObject = (*delegate).as_ref();
     if !add_answer(delegate.class()) {
         log::warn!("the application's delegate answers for itself whether the app may end");
@@ -38,10 +29,11 @@ fn add_answer(class: &AnyClass) -> bool {
 }
 
 extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: *mut AnyObject) -> NSApplicationTerminateReply {
-    // Not held while the app answers, which may run anything.
-    let asked = MAY_QUIT.with_borrow(Clone::clone);
-    let may = asked.is_none_or(|(cx, may_quit)| cx.update(may_quit));
-    if may { NSApplicationTerminateReply::TerminateNow } else { NSApplicationTerminateReply::TerminateCancel }
+    // GPUI quits from the main queue, and AppKit asks between two events: the app isn't being updated.
+    match crate::launch::why_not_quit() {
+        None => NSApplicationTerminateReply::TerminateNow,
+        Some(_) => NSApplicationTerminateReply::TerminateCancel,
+    }
 }
 
 #[cfg(test)]

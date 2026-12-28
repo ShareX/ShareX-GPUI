@@ -52,6 +52,11 @@ fn would_ask(window: AnyWindowHandle, cx: &App) -> bool {
     }
 }
 
+/// The question's first sentence, which says what is unsaved.
+pub fn reason() -> &'static str {
+    tr(m::UnsavedEditorChanges).lines().next().unwrap_or_default()
+}
+
 fn question() -> MessageBox {
     MessageBox::new(tr(m::UnsavedEditorChanges), "ShareX", Buttons::YesNo).icon(Icon::Warning)
 }

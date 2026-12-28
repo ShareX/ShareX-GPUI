@@ -1016,23 +1016,23 @@ pub fn forward_args(args: Vec<String>, activation_token: Option<String>) -> Resu
     FORWARDED_ARGS.0.try_send((args, activation_token)).map_err(|_| "ShareX is busy, try again".to_string())
 }
 
-/// What macOS asks ShareX for while it runs, done as a second launch with those arguments is on the other systems.
+/// What the system asks ShareX for while it runs. Files to open are done as a second launch with those arguments is.
 pub fn system_requests() -> sharex_ui::launch::Requests {
     fn forward(args: Vec<String>) {
         if let Err(e) = forward_args(args, None) {
             log::warn!("a request of the system was not taken: {e}");
         }
     }
-    sharex_ui::launch::Requests { open: |uris| forward(arguments_to_open(&uris)), reopen: || forward(Vec::new()), quit: may_quit }
+    sharex_ui::launch::Requests { open: |uris| forward(arguments_to_open(&uris)), reopen: || forward(Vec::new()), quit: why_not_quit }
 }
 
-/// Whether ShareX may end when macOS asks. With unsaved changes in an editor it stays, and asks the user first.
-fn may_quit(cx: &mut App) -> bool {
+/// Why ShareX can't end when the system asks: with unsaved changes in an editor it stays, and asks the user first.
+fn why_not_quit(cx: &mut App) -> Option<String> {
     if EXITING.load(std::sync::atomic::Ordering::Relaxed) || !unsaved::any(cx) {
-        return true;
+        return None;
     }
     cx.defer(|cx| unsaved::before_closing(cx, exit));
-    false
+    Some(unsaved::reason().to_string())
 }
 
 /// The arguments that open `uris`: custom uploaders and image effects as their file types do on Windows
