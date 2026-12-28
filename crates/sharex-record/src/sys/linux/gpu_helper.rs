@@ -224,8 +224,8 @@ impl GpuEncoderHelper {
                     .context("VA-API render device path is not valid UTF-8")?
                     .to_owned(),
             ),
-            Mp4EncoderKind::Nvenc | Mp4EncoderKind::V4l2M2m => None,
-            _ => bail!("{} is not a hardware encoder", kind.info().name),
+            Mp4EncoderKind::Nvenc | Mp4EncoderKind::NvencHevc | Mp4EncoderKind::V4l2M2m => None,
+            _ => bail!("{} is not a hardware encoder of Linux", kind.info().name),
         };
         let layout = validate_geometry(s.width, s.height, s.fps, slot_count)?;
         let cleanup = pinned.map(|p| p.target.clone());
@@ -238,7 +238,7 @@ impl GpuEncoderHelper {
             height: s.height,
             fps: s.fps,
             bit_rate: s.video.bit_rate().into(),
-            key_interval: 0,
+            key_interval: s.key_interval(),
             options: kind
                 .options(&s.video)
                 .into_iter()

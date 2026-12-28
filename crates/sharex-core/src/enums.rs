@@ -342,8 +342,40 @@ named_enum! {
 }
 
 named_enum! {
-    /// Video encoder choice for the built-in MP4 screen recorder.
-    pub enum ScreenRecordVideoEncoder { Automatic, X264, X265 }
+    /// Video encoder choice for the built-in MP4 screen recorder, each named after what encodes, as the same encoder may be
+    /// reached in more than one way. New ones go at the end, as a number in the settings is an index; the list the user sees
+    /// has its own order.
+    pub enum ScreenRecordVideoEncoder {
+        Automatic,
+        FFmpegX264,
+        FFmpegX265,
+        MediaFoundationH264,
+        MediaFoundationH265,
+        FFmpegNvencH264,
+        FFmpegNvencH265,
+        FFmpegAmfH264,
+        FFmpegAmfH265,
+        FFmpegQuickSyncH264,
+        FFmpegQuickSyncH265,
+        FFmpegVaapiH264,
+    }
+}
+
+impl ScreenRecordVideoEncoder {
+    /// Whether it is set with a preset and a constant rate factor. The others have a bit rate.
+    pub const fn has_constant_quality(self) -> bool {
+        matches!(self, Self::FFmpegX264 | Self::FFmpegX265)
+    }
+
+    /// Whether it can end up on the graphics card or on the processor, so that the former can be required.
+    pub const fn can_require_hardware(self) -> bool {
+        matches!(self, Self::Automatic) || self.is_media_foundation()
+    }
+
+    /// Whether Windows' Media Foundation encodes, instead of FFmpeg.
+    pub const fn is_media_foundation(self) -> bool {
+        matches!(self, Self::MediaFoundationH264 | Self::MediaFoundationH265)
+    }
 }
 
 named_enum! {

@@ -256,6 +256,17 @@ pub(crate) fn video_output_view(
     Ok(view.expect("a created view is returned"))
 }
 
+/// Whether Windows has a graphics adapter of the maker with this PCI number.
+pub(crate) fn has_adapter_of(vendor: u32) -> bool {
+    // SAFETY: plain DXGI calls; the enumeration ends with an error.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return false;
+        };
+        (0..).map_while(|i| factory.EnumAdapters1(i).ok()).any(|adapter| adapter.GetDesc1().is_ok_and(|d| d.VendorId == vendor))
+    }
+}
+
 /// The adapter and output that scan out `monitor`, or none when DXGI lists no output for it.
 fn find_output(monitor: HMONITOR) -> Option<(IDXGIAdapter1, IDXGIOutput)> {
     let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;

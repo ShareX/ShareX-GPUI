@@ -22,7 +22,7 @@ pub use clock::RecordingClock;
 pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub use mp4::{BuiltinEncoderAvailability, available_builtin_encoders, probe_builtin_encoder};
+pub use mp4::{BUILTIN_ENCODERS, probe_builtin_encoder, usable_builtin_encoders};
 #[cfg(target_os = "linux")]
 pub use sys::maybe_run_gpu_encode_helper;
 
@@ -913,7 +913,7 @@ mod tests {
             screen_record_system_audio: false,
             screen_record_microphone: false,
             screen_record_camera: false,
-            screen_record_video_encoder: ScreenRecordVideoEncoder::X265,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::FFmpegX265,
             screen_record_video_preset: FFmpegPreset::slow,
             screen_record_video_crf: 99,
             ..TaskSettingsCapture::default()
@@ -924,7 +924,7 @@ mod tests {
             RecordingTarget::Region(PixelRect::new(0, 0, 640, 480)),
         );
         opts.validate().unwrap();
-        assert_eq!(opts.video_encoder, ScreenRecordVideoEncoder::X265);
+        assert_eq!(opts.video_encoder, ScreenRecordVideoEncoder::FFmpegX265);
         assert_eq!(opts.video_preset, FFmpegPreset::slow);
         assert_eq!(opts.video_crf, 51);
         assert!(!opts.capture_system_audio);
@@ -933,7 +933,7 @@ mod tests {
         assert!(!opts.has_audio());
 
         let neg_capture = TaskSettingsCapture {
-            screen_record_video_encoder: ScreenRecordVideoEncoder::X264,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::FFmpegX264,
             screen_record_video_crf: -5,
             ..TaskSettingsCapture::default()
         };
@@ -942,7 +942,7 @@ mod tests {
             "clip.mp4",
             RecordingTarget::Region(PixelRect::new(0, 0, 640, 480)),
         );
-        assert_eq!(neg_opts.video_encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(neg_opts.video_encoder, ScreenRecordVideoEncoder::FFmpegX264);
         assert_eq!(neg_opts.video_crf, 0);
     }
 

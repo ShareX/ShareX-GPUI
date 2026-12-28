@@ -2434,27 +2434,27 @@ mod image_capture_tools_tests {
 
         // Changing only the encoder omits defaulted preset/CRF and reloads them back at their defaults.
         let encoder_only = TaskSettingsCapture {
-            screen_record_video_encoder: ScreenRecordVideoEncoder::X264,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::FFmpegX264,
             ..TaskSettingsCapture::default()
         };
         let encoder_only_json = serde_json::to_value(&encoder_only).unwrap();
-        assert_eq!(encoder_only_json["ScreenRecordVideoEncoder"], "X264");
+        assert_eq!(encoder_only_json["ScreenRecordVideoEncoder"], "FFmpegX264");
         assert!(encoder_only_json.get("ScreenRecordVideoPreset").is_none());
         assert!(encoder_only_json.get("ScreenRecordVideoCRF").is_none());
         let encoder_only_reloaded: TaskSettingsCapture =
             serde_json::from_value(encoder_only_json).unwrap();
-        assert_eq!(encoder_only_reloaded.screen_record_video_encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(encoder_only_reloaded.screen_record_video_encoder, ScreenRecordVideoEncoder::FFmpegX264);
         assert_eq!(encoder_only_reloaded.screen_record_video_preset, FFmpegPreset::veryfast);
         assert_eq!(encoder_only_reloaded.screen_record_video_crf, 28);
 
         // Saving custom built-in encoder settings leaves FFmpegOptions intact and keeps bitrates separate.
         let mut custom = legacy;
-        custom.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;
+        custom.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegX264;
         custom.screen_record_video_preset = FFmpegPreset::faster;
         custom.screen_record_video_crf = 19;
         let saved = serde_json::to_string(&custom).unwrap();
         let reloaded: TaskSettingsCapture = serde_json::from_str(&saved).unwrap();
-        assert_eq!(reloaded.screen_record_video_encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(reloaded.screen_record_video_encoder, ScreenRecordVideoEncoder::FFmpegX264);
         assert_eq!(reloaded.screen_record_video_preset, FFmpegPreset::faster);
         assert_eq!(reloaded.screen_record_video_crf, 19);
         assert_eq!(reloaded.screen_record_video_bitrate, 12_000);
@@ -2464,7 +2464,7 @@ mod image_capture_tools_tests {
         assert_eq!(reloaded.ffmpeg_options.x264_bitrate, 4500);
 
         let value: Value = serde_json::from_str(&saved).unwrap();
-        assert_eq!(value["ScreenRecordVideoEncoder"], "X264");
+        assert_eq!(value["ScreenRecordVideoEncoder"], "FFmpegX264");
         assert_eq!(value["ScreenRecordVideoPreset"], "faster");
         assert_eq!(value["ScreenRecordVideoCRF"], 19);
 
@@ -2473,14 +2473,14 @@ mod image_capture_tools_tests {
             screen_record_system_audio: false,
             screen_record_microphone: false,
             screen_record_camera: false,
-            screen_record_video_encoder: ScreenRecordVideoEncoder::X265,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::FFmpegX265,
             screen_record_video_preset: FFmpegPreset::medium,
             screen_record_video_crf: 24,
             ..TaskSettingsCapture::default()
         };
         let round: TaskSettingsCapture =
             serde_json::from_str(&serde_json::to_string(&x265).unwrap()).unwrap();
-        assert_eq!(round.screen_record_video_encoder, ScreenRecordVideoEncoder::X265);
+        assert_eq!(round.screen_record_video_encoder, ScreenRecordVideoEncoder::FFmpegX265);
         assert_eq!(round.screen_record_video_preset, FFmpegPreset::medium);
         assert_eq!(round.screen_record_video_crf, 24);
         assert!(!round.screen_record_system_audio);
