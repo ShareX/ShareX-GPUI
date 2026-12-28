@@ -97,6 +97,22 @@ pub const DEFAULT_HDR_PEAK_NITS: f32 = 1000.0;
 pub const HNS_PER_SECOND: i64 = 10_000_000;
 pub const NS_PER_HNS: i64 = 100;
 
+/// Whether a Windows recording takes the zero-copy Media Foundation GPU path (`true`) or the
+/// CPU-staged [`FrameBridge`] path (`false`).
+///
+/// GIF always uses the bridge. `Automatic` keeps the Media Foundation path whenever the graphics
+/// adapter has video support, and falls back to the bridge otherwise. Explicit `x264` and `x265`
+/// choices always use the bridge (`Mp4Writer`).
+pub fn uses_media_foundation_path(
+    is_gif: bool,
+    video_encoder: sharex_core::enums::ScreenRecordVideoEncoder,
+    adapter_has_video: bool,
+) -> bool {
+    !is_gif
+        && adapter_has_video
+        && video_encoder == sharex_core::enums::ScreenRecordVideoEncoder::Automatic
+}
+
 /// Clamps dimensions to even values for YUV 4:2:0 (NV12) MP4 encoding, or preserves exact pixels for GIF.
 pub fn effective_output_size(width: u32, height: u32, is_gif: bool) -> Result<(u32, u32)> {
     let (w, h) = if is_gif {
@@ -731,6 +747,32 @@ mod tests {
         assert!(exact_raw < exact_mjpg);
         assert!(exact_mjpg < higher_fps);
         assert!(exact_mjpg < wrong_res);
+    }
+
+    #[test]
+    fn windows_path_selection_maps_encoder_choices_and_gif() {
+        use sharex_core::enums::ScreenRecordVideoEncoder;
+
+        // Automatic keeps the Media Foundation zero-copy path iff the adapter has video support.
+        assert!(uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, true));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, false));
+
+        // Explicit x264 / x265 always use FrameBridge + Mp4Writer.
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, true));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, false));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X265, true));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X265, false));
+
+        // GIF always uses the bridge regardless of the saved encoder choice.
+        for encoder in [
+            ScreenRecordVideoEncoder::Automatic,
+            ScreenRecordVideoEncoder::X264,
+            ScreenRecordVideoEncoder::X265,
+        ] {
+            for has_video in [false, true] {
+                assert!(!uses_media_foundation_path(true, encoder, has_video));
+            }
+        }
     }
 
     #[test]

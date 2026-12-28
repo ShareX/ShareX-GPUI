@@ -1,14 +1,15 @@
 //! Media Foundation zero-copy GPU H.264/HEVC + AAC MP4 writer, tracked NV12 texture pool, and GIF staging bridge.
 
-use super::devices::{create_attributes, create_device_manager, mf_get_string};
+use super::devices::{ComGuard, MfGuard, create_attributes, create_device_manager, mf_get_string};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice, nv12_pool_bind_flags};
 use super::layout::{
-    EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts, encoder_takes_size,
-    pack_mf_ratio,
+    EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
+    encoder_takes_size, ns_to_hns, pack_mf_ratio, uses_media_foundation_path,
 };
-use crate::mp4::{Mp4Settings, Mp4Writer, temp_output_path};
+use crate::mp4::{Mp4Settings, Mp4Writer, probe_ffmpeg_encoder, temp_output_path};
 use crate::{AudioMixer, GifWriter, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, bail};
+use sharex_core::enums::ScreenRecordVideoEncoder;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -608,6 +609,75 @@ fn configure_low_latency(transform: &IMFTransform) {
         let val = VARIANT::from(0u32);
         let _ = unsafe { codec.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &val) };
     }
+}
+
+/// Probes the configured built-in encoder on Windows without opening a capture device.
+///
+/// When `Automatic` would use Media Foundation (the graphics adapter has video support), probes
+/// Media Foundation in a temporary MP4 file with real dimensions, frame rate, one GPU frame, and
+/// silent audio if sound is enabled. Otherwise probes FFmpeg (`Mp4Writer`). Always removes its
+/// temporary folder before returning.
+pub(crate) fn probe_builtin_encoder(
+    options: &RecordingOptions,
+    width: u32,
+    height: u32,
+) -> Result<VideoEncoderInfo> {
+    let w = crate::even_size(width);
+    let h = crate::even_size(height);
+    if options.video_encoder == ScreenRecordVideoEncoder::Automatic {
+        let _com = ComGuard::init_mta(true)?;
+        let _mf = MfGuard::startup()?;
+        let monitor = super::capture::primary_monitor_handle();
+        let graphics = GraphicsDevice::new(monitor)?;
+        if uses_media_foundation_path(options.is_gif(), options.video_encoder, graphics.has_video()) {
+            return probe_media_foundation(&graphics, options, w, h);
+        }
+    }
+    probe_ffmpeg_encoder(options, w, h, &[])
+}
+
+fn probe_media_foundation(
+    graphics: &GraphicsDevice,
+    options: &RecordingOptions,
+    width: u32,
+    height: u32,
+) -> Result<VideoEncoderInfo> {
+    // Declared before the writer so the sink closes its file handle before the temp folder drops.
+    let dir = tempfile::Builder::new()
+        .prefix("sharex-encoder-probe-")
+        .tempdir()
+        .context("creating temporary folder for encoder probe")?;
+    let probe_opts = RecordingOptions {
+        output_path: dir.path().join("probe.mp4"),
+        ..options.clone()
+    };
+    let mut writer = MediaFoundationWriter::create(graphics, &probe_opts, width, height)?;
+    let info = writer.encoder.clone();
+    let mut processor = GpuVideoProcessor::new(
+        graphics,
+        width,
+        height,
+        writer.frames_per_second,
+        true,
+        writer.width,
+        writer.height,
+    )?;
+    let pool = VideoTexturePool::new(graphics, &processor, writer.encoder_bind_flags)?;
+    let slot = pool.try_rent().context("no video texture available for probe")?;
+    if let Err(err) = processor.convert(pool.view(slot), 0, None) {
+        pool.return_slot(slot);
+        return Err(err);
+    }
+    let sample = pool.create_sample(slot)?;
+    let frame_dur_hns = ns_to_hns(1_000_000_000 / writer.frames_per_second.max(1) as i64);
+    writer.write_video(&sample, 0, frame_dur_hns, true)?;
+    if probe_opts.has_audio() {
+        // 20 ms of 48 kHz stereo silence to exercise the AAC stream without opening any device.
+        let silence = vec![0i16; 960 * 2];
+        writer.write_audio(&silence, 0)?;
+    }
+    writer.finish()?;
+    Ok(info)
 }
 
 /// Writes what is recorded from pictures in the main memory: a GIF, or an MP4 where the graphics adapter has no video

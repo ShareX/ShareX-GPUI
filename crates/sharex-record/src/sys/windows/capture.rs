@@ -102,6 +102,18 @@ pub(crate) fn get_capture_targets(
     }
 }
 
+/// The primary monitor handle (the one at the origin), or the first enumerated monitor, for probing.
+pub(crate) fn primary_monitor_handle() -> HMONITOR {
+    let monitors = enumerate_monitors().unwrap_or_default();
+    let chosen = monitors
+        .iter()
+        .find(|m| m.bounds.x == 0 && m.bounds.y == 0)
+        .or_else(|| monitors.first());
+    chosen
+        .map(|m| HMONITOR(m.handle as *mut c_void))
+        .unwrap_or_default()
+}
+
 /// The desktop's monitors in desktop pixels, and whether each is the primary one (the one at the origin).
 pub(crate) fn desktop_screens() -> Vec<(PixelRect, bool)> {
     enumerate_monitors().unwrap_or_default().into_iter().map(|m| (m.bounds, m.bounds.x == 0 && m.bounds.y == 0)).collect()
