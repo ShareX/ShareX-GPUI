@@ -608,7 +608,9 @@ pub fn pages(cx: &App) -> Vec<Page> {
                 Card::new(
                     tr(m::ApplicationSettingsWindow_AdvancedHotkeys),
                     vec![
-                        check!(m::ApplicationSettingsWindow_DisableHotkeys, disable_hotkeys),
+                        // As the menus' Disable hotkeys: the keys are given back to other programs, or taken again. The C#
+                        // app only notes it here, and takes no key until it is started again.
+                        Row::check(tr(m::ApplicationSettingsWindow_DisableHotkeys), |cx| AppState::get(cx).config.disable_hotkeys, crate::hotkeys::set_disabled),
                         check!(m::ApplicationSettingsWindow_DisableHotkeysOnFullscreen, disable_hotkeys_on_fullscreen),
                         number(tr(m::ApplicationSettingsWindow_HotkeyRepeatLimit), 200.0, i32::MAX as f64, |cx| AppState::get(cx).config.hotkey_repeat_limit as f64, |v, cx| {
                             AppState::get_mut(cx).config.hotkey_repeat_limit = v as i32
