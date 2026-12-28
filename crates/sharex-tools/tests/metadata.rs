@@ -440,6 +440,21 @@ fn mp4_user_data_is_read_and_stripped_in_place() {
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
 }
 
+/// The XMP Adobe's programs write in a box of its own beside the film goes too; another program's `uuid` box stays.
+#[test]
+fn an_mp4s_xmp_box_is_stripped() {
+    let dir = temp_dir("mp4-xmp");
+    let xmp = [&0xBE7A_CFCB_97A9_42E8_9C71_9994_91E3_AFAC_u128.to_be_bytes()[..], b"<x:xmpmeta>someone</x:xmpmeta>"].concat();
+    let other = [&[7; 16][..], b"kept"].concat();
+    let original = [mp4_with_title("Holiday"), iso_box(b"uuid", &xmp), iso_box(b"uuid", &other)].concat();
+    let path = write(&dir, "a.mp4", &original);
+    metadata::strip(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes.len(), original.len());
+    assert!(!bytes.windows(7).any(|w| w == b"someone"));
+    assert!(bytes.ends_with(&iso_box(b"uuid", &other)));
+}
+
 /// The sample rate is an unsigned 16.16 number; read signed, 44.1 kHz was -21436 Hz.
 #[test]
 fn mp4_audio_shows_its_sample_rate() {

@@ -430,15 +430,20 @@ fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u6
     Ok(())
 }
 
+/// The `uuid` box Adobe's programs keep a video's XMP in, beside `moov`.
+const XMP_UUID: [u8; 16] = [0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC];
+
 fn strip_iso(path: &std::path::Path) -> io::Result<()> {
     let mut f = crate::sys::open_exclusive(path)?;
     let len = f.metadata()?.len();
     let mut ranges = Vec::new();
     let mut pos = 0u64;
     while pos + 8 <= len {
-        let Some((ty, payload, _, next)) = iso::file_box(&mut f, pos, len)? else { break };
+        let Some((ty, payload, size, next)) = iso::file_box(&mut f, pos, len)? else { break };
         if ty == "moov" {
             iso_ranges(&mut f, payload, next, "moov", &mut ranges, 0)?;
+        } else if ty == "uuid" && size >= 16 && super::read_at(&mut f, payload, 16)? == XMP_UUID {
+            ranges.push((pos, payload, size));
         }
         pos = next;
     }
