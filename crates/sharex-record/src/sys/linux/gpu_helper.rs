@@ -897,7 +897,7 @@ pub(crate) mod test_support {
         let fd_args = &args[tail_start..];
         let code = match mode.as_str() {
             "real" => run_helper_cli(fd_args),
-            "hang_open" | "hang_encode" | "hang_flush" | "crash_encode" | "oversized_packet" => {
+            "normal" | "hang_open" | "hang_encode" | "hang_flush" | "crash_encode" | "oversized_packet" => {
                 run_fault_child(&mode, fd_args)
             }
             _ => 3,
@@ -1158,5 +1158,166 @@ mod tests {
         .unwrap();
         let err = h.encode_slot(0, 0).unwrap_err();
         assert!(format!("{err:#}").contains("out of bounds"), "{err:#}");
+    }
+
+    #[test]
+    fn abort_flag_interrupts_hung_helper_encode_immediately() {
+        let long = HelperTimeouts {
+            open: Duration::from_secs(2),
+            encode: Duration::from_secs(10),
+            flush: Duration::from_secs(10),
+            abort: Duration::from_millis(200),
+            disarm: Duration::from_millis(200),
+        };
+        let mut h = GpuEncoderHelper::spawn_and_open(
+            &vaapi_kind(),
+            &vaapi_settings(),
+            1,
+            None,
+            long,
+            Some(test_support::test_helper_command("hang_encode")),
+        )
+        .unwrap();
+        let pid = h.pid().unwrap();
+        let abort = Arc::new(AtomicBool::new(false));
+        h.set_abort_flag(Arc::clone(&abort));
+        let abort_trigger = Arc::clone(&abort);
+        let trigger = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(80));
+            abort_trigger.store(true, Ordering::Release);
+        });
+        let t0 = Instant::now();
+        let err = h.encode_slot(0, 0).unwrap_err();
+        trigger.join().unwrap();
+        assert!(format!("{err:#}").contains("aborted"), "{err:#}");
+        assert!(t0.elapsed() < Duration::from_millis(500), "abort took {:?}", t0.elapsed());
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    }
+
+    #[test]
+    fn helper_kill_mid_recording_leaves_parent_running_with_clear_error() {
+        let mut h = GpuEncoderHelper::spawn_and_open(
+            &vaapi_kind(),
+            &vaapi_settings(),
+            1,
+            None,
+            HelperTimeouts::default(),
+            Some(test_support::test_helper_command("normal")),
+        )
+        .unwrap();
+        let pid = h.pid().unwrap() as i32;
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+        let err = h.encode_slot(0, 0).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("closed") || msg.contains("disconnected"), "{msg}");
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    }
+
+    #[test]
+    fn parent_death_child_entry() {
+        let Ok(phase) = std::env::var("SHAREX_TEST_PARENT_DEATH_PHASE") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(std::env::var("SHAREX_TEST_PARENT_DEATH_DIR").unwrap());
+        let final_path = dir.join("final.mp4");
+        let temp_path = temp_output_path(&final_path);
+        fs::write(&temp_path, b"in-progress-mp4").unwrap();
+        let mut h = GpuEncoderHelper::spawn_and_open(
+            &vaapi_kind(),
+            &vaapi_settings(),
+            1,
+            Some(&temp_path),
+            HelperTimeouts::default(),
+            Some(test_support::test_helper_command("normal")),
+        )
+        .unwrap();
+        let helper_pid = h.pid().unwrap();
+        fs::write(dir.join("helper.pid"), helper_pid.to_string()).unwrap();
+        fs::write(dir.join("temp.path"), temp_path.to_string_lossy().as_bytes()).unwrap();
+
+        // Advance to the phase being tested.
+        let _ = h.encode_slot(0, 0).unwrap();
+        if phase == "post_flush" || phase == "post_rename" {
+            let _ = h.flush().unwrap();
+        }
+        if phase == "post_rename" {
+            fs::rename(&temp_path, &final_path).unwrap();
+        }
+        // Simulate abrupt parent death (SIGKILL) before DisarmCleanup is sent.
+        std::mem::forget(h);
+        unsafe { libc::raise(libc::SIGKILL) };
+        std::thread::sleep(Duration::from_secs(5));
+    }
+
+    #[test]
+    fn parent_death_cleans_temp_file_without_deleting_renamed_file_or_leaving_orphans() {
+        for phase in ["encode", "post_flush", "post_rename"] {
+            let dir = sharex_test_support::temp_dir(&format!("gpu-parent-death-{phase}"));
+            let exe = std::env::current_exe().unwrap();
+            let status = Command::new(exe)
+                .args(["--exact", "sys::linux::gpu_helper::tests::parent_death_child_entry", "--nocapture"])
+                .env("SHAREX_TEST_PARENT_DEATH_PHASE", phase)
+                .env("SHAREX_TEST_PARENT_DEATH_DIR", &dir)
+                .status()
+                .unwrap();
+            assert!(!status.success(), "{phase}: parent child must die from SIGKILL");
+
+            let helper_pid: u32 = fs::read_to_string(dir.join("helper.pid")).unwrap().trim().parse().unwrap();
+            let temp_path = std::path::PathBuf::from(fs::read_to_string(dir.join("temp.path")).unwrap());
+            let final_path = dir.join("final.mp4");
+
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                // Treat zombie/exited as gone by checking /proc/<pid>/stat state != Z or file missing.
+                let proc_stat = format!("/proc/{helper_pid}/stat");
+                let alive = match fs::read_to_string(&proc_stat) {
+                    Ok(stat) => !stat.contains(") Z "),
+                    Err(_) => false,
+                };
+                if !alive && !temp_path.exists() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            let proc_stat = format!("/proc/{helper_pid}/stat");
+            let alive = match fs::read_to_string(&proc_stat) {
+                Ok(stat) => !stat.contains(") Z "),
+                Err(_) => false,
+            };
+            assert!(!alive, "{phase}: helper pid {helper_pid} still alive (orphan)");
+            assert!(!temp_path.exists(), "{phase}: temp file {} was not cleaned up", temp_path.display());
+            if phase == "post_rename" {
+                assert_eq!(fs::read(&final_path).unwrap(), b"in-progress-mp4");
+            } else {
+                assert!(!final_path.exists(), "{phase}: final file must not exist");
+            }
+        }
+    }
+
+    #[test]
+    fn real_vaapi_probe_and_encode_through_isolated_helper() {
+        let device = Path::new("/dev/dri/renderD128");
+        if !device.exists() || sharex_ffmpeg::init().is_err() {
+            return;
+        }
+        let kind = vaapi_kind();
+        let s = vaapi_settings();
+        GpuEncoderHelper::probe(&kind, &s).expect("real VA-API probe through isolated helper must succeed");
+        let dir = sharex_test_support::temp_dir("gpu-helper-real-vaapi");
+        let final_path = dir.join("vaapi.mp4");
+        let temp_path = temp_output_path(&final_path);
+        fs::write(&temp_path, b"").unwrap();
+        let mut h = GpuEncoderHelper::start(&kind, &s, &temp_path).unwrap();
+        assert_eq!(h.params().codec_id, sys::AV_CODEC_ID_H264);
+        assert!(!h.params().extradata.is_empty(), "VA-API global header must populate extradata");
+        let ring = h.ring();
+        let frame = [0u8, 180, 0, 255].repeat((s.width * s.height) as usize);
+        unsafe { ring.write_slot(0, &frame).unwrap() };
+        let pkts = h.encode_slot(0, 0).unwrap();
+        let flushed = h.flush().unwrap();
+        assert!(!pkts.is_empty() || !flushed.is_empty(), "VA-API must emit encoded H.264 packets");
+        fs::remove_file(&temp_path).unwrap();
+        h.disarm_and_wait();
+        assert!(h.pid().is_none());
     }
 }

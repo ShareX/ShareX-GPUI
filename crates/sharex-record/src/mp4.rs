@@ -1868,6 +1868,89 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_vaapi_automatic_uses_helper_with_two_pauses_abort_and_fallback() {
+        let device = Path::new("/dev/dri/renderD128");
+        if !device.exists() || !available() || !Encoder::exists("h264_vaapi") {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-linux-vaapi-helper");
+
+        // 1. Invalid render device falls back cleanly to software libx264 for Automatic,
+        //    and fails clearly when require_hardware is true.
+        let bad_dev = vec![PathBuf::from("/dev/dri/renderD999999")];
+        let path_fb = dir.join("fallback.mp4");
+        let mut fb = Mp4Writer::start(settings(), &bad_dev, temp_output_path(&path_fb), path_fb.clone(), None).unwrap();
+        assert!(!fb.info().is_hardware_accelerated, "expected fallback to software, got {:?}", fb.info());
+        assert!(fb.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        fb.finish(false).unwrap();
+        assert!(path_fb.exists());
+
+        let hw_only_s = Mp4Settings {
+            video: VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: true },
+            ..settings()
+        };
+        let hw_err = Mp4Writer::start(hw_only_s, &bad_dev, temp_output_path(&dir.join("nohw.mp4")), dir.join("nohw.mp4"), None)
+            .err()
+            .expect("require_hardware must fail when GPU probe fails");
+        assert!(format!("{hw_err:#}").contains("No working hardware H.264 encoder"), "{hw_err:#}");
+
+        // 2. Real AMD VA-API Automatic recording with sound and TWO pauses.
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut now = 0i64;
+        while clock.elapsed_at(now * 1_000_000) < 1_500_000_000 {
+            if now == 400 || now == 1_800 {
+                clock.pause_at(now * 1_000_000);
+                now += 800;
+                clock.resume_at(now * 1_000_000);
+            }
+            tone(&mixer, now);
+            now += 10;
+        }
+        clock.stop_at(now * 1_000_000);
+        assert_eq!(clock.elapsed_ns(), 1_500_000_000);
+
+        let path = dir.join("vaapi-two-pauses.mp4");
+        let renders = vec![device.to_path_buf()];
+        let mut mp4 = Mp4Writer::start(settings(), &renders, temp_output_path(&path), path.clone(), Some((mixer, clock))).unwrap();
+        assert_eq!(mp4.info().name, "VA-API H.264 (/dev/dri/renderD128)");
+        assert!(mp4.info().is_hardware_accelerated);
+        assert!(!mp4.is_explicit());
+
+        let colours = [([0, 0, 220, 255], [220, 0, 0]), ([0, 200, 0, 255], [0, 200, 0]), ([210, 0, 0, 255], [0, 0, 210]), ([255; 4], [255; 3])];
+        let starts = [0i64, 700, 1000, 1200];
+        for ((bgra, _), ms) in colours.iter().zip(starts) {
+            assert!(mp4.write_bgra(&plain(*bgra), ms * 1_000_000).unwrap());
+        }
+        mp4.write_bgra(&plain(colours[3].0), 1_500_000_000 - 1).unwrap();
+        mp4.finish(false).unwrap();
+
+        let shown = pictures(&path, "h264");
+        assert_eq!(shown.len(), 45, "Automatic VA-API must keep CFR frame count");
+        for (n, (time, rgb)) in shown.iter().enumerate() {
+            assert!((time - n as f64 / 30.0).abs() < 0.002, "{n}: {time}");
+            let ends = [1, 22, 31, 45];
+            let wanted = colours[ends.iter().position(|&end| n < end).unwrap()].1;
+            assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 10), "{n}: {rgb:?}, not {wanted:?}");
+        }
+        assert_tone(&path);
+        let bytes = fs::read(&path).unwrap();
+        let at = |name: &[u8]| bytes.windows(4).position(|w| w == name).unwrap();
+        assert!(at(b"moov") < at(b"mdat"), "expected +faststart moov before mdat");
+
+        // 3. Abort leaves no temp file or final file.
+        let abort_path = dir.join("vaapi-abort.mp4");
+        let abort_temp = temp_output_path(&abort_path);
+        let mut mp4 = Mp4Writer::start(settings(), &renders, abort_temp.clone(), abort_path.clone(), None).unwrap();
+        mp4.write_bgra(&plain([10, 20, 30, 255]), 200_000_000).unwrap();
+        assert!(mp4.finish(true).is_err());
+        assert!(!abort_temp.exists());
+        assert!(!abort_path.exists());
+    }
+
     #[test]
     fn automatic_resolving_to_x264_preserves_queue_backpressure_and_cfr_timing() {
         if !available() {
