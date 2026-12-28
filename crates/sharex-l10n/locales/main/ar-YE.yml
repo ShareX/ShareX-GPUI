@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "تحرير..."
   TaskSettingsWindow_Effects: "التأثيرات"
   TaskSettingsWindow_EnableAction: "تفعيل الإجراء"
-  TaskSettingsWindow_EncodingAndCapture: "الترميز والالتقاط"
+  TaskSettingsWindow_Encoding: "الترميز"
   TaskSettingsWindow_ExamplePng: "مثال: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "عامل تصفية الامتدادات (مثال: jpg png mp4)"
   TaskSettingsWindow_Extensions: "الامتدادات:"

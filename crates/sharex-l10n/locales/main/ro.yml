@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Editează..."
   TaskSettingsWindow_Effects: "Efecte"
   TaskSettingsWindow_EnableAction: "Activează acțiunea"
-  TaskSettingsWindow_EncodingAndCapture: "Codificare și captură"
+  TaskSettingsWindow_Encoding: "Codificare"
   TaskSettingsWindow_ExamplePng: "Exemplu: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Filtru de extensii (exemplu: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Extensii:"

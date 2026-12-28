@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Sửa..."
   TaskSettingsWindow_Effects: "Hiệu ứng"
   TaskSettingsWindow_EnableAction: "Bật hành động"
-  TaskSettingsWindow_EncodingAndCapture: "Mã hóa và chụp"
+  TaskSettingsWindow_Encoding: "Mã hóa"
   TaskSettingsWindow_ExamplePng: "Ví dụ: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Bộ lọc phần mở rộng (ví dụ: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Phần mở rộng:"
