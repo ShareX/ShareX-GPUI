@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{rust_files, without_tests};
+use common::{last_name, rust_files, without_tests};
 use std::path::Path;
 
 /// The crates scanned, under `crates/`.
@@ -22,16 +22,6 @@ const VIEWERS: &[&str] = &[".overflow_y_scroll()", ".overflow_x_scroll()", ".ove
 
 /// Calls that give a handle the wheel step: the bar, the step alone, or a bar that leaves the wheel to the viewer.
 const STEPS: &[&str] = &["scroll_bar::vertical(", "scroll_bar::both(", "scroll_bar::horizontal(", ".vertical_scroll_bar(", ".vertical_scroll_bar_inside_border(", ".wheel_step(", "ScrollBarExt::vertical_scroll_bar("];
-
-/// The last name in an argument: `&self.list_scroll` is `list_scroll`, `&keys.scroll` is `scroll`, and
-/// `self.rows.clone()` is `rows`.
-fn last_name(mut arg: &str) -> &str {
-    arg = arg.trim();
-    while let Some(call) = arg.strip_suffix("()") {
-        arg = &call[..call.rfind('.').unwrap_or(0)];
-    }
-    arg.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|s| !s.is_empty()).unwrap_or_default()
-}
 
 /// Argument `n` (from 0) of the call whose `(` ends at `start`.
 fn nth_arg(code: &str, start: usize, n: usize) -> &str {

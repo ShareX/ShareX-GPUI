@@ -1160,15 +1160,12 @@ mod tests {
     /// A window's title is another program's text (a web page chooses its own), so nothing in it is an entry.
     #[test]
     fn a_window_title_is_not_read_as_entries() {
-        let dir = std::env::temp_dir().join(format!("sharex-name-parser-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("secret.txt");
+        let file = sharex_test_support::temp_dir("name-parser").join("secret.txt");
         std::fs::write(&file, "secret").unwrap();
         let mut p = NameParser::new(NameParserType::Text);
         p.window_text = Some(format!("50%discount %rf{{{}}} %i", file.display()));
         p.process_name = Some("a%yb".into());
         let name = p.parse("%pn %t %i");
-        std::fs::remove_dir_all(&dir).unwrap();
         // The title's spaces become underscores, also those of a temp folder that has some.
         assert_eq!(name, format!("a%yb 50%discount_%rf{{{}}}_%i 1", file.display().to_string().replace(' ', "_")));
         p.kind = NameParserType::Url;

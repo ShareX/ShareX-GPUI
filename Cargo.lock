@@ -8514,6 +8514,7 @@ name = "sharex-launcher"
 version = "0.5.0"
 dependencies = [
  "flate2",
+ "sharex-test-support",
  "sharex-updater",
  "tar",
  "windows-sys 0.101.0",
@@ -8800,6 +8801,7 @@ dependencies = [
  "sharex-icons",
  "sharex-l10n",
  "sharex-panic",
+ "sharex-test-support",
  "sharex-theme",
  "smallvec",
  "unicode-bidi",

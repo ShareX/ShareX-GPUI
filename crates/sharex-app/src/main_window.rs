@@ -947,7 +947,7 @@ impl MainWindow {
         let p = Theme::get(cx).palette.clone();
         let state = AppState::get(cx);
         // The hotkey column is as wide as the widest hotkey (`SharedSizeGroup="HotkeyTipHotkey"`), at least 155px.
-        let font = gpui::Font { family: monospace_font().into(), weight: FontWeight::SEMIBOLD, ..sharex_ui::fonts::font(monospace_font()) };
+        let font = gpui::Font { weight: FontWeight::SEMIBOLD, ..sharex_ui::fonts::font(sharex_ui::fonts::monospace()) };
         let hotkey_width = state
             .hotkeys
             .hotkeys
@@ -984,7 +984,7 @@ impl MainWindow {
                     .child(
                         div()
                             .w(px(hotkey_width))
-                            .text_font(monospace_font())
+                            .text_font(sharex_ui::fonts::monospace())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(hsla(p.text_secondary))
                             .child(h.hotkey_info.display()),
@@ -1421,11 +1421,6 @@ impl Render for MainWindow {
             .children(crate::message_box::owner_blocker(window.window_handle(), cx));
         sharex_ui::own_frame::frame(window, resizable, main)
     }
-}
-
-/// `ShareX.FontFamily.Monospace` ([`sharex_ui::fonts::monospace`]).
-pub(crate) fn monospace_font() -> &'static str {
-    sharex_ui::fonts::monospace()
 }
 
 #[cfg(test)]

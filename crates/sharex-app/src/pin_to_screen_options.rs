@@ -264,7 +264,7 @@ impl OptionsWindow {
             return;
         }
         let color = if target == ColorTarget::Border { self.options.border_color.0 } else { self.options.background_color.0 };
-        let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(COLOR_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(COLOR_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, _, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 match target {

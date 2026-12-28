@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "リサイズモード"
   ImageResizerWindow_Stretch: "引き伸ばし"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "画像が小さすぎるため、{0} 列 {1} 行に分割できません。"
   ImageSplitterWindow_Browse: "参照..."
   ImageSplitterWindow_Choose_image_dialog: "画像を選択"
   ImageSplitterWindow_Choose_output_folder_dialog: "出力フォルダーを選択"

@@ -7,7 +7,7 @@
 //! here. Text is laid out glyph by glyph at the font's advances as Skia lays it out, with the outlines of the shared
 //! text engine, so only the antialiased glyph edges differ from Skia's rasterizer.
 
-use crate::{Px, apply_aspect_ratio, color, next_inclusive, round_f32, stop_px, Applied};
+use crate::{Px, apply_aspect_ratio, color, next_inclusive, round_f32, stop_px};
 use image::RgbaImage;
 use sharex_core::image_effects::values::font_style;
 use sharex_core::image_effects::{Font, Gradient, GradientMode, PresetEffect};
@@ -17,7 +17,8 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tiny_skia::{FillRule, LineJoin, Path, PathBuilder, PathSegment, Pixmap, PremultipliedColorU8, Rect, Shader, Stroke, Transform};
 
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
+/// The new image, or `None` when the C# effect returns null.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
     let result = match effect.type_name() {
         "DrawBackground" => draw_background(effect, image),
         "DrawBackgroundImage" => draw_background_image(effect, image),
@@ -27,9 +28,9 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
         "DrawParticles" => draw_particles(effect, image),
         "DrawText" => draw_text(effect, image),
         "DrawTextEx" => draw_text_ex(effect, image),
-        _ => return Applied::NotPorted(image),
+        other => unreachable!("{other} is no drawing"),
     };
-    Applied::Done(Some(result))
+    Some(result)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1037,10 +1038,7 @@ mod tests {
     }
 
     fn run(e: &PresetEffect, image: RgbaImage) -> RgbaImage {
-        match apply(e, image) {
-            Applied::Done(Some(i)) => i,
-            _ => panic!("not applied"),
-        }
+        apply(e, image).unwrap()
     }
 
     #[test]

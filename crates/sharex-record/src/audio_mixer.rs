@@ -273,19 +273,37 @@ impl AudioMixer {
 }
 
 /// Takes the sound out of an [`AudioMixer`] from the start of the recording on, in blocks of 10 ms.
+#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) struct AudioPump {
     mixer: Arc<AudioMixer>,
     block: [i16; 480 * AudioMixer::CHANNELS],
     next_frame: i64,
 }
 
+#[cfg(any(windows, target_os = "macos", test))]
 impl AudioPump {
     pub(crate) fn new(mixer: Arc<AudioMixer>) -> Self {
         Self { mixer, block: [0; 480 * AudioMixer::CHANNELS], next_frame: 0 }
     }
 
+    /// The next block before `end_frame` with its first frame, or `None` when there is none yet. Only whole blocks are
+    /// read unless `partial`, which also reads the rest.
+    fn next_block(&mut self, end_frame: i64, partial: bool) -> Option<(i64, &[i16])> {
+        let block_frames = (self.block.len() / AudioMixer::CHANNELS) as i64;
+        let count = block_frames.min(end_frame - self.next_frame);
+        if count <= 0 || (count < block_frames && !partial) {
+            return None;
+        }
+        let first_frame = self.next_frame;
+        let out = &mut self.block[..count as usize * AudioMixer::CHANNELS];
+        self.mixer.read(first_frame, out);
+        self.next_frame += count;
+        Some((first_frame, out))
+    }
+
     /// Hands what there is up to timeline time `until_ns` to `write`, each block with its first frame. Only whole blocks
     /// are read unless `partial`, which also reads the rest.
+    #[cfg(windows)]
     pub(crate) fn drain_until(
         &mut self,
         until_ns: i64,
@@ -293,18 +311,14 @@ impl AudioPump {
         mut write: impl FnMut(&[i16], i64) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         let end_frame = AudioMixer::ns_to_frames(until_ns.max(0));
-        let block_frames = (self.block.len() / AudioMixer::CHANNELS) as i64;
-        while self.next_frame + block_frames <= end_frame || (partial && self.next_frame < end_frame) {
-            let count = block_frames.min(end_frame - self.next_frame);
-            let out = &mut self.block[..count as usize * AudioMixer::CHANNELS];
-            self.mixer.read(self.next_frame, out);
-            write(out, self.next_frame)?;
-            self.next_frame += count;
+        while let Some((first_frame, samples)) = self.next_block(end_frame, partial) {
+            write(samples, first_frame)?;
         }
         Ok(())
     }
 }
 
+/// An [`AudioPump`] for a writer that can refuse a block for now: refused blocks are kept, in order, and tried again.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) struct PendingAudioPump {
     pump: AudioPump,
@@ -319,15 +333,9 @@ impl PendingAudioPump {
     const DEFAULT_MAX_PENDING_CHUNKS: usize = 500;
 
     pub(crate) fn new(mixer: Arc<AudioMixer>) -> Self {
-        Self {
-            pump: AudioPump::new(mixer),
-            pending: std::collections::VecDeque::new(),
-            max_pending_chunks: Self::DEFAULT_MAX_PENDING_CHUNKS,
-            overflow_logged: false,
-        }
+        Self::with_max_pending(mixer, Self::DEFAULT_MAX_PENDING_CHUNKS)
     }
 
-    #[cfg(test)]
     fn with_max_pending(mixer: Arc<AudioMixer>, max_pending_chunks: usize) -> Self {
         Self {
             pump: AudioPump::new(mixer),
@@ -366,28 +374,14 @@ impl PendingAudioPump {
         }
 
         let end_frame = AudioMixer::ns_to_frames(until_ns.max(0));
-        let block_frames = (self.pump.block.len() / AudioMixer::CHANNELS) as i64;
         let mut backpressured = !self.pending.is_empty();
-
-        while self.pump.next_frame + block_frames <= end_frame
-            || (partial && self.pump.next_frame < end_frame)
-        {
-            let count = block_frames.min(end_frame - self.pump.next_frame);
-            let out = &mut self.pump.block[..count as usize * AudioMixer::CHANNELS];
-            let first_frame = self.pump.next_frame;
-            self.pump.mixer.read(first_frame, out);
-
-            if !backpressured {
-                if write(out, first_frame)? {
-                    self.pump.next_frame += count;
-                    continue;
-                }
-                backpressured = true;
+        while let Some((first_frame, samples)) = self.pump.next_block(end_frame, partial) {
+            if !backpressured && write(samples, first_frame)? {
+                continue;
             }
-
-            let owned = out.to_vec();
-            self.push_pending(first_frame, owned);
-            self.pump.next_frame += count;
+            backpressured = true;
+            let samples = samples.to_vec();
+            self.push_pending(first_frame, samples);
         }
         Ok(())
     }

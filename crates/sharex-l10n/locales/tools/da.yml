@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "Skaleringstilstand"
   ImageResizerWindow_Stretch: "Stræk"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "Billedet er for lille til at blive opdelt i {0} kolonner og {1} rækker."
   ImageSplitterWindow_Browse: "Gennemse..."
   ImageSplitterWindow_Choose_image_dialog: "Vælg billede"
   ImageSplitterWindow_Choose_output_folder_dialog: "Vælg outputmappe"

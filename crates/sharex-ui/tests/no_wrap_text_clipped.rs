@@ -6,19 +6,10 @@
 
 mod common;
 
+use common::{last_name, state_name};
+
 /// No-wrap text areas left unclipped, each with why: the file (relative to `crates/`) and the state's name.
 const ALLOWED: &[(&str, &str, &str)] = &[];
-
-/// The name a statement's line gives the state it makes: `let log = …`, `text = Some(…)`, `field: …`.
-fn state_name(line: &str) -> Option<&str> {
-    let line = line.trim_start();
-    let rest = line.strip_prefix("let ").map(|r| r.strip_prefix("mut ").unwrap_or(r)).unwrap_or(line);
-    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
-    let (name, after) = rest.split_at(end);
-    let after = after.trim_start();
-    let assigns = (after.starts_with('=') && !after.starts_with("==")) || (after.starts_with(':') && !after.starts_with("::"));
-    (!name.is_empty() && assigns).then_some(name)
-}
 
 /// The no-wrap states a file makes, by name, and the line each is on; centred boxes clip themselves.
 fn no_wrap_states(code: &str) -> Vec<(String, usize)> {
@@ -57,11 +48,6 @@ fn inside(source: &str, at: usize, calls: &[&str]) -> bool {
         }
     }
     true
-}
-
-/// The last name in a `Textarea::new(…)` argument: `&self.log` is `log`.
-fn last_name(arg: &str) -> &str {
-    arg.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|s| !s.is_empty()).unwrap_or_default()
 }
 
 const CLIPS: &[&str] = &["text_area::clipped(", "text_area_box("];

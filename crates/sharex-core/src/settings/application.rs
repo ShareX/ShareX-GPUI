@@ -366,13 +366,6 @@ impl Default for ThemeOptions {
     }
 }
 
-impl ThemeOptions {
-    /// `ThemeManager.IsLightTheme`: a theme is light when its name contains "Light" in any case.
-    pub fn is_dark(&self) -> bool {
-        !self.theme.to_ascii_lowercase().contains("light")
-    }
-}
-
 /// Whether the update check is switched off: by the `DisableUpdateCheck` key of `ApplicationConfig.json`, or else by
 /// the system policy (read only when the key is off). Either one switches it off; neither can force it on.
 pub fn update_check_disabled(json_key: bool, policy: impl FnOnce() -> bool) -> bool {

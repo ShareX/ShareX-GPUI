@@ -1148,7 +1148,7 @@ fn swap_macos_bundle(staged: &Path) -> bool {
         log::error!("the bundle of macOS is not signed with Developer ID, so it was not swapped");
         return false;
     };
-    let Some(bundle) = current_bundle() else {
+    let Some(bundle) = std::env::current_exe().ok().and_then(|exe| sharex_updater::mode::bundle_of(&exe)) else {
         log::error!("the bundle of macOS is not known, so it was not swapped");
         return false;
     };
@@ -1165,19 +1165,6 @@ fn swap_macos_bundle(staged: &Path) -> bool {
             false
         }
     }
-}
-
-/// The bundle of macOS this program runs from.
-fn current_bundle() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.ancestors()
-        .find(|ancestor| {
-            ancestor
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.ends_with(".app"))
-        })
-        .map(Path::to_path_buf)
 }
 
 /// Runs the installer of the release and leaves: the installer closes ShareX and starts it again when it is done.

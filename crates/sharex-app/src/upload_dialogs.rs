@@ -895,10 +895,6 @@ impl InputPromptState {
     fn display_title(&self) -> &str {
         input_box_display_title(&self.title)
     }
-
-    fn fallback(default: &str) -> Option<String> {
-        Some(default.to_string())
-    }
 }
 
 /// Pure state for a `{select:a|b|c}` prompt (`ParserSelectWindow`): a button per option, and a click on one
@@ -1111,7 +1107,7 @@ impl AppInteraction {
 impl Interaction for AppInteraction {
     fn input_box(&self, title: &str, default: &str) -> Option<String> {
         self.ask(|reply| PromptRequest::InputBox { title: title.to_string(), default: default.to_string(), buttons: None, reply })
-            .unwrap_or_else(|| InputPromptState::fallback(default))
+            .unwrap_or_else(|| Some(default.to_string()))
     }
 
     fn select(&self, values: &[String]) -> Option<String> {
@@ -1698,7 +1694,7 @@ impl PromptDialog {
                         // `Padding="10"`: the extra-small textarea pads its text 4 left and right and 0 above and below.
                         .px(px(6.0))
                         .py(px(10.0))
-                        .text_font(crate::main_window::monospace_font())
+                        .text_font(sharex_ui::fonts::monospace())
                         .text_size(px(12.0))
                         .font_weight(FontWeight::NORMAL)
                         // Named after the title, now only in the title bar (D034). Cascadia Mono 12 lines are 14 apart in ShareX.
@@ -2013,14 +2009,12 @@ mod tests {
     }
 
     #[test]
-    fn input_prompt_titles_and_fallbacks_match_legacy() {
+    fn input_prompt_titles_match_legacy() {
         assert_eq!(input_box_display_title(""), "Input");
         assert_eq!(input_box_display_title("   "), "Input");
         assert_eq!(input_box_display_title("API Key"), "API Key");
         assert_eq!(input_box_window_title(""), "ShareX - Input");
         assert_eq!(input_box_window_title("Token"), "ShareX - Token");
-        assert_eq!(InputPromptState::fallback("abc"), Some("abc".to_string()));
-        assert_eq!(InputPromptState::fallback(""), Some(String::new()));
     }
 
     #[test]

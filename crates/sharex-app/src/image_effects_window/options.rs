@@ -301,7 +301,7 @@ impl ImageEffectsWindow {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(self.picked_color(row, stop), window, cx).kind(COLOR_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(self.picked_color(row, stop), window, cx).kind(COLOR_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 let Some(prop) = this.editors.get(row).map(|e| e.prop) else { return };

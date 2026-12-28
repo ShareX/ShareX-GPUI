@@ -450,11 +450,10 @@ impl Drop for TestDir {
 }
 
 #[cfg(test)]
-pub(crate) fn test_dir(name: &str) -> TestDir {
+pub(crate) fn test_dir() -> TestDir {
     use std::sync::atomic::AtomicU32;
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    // The name is short and leaves `name` out: a socket path holds 103 bytes on macOS, whose temp folder alone is 49.
-    let _ = name;
+    // The name is short: a socket path holds 103 bytes on macOS, whose temp folder alone is 49.
     let dir = std::env::temp_dir().join(format!("sxi-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     TestDir(dir)
@@ -472,7 +471,7 @@ mod tests {
 
     /// A channel in a temp directory (kept alive by the guard) with a key unique to the test.
     fn loc(name: &str) -> (Location, TestDir) {
-        let dir = test_dir(name);
+        let dir = test_dir();
         let key = instance_key("tester", APP_ID, &PathBuf::from(format!("/tmp/{name}-{}", std::process::id())), false);
         (Location { dir: dir.path().join("sharex"), key }, dir)
     }
@@ -547,7 +546,7 @@ mod tests {
 
     #[test]
     fn relative_paths_become_absolute_and_everything_else_stays() {
-        let dir = test_dir("cwd");
+        let dir = test_dir();
         std::fs::create_dir_all(dir.path()).unwrap();
         std::fs::write(dir.path().join("shot.png"), b"x").unwrap();
         std::fs::write(dir.path().join("My task"), b"x").unwrap();
@@ -570,7 +569,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_drive_relative_path_is_resolved_on_its_drive() {
-        let dir = test_dir("drive");
+        let dir = test_dir();
         std::fs::create_dir_all(dir.path()).unwrap();
         std::fs::write(dir.path().join("shot.png"), b"x").unwrap();
         let before = std::env::current_dir().unwrap();
@@ -584,7 +583,7 @@ mod tests {
 
     #[test]
     fn the_error_box_lock_is_taken_once_and_released_on_drop() {
-        let dir = test_dir("boxlock");
+        let dir = test_dir();
         std::fs::create_dir_all(dir.path()).unwrap();
         let loc = Location { dir: dir.path(), key: "k".into() };
         let path = box_lock_path(&loc);

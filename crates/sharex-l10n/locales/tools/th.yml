@@ -292,6 +292,7 @@ tools:
   ImageResizerWindow_Resize_mode: "โหมดปรับขนาด"
   ImageResizerWindow_Stretch: "ยืด"
   ImageSplitterViewModel_Grid_size: "{0} × {1}"
+  ImageSplitterViewModel_Image_too_small: "รูปภาพมีขนาดเล็กเกินกว่าจะแบ่งเป็น {0} คอลัมน์และ {1} แถว"
   ImageSplitterWindow_Browse: "เรียกดู..."
   ImageSplitterWindow_Choose_image_dialog: "เลือกรูปภาพ"
   ImageSplitterWindow_Choose_output_folder_dialog: "เลือกโฟลเดอร์ผลลัพธ์"

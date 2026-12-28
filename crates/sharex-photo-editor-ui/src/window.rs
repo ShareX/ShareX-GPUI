@@ -1094,12 +1094,6 @@ pub fn access_text(text: &str) -> (String, Option<usize>) {
     (shown, key)
 }
 
-/// The toolbar's width (`ApplyColumns`): two 34px columns plus 8, or one column wide enough for the color widget.
-fn toolbar_width(two_columns: bool) -> f32 {
-    const COLOR_WIDGET_WIDTH: f32 = 46.0;
-    if two_columns { m::TOOLBAR_BUTTON_WIDTH * 2.0 + 8.0 } else { (m::TOOLBAR_BUTTON_WIDTH + 6.0).max(COLOR_WIDGET_WIDTH + 2.0) }
-}
-
 /// `EditorSettings.ParseColor(GuideColor, (0, 200, 255))`: `#AARRGGBB` or `#RRGGBB`.
 fn guide_color(text: &str) -> Rgba8 {
     match sharex_photo_editor::Color::parse_hex(text) {
@@ -1747,7 +1741,7 @@ impl Render for PhotoEditorWindow {
         }
         // The bars know whether a popup of theirs is open while they are built.
         BAR_TIPS_HIDDEN.with(|h| h.set(self.options_popup_open() || self.toolbar_flyout_open()));
-        let toolbar = vis.toolbar.then(|| self.toolbar(toolbar_width(self.settings.toolbar_two_columns), window, cx));
+        let toolbar = vis.toolbar.then(|| self.toolbar(crate::toolbar::toolbar_width(self.settings.toolbar_two_columns), window, cx));
         let options_bar = vis.options.then(|| self.options_bar(window, cx));
         let body = div()
             .flex_1()
@@ -1945,12 +1939,6 @@ mod tests {
         assert!(!super::is_tool_shortcut(&key("x"), &[]), "no tool has X");
         let hidden = ["CloneStamp".to_string(), "PatternStamp".to_string()];
         assert!(!super::is_tool_shortcut(&key("s"), &hidden));
-    }
-
-    #[test]
-    fn toolbar_width_follows_the_columns() {
-        assert_eq!(super::toolbar_width(true), 76.0);
-        assert_eq!(super::toolbar_width(false), 48.0);
     }
 
     #[test]

@@ -44,14 +44,10 @@ fn take_turns() -> MutexGuard<'static, ()> {
 
 /// A root of the tests, made fresh.
 ///
-/// The temporary folder is canonicalised first, so that the link macOS puts in the way of it is resolved before
-/// the launcher looks at every part of the path.
+/// The path is canonicalised, so that the link macOS puts in the way of the temporary folder is resolved before the
+/// launcher looks at every part of it.
 fn root(name: &str) -> PathBuf {
-    let base = std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-    let path = base.join(format!("sharex-launcher-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the root is made");
-    path
+    std::fs::canonicalize(sharex_test_support::temp_dir(name)).expect("the root is there")
 }
 
 /// A program that writes what it knows and ends with the given code.
@@ -308,7 +304,6 @@ fn a_command_beside_a_running_sharex_leaves_the_slots_alone() {
 
 /// The installer writes where the slots are; the launcher follows that over its own rule.
 #[test]
-#[cfg(unix)]
 fn the_slot_root_written_by_the_installer_is_used() {
     let _turn = take_turns();
     let root = root("written");

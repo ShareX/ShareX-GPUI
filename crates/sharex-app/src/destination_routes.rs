@@ -2204,7 +2204,7 @@ impl DestinationSettingsWindow {
                                 .flex_1()
                                 .min_h(px(120.0))
                                 .relative()
-                                .text_font(crate::main_window::monospace_font())
+                                .text_font(sharex_ui::fonts::monospace())
                                 .child(
                                     // Pinned to the box's edges: the box's own height is the text box's single-line
                                     // height, grown by flex, so a percentage height here would be one line tall.

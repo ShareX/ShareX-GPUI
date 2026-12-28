@@ -601,7 +601,7 @@ impl ClipboardViewerWindow {
                         .items_start()
                         .px(px(PREVIEW_TEXT_PADDING_X))
                         .py(px(PREVIEW_TEXT_PADDING_Y))
-                        .text_font(crate::main_window::monospace_font())
+                        .text_font(sharex_ui::fonts::monospace())
                         .text_size(px(PREVIEW_TEXT_SIZE))
                         .child(
                             sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(&self.text)
