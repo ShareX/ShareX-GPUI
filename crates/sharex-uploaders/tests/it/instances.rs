@@ -205,7 +205,7 @@ fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
         "pic.png",
         &interaction,
     );
-    assert!(r_img.is_success, "errors: {:?}", r_img.errors);
+    assert!(r_img.is_success, "the upload to S3 Media failed");
     let r_bak = upload_with_routes_for_task_with_secrets(
         &Job::default(),
         &cfg,
@@ -220,7 +220,7 @@ fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
         "dump.bin",
         &interaction,
     );
-    assert!(r_bak.is_success, "errors: {:?}", r_bak.errors);
+    assert!(r_bak.is_success, "the upload to S3 Backups failed");
 
     assert!(rec_1.lock().unwrap()[0].starts_with("PUT /media-bucket/img/pic.png HTTP/1.1"));
     assert!(rec_2.lock().unwrap()[0].starts_with("PUT /backup-bucket/bak/dump.bin HTTP/1.1"));

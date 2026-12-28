@@ -80,7 +80,7 @@ fn a_picker_swap_is_what_history_records() {
     let (table, routed_id, working_id) = setup(&endpoint, &store, false);
 
     let out = upload(&table, &store, Arc::new(Picker(Some(working_id.clone()))));
-    assert!(out.result.is_success, "errors: {:?}", out.result.errors);
+    assert!(out.result.is_success, "the upload to the picked instance failed");
     assert!(recorded.lock().unwrap()[0].starts_with("PUT /good-bucket/"));
 
     let res = out.resolution.expect("an attempted upload reports its destination");
@@ -104,7 +104,7 @@ fn a_normal_route_keeps_its_tags() {
     let (table, routed_id, _) = setup(&endpoint, &store, true);
 
     let out = upload(&table, &store, Arc::new(NoInteraction));
-    assert!(out.result.is_success, "errors: {:?}", out.result.errors);
+    assert!(out.result.is_success, "the upload to the routed instance failed");
     assert!(recorded.lock().unwrap()[0].starts_with("PUT /good-bucket/"));
     let res = out.resolution.unwrap();
     assert_ne!(res.source, RouteSource::ExplicitOverride);
