@@ -150,6 +150,8 @@ fn screen_bounds() -> DRect {
 /// The task an Auto capture image runs (`TakeScreenshot`): no editor, no sounds and no toast after the task.
 pub(crate) fn capture_task(task: &TaskSettings) -> TaskSettings {
     let mut task = task.clone();
+    // Beautify image opens the image editor too.
+    task.after_capture_job.set(AfterCaptureTasks::BeautifyImage, false);
     task.after_capture_job.set(AfterCaptureTasks::AnnotateImage, false);
     task.after_capture_job.set(AfterCaptureTasks::OpenInPhotoEditor, false);
     let mut general = task.general();
@@ -664,10 +666,13 @@ mod tests {
     #[test]
     fn capture_task_drops_the_editor_sounds_and_toast() {
         let mut task = TaskSettings::default();
-        task.after_capture_job.set(AfterCaptureTasks::AnnotateImage, true);
+        let editors = [AfterCaptureTasks::BeautifyImage, AfterCaptureTasks::AnnotateImage, AfterCaptureTasks::OpenInPhotoEditor];
+        for editor in editors {
+            task.after_capture_job.set(editor, true);
+        }
         task.after_capture_job.set(AfterCaptureTasks::SaveImageToFile, true);
         let t = capture_task(&task);
-        assert!(!t.after_capture_job.contains(AfterCaptureTasks::AnnotateImage));
+        assert!(editors.iter().all(|&editor| !t.after_capture_job.contains(editor)));
         assert!(t.after_capture_job.contains(AfterCaptureTasks::SaveImageToFile));
         let g = t.general();
         assert!(!g.play_sound_after_upload && !g.play_sound_after_action && !g.show_toast_notification_after_task_completed);
