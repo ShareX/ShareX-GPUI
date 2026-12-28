@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Upravit..."
   TaskSettingsWindow_Effects: "Efekty"
   TaskSettingsWindow_EnableAction: "Povolit akci"
-  TaskSettingsWindow_EncodingAndCapture: "Kódování a zachycení"
+  TaskSettingsWindow_Encoding: "Kódování"
   TaskSettingsWindow_ExamplePng: "Příklad: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Filtr přípon (příklad: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Přípony:"

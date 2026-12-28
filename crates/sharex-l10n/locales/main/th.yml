@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "แก้ไข..."
   TaskSettingsWindow_Effects: "เอฟเฟกต์"
   TaskSettingsWindow_EnableAction: "เปิดใช้งานการดำเนินการ"
-  TaskSettingsWindow_EncodingAndCapture: "การเข้ารหัสและการจับภาพ"
+  TaskSettingsWindow_Encoding: "การเข้ารหัส"
   TaskSettingsWindow_ExamplePng: "ตัวอย่าง: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "ตัวกรองนามสกุล (ตัวอย่าง: jpg png mp4)"
   TaskSettingsWindow_Extensions: "นามสกุล:"

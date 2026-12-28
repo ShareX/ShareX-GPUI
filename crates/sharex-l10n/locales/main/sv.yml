@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Redigera..."
   TaskSettingsWindow_Effects: "Effekter"
   TaskSettingsWindow_EnableAction: "Aktivera åtgärd"
-  TaskSettingsWindow_EncodingAndCapture: "Kodning och bildtagning"
+  TaskSettingsWindow_Encoding: "Kodning"
   TaskSettingsWindow_ExamplePng: "Exempel: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Filnamnstilläggsfilter (exempel: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Filnamnstillägg:"

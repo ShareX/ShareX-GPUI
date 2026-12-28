@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "ערוך..."
   TaskSettingsWindow_Effects: "אפקטים"
   TaskSettingsWindow_EnableAction: "הפעלת פעולה"
-  TaskSettingsWindow_EncodingAndCapture: "קידוד ולכידה"
+  TaskSettingsWindow_Encoding: "קידוד"
   TaskSettingsWindow_ExamplePng: "לדוגמה: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "מסנן סיומות (לדוגמה: jpg png mp4)"
   TaskSettingsWindow_Extensions: "סיומות:"

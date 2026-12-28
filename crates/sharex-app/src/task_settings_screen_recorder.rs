@@ -1237,12 +1237,12 @@ fn test_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
 }
 
 impl Pages {
-    /// `BuildScreenRecorderPage`: the Encoding and capture, Camera and Recording cards.
+    /// `BuildScreenRecorderPage`: the Capture, Encoding, Camera and Recording cards.
     pub(super) fn screen_recorder_page(&self, ui: &Entity<TaskSettingsUiState>) -> Page {
         let t = self.t;
 
-        // 1. Encoding and capture card
-        let mut native_rows = vec![
+        // 1. Capture card
+        let mut capture_rows = vec![
             capture_check(
                 t,
                 m::TaskSettingsWindow_NativeRecorderSystemAudio,
@@ -1261,8 +1261,22 @@ impl Pages {
             device_combo_row(t, ui, DeviceKind::Microphone, |e| e.microphone_device),
         ];
 
+        capture_rows.push(capture_check(
+            t,
+            m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
+            |c| c.screen_record_hdr_tone_mapping,
+            |c, v| c.screen_record_hdr_tone_mapping = v,
+            |e| e.controls,
+        ));
+
+        let capture_card = Card::new(s(m::TaskSettingsWindow_Capture), capture_rows).search_terms(vec![
+            s(m::TaskSettingsWindow_NativeRecorderSystemAudioDevice),
+            s(m::TaskSettingsWindow_NativeRecorderMicrophoneDevice),
+        ]);
+
+        // 2. Encoding card
         #[cfg(any(target_os = "linux", target_os = "windows"))]
-        native_rows.extend([
+        let encoding_rows = vec![
             video_encoder_row(t, ui),
             capture_number_row(
                 t,
@@ -1291,10 +1305,10 @@ impl Pages {
             Row::hint(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
                 .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
             test_encoder_row(t, ui),
-        ]);
+        ];
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-        native_rows.extend([
+        let encoding_rows = vec![
             capture_number_row(
                 t,
                 ui,
@@ -1305,33 +1319,22 @@ impl Pages {
                 |c, v| c.screen_record_video_bitrate = v.trunc().clamp(100.0, 200000.0) as i32,
                 |e| e.controls,
             ),
-        ]);
-
-        native_rows.push(capture_check(
-            t,
-            m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
-            |c| c.screen_record_hdr_tone_mapping,
-            |c, v| c.screen_record_hdr_tone_mapping = v,
-            |e| e.controls,
-        ));
-
-        let mut native_search = vec![
-            s(m::TaskSettingsWindow_NativeRecorderSystemAudioDevice),
-            s(m::TaskSettingsWindow_NativeRecorderMicrophoneDevice),
-            s(m::TaskSettingsWindow_NativeRecorderBitrate),
         ];
+
+        #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(unused_mut))]
+        let mut encoding_search = vec![s(m::TaskSettingsWindow_NativeRecorderBitrate)];
         #[cfg(any(target_os = "linux", target_os = "windows"))]
-        native_search.extend([
+        encoding_search.extend([
             s(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
             s(m::TaskSettingsWindow_NativeRecorderEncoderPreset),
             s(m::TaskSettingsWindow_NativeRecorderEncoderCRF),
             s(m::TaskSettingsWindow_NativeRecorderTestEncoder),
         ]);
 
-        let native_card = Card::new(s(m::TaskSettingsWindow_EncodingAndCapture), native_rows)
-            .search_terms(native_search);
+        let encoding_card =
+            Card::new(s(m::TaskSettingsWindow_Encoding), encoding_rows).search_terms(encoding_search);
 
-        // 2. Camera card
+        // 3. Camera card
         let resolution_options: Vec<SharedString> = CAMERA_RESOLUTIONS
             .iter()
             .map(|&r| SharedString::from(camera_resolution_label(r)))
@@ -1455,7 +1458,7 @@ impl Pages {
             s(m::TaskSettingsWindow_NativeRecorderCamera_Margin),
         ]);
 
-        // 3. Recording card
+        // 4. Recording card
         let highlighter_available =
             crate::menus::job_offered(sharex_core::enums::HotkeyType::MouseHighlighter);
         let recording_card_rows = recording_rows(highlighter_available)
@@ -1582,7 +1585,7 @@ impl Pages {
             level: 0,
             icon: i::VIDEO,
             title: s(m::TaskSettingsWindow_ScreenRecorder),
-            cards: vec![native_card, camera_card, recording_card],
+            cards: vec![capture_card, encoding_card, camera_card, recording_card],
         }
     }
 }

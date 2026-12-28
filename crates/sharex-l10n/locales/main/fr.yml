@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Modifier..."
   TaskSettingsWindow_Effects: "Effets"
   TaskSettingsWindow_EnableAction: "Activer l’action"
-  TaskSettingsWindow_EncodingAndCapture: "Encodage et capture"
+  TaskSettingsWindow_Encoding: "Encodage"
   TaskSettingsWindow_ExamplePng: "Exemple : *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Filtre d’extensions (exemple : jpg png mp4)"
   TaskSettingsWindow_Extensions: "Extensions :"

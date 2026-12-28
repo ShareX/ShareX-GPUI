@@ -1,0 +1,82 @@
+name: Dispatch macOS CI
+
+# Dispatches the private companion repository ShareX/ShareX-GPUI-macos-ci so the
+# self-hosted meepbook macOS runner never receives untrusted fork pull requests.
+# Degrades cleanly (no-op) until the MACOS_CI_DISPATCH_TOKEN secret is set.
+on:
+  push:
+    branches: [rust]
+    paths:
+      - "crates/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/ci.yml
+      - .github/workflows/macos-ci-dispatch.yml
+      - .github/scripts/affected-packages.py
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Cargo package arguments (default --workspace)
+        required: false
+        default: --workspace
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Dispatch macOS CI
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Dispatch ShareX/ShareX-GPUI-macos-ci
+        shell: bash
+        env:
+          MACOS_CI_DISPATCH_TOKEN: ${{ secrets.MACOS_CI_DISPATCH_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+          TARGET_REF: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$MACOS_CI_DISPATCH_TOKEN" ]; then
+            echo "MACOS_CI_DISPATCH_TOKEN is not configured; skipping macOS companion CI dispatch."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            base="$BEFORE"
+            if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              base=""
+            elif [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2> /dev/null; then
+              git fetch --quiet --depth=1 origin "$base" 2> /dev/null || base=""
+            fi
+            if [ -n "$base" ]; then
+              packages="$(python3 .github/scripts/affected-packages.py "$base" HEAD)"
+            else
+              packages="--workspace"
+            fi
+            if [ -z "$packages" ]; then
+              echo "No packages affected by this push; skipping macOS companion CI dispatch."
+              exit 0
+            fi
+          else
+            packages="${INPUT_PACKAGES:---workspace}"
+          fi
+
+          echo "Dispatching macOS CI for $TARGET_REF ($TARGET_SHA) with packages: $packages"
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $MACOS_CI_DISPATCH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/ShareX/ShareX-GPUI-macos-ci/actions/workflows/macos-ci.yml/dispatches" \
+            -d "$(jq -n \
+              --arg ref "$TARGET_REF" \
+              --arg sha "$TARGET_SHA" \
+              --arg packages "$packages" \
+              '{ref: "main", inputs: {ref: $ref, sha: $sha, packages: $packages, macos_runner: "meepbook"}}')"

@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "ویرایش..."
   TaskSettingsWindow_Effects: "جلوه‌ها"
   TaskSettingsWindow_EnableAction: "فعال کردن کنش"
-  TaskSettingsWindow_EncodingAndCapture: "کدگذاری و ثبت"
+  TaskSettingsWindow_Encoding: "کدگذاری"
   TaskSettingsWindow_ExamplePng: "مثال: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "فیلتر پسوند (مثال: jpg png mp4)"
   TaskSettingsWindow_Extensions: "پسوندها:"

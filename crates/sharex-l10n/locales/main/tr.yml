@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Düzenle..."
   TaskSettingsWindow_Effects: "Efektler"
   TaskSettingsWindow_EnableAction: "Eylemi etkinleştir"
-  TaskSettingsWindow_EncodingAndCapture: "Kodlama ve yakalama"
+  TaskSettingsWindow_Encoding: "Kodlama"
   TaskSettingsWindow_ExamplePng: "Örnek: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Uzantı filtresi (örnek: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Uzantılar:"
