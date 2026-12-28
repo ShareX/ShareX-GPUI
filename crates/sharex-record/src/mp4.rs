@@ -1980,9 +1980,7 @@ pub(crate) mod tests {
                 continue;
             }
             let path = dir.join(format!("tail-{}.mp4", kind.codec()));
-            let t0 = RecordingClock::now_ns();
             let clock = Arc::new(RecordingClock::new());
-            clock.start(t0);
             let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
             let s = Mp4Settings {
                 width: w,
@@ -1995,6 +1993,9 @@ pub(crate) mod tests {
             };
             let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), Some((Arc::clone(&mixer), Arc::clone(&clock)))).unwrap();
             assert!(mp4.is_explicit());
+            // Once the encoder is open: the frames of the time that takes would come all at once, and be dropped.
+            let t0 = RecordingClock::now_ns();
+            clock.start(t0);
 
             // Submit frames only through 1.5 s, then simulate the tail (1.5 s..2.4 s) dropping
             // every frame under queue pressure before stopping at fixed duration 2.4 s.
