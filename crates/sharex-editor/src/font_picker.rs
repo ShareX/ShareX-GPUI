@@ -236,8 +236,7 @@ impl Render for FontSizePicker {
             let active = size == self.selected;
             let e = entity.clone();
             list = list.child(
-                div()
-                    .id(("font-size-option", i))
+                sharex_ui::a11y::button(div().id(("font-size-option", i)), size.to_string())
                     .min_w(px(50.0))
                     .h(px(32.0))
                     .px(px(8.0))

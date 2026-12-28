@@ -8629,6 +8629,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "log",
+ "serde_json",
  "sharex-core",
  "sharex-icons",
  "sharex-imaging",

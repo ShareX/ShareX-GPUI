@@ -201,8 +201,7 @@ impl BorderlessWindow {
                 None => icon(i::WINDOW, 14.0, p.text_secondary).into_any_element(),
             };
             rows = rows.child(
-                div()
-                    .id(("borderless-window-item", index))
+                sharex_ui::a11y::OptionA11y::new(item.window.display_name(), index, false, keys.highlight == Some(index)).apply(div().id(("borderless-window-item", index)))
                     .relative()
                     .flex_none()
                     .mx(px(4.0))

@@ -1038,8 +1038,17 @@ fn layer_row(
     let selected = is_selected(doc, id);
     let editing_mask = doc.editing_mask && doc.active_layer == Some(id);
     // The eye (`eye`): 28 wide with a line on its right (drawn by the row, the full height), a hand cursor; any button.
-    let eye = div()
-        .id(("pe-layer-eye", n))
+    let eye = sharex_ui::a11y::check_box(div().id(("pe-layer-eye", n)), tr(s::LayersPanel_ToggleVisibilityTip), layer.visible);
+    let eye = sharex_ui::a11y::on_press_request(eye, {
+        let view = cx.entity().downgrade();
+        move |_, cx| {
+            let _ = view.update(cx, |v, cx| {
+                let Some(entry) = v.active_entry() else { return };
+                let shown = press_eye(&mut entry.doc, id, false);
+                v.commit_layers(if shown { s::LayersPanel_ShowLayer } else { s::LayersPanel_HideLayer }, cx);
+            });
+        }
+    })
         .flex_none()
         .w(px(28.0))
         .h_full()
@@ -1077,8 +1086,7 @@ fn layer_row(
         let expanded = group.expanded;
         // `Button.icon` with padding 2 round a 10px chevron.
         thumbs_row = thumbs_row.child(
-            div()
-                .id(("pe-layer-expander", n))
+            sharex_ui::a11y::ControlA11y::button(layer.name.clone()).expanded(expanded).apply(div().id(("pe-layer-expander", n)))
                 .flex_none()
                 .p(px(2.0))
                 .rounded(px(3.0))

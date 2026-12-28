@@ -330,8 +330,15 @@ impl PhotoEditorWindow {
         let edit_bg = self.colors.edit_background;
         let opaque = |c: Color| hsla(Rgba8::rgb(((c.r as u32) << 16) | ((c.g as u32) << 8) | c.b as u32));
         let swatch = |id: &'static str, color: Color, active: bool, tip: sharex_l10n::Key, background: bool, cx: &mut Context<Self>| {
-            div()
-                .id(id)
+            sharex_ui::a11y::on_press_request(sharex_ui::a11y::ControlA11y::radio_button(tr(tip), active).apply(div().id(id)), {
+                let view = cx.entity().downgrade();
+                move |_, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        v.colors.edit_background = background;
+                        cx.notify();
+                    });
+                }
+            })
                 .absolute()
                 .size(px(26.0))
                 .scaled_border(1.0)
@@ -548,8 +555,15 @@ impl PhotoEditorWindow {
             let color = color_math::try_parse_hex(&hex)?;
             let tip = tr(s::SwatchesPanel_SwatchTip).replacen("{0}", &color_math::to_hex(color, false), 1);
             Some(
-                div()
-                    .id(("pe-swatch", n))
+                sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id(("pe-swatch", n)), format!("#{}", color_math::to_hex(color, false))), {
+                    let view = cx.entity().downgrade();
+                    move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            v.set_foreground(color);
+                            cx.notify();
+                        });
+                    }
+                })
                     .flex_none()
                     .size(px(18.0))
                     .m(px(1.0))

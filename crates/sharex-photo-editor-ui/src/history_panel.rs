@@ -229,8 +229,19 @@ impl PhotoEditorWindow {
     ) -> AnyElement {
         let dim = if future { 0.45 } else { 1.0 };
         // Left: the history brush's source, which a press sets.
-        let source = div()
-            .id(("pe-history-source", target.key()))
+        let view = cx.entity().downgrade();
+        let source = sharex_ui::a11y::ControlA11y::radio_button(tr(s::HistoryPanel_HistoryBrushSourceTip), is_source).apply(div().id(("pe-history-source", target.key())));
+        let source = sharex_ui::a11y::on_press_request(source, {
+            let view = view.clone();
+            move |_, cx| {
+                let _ = view.update(cx, |v, cx| {
+                    if let Some(i) = v.active {
+                        v.docs[i].doc.history_mut().set_source(Some(target.id()));
+                    }
+                    cx.notify();
+                });
+            }
+        })
             .flex_none()
             .size(px(22.0))
             .flex()
@@ -250,8 +261,10 @@ impl PhotoEditorWindow {
                 }
                 cx.notify();
             }));
-        div()
-            .id(id)
+        let row = sharex_ui::a11y::ControlA11y::radio_button(name.clone(), current).apply(div().id(id));
+        sharex_ui::a11y::on_press_request(row, move |window, cx| {
+            let _ = view.update(cx, |v, cx| v.go_to(target, window, cx));
+        })
             .flex_none()
             .h(px(if snapshot { 30.0 } else { 24.0 }))
             .when(current, |d| d.bg(hsla(c::ROW_SELECTED)))
@@ -264,18 +277,23 @@ impl PhotoEditorWindow {
             // `PointerPressed`: any button.
             .on_any_mouse_down(cx.listener(move |v, e: &MouseDownEvent, window, cx| {
                 v.dock.snapshot_press = target.menu(e.button);
-                v.flush_property_change();
-                if let Some(i) = v.active {
-                    let entry = &mut v.docs[i];
-                    match target {
-                        HistoryTarget::Snapshot(_, id) => entry.doc.restore_snapshot(id),
-                        HistoryTarget::Entry(index, _) => entry.doc.jump_to(index),
-                    }
-                    v.after_history_change(window, cx);
-                }
-                cx.notify();
+                v.go_to(target, window, cx);
             }))
             .into_any_element()
+    }
+
+    /// Puts the document back as it was in a snapshot or after a step.
+    fn go_to(&mut self, target: HistoryTarget, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_property_change();
+        if let Some(i) = self.active {
+            let entry = &mut self.docs[i];
+            match target {
+                HistoryTarget::Snapshot(_, id) => entry.doc.restore_snapshot(id),
+                HistoryTarget::Entry(index, _) => entry.doc.jump_to(index),
+            }
+            self.after_history_change(window, cx);
+        }
+        cx.notify();
     }
 
     /// A right release anywhere (`ContextRequested` on the row that took the press, which may have scrolled away as it

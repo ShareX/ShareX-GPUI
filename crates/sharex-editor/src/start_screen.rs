@@ -168,8 +168,7 @@ impl EditorView {
         let Some(Modal::StartScreen(st)) = &self.modal else { return None };
         let hover = hsla(p.control_background_hover);
         let action = |id: &'static str, icon_key: &'static str, label: sharex_l10n::Key| {
-            div()
-                .id(id)
+            sharex_ui::a11y::button(div().id(id), tr(label))
                 .h(px(42.0))
                 .px(px(12.0))
                 .flex()
@@ -185,7 +184,7 @@ impl EditorView {
                 .child(tr(label))
         };
         let small_button = |id: &'static str, label: sharex_l10n::Key| {
-            div().id(id).h(px(32.0)).px(px(18.0)).flex().items_center().rounded(px(4.0)).border_1().border_color(hsla(p.border)).bg(hsla(p.control_background)).hover(move |s| s.bg(hover)).cursor_pointer().child(tr(label))
+            sharex_ui::a11y::button(div().id(id), tr(label)).h(px(32.0)).px(px(18.0)).flex().items_center().rounded(px(4.0)).border_1().border_color(hsla(p.border)).bg(hsla(p.control_background)).hover(move |s| s.bg(hover)).cursor_pointer().child(tr(label))
         };
 
         let mut left = div().w(px(350.0)).p(px(14.0)).flex().flex_col().gap(px(6.0));
@@ -276,8 +275,7 @@ impl EditorView {
             let shown = sharex_ui::fonts::leading_ellipsis(&path, 343.0, |t| shaper.width(t, &font, 12.0));
             let target = PathBuf::from(&path);
             list = list.child(
-                div()
-                    .id(("start-recent", i))
+                sharex_ui::a11y::button(div().id(("start-recent", i)), path.clone())
                     .h(px(36.0))
                     .px(px(12.0))
                     .flex()

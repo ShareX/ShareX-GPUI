@@ -1093,8 +1093,7 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
             let tool = |id: &'static str, tip: Key, suffix: Option<&'static str>, this: SampleMode, cx: &mut Context<FormView>| {
                 let mode = mode.clone();
                 // `Button.icon`: the 16 px eyedropper (and its sign) with 4 around it, the checked one filled.
-                let button = div()
-                    .id(id)
+                let button = sharex_ui::a11y::ControlA11y::button(tr(tip)).toggled(current == this).apply(div().id(id))
                     .track_focus(&focus[this as usize])
                     .flex_none()
                     .h(px(24.0))
@@ -1257,8 +1256,7 @@ fn hsep_row() -> AnyElement {
 fn expander(open: Rc<Cell<bool>>, header: &'static str, content: AnyElement, cx: &mut Context<FormView>) -> AnyElement {
     let is_open = open.get();
     let border = hsla(sharex_theme::Rgba8::rgb(0x565656));
-    let head = div()
-        .id("pe-expander-header")
+    let head = sharex_ui::a11y::ControlA11y::button(header).expanded(is_open).apply(div().id("pe-expander-header"))
         .h(px(48.0))
         .px(px(8.0))
         .flex()

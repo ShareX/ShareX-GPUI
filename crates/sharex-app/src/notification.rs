@@ -1860,8 +1860,7 @@ impl NotificationWindow {
                 // `:pressed` scales the button about its centre (`RenderTransform`, layout unchanged).
                 let scale = if self.held_button == Some(index) { PRESSED_SCALE } else { 1.0 };
                 let inset = size * (1.0 - scale) / 2.0;
-                div()
-                    .id(SharedString::from(format!("notification-action-{index}")))
+                sharex_ui::a11y::button(div().id(SharedString::from(format!("notification-action-{index}"))), sharex_core::text::enum_description("ToastClickAction", action.name()).to_string())
                     .group(group)
                     .absolute()
                     .left(px(x - 1.0))

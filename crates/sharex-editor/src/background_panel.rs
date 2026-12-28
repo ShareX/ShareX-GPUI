@@ -536,8 +536,7 @@ impl EditorView {
         // Smart padding (`LabeledToggleSwitch`): the label on the left, the switch on the right; off and disabled
         // when the image has no uniform border.
         let smart_on = o.background_smart_padding && can_smart;
-        let smart = div()
-            .id("bg-smart")
+        let smart = sharex_ui::a11y::ControlA11y::button(tr(s::EditorView_SmartPadding)).toggled(smart_on).apply(div().id("bg-smart"))
             .mb(px(16.0))
             .h(px(32.0))
             .flex()
@@ -567,8 +566,7 @@ impl EditorView {
             };
             let r = *r;
             grid = grid.child(
-                div()
-                    .id(("bg-ratio", i))
+                sharex_ui::a11y::button(div().id(("bg-ratio", i)), label.clone())
                     .w(px(250.0 / 3.0 - 4.0))
                     .m(px(2.0))
                     .h(px(32.0))
@@ -682,8 +680,7 @@ impl EditorView {
                     let (a, b) = (Rgba8::rgb(*a), Rgba8::rgb(*b));
                     let name: SharedString = (*name).into();
                     presets = presets.child(div().w(px(62.5)).h(px(40.0)).flex().items_center().justify_center().child(
-                        div()
-                            .id(("bg-preset", i))
+                        sharex_ui::a11y::button(div().id(("bg-preset", i)), name.clone())
                             .w(px(46.0))
                             .h(px(36.0))
                             .rounded(px(5.0))

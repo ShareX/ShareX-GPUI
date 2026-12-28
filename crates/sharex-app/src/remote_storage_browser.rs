@@ -866,8 +866,7 @@ impl RemoteStorageBrowserWindow {
         let arrow = if self.model.sort_descending { i::ARROW_DOWN } else { i::ARROW_UP };
         let heading = |id: &'static str, text: &'static str, column: SortColumn, cx: &mut Context<Self>| -> AnyElement {
             let sorted = self.model.sort_column == column;
-            div()
-                .id(id)
+            sharex_ui::a11y::button(div().id(id), text)
                 .flex()
                 .items_center()
                 .gap(px(6.0))

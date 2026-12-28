@@ -296,3 +296,20 @@ fn every_control_has_a_name(cx: &mut gpui::TestAppContext) {
     }
     assert!(unnamed.is_empty(), "each with the first tool that shows it: {unnamed:#?}");
 }
+
+/// What acts as the mouse button goes down can be pressed by a screen reader too.
+#[gpui::test]
+fn a_screen_reader_can_press_tabs_and_the_eye(cx: &mut gpui::TestAppContext) {
+    let (_, mut cx) = editor(cx);
+    cx.simulate_resize(gpui::size(px(1600.0), px(1000.0)));
+    cx.simulate_accessibility_activation();
+    let tree = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.debug_a11y_tree_json().unwrap()
+    });
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    for part in ["pe-tab\"", "pe-dock-tab", "pe-layer-eye", "pe-color-fg", "pe-history-source"] {
+        let node = tree["nodes"].as_object().unwrap().values().find(|n| n["element_id"].as_str().is_some_and(|id| id.contains(part))).unwrap_or_else(|| panic!("no {part}"));
+        assert!(node["aria"]["on_action"].as_array().unwrap().iter().any(|a| a == "Click"), "{node:#}");
+    }
+}

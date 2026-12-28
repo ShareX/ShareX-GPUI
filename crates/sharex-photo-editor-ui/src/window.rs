@@ -1267,8 +1267,7 @@ impl PhotoEditorWindow {
         for (i, entry) in self.docs.iter().enumerate() {
             let active = self.active == Some(i);
             let tip = entry.doc.file_path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| entry.doc.title.clone());
-            let close = div()
-                .id(("pe-tab-close", i))
+            let close = sharex_ui::a11y::button(div().id(("pe-tab-close", i)), tr(s::EditorCommands_Close))
                 .flex_none()
                 .size(px(16.0))
                 .rounded(px(3.0))
@@ -1285,8 +1284,16 @@ impl PhotoEditorWindow {
                 }))
                 .child(sharex_ui::icon(sharex_icons::photo_editor::CLOSE, 10.0, c::TEXT));
             out.push(
-                div()
-                    .id(("pe-tab", i))
+                sharex_ui::a11y::on_press_request(sharex_ui::a11y::ControlA11y::radio_button(entry.doc.title.clone(), active).apply(div().id(("pe-tab", i))), {
+                    let view = cx.entity().downgrade();
+                    move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            if !v.tools.busy {
+                                v.activate(i, cx);
+                            }
+                        });
+                    }
+                })
                     .flex_none()
                     .h(px(m::TAB_STRIP_HEIGHT))
                     .mr(px(1.0))
