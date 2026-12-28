@@ -144,62 +144,12 @@ mod tests {
         assert_eq!(xfixes_cursor_to_rgba(4, 4, i16::MIN, i16::MIN, 3, 3, &pixels).unwrap().1, (i32::from(i16::MIN) - 3, i32::from(i16::MIN) - 3));
     }
 
-    /// An X server on its own display, killed and its socket files removed when the guard drops, also after a failed
-    /// assertion.
-    #[cfg(target_os = "linux")]
-    struct Xvfb {
-        child: std::process::Child,
-        display: String,
-        number: u32,
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Xvfb {
-        /// `None` when there is no `Xvfb` to run (the test is skipped).
-        fn start() -> Option<Self> {
-            use std::process::{Command, Stdio};
-            for attempt in 0..20 {
-                let number = 700 + (std::process::id() % 200) + attempt * 7;
-                if std::path::Path::new(&format!("/tmp/.X{number}-lock")).exists() {
-                    continue;
-                }
-                let display = format!(":{number}");
-                let child = match Command::new("Xvfb").args([&display, "-screen", "0", "300x300x24", "-nolisten", "tcp", "-noreset"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        eprintln!("skipped: no Xvfb ({e})");
-                        return None;
-                    }
-                };
-                let server = Self { child, display, number };
-                for _ in 0..100 {
-                    if x11rb::connect(Some(&server.display)).is_ok() {
-                        return Some(server);
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-            }
-            eprintln!("skipped: Xvfb did not start");
-            None
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Drop for Xvfb {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-            let _ = std::fs::remove_file(format!("/tmp/.X{}-lock", self.number));
-            let _ = std::fs::remove_file(format!("/tmp/.X11-unix/X{}", self.number));
-        }
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn xvfb_cursor_is_read_at_the_hotspot() {
         use x11rb::connection::Connection;
         use x11rb::protocol::xproto::ConnectionExt as _;
-        let Some(server) = Xvfb::start() else { return };
+        let Some(server) = sharex_test_support::Xvfb::start() else { return };
         let status = std::process::Command::new("xsetroot").args(["-display", &server.display, "-cursor_name", "left_ptr"]).status();
         if !status.is_ok_and(|s| s.success()) {
             eprintln!("skipped: xsetroot could not set the cursor");

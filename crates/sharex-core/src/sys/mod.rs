@@ -10,6 +10,10 @@ mod windows;
 mod windows_clipboard;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod wayland_clipboard;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod file_clipboard;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use file_clipboard::copy_files;
 // Compiled everywhere for its tests; only Linux (and the other non-macOS Unixes) uses it.
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 mod xdg;

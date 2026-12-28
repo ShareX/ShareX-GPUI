@@ -8384,6 +8384,7 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "wl-clipboard-rs",
+ "x11rb",
  "zip",
 ]
 

@@ -203,6 +203,11 @@ pub fn clear() -> anyhow::Result<()> {
 }
 
 pub fn copy_files(paths: &[&Path]) -> anyhow::Result<()> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    match crate::sys::copy_files(paths) {
+        Ok(()) => return Ok(()),
+        Err(e) => log::debug!("copying the files through arboard: {e:#}"),
+    }
     with_clipboard(|c| c.set().file_list(paths))
 }
 
