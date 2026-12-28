@@ -61,11 +61,3 @@ pub(crate) fn create_native_recorder(
 ) -> Result<Box<dyn RecorderBackend>> {
     Ok(Box::new(recorder::MacRecorder::new(options, callbacks)?))
 }
-
-/// The displays in the order FFmpeg numbers them, on the desktop's pixel grid, and whether each is the main one.
-#[cfg(target_os = "macos")]
-pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
-    let displays = sck::active_displays();
-    let scale = config::desktop_pixels_per_point(&displays);
-    displays.iter().enumerate().map(|(i, d)| (d.bounds_desktop_pixels(scale), i == 0)).collect()
-}

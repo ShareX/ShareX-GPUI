@@ -28,13 +28,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 use sharex_ui::text_undo::SetText as _;
 
-/// The FFmpeg executable the task uses, found or not.
-pub(crate) fn ffmpeg_path(task: &TaskSettings, cx: &App) -> PathBuf {
-    let state = AppState::get(cx);
-    let app = sharex_core::paths::application_folder();
-    sharex_record::ffmpeg::resolve_ffmpeg_path(&task.capture().ffmpeg_options, Some(&state.paths.personal_folder), Some(&app))
-}
-
 /// Says that FFmpeg's libraries could not be loaded, and why.
 pub(crate) fn show_missing_libraries(e: anyhow::Error, cx: &mut App) {
     let text = sharex_media_ui::documents::describe_failure(std::path::Path::new(""), &e);

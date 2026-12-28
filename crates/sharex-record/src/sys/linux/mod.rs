@@ -21,7 +21,6 @@ pub(crate) use audio::{
 pub(crate) use camera::list_cameras;
 pub(crate) use encoder::{discover_render_devices, has_va_api_device};
 
-use crate::ffmpeg::RawFrameSource;
 use crate::sound::SoundStreams;
 use crate::sys::linux::audio::{AudioCaptureStream, AudioRequest};
 use crate::sys::linux::camera::V4l2CameraCapture;
@@ -273,9 +272,6 @@ fn open_capturer(options: &RecordingOptions) -> Result<(ActiveCapturer, u32, u32
                     Err(err) => errors.push(format!("xshm: {err:#}")),
                 }
             }
-            Backend::FfmpegCli => {
-                // Handled by the separate FFmpeg CLI recorder (#592).
-            }
             other => {
                 errors.push(format!("{}: unsupported native Linux record backend", other.name()));
             }
@@ -308,29 +304,6 @@ fn try_direct(
             errors.push(format!("{label}: {err:#}"));
             None
         }
-    }
-}
-
-/// FFmpeg mode's frames, from the same capture ladder the native recorder uses.
-pub(crate) fn open_raw_frame_source(
-    options: &RecordingOptions,
-) -> Result<(Box<dyn RawFrameSource>, (u32, u32))> {
-    let (capturer, width, height) = open_capturer(options)?;
-    Ok((Box::new(capturer), (width, height)))
-}
-
-impl RawFrameSource for ActiveCapturer {
-    fn capture_frame(
-        &mut self,
-        region: PixelRect,
-        width: u32,
-        height: u32,
-        bgra: &mut [u8],
-        timeout: Duration,
-        stop: &Arc<AtomicBool>,
-    ) -> Result<bool> {
-        // Sharing that ended is refused there, for the native recorder too.
-        ActiveCapturer::capture_frame(self, region, width, height, bgra, timeout, stop)
     }
 }
 
@@ -745,7 +718,6 @@ mod tests {
                 Backend::ExtImageCopyCapture,
                 Backend::WlrScreencopy,
                 Backend::PortalScreenCast,
-                Backend::FfmpegCli,
             ]
         );
 
@@ -781,7 +753,7 @@ mod tests {
         let region = RecordingTarget::Region(PixelRect::new(0, 0, 640, 480));
         assert_eq!(
             resolve_capture_ladder(&gnome, &Overrides::default(), region),
-            vec![Backend::PortalScreenCast, Backend::FfmpegCli]
+            vec![Backend::PortalScreenCast]
         );
 
         let x11 = SessionProfile {
@@ -795,7 +767,7 @@ mod tests {
         };
         assert_eq!(
             resolve_capture_ladder(&x11, &Overrides::default(), region),
-            vec![Backend::XShm, Backend::FfmpegCli]
+            vec![Backend::XShm]
         );
     }
 

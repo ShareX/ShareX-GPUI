@@ -7,17 +7,14 @@
 pub mod audio_mixer;
 mod camera_overlay;
 pub mod clock;
-pub mod ffmpeg;
 pub mod gif_writer;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 mod mp4;
 pub mod sound;
 pub mod sys;
-mod webp_join;
 
 pub use audio_mixer::AudioMixer;
 pub use clock::RecordingClock;
-pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use mp4::{BUILTIN_ENCODERS, probe_builtin_encoder, usable_builtin_encoders};
@@ -128,8 +125,6 @@ pub struct RecordingOptions {
     pub video_crf: u8,
     /// Fixed duration limit; `Duration::ZERO` records until stopped.
     pub duration: Duration,
-    /// The FFmpeg executable the FFmpeg backend runs: the FFmpeg options' path ([`ffmpeg::default_ffmpeg_path`]).
-    pub ffmpeg_path: PathBuf,
 }
 
 impl Default for RecordingOptions {
@@ -161,7 +156,6 @@ impl Default for RecordingOptions {
             video_preset: FFmpegPreset::veryfast,
             video_crf: 28,
             duration: Duration::ZERO,
-            ffmpeg_path: PathBuf::from(ffmpeg::ffmpeg_binary_name(sharex_session::Os::current())),
         }
     }
 }
@@ -213,7 +207,6 @@ impl RecordingOptions {
             video_preset: capture.screen_record_video_preset,
             video_crf: capture.screen_record_video_crf.clamp(0, 51) as u8,
             duration,
-            ffmpeg_path: ffmpeg::default_ffmpeg_path(&capture.ffmpeg_options),
         }
     }
 
@@ -284,7 +277,7 @@ impl RecordingOptions {
     }
 
     /// The output path is set: not empty or only spaces.
-    pub(crate) fn validate_output_path(&self) -> Result<()> {
+    fn validate_output_path(&self) -> Result<()> {
         if self.output_path.as_os_str().is_empty()
             || self
                 .output_path
@@ -297,7 +290,7 @@ impl RecordingOptions {
     }
 
     /// The frame rate is from 1 to 240.
-    pub(crate) fn validate_fps(&self) -> Result<()> {
+    fn validate_fps(&self) -> Result<()> {
         if !(1..=240).contains(&self.frames_per_second) {
             bail!("FramesPerSecond must be between 1 and 240.");
         }
@@ -943,23 +936,13 @@ mod tests {
     }
 
     #[test]
-    fn from_task_settings_carries_the_configured_ffmpeg_path() {
-        let custom = std::env::temp_dir().join("custom-ffmpeg").join(ffmpeg::ffmpeg_binary_name(sharex_session::Os::current()));
-        let mut capture = TaskSettingsCapture::default();
-        capture.ffmpeg_options.override_cli_path = true;
-        capture.ffmpeg_options.cli_path = custom.to_string_lossy().into_owned();
-        let opts = RecordingOptions::from_task_settings(&capture, "clip.mp4", RecordingTarget::Region(PixelRect::new(0, 0, 320, 240)));
-        assert_eq!(opts.ffmpeg_path, custom);
-    }
-
-    #[test]
     fn planned_backends_returns_record_ladder() {
         let profile = sharex_session::SessionProfile::from_environment(
             sharex_session::Os::Windows,
             &sharex_session::Environment::default(),
         );
         let rungs = planned_backends(&profile, &sharex_session::Overrides::default());
-        assert_eq!(rungs, vec![sharex_session::Backend::Native, sharex_session::Backend::FfmpegCli]);
+        assert_eq!(rungs, vec![sharex_session::Backend::Native]);
     }
 
     #[test]

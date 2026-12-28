@@ -343,7 +343,7 @@ impl MediaFoundationWriter {
         bail!(
             "Windows Media Foundation rejected the video format ({width}x{height} at {} FPS, {} kbps). \
              Update your graphics driver, install the Windows Media Feature Pack if using a Windows N edition, \
-             or disable the built-in screen recorder to use FFmpeg.{detail}",
+             or choose an FFmpeg video encoder.{detail}",
             options.frames_per_second,
             options.video_bitrate / 1000,
         )

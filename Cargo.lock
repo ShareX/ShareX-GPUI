@@ -8671,7 +8671,6 @@ dependencies = [
  "serde_json",
  "sharex-core",
  "sharex-ffmpeg",
- "sharex-l10n",
  "sharex-media",
  "sharex-session",
  "sharex-test-support",

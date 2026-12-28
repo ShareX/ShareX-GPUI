@@ -651,22 +651,18 @@ impl OptionNumber {
 
     /// The boxes made when `panel` opens: the Options panel's for the recorder (both tabs' boxes live while it is
     /// open), and the Camera panel's Width and Margin (Overlay) and FPS (Capture).
-    fn for_panel(panel: ActivePanel, gif: bool, native: bool) -> Vec<OptionNumber> {
+    fn for_panel(panel: ActivePanel, gif: bool) -> Vec<OptionNumber> {
         match panel {
-            ActivePanel::Options => OptionNumber::rows(gif, native).iter().copied().chain([OptionNumber::Duration]).collect(),
+            ActivePanel::Options => OptionNumber::rows(gif).iter().copied().chain([OptionNumber::Duration]).collect(),
             ActivePanel::Camera => vec![OptionNumber::CameraWidth, OptionNumber::CameraMargin, OptionNumber::CameraFps],
             _ => Vec::new(),
         }
     }
 
-    /// The number rows above Use fixed duration: GIF FPS for a GIF, otherwise the FPS and, for the native recorder,
-    /// the bitrate. Duration follows the check box.
-    fn rows(gif: bool, native: bool) -> &'static [OptionNumber] {
-        match (gif, native) {
-            (true, _) => &[OptionNumber::GifFps],
-            (false, true) => &[OptionNumber::Fps, OptionNumber::Bitrate],
-            (false, false) => &[OptionNumber::Fps],
-        }
+    /// The number rows above Use fixed duration: GIF FPS for a GIF, otherwise the FPS and the bitrate. Duration
+    /// follows the check box.
+    fn rows(gif: bool) -> &'static [OptionNumber] {
+        if gif { &[OptionNumber::GifFps] } else { &[OptionNumber::Fps, OptionNumber::Bitrate] }
     }
 
     /// The box over `c`'s value: `NumericUpDown { Value = Math.Clamp(value, min, max) }`, the duration taken as
@@ -732,12 +728,12 @@ const BAR_BASE_HEIGHT: f32 = 46.0;
 /// The panel's width round its rows: the card's and the panel's border and padding, and the tab content's padding.
 const OPTIONS_PANEL_FRAME_X: f32 = CARD_FRAME + 2.0 * (1.0 + 12.0) + 2.0 * TAB_CONTENT_PAD_X;
 
-/// The height of the bar with its Options panel open (`SizeToContent`): the rows of `tab` (`gif` and `native` decide
+/// The height of the bar with its Options panel open (`SizeToContent`): the rows of `tab` (`gif` decides
 /// which number rows Recording has) under the toolbar, and the error line when there is one.
-fn options_bar_height(tab: OptionsTab, gif: bool, native: bool, has_error: bool) -> f32 {
+fn options_bar_height(tab: OptionsTab, gif: bool, has_error: bool) -> f32 {
     let rows = match tab {
         OptionsTab::Recording => {
-            let numbers = OptionNumber::rows(gif, native).len() as f32 + 1.0;
+            let numbers = OptionNumber::rows(gif).len() as f32 + 1.0;
             numbers * OPTION_NUMBER_HEIGHT + OPTION_CHECK_HEIGHT + numbers * OPTION_ROW_GAP
         }
         OptionsTab::Bar => 3.0 * OPTION_CHECK_HEIGHT + 2.0 * OPTION_ROW_GAP,
@@ -818,7 +814,6 @@ fn window_region(window: u64, even_size: bool) -> Option<PixelRect> {
 pub struct ScreenRecorderBarWindow {
     draft: Rc<RefCell<ScreenRecorderBarSettings>>,
     gif: bool,
-    native: bool,
     region: PixelRect,
     capture_window: Option<u64>,
     sources: Vec<SourceState>,
@@ -848,7 +843,6 @@ pub struct ScreenRecorderBarWindow {
 struct Setup {
     draft: ScreenRecorderBarSettings,
     gif: bool,
-    native: bool,
     region: PixelRect,
     capture_window: Option<u64>,
     sources: Vec<SourceState>,
@@ -874,7 +868,6 @@ impl Setup {
             ScreenRecorderBarWindow {
                 draft: Rc::new(RefCell::new(self.draft)),
                 gif: self.gif,
-                native: self.native,
                 region: self.region,
                 capture_window: self.capture_window,
                 sources: self.sources,
@@ -911,7 +904,6 @@ pub fn open(
     region: PixelRect,
     capture_window: Option<u64>,
     gif: bool,
-    native: bool,
     cx: &mut App,
 ) -> gpui::Task<anyhow::Result<(
     WindowHandle<ScreenRecorderBarWindow>,
@@ -920,13 +912,11 @@ pub fn open(
     let (tx, rx) = async_channel::bounded(1);
     let draft = ScreenRecorderBarSettings::from_task_settings(task);
     let mut initial_sources = Vec::new();
-    if native && !gif {
+    if !gif {
         initial_sources.push(SourceState::new(SourceKind::SystemAudio));
         initial_sources.push(SourceState::new(SourceKind::Microphone));
     }
-    if native {
-        initial_sources.push(SourceState::new(SourceKind::Camera));
-    }
+    initial_sources.push(SourceState::new(SourceKind::Camera));
     for s in &mut initial_sources {
         s.refresh(&draft.capture);
     }
@@ -942,7 +932,7 @@ pub fn open(
         .unwrap_or((Rect::new(0, 0, 1920, 1080), 1.0));
     // Never wider than the screen it opens on (#1554); the inputs row shrinks to fit.
     let bar_width = fit_width(
-        estimated_bar_width(native, gif, show_labels, sharex_tools::mouse_highlighter::AVAILABLE, &TextMeter::new(cx)),
+        estimated_bar_width(gif, show_labels, sharex_tools::mouse_highlighter::AVAILABLE, &TextMeter::new(cx)),
         work.width,
         scale,
     );
@@ -951,12 +941,7 @@ pub fn open(
     let (bounds, display_id) = actions_toolbar::placement(pos, logical_size, cx)
         .unwrap_or_else(|| (Bounds::centered(None, logical_size, cx), None));
 
-    // `if (!native) Title = Strings.TaskSettingsWindow_ScreenRecorder;` (the XAML's title is the native one).
-    let title = SharedString::from(if native {
-        tr(m::TaskSettingsWindow_NativeRecorder)
-    } else {
-        tr(m::TaskSettingsWindow_ScreenRecorder)
-    });
+    let title = SharedString::from(tr(m::TaskSettingsWindow_ScreenRecorder));
 
     // Show the goldenrod region outline behind the setup bar. It opens first, so it is behind the bar, and joins the
     // bar once both are open.
@@ -965,7 +950,6 @@ pub fn open(
     let setup = Setup {
         draft,
         gif,
-        native,
         region,
         capture_window,
         sources: initial_sources,
@@ -1158,14 +1142,14 @@ impl<'a> TextMeter<'a> {
 /// content, its label column's text unwrapped): the tab headers side by side, or wider, the number rows (a SemiBold
 /// label, 12 px, the 150 px box) and the SemiBold check boxes (20 px box, 8 px, label), in the panel's frame. The bar is
 /// as wide as this when it is wider than the toolbar.
-fn options_panel_width(tab: OptionsTab, gif: bool, native: bool, meter: &TextMeter) -> f32 {
+fn options_panel_width(tab: OptionsTab, gif: bool, meter: &TextMeter) -> f32 {
     let headers: f32 = [tr(m::TaskSettingsWindow_Recording), tr(m::ScreenRecorderBar_Bar)]
         .iter()
         .map(|t| 2.0 * TAB_PAD_X + meter.width(t, TAB_TEXT_SIZE))
         .sum();
     let check = |t: &str| 28.0 + meter.semibold_width(t, LABEL_SIZE);
     let content = match tab {
-        OptionsTab::Recording => OptionNumber::rows(gif, native)
+        OptionsTab::Recording => OptionNumber::rows(gif)
             .iter()
             .chain(std::iter::once(&OptionNumber::Duration))
             .map(|n| meter.semibold_width(n.label(), LABEL_SIZE) + OPTION_LABEL_GAP + OPTION_NUMBER_WIDTH)
@@ -1200,18 +1184,17 @@ fn button_width(label: Option<&str>, state: bool, split: bool, show_labels: bool
 }
 
 /// The width of each control the bar shows, as laid out in `render`: the grip, Record, Start delay, the sources
-/// (System audio and Microphone for a native video recording, Camera for any native one), Cursor, Mouse
+/// (System audio and Microphone for a video, and Camera), Cursor, Mouse
 /// highlighter where it is available, Options and Close.
-fn bar_control_widths(native: bool, gif: bool, show_labels: bool, highlighter_available: bool, meter: &TextMeter) -> Vec<f32> {
-    let sources = (if native && !gif { 2 } else { 0 }) + usize::from(native);
+fn bar_control_widths(gif: bool, show_labels: bool, highlighter_available: bool, meter: &TextMeter) -> Vec<f32> {
     let mut widths = vec![
         GRIP_WIDTH,
         button_width(Some(tr(m::ScreenRecorderBar_Record)), false, false, show_labels, meter),
         button_width(Some(tr(m::ScreenRecorderBar_StartDelay)), true, true, show_labels, meter),
     ];
     let source_labels = [tr(m::ScreenRecorderBar_SystemAudio), tr(m::ScreenRecorderBar_Microphone), tr(m::ScreenRecorderBar_Camera)];
-    let shown = if native && !gif { &source_labels[..] } else { &source_labels[2..] };
-    for label in shown.iter().take(sources) {
+    let shown = if gif { &source_labels[2..] } else { &source_labels[..] };
+    for label in shown {
         widths.push(button_width(Some(label), true, true, show_labels, meter));
     }
     widths.push(button_width(Some(tr(m::ScreenRecorderBar_Cursor)), true, false, show_labels, meter));
@@ -1225,12 +1208,12 @@ fn bar_control_widths(native: bool, gif: bool, show_labels: bool, highlighter_av
 
 /// The width the bar opens at: every control it shows, side by side, in the card. The controls are not squeezed
 /// when a source or the Mouse highlighter is left out (#1554), as the width follows what is shown.
-fn estimated_bar_width(native: bool, gif: bool, show_labels: bool, highlighter_available: bool, meter: &TextMeter) -> f32 {
-    (bar_control_widths(native, gif, show_labels, highlighter_available, meter).iter().sum::<f32>() + CARD_FRAME).ceil()
+fn estimated_bar_width(gif: bool, show_labels: bool, highlighter_available: bool, meter: &TextMeter) -> f32 {
+    (bar_control_widths(gif, show_labels, highlighter_available, meter).iter().sum::<f32>() + CARD_FRAME).ceil()
 }
 
 /// The bar's height with `active_panel` open, estimated for the Mouse highlighter panel. The Options panel's is worked
-/// out from its rows ([`options_bar_height`]; this gives its Recording tab for the FFmpeg recorder), and a source
+/// out from its rows ([`options_bar_height`]; this gives its Recording tab for a video), and a source
 /// panel's from its content ([`source_bar_height`]; this gives it with Segoe UI's lines at 100% and no screen to fit,
 /// where [`ScreenRecorderBarWindow::wanted_height`] measures both).
 fn estimated_bar_height(active_panel: Option<ActivePanel>, has_error: bool) -> f32 {
@@ -1241,7 +1224,7 @@ fn estimated_bar_height(active_panel: Option<ActivePanel>, has_error: bool) -> f
         Some(ActivePanel::Microphone) => return source(SourceKind::Microphone),
         Some(ActivePanel::Camera) => return source(SourceKind::Camera),
         Some(ActivePanel::Highlighter) => 480.0,
-        Some(ActivePanel::Options) => return options_bar_height(OptionsTab::Recording, false, false, has_error),
+        Some(ActivePanel::Options) => return options_bar_height(OptionsTab::Recording, false, has_error),
     };
     if has_error { base + ERROR_SPACING + ERROR_LINE } else { base }
 }
@@ -1261,7 +1244,7 @@ impl ScreenRecorderBarWindow {
             self.error_message = validate_sources(&self.sources, &d.capture).map(str::to_string);
             if self.error_message.is_none() && let Some(window) = self.capture_window {
                 // The window may have moved, or be gone, since it was chosen.
-                let even_size = manager::is_even_size_required(self.native, self.gif, &d.capture.ffmpeg_options);
+                let even_size = manager::is_even_size_required(self.gif);
                 match window_region(window, even_size) {
                     Some(region) => self.region = region,
                     None => self.error_message = Some(tr(m::ScreenRecorderBar_TargetUnavailable).to_string()),
@@ -1362,7 +1345,7 @@ impl ScreenRecorderBarWindow {
         let Some(panel) = self.active_panel else { return };
         let dev_mode = crate::state::AppState::get(cx).config.dev_mode;
         let capture = self.draft.borrow().capture.clone();
-        for n in OptionNumber::for_panel(panel, self.gif, self.native) {
+        for n in OptionNumber::for_panel(panel, self.gif) {
             let number = n.number_box(&capture, dev_mode);
             let state = cx.new(|cx| InputState::new(window, cx).default_value(number.text()));
             sharex_ui::text_undo::number_box(&state, cx);
@@ -1489,7 +1472,6 @@ impl ScreenRecorderBarWindow {
         let show_labels = self.draft.borrow().capture.screen_record_show_button_labels;
         let meter = TextMeter::new(cx);
         estimated_bar_width(
-            self.native,
             self.gif,
             show_labels,
             sharex_tools::mouse_highlighter::AVAILABLE,
@@ -1498,7 +1480,7 @@ impl ScreenRecorderBarWindow {
         .max(match self.active_panel {
             Some(ActivePanel::Highlighter) => 460.0,
             // The Options and source panels take the bar's width unless their content needs more, as C#'s do.
-            Some(ActivePanel::Options) => options_panel_width(self.options_tab, self.gif, self.native, &meter),
+            Some(ActivePanel::Options) => options_panel_width(self.options_tab, self.gif, &meter),
             Some(panel) => self.source_kind(panel).map_or(0.0, |kind| self.source_panel_width(kind, &meter)),
             None => 0.0,
         })
@@ -1531,7 +1513,7 @@ impl ScreenRecorderBarWindow {
     fn wanted_height(&self, window: &Window, cx: &App) -> f32 {
         let has_error = self.error_message.is_some();
         match (self.active_panel, self.active_panel.and_then(|panel| self.source_kind(panel))) {
-            (Some(ActivePanel::Options), _) => options_bar_height(self.options_tab, self.gif, self.native, has_error),
+            (Some(ActivePanel::Options), _) => options_bar_height(self.options_tab, self.gif, has_error),
             (_, Some(kind)) => source_bar_height(kind, self.camera_tab, PanelLines::new(cx), Self::max_panel_content(window), has_error),
             (panel, None) => estimated_bar_height(panel, has_error),
         }
@@ -2194,7 +2176,7 @@ impl ScreenRecorderBarWindow {
         let body = match self.options_tab {
             OptionsTab::Recording => {
                 let mut col = div().flex().flex_col().gap(px(OPTION_ROW_GAP));
-                for &n in OptionNumber::rows(self.gif, self.native) {
+                for &n in OptionNumber::rows(self.gif) {
                     col = col.child(self.option_number_row(n, true, p, cx));
                 }
                 col.child(check(
@@ -2781,8 +2763,8 @@ mod tests {
         let mut recording = state.hotkeys.hotkeys[1].task_settings.clone();
         let mut draft = ScreenRecorderBarSettings::from_task_settings(&recording);
         draft.capture.screen_record_fps = 60;
-        // As a GIF by FFmpeg changes its copy before the bar opens.
-        recording.capture_settings.as_mut().unwrap().screen_record_two_pass_encoding = true;
+        // A copy that has changed since is still that hotkey's.
+        recording.capture_settings.as_mut().unwrap().screen_record_show_timer = false;
 
         draft.commit(&mut recording, &mut state);
 
@@ -2876,15 +2858,13 @@ mod tests {
     }
 
     /// C#'s bar with the Options panel open (Windows, 100%): 344 x 312 for a GIF on the Recording tab and 296 on the
-    /// Bar tab. The native recorder adds the bitrate row (40 + 10); the error line adds 6 + 18 as it does without it.
+    /// Bar tab. A video adds the bitrate row (40 + 10); the error line adds 6 + 18 as it does without it.
     #[test]
     fn the_options_panel_is_as_high_as_its_rows() {
-        assert_eq!(options_bar_height(OptionsTab::Recording, true, false, false), 312.0);
-        assert_eq!(options_bar_height(OptionsTab::Recording, true, true, false), 312.0);
-        assert_eq!(options_bar_height(OptionsTab::Bar, true, false, false), 296.0);
-        assert_eq!(options_bar_height(OptionsTab::Recording, false, false, false), 312.0);
-        assert_eq!(options_bar_height(OptionsTab::Recording, false, true, false), 362.0);
-        assert_eq!(options_bar_height(OptionsTab::Recording, false, true, true), 386.0);
+        assert_eq!(options_bar_height(OptionsTab::Recording, true, false), 312.0);
+        assert_eq!(options_bar_height(OptionsTab::Bar, true, false), 296.0);
+        assert_eq!(options_bar_height(OptionsTab::Recording, false, false), 362.0);
+        assert_eq!(options_bar_height(OptionsTab::Recording, false, true), 386.0);
     }
 
     /// The panel keeps the toolbar's width when its rows fit in it (344 for the GIF bar, as C#'s), and is wider only
@@ -2894,8 +2874,8 @@ mod tests {
         english();
         let meter = estimate();
         // The estimate (8 px a character) is wider than Inter, so these are upper bounds of what the font gives.
-        let recording = options_panel_width(OptionsTab::Recording, true, false, &meter);
-        let bar = options_panel_width(OptionsTab::Bar, true, false, &meter);
+        let recording = options_panel_width(OptionsTab::Recording, true, &meter);
+        let bar = options_panel_width(OptionsTab::Bar, true, &meter);
         assert!(recording > OPTIONS_PANEL_FRAME_X + OPTION_LABEL_GAP + OPTION_NUMBER_WIDTH);
         assert!(bar > OPTIONS_PANEL_FRAME_X + 28.0);
         // The row of the longest label ("Duration (seconds):", 19 characters) decides the Recording tab.
@@ -2937,9 +2917,8 @@ mod tests {
         let mut high = OptionNumber::GifFps.number_box(&outside, false);
         assert_eq!(high.text(), "30");
         assert_eq!(high.render(60.0, false), None);
-        assert_eq!(OptionNumber::rows(true, true), &[OptionNumber::GifFps]);
-        assert_eq!(OptionNumber::rows(false, true), &[OptionNumber::Fps, OptionNumber::Bitrate]);
-        assert_eq!(OptionNumber::rows(false, false), &[OptionNumber::Fps]);
+        assert_eq!(OptionNumber::rows(true), &[OptionNumber::GifFps]);
+        assert_eq!(OptionNumber::rows(false), &[OptionNumber::Fps, OptionNumber::Bitrate]);
     }
 
     /// C#'s bar with a source panel open (Windows, 100%, Segoe UI's 18 and 16 px lines), 566 wide: System audio and
@@ -2977,11 +2956,11 @@ mod tests {
         assert!(!OptionNumber::CameraFps.number_box(&c, false).can_spin(false));
         assert_eq!(OptionNumber::CameraMargin.range(false), (0.0, 1000.0, 1.0));
         assert_eq!(
-            OptionNumber::for_panel(ActivePanel::Camera, false, true),
+            OptionNumber::for_panel(ActivePanel::Camera, false),
             vec![OptionNumber::CameraWidth, OptionNumber::CameraMargin, OptionNumber::CameraFps]
         );
-        assert_eq!(OptionNumber::for_panel(ActivePanel::Options, true, true), vec![OptionNumber::GifFps, OptionNumber::Duration]);
-        assert!(OptionNumber::for_panel(ActivePanel::Microphone, false, true).is_empty());
+        assert_eq!(OptionNumber::for_panel(ActivePanel::Options, true), vec![OptionNumber::GifFps, OptionNumber::Duration]);
+        assert!(OptionNumber::for_panel(ActivePanel::Microphone, false).is_empty());
     }
 
     #[test]
@@ -3030,18 +3009,18 @@ mod tests {
         assert_eq!(setup_bar_inputs(0, false), vec![SetupBarInput::Cursor]);
 
         english();
-        for (native, gif, show_labels, highlighter) in all_bar_cases() {
-            let controls = bar_control_widths(native, gif, show_labels, highlighter, &estimate());
-            // The bar shows what `render` shows: the sources a native video recording has (System audio, Microphone,
+        for (gif, show_labels, highlighter) in all_bar_cases() {
+            let controls = bar_control_widths(gif, show_labels, highlighter, &estimate());
+            // The bar shows what `render` shows: the sources a video recording has (System audio, Microphone,
             // Camera), or just the camera of a GIF, with Cursor and the highlighter from `setup_bar_inputs`, between
             // the grip, Record and Start delay in front and Options and Close behind.
-            let sources = if native && !gif { 3 } else { usize::from(native) };
+            let sources = if gif { 1 } else { 3 };
             let inputs = setup_bar_inputs(sources, highlighter);
-            assert_eq!(controls.len(), 5 + inputs.len(), "{native} {gif} {show_labels} {highlighter}");
+            assert_eq!(controls.len(), 5 + inputs.len(), "{gif} {show_labels} {highlighter}");
             // Each control has room for its icon and margins, and the bar for all of them and the card.
-            assert!(controls.iter().all(|w| *w >= GRIP_WIDTH), "{native} {gif} {show_labels} {highlighter}: {controls:?}");
-            let estimate = estimated_bar_width(native, gif, show_labels, highlighter, &estimate());
-            assert!(estimate > GRIP_WIDTH * controls.len() as f32, "{native} {gif} {show_labels} {highlighter}: {estimate}");
+            assert!(controls.iter().all(|w| *w >= GRIP_WIDTH), "{gif} {show_labels} {highlighter}: {controls:?}");
+            let estimate = estimated_bar_width(gif, show_labels, highlighter, &estimate());
+            assert!(estimate > GRIP_WIDTH * controls.len() as f32, "{gif} {show_labels} {highlighter}: {estimate}");
         }
     }
 
@@ -3180,7 +3159,7 @@ mod tests {
             + 34.0
             + CARD_FRAME;
         assert!(real > 1236.5, "{real}");
-        assert!(estimated_bar_width(true, false, true, true, &estimate()) >= real);
+        assert!(estimated_bar_width(false, true, true, &estimate()) >= real);
     }
 
     #[test]
@@ -3195,10 +3174,10 @@ mod tests {
         // The estimated bar is wider than a bar of measured widths that are all narrower.
         english();
         let narrow = TextMeter { measure: Some(Box::new(|_, _, _| 10.0)) };
-        assert!(estimated_bar_width(true, false, true, true, &narrow) < estimated_bar_width(true, false, true, true, &estimate()));
+        assert!(estimated_bar_width(false, true, true, &narrow) < estimated_bar_width(false, true, true, &estimate()));
         // Without labels no text is measured: a measure that fails the test if it is called.
         let never = TextMeter { measure: Some(Box::new(|text, _, _| panic!("measured {text}"))) };
-        assert_eq!(estimated_bar_width(true, false, false, false, &never), 492.0);
+        assert_eq!(estimated_bar_width(false, false, false, &never), 492.0);
     }
 
     #[test]
@@ -3214,12 +3193,12 @@ mod tests {
         assert_eq!(estimated_text_width("ＯＮ", 11.0), 22.0);
     }
 
-    fn all_bar_cases() -> Vec<(bool, bool, bool, bool)> {
+    fn all_bar_cases() -> Vec<(bool, bool, bool)> {
         let mut cases = Vec::new();
-        for (native, gif) in [(true, false), (true, true), (false, false)] {
+        for gif in [false, true] {
             for show_labels in [false, true] {
                 for highlighter in [false, true] {
-                    cases.push((native, gif, show_labels, highlighter));
+                    cases.push((gif, show_labels, highlighter));
                 }
             }
         }
@@ -3231,38 +3210,33 @@ mod tests {
         english();
         // #1554: a native video bar without labels or the highlighter (macOS) opened at 440 px; its controls add up to
         // more: grip 24, Record 44, Start delay 74, three sources 222, Cursor 44, Options 44, Close 34, frame 6.
-        assert_eq!(estimated_bar_width(true, false, false, false, &estimate()), 492.0);
-        assert!(estimated_bar_width(true, false, false, false, &estimate()) > 440.0);
+        assert_eq!(estimated_bar_width(false, false, false, &estimate()), 492.0);
+        assert!(estimated_bar_width(false, false, false, &estimate()) > 440.0);
         // Never narrower than the widths it opened at before (Windows).
-        for (native, gif, labels, highlighter, before) in [
-            (true, false, false, true, 500.0),
-            (true, true, false, true, 380.0),
-            (false, false, false, true, 320.0),
-            (true, false, true, true, 860.0),
-            (true, true, true, true, 640.0),
-            (false, false, true, true, 540.0),
-            (true, false, true, false, 740.0),
-            (true, true, true, false, 580.0),
-            (false, false, true, false, 500.0),
-            (true, false, false, false, 440.0),
-            (true, true, false, false, 320.0),
-            (false, false, false, false, 270.0),
+        for (gif, labels, highlighter, before) in [
+            (false, false, true, 500.0),
+            (true, false, true, 380.0),
+            (false, true, true, 860.0),
+            (true, true, true, 640.0),
+            (false, true, false, 740.0),
+            (true, true, false, 580.0),
+            (false, false, false, 440.0),
+            (true, false, false, 320.0),
         ] {
-            assert!(estimated_bar_width(native, gif, labels, highlighter, &estimate()) >= before, "{native} {gif} {labels} {highlighter}");
+            assert!(estimated_bar_width(gif, labels, highlighter, &estimate()) >= before, "{gif} {labels} {highlighter}");
         }
     }
 
     #[test]
     fn each_control_makes_the_bar_wider() {
         english();
-        for (native, gif, show_labels, _) in all_bar_cases() {
+        for (gif, show_labels, _) in all_bar_cases() {
             // The highlighter, labels, and more sources each add width.
-            assert!(estimated_bar_width(native, gif, show_labels, false, &estimate()) < estimated_bar_width(native, gif, show_labels, true, &estimate()));
+            assert!(estimated_bar_width(gif, show_labels, false, &estimate()) < estimated_bar_width(gif, show_labels, true, &estimate()));
         }
-        for (native, gif, highlighter) in [(true, false, false), (true, true, false), (false, false, true), (true, false, true)] {
-            assert!(estimated_bar_width(native, gif, false, highlighter, &estimate()) < estimated_bar_width(native, gif, true, highlighter, &estimate()));
+        for (gif, highlighter) in [(false, false), (true, false), (false, true)] {
+            assert!(estimated_bar_width(gif, false, highlighter, &estimate()) < estimated_bar_width(gif, true, highlighter, &estimate()));
         }
-        assert!(estimated_bar_width(true, true, false, false, &estimate()) < estimated_bar_width(true, false, false, false, &estimate()));
-        assert!(estimated_bar_width(false, false, false, false, &estimate()) < estimated_bar_width(true, true, false, false, &estimate()));
+        assert!(estimated_bar_width(true, false, false, &estimate()) < estimated_bar_width(false, false, false, &estimate()));
     }
 }

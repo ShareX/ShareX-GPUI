@@ -64,16 +64,12 @@ fn an_unknown_override_is_ignored_and_reported() {
 
 #[test]
 fn windows_and_macos_have_one_native_backend_per_feature() {
-    use sharex_session::{Backend, Feature};
+    use sharex_session::Backend;
     for os in [Os::Windows, Os::MacOs] {
         let profile = SessionProfile::from_environment(os, &Environment::default());
         let planned = plan(&profile, &Overrides::default());
         for (feature, rungs) in &planned.rungs {
-            if *feature == Feature::Record {
-                assert_eq!(rungs, &[Backend::Native, Backend::FfmpegCli]);
-            } else {
-                assert_eq!(rungs, &[Backend::Native]);
-            }
+            assert_eq!(rungs, &[Backend::Native], "{feature:?}");
         }
     }
 }
@@ -88,42 +84,36 @@ fn record_ladder_and_override_behaviour() {
     let planned = plan(&profile, &Overrides::default());
     assert_eq!(
         planned.get(Feature::Record),
-        &[Backend::PortalScreenCast, Backend::ExtImageCopyCapture, Backend::WlrScreencopy, Backend::FfmpegCli]
+        &[Backend::PortalScreenCast, Backend::ExtImageCopyCapture, Backend::WlrScreencopy]
     );
 
-    // Probed Wayland globals prune missing screencopy protocols while keeping portal & ffmpeg.
+    // Probed Wayland globals prune missing screencopy protocols while keeping the portal.
     let (_, env, _) = fixtures().into_iter().find(|(n, ..)| n == "sway-wayland-probed-globals").unwrap();
     let profile = SessionProfile::from_environment(Os::Linux, &env);
     let planned = plan(&profile, &Overrides::default());
     assert_eq!(
         planned.get(Feature::Record),
-        &[Backend::PortalScreenCast, Backend::WlrScreencopy, Backend::FfmpegCli]
+        &[Backend::PortalScreenCast, Backend::WlrScreencopy]
     );
 
-    // X11 gets XShm > FfmpegCli.
+    // X11 gets XShm.
     let (_, env, _) = fixtures().into_iter().find(|(n, ..)| n == "xfce-x11").unwrap();
     let profile = SessionProfile::from_environment(Os::Linux, &env);
     let planned = plan(&profile, &Overrides::default());
-    assert_eq!(planned.get(Feature::Record), &[Backend::XShm, Backend::FfmpegCli]);
+    assert_eq!(planned.get(Feature::Record), &[Backend::XShm]);
 
-    // Unknown Linux session (no display vars) falls back to FfmpegCli.
+    // A Linux session without a display has nothing to record.
     let profile = SessionProfile::from_environment(Os::Linux, &Environment::default());
     let planned = plan(&profile, &Overrides::default());
-    assert_eq!(planned.get(Feature::Record), &[Backend::FfmpegCli]);
+    assert!(planned.get(Feature::Record).is_empty());
 
-    // SHAREX_BACKEND_RECORD=ffmpeg forces FfmpegCli on Windows, macOS, and Linux.
-    for (os, env) in [
-        (Os::Windows, Environment::default()),
-        (Os::MacOs, Environment::default()),
-        (Os::Linux, Environment::default()),
-    ] {
-        let profile = SessionProfile::from_environment(os, &env);
-        let forced = BTreeMap::from([(Feature::Record, "ffmpeg".to_string())]);
-        let planned = plan(&profile, &Overrides { forced, ..Default::default() });
-        assert_eq!(planned.get(Feature::Record), &[Backend::FfmpegCli]);
-    }
+    // The `ffmpeg` program that recorded in earlier versions is no backend any more: the override is ignored.
+    let profile = SessionProfile::from_environment(Os::Windows, &Environment::default());
+    let forced = BTreeMap::from([(Feature::Record, "ffmpeg".to_string())]);
+    let planned = plan(&profile, &Overrides { forced, ..Default::default() });
+    assert_eq!(planned.get(Feature::Record), &[Backend::Native]);
+    assert!(planned.notes.iter().any(|n| n.contains("ffmpeg")));
     assert_eq!(Feature::Record.env_suffix(), "RECORD");
-    assert_eq!(Backend::FfmpegCli.name(), "ffmpeg");
 }
 
 #[test]

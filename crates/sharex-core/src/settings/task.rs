@@ -560,194 +560,6 @@ impl Default for TaskSettingsImage {
     }
 }
 
-/// `FFmpegOptions` (`ShareX.ScreenCaptureLib/ScreenRecording/FFmpegOptions.cs`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase", default)]
-pub struct FFmpegOptions {
-    // General
-    #[serde(rename = "OverrideCLIPath")]
-    pub override_cli_path: bool,
-    #[serde(rename = "CLIPath", deserialize_with = "null_as_default")]
-    pub cli_path: String,
-    #[serde(deserialize_with = "null_as_default")]
-    pub video_source: String,
-    #[serde(deserialize_with = "null_as_default")]
-    pub audio_source: String,
-    pub video_codec: FFmpegVideoCodec,
-    pub audio_codec: FFmpegAudioCodec,
-    #[serde(deserialize_with = "null_as_default")]
-    pub user_args: String,
-    pub use_custom_commands: bool,
-    #[serde(deserialize_with = "null_as_default")]
-    pub custom_commands: String,
-
-    // Video
-    #[serde(rename = "x264_Preset")]
-    pub x264_preset: FFmpegPreset,
-    #[serde(rename = "x264_CRF")]
-    pub x264_crf: i32,
-    #[serde(rename = "x264_Use_Bitrate")]
-    pub x264_use_bitrate: bool,
-    #[serde(rename = "x264_Bitrate")]
-    pub x264_bitrate: i32,
-    #[serde(rename = "VPx_Bitrate")]
-    pub vpx_bitrate: i32,
-    #[serde(rename = "XviD_QScale")]
-    pub xvid_qscale: i32,
-    #[serde(rename = "NVENC_Preset")]
-    pub nvenc_preset: FFmpegNVENCPreset,
-    #[serde(rename = "NVENC_Tune")]
-    pub nvenc_tune: FFmpegNVENCTune,
-    #[serde(rename = "NVENC_Bitrate")]
-    pub nvenc_bitrate: i32,
-    #[serde(rename = "GIFStatsMode")]
-    pub gif_stats_mode: FFmpegPaletteGenStatsMode,
-    #[serde(rename = "GIFDither")]
-    pub gif_dither: FFmpegPaletteUseDither,
-    #[serde(rename = "GIFBayerScale")]
-    pub gif_bayer_scale: i32,
-    #[serde(rename = "AMF_Usage")]
-    pub amf_usage: FFmpegAMFUsage,
-    #[serde(rename = "AMF_Quality")]
-    pub amf_quality: FFmpegAMFQuality,
-    #[serde(rename = "AMF_Bitrate")]
-    pub amf_bitrate: i32,
-    #[serde(rename = "QSV_Preset")]
-    pub qsv_preset: FFmpegQSVPreset,
-    #[serde(rename = "QSV_Bitrate")]
-    pub qsv_bitrate: i32,
-
-    // Audio
-    #[serde(rename = "AAC_Bitrate")]
-    pub aac_bitrate: i32,
-    #[serde(rename = "Opus_Bitrate")]
-    pub opus_bitrate: i32,
-    #[serde(rename = "Vorbis_QScale")]
-    pub vorbis_qscale: i32,
-    #[serde(rename = "MP3_QScale")]
-    pub mp3_qscale: i32,
-
-    #[serde(flatten)]
-    pub other: Other,
-}
-
-impl Default for FFmpegOptions {
-    fn default() -> Self {
-        Self {
-            override_cli_path: false,
-            cli_path: String::new(),
-            video_source: Self::DEVICE_GDI_GRAB.into(),
-            audio_source: Self::DEVICE_NONE.into(),
-            video_codec: FFmpegVideoCodec::libx264,
-            audio_codec: FFmpegAudioCodec::libvoaacenc,
-            user_args: String::new(),
-            use_custom_commands: false,
-            custom_commands: String::new(),
-            x264_preset: FFmpegPreset::ultrafast,
-            x264_crf: 28,
-            x264_use_bitrate: false,
-            x264_bitrate: 3000,
-            vpx_bitrate: 3000,
-            xvid_qscale: 10,
-            nvenc_preset: FFmpegNVENCPreset::p4,
-            nvenc_tune: FFmpegNVENCTune::ll,
-            nvenc_bitrate: 3000,
-            gif_stats_mode: FFmpegPaletteGenStatsMode::full,
-            gif_dither: FFmpegPaletteUseDither::sierra2_4a,
-            gif_bayer_scale: 2,
-            amf_usage: FFmpegAMFUsage::lowlatency,
-            amf_quality: FFmpegAMFQuality::speed,
-            amf_bitrate: 3000,
-            qsv_preset: FFmpegQSVPreset::fast,
-            qsv_bitrate: 3000,
-            aac_bitrate: 128,
-            opus_bitrate: 128,
-            vorbis_qscale: 3,
-            mp3_qscale: 4,
-            other: Other::new(),
-        }
-    }
-}
-
-impl FFmpegOptions {
-    pub const DEVICE_NONE: &'static str = "";
-    pub const DEVICE_GDI_GRAB: &'static str = "gdigrab";
-    pub const DEVICE_DDA_GRAB: &'static str = "ddagrab";
-    pub const DEVICE_SCREEN_CAPTURE_RECORDER: &'static str = "screen-capture-recorder";
-
-    /// `FFmpegOptions.Extension`.
-    pub fn extension(&self) -> &'static str {
-        if !self.video_source.is_empty() {
-            match self.video_codec {
-                FFmpegVideoCodec::libx264
-                | FFmpegVideoCodec::libx265
-                | FFmpegVideoCodec::h264_nvenc
-                | FFmpegVideoCodec::hevc_nvenc
-                | FFmpegVideoCodec::h264_amf
-                | FFmpegVideoCodec::hevc_amf
-                | FFmpegVideoCodec::h264_qsv
-                | FFmpegVideoCodec::hevc_qsv => "mp4",
-                FFmpegVideoCodec::libvpx | FFmpegVideoCodec::libvpx_vp9 => "webm",
-                FFmpegVideoCodec::libxvid => "avi",
-                FFmpegVideoCodec::gif => "gif",
-                FFmpegVideoCodec::libwebp => "webp",
-                FFmpegVideoCodec::apng => "apng",
-            }
-        } else if !self.audio_source.is_empty() {
-            match self.audio_codec {
-                FFmpegAudioCodec::libvoaacenc => "m4a",
-                FFmpegAudioCodec::libopus => "opus",
-                FFmpegAudioCodec::libvorbis => "ogg",
-                FFmpegAudioCodec::libmp3lame => "mp3",
-            }
-        } else {
-            "mp4"
-        }
-    }
-
-    /// `FFmpegOptions.IsSourceSelected`.
-    pub fn is_source_selected(&self) -> bool {
-        self.is_video_source_selected() || self.is_audio_source_selected()
-    }
-
-    /// `FFmpegOptions.IsVideoSourceSelected`.
-    pub fn is_video_source_selected(&self) -> bool {
-        !self.video_source.is_empty()
-    }
-
-    /// `FFmpegOptions.IsAudioSourceSelected`.
-    pub fn is_audio_source_selected(&self) -> bool {
-        !self.audio_source.is_empty()
-            && (!self.is_video_source_selected() || !self.is_animated_image())
-    }
-
-    /// `FFmpegOptions.IsAnimatedImage`.
-    pub fn is_animated_image(&self) -> bool {
-        matches!(
-            self.video_codec,
-            FFmpegVideoCodec::gif | FFmpegVideoCodec::libwebp | FFmpegVideoCodec::apng
-        )
-    }
-
-    /// `FFmpegOptions.IsEvenSizeRequired`.
-    pub fn is_even_size_required(&self) -> bool {
-        !self.is_animated_image()
-    }
-
-    /// `FFmpegOptions.FixSources`: normalizes legacy display labels into FFmpeg device values.
-    pub fn fix_sources(&mut self) {
-        if self.video_source.eq_ignore_ascii_case("None") {
-            self.video_source = Self::DEVICE_NONE.into();
-        } else if self.video_source.eq_ignore_ascii_case("GDI grab") {
-            self.video_source = Self::DEVICE_GDI_GRAB.into();
-        }
-
-        if self.audio_source.eq_ignore_ascii_case("None") {
-            self.audio_source = Self::DEVICE_NONE.into();
-        }
-    }
-}
-
 const DEFAULT_SCREEN_RECORD_VIDEO_ENCODER: ScreenRecordVideoEncoder =
     ScreenRecordVideoEncoder::Automatic;
 const DEFAULT_SCREEN_RECORD_VIDEO_PRESET: FFmpegPreset = FFmpegPreset::veryfast;
@@ -793,9 +605,6 @@ pub struct TaskSettingsCapture {
     pub capture_custom_region: DRect,
     pub capture_custom_window: String,
     pub region_capture_options: RegionCaptureOptions,
-    #[serde(rename = "FFmpegOptions", deserialize_with = "null_as_default")]
-    pub ffmpeg_options: FFmpegOptions,
-    pub screen_record_use_native: bool,
     pub screen_record_show_bar: bool,
     pub screen_record_system_audio: bool,
     #[serde(deserialize_with = "null_as_default")]
@@ -847,7 +656,6 @@ pub struct TaskSettingsCapture {
     pub screen_record_start_delay: f32,
     pub screen_record_fixed_duration: bool,
     pub screen_record_duration: f32,
-    pub screen_record_two_pass_encoding: bool,
     pub screen_record_ask_confirmation_on_abort: bool,
     #[serde(deserialize_with = "null_as_default")]
     pub scrolling_capture_options: ScrollingCaptureOptions,
@@ -873,8 +681,6 @@ impl Default for TaskSettingsCapture {
             capture_custom_window: String::new(),
             region_capture_options: RegionCaptureOptions::default(),
             scrolling_capture_options: ScrollingCaptureOptions::default(),
-            ffmpeg_options: FFmpegOptions::default(),
-            screen_record_use_native: true,
             screen_record_show_bar: true,
             screen_record_system_audio: true,
             screen_record_system_audio_device_id: String::new(),
@@ -906,7 +712,6 @@ impl Default for TaskSettingsCapture {
             screen_record_start_delay: 3.0,
             screen_record_fixed_duration: false,
             screen_record_duration: 3.0,
-            screen_record_two_pass_encoding: false,
             screen_record_ask_confirmation_on_abort: false,
             ocr_options: OcrOptions::default(),
             other: Other::new(),
@@ -1868,12 +1673,12 @@ mod path_tests {
         t.set_path("CaptureSettings.ShowCursor", Value::Bool(false));
         assert!(!t.capture().show_cursor);
         t.set_path(
-            "CaptureSettings.FFmpegOptions.VideoCodec",
-            Value::String("libvpx".into()),
+            "CaptureSettings.OCROptions.SingleLine",
+            Value::Bool(true),
         );
         assert_eq!(
-            t.get_path("CaptureSettings.FFmpegOptions.VideoCodec"),
-            Value::String("libvpx".into())
+            t.get_path("CaptureSettings.OCROptions.SingleLine"),
+            Value::Bool(true)
         );
     }
 
@@ -2303,9 +2108,8 @@ mod image_capture_tools_tests {
     }
 
     #[test]
-    fn screen_record_settings_and_ffmpeg_options_round_trip() {
+    fn screen_record_settings_round_trip() {
         let cap = TaskSettingsCapture::default();
-        assert!(cap.screen_record_use_native);
         assert!(cap.screen_record_show_bar);
         assert!(cap.screen_record_system_audio);
         assert_eq!(cap.screen_record_system_audio_gain, 1.0);
@@ -2323,7 +2127,6 @@ mod image_capture_tools_tests {
         assert_eq!(cap.screen_record_video_encoder, ScreenRecordVideoEncoder::Automatic);
         assert_eq!(cap.screen_record_video_preset, FFmpegPreset::veryfast);
         assert_eq!(cap.screen_record_video_crf, 28);
-        assert_ne!(cap.screen_record_video_bitrate, cap.ffmpeg_options.x264_bitrate);
         assert!(!cap.screen_record_hdr_tone_mapping);
         assert_eq!(cap.screen_record_fps, 30);
         assert_eq!(cap.gif_fps, 15);
@@ -2335,7 +2138,6 @@ mod image_capture_tools_tests {
         assert_eq!(cap.screen_record_start_delay, 3.0);
         assert!(!cap.screen_record_fixed_duration);
         assert_eq!(cap.screen_record_duration, 3.0);
-        assert!(!cap.screen_record_two_pass_encoding);
         assert!(!cap.screen_record_ask_confirmation_on_abort);
 
         let val = serde_json::to_value(&cap).unwrap();
@@ -2345,58 +2147,9 @@ mod image_capture_tools_tests {
         assert!(val.get("ScreenRecordVideoPreset").is_none());
         assert!(val.get("ScreenRecordVideoCRF").is_none());
         assert_eq!(val["ScreenRecordHDRToneMapping"], false);
-        assert_eq!(val["FFmpegOptions"]["OverrideCLIPath"], false);
-        assert_eq!(val["FFmpegOptions"]["CLIPath"], "");
-        assert_eq!(val["FFmpegOptions"]["VideoSource"], "gdigrab");
-        assert_eq!(val["FFmpegOptions"]["VideoCodec"], "libx264");
-        assert_eq!(val["FFmpegOptions"]["AudioCodec"], "libvoaacenc");
-        assert_eq!(val["FFmpegOptions"]["x264_Preset"], "ultrafast");
-        assert_eq!(val["FFmpegOptions"]["x264_CRF"], 28);
-        assert_eq!(val["FFmpegOptions"]["x264_Use_Bitrate"], false);
-        assert_eq!(val["FFmpegOptions"]["x264_Bitrate"], 3000);
-        assert_eq!(val["FFmpegOptions"]["VPx_Bitrate"], 3000);
-        assert_eq!(val["FFmpegOptions"]["XviD_QScale"], 10);
-        assert_eq!(val["FFmpegOptions"]["NVENC_Preset"], "p4");
-        assert_eq!(val["FFmpegOptions"]["NVENC_Tune"], "ll");
-        assert_eq!(val["FFmpegOptions"]["NVENC_Bitrate"], 3000);
-        assert_eq!(val["FFmpegOptions"]["GIFStatsMode"], "full");
-        assert_eq!(val["FFmpegOptions"]["GIFDither"], "sierra2_4a");
-        assert_eq!(val["FFmpegOptions"]["GIFBayerScale"], 2);
-        assert_eq!(val["FFmpegOptions"]["AMF_Usage"], "lowlatency");
-        assert_eq!(val["FFmpegOptions"]["AMF_Quality"], "speed");
-        assert_eq!(val["FFmpegOptions"]["AMF_Bitrate"], 3000);
-        assert_eq!(val["FFmpegOptions"]["QSV_Preset"], "fast");
-        assert_eq!(val["FFmpegOptions"]["QSV_Bitrate"], 3000);
-        assert_eq!(val["FFmpegOptions"]["AAC_Bitrate"], 128);
-        assert_eq!(val["FFmpegOptions"]["Opus_Bitrate"], 128);
-        assert_eq!(val["FFmpegOptions"]["Vorbis_QScale"], 3);
-        assert_eq!(val["FFmpegOptions"]["MP3_QScale"], 4);
-
-        // FFmpegOptions helpers and unknown field preservation.
-        let mut ff: FFmpegOptions = serde_json::from_str(
-            r#"{"VideoSource":"GDI grab","AudioSource":"None","VideoCodec":"libvpx_vp9","FutureKey":123}"#,
-        )
-        .unwrap();
-        ff.fix_sources();
-        assert_eq!(ff.video_source, "gdigrab");
-        assert_eq!(ff.audio_source, "");
-        assert_eq!(ff.extension(), "webm");
-        assert!(ff.is_source_selected());
-        assert!(!ff.is_animated_image());
-        assert!(ff.is_even_size_required());
-        assert_eq!(serde_json::to_value(&ff).unwrap()["FutureKey"], 123);
-
-        ff.video_codec = FFmpegVideoCodec::gif;
-        ff.audio_source = "virtual-audio-capturer".into();
-        assert_eq!(ff.extension(), "gif");
-        assert!(ff.is_animated_image());
-        assert!(!ff.is_even_size_required());
-        assert!(!ff.is_audio_source_selected());
-
-        ff.video_source.clear();
-        ff.audio_codec = FFmpegAudioCodec::libopus;
-        assert_eq!(ff.extension(), "opus");
-        assert!(ff.is_audio_source_selected());
+        for gone in ["ScreenRecordUseNative", "ScreenRecordTwoPassEncoding", "FFmpegOptions"] {
+            assert!(val.get(gone).is_none(), "{gone}");
+        }
 
         // ApplicationConfig.ScreenRecordRegion round-trips as "x, y, w, h".
         let cfg: crate::settings::ApplicationConfig =
@@ -2412,7 +2165,8 @@ mod image_capture_tools_tests {
     fn screen_record_encoder_settings_preserve_csharp_compatibility() {
         // An existing C# config omits the new built-in encoder fields and must load cleanly with safe defaults.
         let legacy_json = r#"{
-            "ScreenRecordUseNative": true,
+            "ScreenRecordUseNative": false,
+            "ScreenRecordTwoPassEncoding": true,
             "ScreenRecordVideoBitrate": 12000,
             "ScreenRecordRequireHardwareEncoder": true,
             "FFmpegOptions": {
@@ -2427,10 +2181,6 @@ mod image_capture_tools_tests {
         assert_eq!(legacy.screen_record_video_preset, FFmpegPreset::veryfast);
         assert_eq!(legacy.screen_record_video_crf, 28);
         assert_eq!(legacy.screen_record_video_bitrate, 12_000);
-        assert_eq!(legacy.ffmpeg_options.video_codec, FFmpegVideoCodec::libx265);
-        assert_eq!(legacy.ffmpeg_options.x264_preset, FFmpegPreset::slow);
-        assert_eq!(legacy.ffmpeg_options.x264_crf, 20);
-        assert_eq!(legacy.ffmpeg_options.x264_bitrate, 4500);
 
         // Changing only the encoder omits defaulted preset/CRF and reloads them back at their defaults.
         let encoder_only = TaskSettingsCapture {
@@ -2447,7 +2197,7 @@ mod image_capture_tools_tests {
         assert_eq!(encoder_only_reloaded.screen_record_video_preset, FFmpegPreset::veryfast);
         assert_eq!(encoder_only_reloaded.screen_record_video_crf, 28);
 
-        // Saving custom built-in encoder settings leaves FFmpegOptions intact and keeps bitrates separate.
+        // The settings of the FFmpeg program, which recorded before, are kept as they are for the C# version.
         let mut custom = legacy;
         custom.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegX264;
         custom.screen_record_video_preset = FFmpegPreset::faster;
@@ -2458,15 +2208,15 @@ mod image_capture_tools_tests {
         assert_eq!(reloaded.screen_record_video_preset, FFmpegPreset::faster);
         assert_eq!(reloaded.screen_record_video_crf, 19);
         assert_eq!(reloaded.screen_record_video_bitrate, 12_000);
-        assert_eq!(reloaded.ffmpeg_options.video_codec, FFmpegVideoCodec::libx265);
-        assert_eq!(reloaded.ffmpeg_options.x264_preset, FFmpegPreset::slow);
-        assert_eq!(reloaded.ffmpeg_options.x264_crf, 20);
-        assert_eq!(reloaded.ffmpeg_options.x264_bitrate, 4500);
 
         let value: Value = serde_json::from_str(&saved).unwrap();
         assert_eq!(value["ScreenRecordVideoEncoder"], "FFmpegX264");
         assert_eq!(value["ScreenRecordVideoPreset"], "faster");
         assert_eq!(value["ScreenRecordVideoCRF"], 19);
+        assert_eq!(value["ScreenRecordUseNative"], false);
+        assert_eq!(value["ScreenRecordTwoPassEncoding"], true);
+        let program: Value = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(value["FFmpegOptions"], program["FFmpegOptions"]);
 
         // Explicit X265 also round-trips and never turns on audio or camera inputs.
         let mut x265 = TaskSettingsCapture {
