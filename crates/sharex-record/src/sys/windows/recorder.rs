@@ -956,6 +956,17 @@ mod tests {
         }
     }
 
+    /// H.264 encoders of graphics cards end at 4096 pixels, and Media Foundation goes on with H.265.
+    #[test]
+    #[ignore = "probes the graphics card's encoders: needs a desktop and a graphics card"]
+    fn automatic_takes_another_encoder_for_a_large_recording() {
+        let options = RecordingOptions { output_path: "probe.mp4".into(), capture_system_audio: false, ..Default::default() };
+        let name = |width, height| super::super::probe_builtin_encoder(&options, width, height).unwrap().name;
+        let (usual, large) = (name(1920, 1080), name(5120, 1440));
+        println!("{usual}, {large}");
+        assert!(large.contains("HEVC") || large.contains("H265") || large.contains("H.265"), "{large}");
+    }
+
     /// Sizes a graphics card's encoder refuses.
     #[test]
     #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
