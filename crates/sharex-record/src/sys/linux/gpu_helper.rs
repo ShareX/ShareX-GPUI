@@ -630,7 +630,6 @@ struct HelperEncoder {
     encoder: Encoder,
     scaler: Scaler,
     upload: Option<Upload>,
-    bgra: Frame,
     pix_fmt: sys::AVPixelFormat,
     width: u32,
     height: u32,
@@ -673,13 +672,10 @@ impl HelperEncoder {
         } else {
             Encoder::video(&req.codec, &dummy_output, &settings)?
         };
-        let mut bgra = Frame::video(sys::AV_PIX_FMT_BGRA, req.width, req.height)?;
-        bgra.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
         Ok(Self {
             encoder,
             scaler: Scaler::default(),
             upload,
-            bgra,
             pix_fmt,
             width: req.width,
             height: req.height,
@@ -688,17 +684,14 @@ impl HelperEncoder {
     }
 
     fn encode_frame(&mut self, slot_bytes: &[u8], pts: i64) -> Result<Vec<WirePacket>> {
-        let stride = self.bgra.stride(0) as usize;
-        let row = self.width as usize * 4;
-        let rows = self.height as usize;
-        if slot_bytes.len() < row * rows {
-            bail!("shared memory slot is smaller than video frame");
-        }
-        let dst = self.bgra.plane_mut(0, rows).context("no room for input frame")?;
-        for (to, from) in dst.chunks_exact_mut(stride).zip(slot_bytes.chunks_exact(row)) {
-            to[..row].copy_from_slice(from);
-        }
-        let mut picture = self.scaler.convert(&self.bgra, self.pix_fmt, self.width, self.height)?;
+        let mut picture = self.scaler.convert_bgra_bytes(
+            slot_bytes,
+            self.width,
+            self.height,
+            self.pix_fmt,
+            self.width,
+            self.height,
+        )?;
         if let Some(upload) = &mut self.upload {
             picture = upload.put(&picture)?;
         }
