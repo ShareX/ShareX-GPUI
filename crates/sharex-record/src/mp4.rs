@@ -2036,9 +2036,7 @@ mod tests {
         let w = 320u32;
         let h = 180u32;
         let fps = 60u32;
-        let t0 = RecordingClock::now_ns();
         let clock = Arc::new(RecordingClock::new());
-        clock.start(t0);
         let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
 
         let s = Mp4Settings {
@@ -2051,6 +2049,10 @@ mod tests {
             audio_bitrate: 192_000,
         };
         let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), Some((Arc::clone(&mixer), Arc::clone(&clock)))).unwrap();
+        // As a recording does: opening the encoder can take a second on a busy computer, and sound that comes after it was due
+        // is left out.
+        let t0 = RecordingClock::now_ns();
+        clock.start(t0);
         let frame = [0, 128, 255, 255].repeat((w * h) as usize);
         let timestamps_ms = [0i64, 500, 1_000, 1_500, 2_000, 2_400];
         // Run across 2.4 s on the real monotonic clock so the mixer's 2.0 s ring must be drained continuously.
