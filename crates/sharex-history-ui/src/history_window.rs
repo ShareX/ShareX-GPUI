@@ -714,33 +714,27 @@ impl HistoryView {
         cx.notify();
     }
 
+    /// Deletes items, with their files when `delete_files`, off the UI thread: there can be thousands, and on a slow
+    /// network drive. The items go from the window once they are gone.
     pub(crate) fn delete_items(&mut self, ids: Vec<i64>, delete_files: bool, cx: &mut Context<Self>) {
-        let asked: std::collections::HashSet<i64> = ids.iter().copied().collect();
-        let mut set = asked.clone();
-        let mut errors = Vec::new();
+        let mut files = Vec::new();
         if delete_files {
-            for item in self.items.iter().filter(|i| asked.contains(&i.id)) {
-                if file_exists(&item.file_path)
-                    && let Err(e) = std::fs::remove_file(&item.file_path)
-                {
-                    log::error!("cannot delete {}: {e}", item.file_path);
-                    // A file that is still there keeps its item, or nothing would lead to it any more.
-                    set.remove(&item.id);
-                    errors.push(format!("{}\n{e}", item.file_path));
-                }
-            }
+            let asked: std::collections::HashSet<i64> = ids.iter().copied().collect();
+            files.extend(self.items.iter().filter(|i| asked.contains(&i.id)).map(|i| (i.id, i.file_path.clone())));
         }
-        let ids: Vec<i64> = ids.into_iter().filter(|id| set.contains(id)).collect();
-        if let Err(e) = History::open(&self.db_path).and_then(|mut h| h.delete(&ids)) {
-            log::error!("deleting from the history failed: {e:#}");
-            set.clear();
-            errors.push(format!("{e:#}"));
-        }
-        show_errors(&errors, cx);
-        Arc::make_mut(&mut self.items).retain(|i| !set.contains(&i.id));
-        self.clear_filtered();
-        self.update_filter_lists();
-        self.apply_filter(cx);
+        let db = self.db_path.clone();
+        let work = sharex_ui::large_stack::spawn("history-delete", move || delete_from_history(&db, ids, &files));
+        cx.spawn(async move |this, cx| {
+            let (deleted, errors) = work.await.unwrap_or_else(|e| (Default::default(), vec![e.to_string()]));
+            cx.update(|cx| show_errors(&errors, cx));
+            let _ = this.update(cx, |this, cx| {
+                Arc::make_mut(&mut this.items).retain(|i| !deleted.contains(&i.id));
+                this.clear_filtered();
+                this.update_filter_lists();
+                this.apply_filter(cx);
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn toggle_favorite(&mut self, cx: &mut Context<Self>) {
@@ -1133,6 +1127,30 @@ pub(crate) fn preview_source(item: &HistoryItem) -> Option<PreviewSource> {
     } else {
         None
     }
+}
+
+/// Deletes the `files` (each with its item's id) and then the items `ids` from the history at `db`. Gives the items that
+/// are gone, and what went wrong.
+fn delete_from_history(db: &std::path::Path, mut ids: Vec<i64>, files: &[(i64, String)]) -> (std::collections::HashSet<i64>, Vec<String>) {
+    let mut errors = Vec::new();
+    let mut kept = std::collections::HashSet::new();
+    for (id, path) in files {
+        if file_exists(path)
+            && let Err(e) = std::fs::remove_file(path)
+        {
+            log::error!("cannot delete {path}: {e}");
+            // A file that is still there keeps its item, or nothing would lead to it any more.
+            kept.insert(*id);
+            errors.push(format!("{path}\n{e}"));
+        }
+    }
+    ids.retain(|id| !kept.contains(id));
+    if let Err(e) = History::open(db).and_then(|mut h| h.delete(&ids)) {
+        log::error!("deleting from the history failed: {e:#}");
+        ids.clear();
+        errors.push(format!("{e:#}"));
+    }
+    (ids.into_iter().collect(), errors)
 }
 
 /// Tells the user what could not be done, the first few of many.
@@ -2135,5 +2153,24 @@ mod read_error_tests {
         assert_eq!(mb.caption, format!("ShareX - {}", tr(s::HistoryManager_Error)));
         assert!(mb.text.starts_with(&format!("{} History.db\n\n", tr(s::HistoryManager_ErrorOccurredWhileReadingHistoryFile))), "{}", mb.text);
         assert!(mb.text.ends_with("file is not a database"), "{}", mb.text);
+    }
+
+    #[test]
+    fn deleting_takes_the_files_and_their_items() {
+        let dir = sharex_test_support::temp_path("history-delete");
+        std::fs::create_dir_all(&dir).unwrap();
+        let there = dir.join("there.png");
+        std::fs::write(&there, b"x").unwrap();
+        let item = |path: &std::path::Path| HistoryItem { file_name: "a.png".into(), file_path: path.to_string_lossy().into_owned(), ..Default::default() };
+        let mut items = [item(&there), item(&dir.join("gone.png")), item(&dir.join("other.png"))];
+        let db = dir.join("History.db");
+        History::open(&db).unwrap().append(&mut items).unwrap();
+        let [there_id, gone_id, other_id] = History::open(&db).unwrap().load().unwrap().iter().map(|i| i.id).collect::<Vec<_>>()[..] else { panic!("three items") };
+        let files = [(there_id, items[0].file_path.clone()), (gone_id, items[1].file_path.clone())];
+
+        let (deleted, errors) = super::delete_from_history(&db, vec![there_id, gone_id], &files);
+        assert_eq!((deleted, errors), ([there_id, gone_id].into(), Vec::new()), "a file that is gone already is no error");
+        assert!(!there.exists());
+        assert_eq!(History::open(&db).unwrap().load().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), [other_id]);
     }
 }
