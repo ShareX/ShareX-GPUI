@@ -19,7 +19,7 @@ pub use audio_mixer::AudioMixer;
 pub use clock::RecordingClock;
 pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use mp4::{BuiltinEncoderAvailability, available_builtin_encoders, probe_builtin_encoder};
 
 use anyhow::{Context, Result, bail};
@@ -120,7 +120,7 @@ pub struct RecordingOptions {
     pub system_audio_gain: f32,
     pub microphone_gain: f32,
     pub require_hardware_encoder: bool,
-    /// Built-in MP4 video encoder choice (used on Linux; Windows keeps `Automatic` until Step 3).
+    /// Built-in MP4 video encoder choice (used on Linux and Windows; macOS stays `Automatic` until Step 6).
     pub video_encoder: ScreenRecordVideoEncoder,
     /// Preset for explicit `libx264` / `libx265` recording.
     pub video_preset: FFmpegPreset,

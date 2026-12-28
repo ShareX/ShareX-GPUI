@@ -7,9 +7,7 @@
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
-use sharex_core::enums::FFmpegPreset;
-#[cfg(any(target_os = "linux", test))]
-use sharex_core::enums::ScreenRecordVideoEncoder;
+use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
 use std::fs;
@@ -73,10 +71,8 @@ pub enum VideoChoice {
     /// The first H.264 encoder that works, at a bit rate.
     Automatic { bitrate: u32, require_hardware: bool },
     /// `libx264` and nothing else, at a constant quality (0 is lossless, 51 the worst).
-    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     X264 { preset: FFmpegPreset, crf: u8 },
     /// `libx265` and nothing else, as [`Self::X264`].
-    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     X265 { preset: FFmpegPreset, crf: u8 },
 }
 
@@ -199,25 +195,9 @@ pub struct Mp4Settings {
 }
 
 impl Mp4Settings {
-    /// What a recording with `options` is written with, in pictures of `width` by `height`.
-    /// Always uses [`VideoChoice::Automatic`] (Windows stays on Automatic until Step 3).
-    #[cfg_attr(all(not(target_os = "windows"), not(test)), allow(dead_code))]
+    /// What a recording with `options` is written with, in pictures of `width` by `height`,
+    /// honoring explicit `x264` / `x265` choices and keeping `Automatic` unchanged.
     pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Self {
-        Self {
-            width,
-            height,
-            fps: options.frames_per_second.max(1),
-            video: VideoChoice::Automatic { bitrate: options.video_bitrate, require_hardware: options.require_hardware_encoder },
-            container: Container::Mp4,
-            sound_codec: SoundCodec::Aac,
-            audio_bitrate: options.audio_bitrate,
-        }
-    }
-
-    /// What a recording with `options` is written with on Linux, honoring explicit `x264` / `x265`
-    /// choices while keeping [`VideoChoice::Automatic`] identical to [`Self::from_options`].
-    #[cfg(any(target_os = "linux", test))]
-    pub fn with_encoder_choice(options: &RecordingOptions, width: u32, height: u32) -> Self {
         let crf = options.video_crf.min(51);
         let video = match options.video_encoder {
             ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic {
@@ -246,7 +226,6 @@ impl Mp4Settings {
 }
 
 /// Which explicit built-in software encoders are compiled into the loaded FFmpeg libraries.
-#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltinEncoderAvailability {
     pub x264: bool,
@@ -255,7 +234,6 @@ pub struct BuiltinEncoderAvailability {
 
 /// Queries the loaded FFmpeg libraries for explicit built-in encoders without opening a device.
 /// May load FFmpeg libraries on first call, so callers should run it off the UI thread.
-#[cfg(any(target_os = "linux", test))]
 pub fn available_builtin_encoders() -> Result<BuiltinEncoderAvailability> {
     sharex_ffmpeg::init()?;
     Ok(BuiltinEncoderAvailability {
@@ -264,10 +242,9 @@ pub fn available_builtin_encoders() -> Result<BuiltinEncoderAvailability> {
     })
 }
 
-/// Probes the configured built-in encoder in a temporary MP4 file with real dimensions, frame
-/// rate, container, and audio settings. Always removes the temporary folder before returning.
-#[cfg(any(target_os = "linux", test))]
-fn probe_encoder(
+/// Probes the configured FFmpeg built-in encoder in a temporary MP4 file with real dimensions,
+/// frame rate, container, and audio settings. Always removes the temporary folder before returning.
+pub(crate) fn probe_ffmpeg_encoder(
     options: &RecordingOptions,
     width: u32,
     height: u32,
@@ -281,7 +258,7 @@ fn probe_encoder(
     let temp_path = temp_output_path(&final_path);
     let w = crate::even_size(width);
     let h = crate::even_size(height);
-    let settings = Mp4Settings::with_encoder_choice(options, w, h);
+    let settings = Mp4Settings::from_options(options, w, h);
     let sound = if options.has_audio() {
         let clock = Arc::new(RecordingClock::new());
         clock.start(0);
@@ -299,15 +276,22 @@ fn probe_encoder(
     Ok(info)
 }
 
-/// Runs [`probe_encoder`] using the Linux render nodes on the current machine.
+/// Probes the configured built-in encoder for the current platform without opening a capture device.
 /// Call off the UI thread.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn probe_builtin_encoder(
     options: &RecordingOptions,
     width: u32,
     height: u32,
 ) -> Result<VideoEncoderInfo> {
-    probe_encoder(options, width, height, &crate::sys::discover_render_devices())
+    #[cfg(target_os = "linux")]
+    {
+        probe_ffmpeg_encoder(options, width, height, &crate::sys::discover_render_devices())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::sys::windows::probe_builtin_encoder(options, width, height)
+    }
 }
 
 /// An open video encoder with what a picture goes through before it.
@@ -946,7 +930,7 @@ mod tests {
     }
 
     #[test]
-    fn with_encoder_choice_maps_automatic_x264_and_x265_options() {
+    fn from_options_maps_automatic_x264_and_x265_options() {
         let auto_opts = RecordingOptions {
             frames_per_second: 60,
             video_bitrate: 8_000_000,
@@ -958,8 +942,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            Mp4Settings::with_encoder_choice(&auto_opts, 1280, 720),
-            Mp4Settings::from_options(&auto_opts, 1280, 720)
+            Mp4Settings::from_options(&auto_opts, 1280, 720).video,
+            VideoChoice::Automatic {
+                bitrate: 8_000_000,
+                require_hardware: true,
+            }
         );
 
         let x264_opts = RecordingOptions {
@@ -969,7 +956,7 @@ mod tests {
             ..auto_opts.clone()
         };
         assert_eq!(
-            Mp4Settings::with_encoder_choice(&x264_opts, 1280, 720).video,
+            Mp4Settings::from_options(&x264_opts, 1280, 720).video,
             VideoChoice::X264 { preset: FFmpegPreset::faster, crf: 21 }
         );
 
@@ -980,7 +967,7 @@ mod tests {
             ..auto_opts
         };
         assert_eq!(
-            Mp4Settings::with_encoder_choice(&x265_opts, 1280, 720).video,
+            Mp4Settings::from_options(&x265_opts, 1280, 720).video,
             VideoChoice::X265 { preset: FFmpegPreset::medium, crf: 51 }
         );
     }
@@ -1023,7 +1010,7 @@ mod tests {
                     capture_system_audio: audio,
                     ..base.clone()
                 };
-                let info = probe_encoder(&opts, 321, 181, &[]).unwrap();
+                let info = probe_ffmpeg_encoder(&opts, 321, 181, &[]).unwrap();
                 assert!(info.name.contains(want_codec), "{encoder:?}: {}", info.name);
             }
         }
