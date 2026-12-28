@@ -1587,6 +1587,7 @@ fn read_if_changed(path: &Path, state: &mut (Option<SystemTime>, FileTypeRouteTa
 }
 
 fn write_table_atomic(path: &Path, table: &FileTypeRouteTable) -> std::io::Result<()> {
+    let path = &sharex_files::linked(path);
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
