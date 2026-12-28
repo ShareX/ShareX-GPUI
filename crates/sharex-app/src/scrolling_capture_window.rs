@@ -379,13 +379,19 @@ impl ScrollingCaptureWindow {
         self.method_open = false;
         window.minimize_window();
         cx.notify();
-        let options = selection_options(&self.task.capture().region_capture_options);
+        let capture = self.task.capture();
+        let (hdr, options) = (capture.hdr_screenshot_color_correction, selection_options(&capture.region_capture_options));
         let editor_options = self.task.image_editor_options();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             let _ = this.update_in(cx, move |this, window, cx| {
                 let screenshot = match sharex_capture::capture_all() {
-                    Ok(s) => s,
+                    Ok(mut s) => {
+                        if hdr {
+                            s.correct_hdr();
+                        }
+                        s
+                    }
                     Err(e) => {
                         log::error!("capture failed: {e:#}");
                         this.status = Status { text: e.to_string().into(), ..Status::of(ScrollingStatus::Failed) };
@@ -471,7 +477,7 @@ impl ScrollingCaptureWindow {
         cx.notify();
         let options = loop_options(&self.options);
         let (tx, rx) = async_channel::bounded(1);
-        let mut screen = ScreenTarget { rect, window: target.handle };
+        let mut screen = ScreenTarget { rect, window: target.handle, hdr: self.task.capture().hdr_screenshot_color_correction };
         std::thread::Builder::new()
             .name("scrolling-capture".into())
             .spawn(move || {

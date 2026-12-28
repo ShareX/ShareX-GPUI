@@ -26,7 +26,7 @@ fn main() -> anyhow::Result<()> {
     // The middle of the window, away from title bars and status bars.
     let rect = sharex_capture::PixelRect { x: rect.x + 8, y: rect.y + rect.height as i32 / 4, width: rect.width.saturating_sub(16), height: rect.height / 2 };
     println!("window {:?} handle {:#x}, region {rect:?}, {method:?}", window.title, window.handle);
-    let mut target = ScreenTarget { rect, window: window.handle };
+    let mut target = ScreenTarget { rect, window: window.handle, hdr: false };
     if method == ScrollMethod::MouseWheel {
         sharex_capture::set_cursor_position(rect.x + rect.width as i32 / 2, rect.y + rect.height as i32 / 2);
     }
