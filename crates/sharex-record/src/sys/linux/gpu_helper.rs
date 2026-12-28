@@ -1381,7 +1381,7 @@ mod tests {
     #[test]
     fn parent_death_cleans_temp_file_without_deleting_renamed_file_or_leaving_orphans() {
         for phase in ["encode", "post_flush", "post_rename"] {
-            let dir = sharex_test_support::temp_dir(&format!("gpu-parent-death-{phase}"));
+            let dir = sharex_test_support::temp_dir(format!("gpu-parent-death-{phase}"));
             let exe = std::env::current_exe().unwrap();
             let status = Command::new(exe)
                 .args(["--exact", "sys::linux::gpu_helper::tests::parent_death_child_entry", "--nocapture"])
@@ -1425,7 +1425,7 @@ mod tests {
         }
         let exe = std::env::current_exe().unwrap();
         for iter in 0..8 {
-            let dir = sharex_test_support::temp_dir(&format!("gpu-real-parent-death-idle-{iter}"));
+            let dir = sharex_test_support::temp_dir(format!("gpu-real-parent-death-idle-{iter}"));
             let status = Command::new(&exe)
                 .args(["--exact", "sys::linux::gpu_helper::tests::parent_death_real_child_entry", "--nocapture"])
                 .env("SHAREX_TEST_PARENT_DEATH_MODE", "real")

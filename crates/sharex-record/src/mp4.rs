@@ -21,6 +21,7 @@ use std::time::Duration;
 /// The video encoder of the MP4 output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mp4EncoderKind {
+    #[cfg_attr(not(test), allow(dead_code))] // Kept opt-in internally until Step 5 exposes VA-API choice.
     Vaapi { render_device: PathBuf },
     Nvenc,
     V4l2M2m,
@@ -823,7 +824,7 @@ impl Mp4Writer {
                 let (codec, samples) = match s.sound_codec {
                     SoundCodec::Aac => ("aac", sys::AV_SAMPLE_FMT_FLTP),
                 };
-                let writer = SoundWriter::open(codec, samples, settings, &mut output).map_err(|e| StartError::Fatal(e.into()))?;
+                let writer = SoundWriter::open(codec, samples, settings, &mut output).map_err(StartError::Fatal)?;
                 Some(Sound { mixer, clock, writer, read: 0 })
             }
             None => None,
