@@ -97,7 +97,7 @@ pub(crate) struct PropertiesPanel {
     /// The text layer's content box and its change subscription, made for the layer shown.
     text_area: Option<(gpui::Entity<gpui::component::input::TextareaState>, gpui::Subscription)>,
     /// `_pendingHistory`, recorded once no change came for [`SETTLE_MS`].
-    pending: Option<(u64, String)>,
+    pub(crate) pending: Option<(u64, String)>,
     generation: u64,
     drawn: bool,
 }

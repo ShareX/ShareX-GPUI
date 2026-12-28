@@ -35,6 +35,9 @@ pub trait HasDocument: Render + Sized {
     fn write(&mut self, path: &Path) -> anyhow::Result<()>;
     /// The file that a project without a file of its own is named after.
     fn first_file(&self) -> Option<&Path>;
+    /// Keeps what is typed in a box that hears of it only when it loses the keyboard, which the title bar's close button
+    /// doesn't take.
+    fn finish_typing(&mut self, _: &mut Window, _: &mut Context<Self>) {}
     /// Where the dialogs start.
     fn default_folder(&self) -> Option<PathBuf>;
 
@@ -88,6 +91,7 @@ pub trait HasDocument: Render + Sized {
         if message_box::blocks(window.window_handle(), cx) {
             return false;
         }
+        self.finish_typing(window, cx);
         if self.document().closing || self.is_saved() {
             return true;
         }

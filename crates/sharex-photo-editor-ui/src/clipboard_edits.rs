@@ -41,12 +41,20 @@ thread_local! {
 /// it takes milliseconds, and a stuck one must not hold the paste for good.
 const SIGNATURE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// `ClipboardSignature`'s parts: the size and the middle pixel.
-pub(crate) fn signature(width: u32, height: u32, middle: [u8; 4]) -> u64 {
+/// `ClipboardSignature`, of the size and every pixel. C# takes the middle pixel alone, which two screenshots of one
+/// screen often share: a paste gave the editor's older copy in place of the newer one on the clipboard.
+fn image_signature(image: &image::RgbaImage) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (width, height, middle).hash(&mut h);
+    image.dimensions().hash(&mut h);
+    h.write(image.as_raw());
     h.finish().max(1)
+}
+
+/// The system clipboard's image and its signature, which takes a moment for a large one.
+async fn read_signed(executor: &gpui::BackgroundExecutor) -> Option<(image::RgbaImage, u64)> {
+    let image = sharex_core::clipboard_read::read_image().await?;
+    Some(executor.spawn(async move { let signature = image_signature(&image); (image, signature) }).await)
 }
 
 /// Waits until the signature of copy number `copy` is read (see [`Clip::reading`]), for at most [`SIGNATURE_WAIT`];
@@ -56,11 +64,6 @@ async fn signature_settled(copy: u64, executor: &gpui::BackgroundExecutor) {
     while CLIP.with(|c| c.borrow().reading != 0) && COPIES.get() == copy && started.elapsed() < SIGNATURE_WAIT {
         executor.timer(std::time::Duration::from_millis(10)).await;
     }
-}
-
-fn image_signature(image: &image::RgbaImage) -> u64 {
-    let middle = image.get_pixel(image.width() / 2, image.height() / 2).0;
-    signature(image.width(), image.height(), middle)
 }
 
 /// A straight RGBA image as a premultiplied pixmap (`ImageOps.Convert`).
@@ -139,8 +142,8 @@ impl PhotoEditorWindow {
         COPIES.set(reading);
         CLIP.with(|c| *c.borrow_mut() = Clip { image: Some(copy), origin: PointI::new(bounds.left, bounds.top), layers, signature: 0, reading });
         // Not tied to this window: the copy stands after the window closes, and so does its signature.
-        cx.spawn(async move |_, _| {
-            let signature = sharex_core::clipboard_read::read_image().await.map_or(0, |image| image_signature(&image));
+        cx.spawn(async move |_, cx| {
+            let signature = read_signed(cx.background_executor()).await.map_or(0, |(_, signature)| signature);
             CLIP.with(|c| {
                 let mut c = c.borrow_mut();
                 if c.reading == reading {
@@ -172,7 +175,7 @@ impl PhotoEditorWindow {
             if COPIES.get() != copy {
                 return;
             }
-            let system = sharex_core::clipboard_read::read_image().await;
+            let system = read_signed(cx.background_executor()).await;
             Self::until_free(&this, cx).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if COPIES.get() == copy && is_current(request, this.clipboard_request, &target, &this.active_doc_id()) {
@@ -191,19 +194,19 @@ impl PhotoEditorWindow {
     }
 
     /// [`paste`](Self::paste) once the system clipboard's image (if any) is read.
-    fn paste_image(&mut self, system: Option<image::RgbaImage>, in_place: bool, into: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn paste_image(&mut self, system: Option<(image::RgbaImage, u64)>, in_place: bool, into: bool, window: &mut Window, cx: &mut Context<Self>) {
         let ours = CLIP.with(|c| {
             let c = c.borrow();
             // The signature read after the copy, or (when that timed out or failed) the copy's own pixels' signature.
             let still_ours = c.image.as_ref().is_some_and(|own| {
-                system.as_ref().is_none_or(|s| own_copy_matches((c.signature != 0).then_some(c.signature), || image_signature(&to_image(own)), &image_signature(s)))
+                system.as_ref().is_none_or(|(_, s)| own_copy_matches((c.signature != 0).then_some(c.signature), || image_signature(&to_image(own)), s))
             });
             // Layers only while our copy is on the system clipboard, not after something else (text) replaced it.
             still_ours.then(|| (c.image.clone(), c.origin, if system.is_some() { c.layers.clone() } else { None }))
         });
         let (image, origin, layers) = match ours {
             Some((image, origin, layers)) => (image, Some(origin), layers),
-            None => (system.as_ref().and_then(to_pixmap), None, None),
+            None => (system.as_ref().and_then(|(image, _)| to_pixmap(image)), None, None),
         };
         let Some(image) = image else {
             return self.show_message(tr(s::EditorCommands_ClipboardHasNoImage).to_string(), window, cx);
@@ -323,12 +326,24 @@ mod tests {
         assert_eq!(centred_on(RectI::new(10, 20, 110, 120), 7, 8), PointI::new(57, 66));
     }
 
+    /// Two screenshots of one screen have the same size, and often the same middle.
+    #[test]
+    fn pictures_that_differ_anywhere_have_other_signatures() {
+        let one = image::RgbaImage::from_pixel(9, 9, image::Rgba([255; 4]));
+        let mut other = one.clone();
+        assert_eq!(image_signature(&one), image_signature(&other));
+        other.put_pixel(8, 0, image::Rgba([254, 255, 255, 255]));
+        assert_ne!(image_signature(&one), image_signature(&other));
+        // The same bytes in another shape.
+        let (wide, tall) = (image::RgbaImage::new(4, 2), image::RgbaImage::new(2, 4));
+        assert_ne!(image_signature(&wide), image_signature(&tall));
+    }
+
     #[test]
     fn pixmaps_round_trip_through_straight_rgba() {
         let image = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
         let pixmap = to_pixmap(&image).unwrap();
         assert_eq!(to_image(&pixmap).get_pixel(0, 0).0, [255, 0, 0, 255]);
         assert_eq!(pixmap.pixels()[1].alpha(), 128);
-        assert_ne!(signature(2, 1, [1, 2, 3, 4]), signature(2, 1, [1, 2, 3, 5]));
     }
 }
