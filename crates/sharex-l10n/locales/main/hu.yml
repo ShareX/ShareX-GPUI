@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Szerkesztés..."
   TaskSettingsWindow_Effects: "Effektusok"
   TaskSettingsWindow_EnableAction: "Művelet engedélyezése"
-  TaskSettingsWindow_EncodingAndCapture: "Kódolás és rögzítés"
+  TaskSettingsWindow_Encoding: "Kódolás"
   TaskSettingsWindow_ExamplePng: "Példa: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Kiterjesztésszűrő (példa: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Kiterjesztések:"

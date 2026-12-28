@@ -14,6 +14,9 @@ The libraries for macOS are Homebrew's, as BtbN has none. For every new FFmpeg v
 <https://formulae.brew.sh/api/formula/ffmpeg.json> and the like, and the libraries' names. The build fails to use a library
 that needs one missing from the list. A newer oldest macOS also goes in `src/load.rs` (`OLDEST_MACOS`).
 
+`src/d3d11.rs` has a few structs of `libavutil/hwcontext.h` and `libavutil/hwcontext_d3d11va.h` written by hand, as
+Direct3D's headers are only on Windows. Compare them with the new headers too.
+
 - Headers: `libavformat/avformat.h`, `libavcodec/avcodec.h`, `libavfilter/{avfilter,buffersrc,buffersink}.h`,
   `libswresample/swresample.h`, `libswscale/swscale.h`, `libavutil/{avutil,channel_layout,display,hwcontext,opt,pixdesc}.h`
 - Options: `--no-layout-tests --no-doc-comments --use-core --default-enum-style consts --no-prepend-enum-name`
