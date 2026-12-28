@@ -641,14 +641,7 @@ impl FrameBridge {
         let writer = if options.is_gif() {
             FrameWriter::Gif(GifWriter::new(&options.output_path, width, height)?)
         } else {
-            let settings = Mp4Settings {
-                width,
-                height,
-                fps: options.frames_per_second.max(1),
-                video_bitrate: options.video_bitrate,
-                audio_bitrate: options.audio_bitrate,
-                require_hardware: options.require_hardware_encoder,
-            };
+            let settings = Mp4Settings::from_options(options, width, height);
             let sound = options.has_audio().then_some((mixer, clock));
             let temp_path = temp_output_path(&options.output_path);
             FrameWriter::Mp4(Mp4Writer::start(settings, &[], temp_path, options.output_path.clone(), sound)?)
