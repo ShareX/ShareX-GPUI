@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "Perangkat keluaran bawaan"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "Otomatis"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Nilai lebih rendah meningkatkan kualitas dan ukuran file. 0 tanpa kehilangan; 51 kualitas terendah."
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Nilai yang lebih rendah meningkatkan kualitas dan ukuran file. 0 lossless untuk input YUV 4:2:0 (detail warna dari konversi RGB tetap berkurang); 51 adalah kualitas terendah."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Tidak dapat memeriksa encoder yang tersedia: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Prasetel:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Uji encoder gagal: {0}"

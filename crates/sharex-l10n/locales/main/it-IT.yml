@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "Dispositivo di uscita predefinito"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "Automatico"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Valori più bassi migliorano la qualità e aumentano la dimensione del file. 0 è senza perdita; 51 è la qualità più bassa."
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Valori più bassi migliorano la qualità e aumentano le dimensioni del file. 0 è senza perdita per l'ingresso YUV 4:2:0 (la conversione da RGB perde comunque dettagli colore); 51 è la qualità più bassa."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Impossibile verificare i codificatori disponibili: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Preimpostazione:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Test del codificatore non riuscito: {0}"

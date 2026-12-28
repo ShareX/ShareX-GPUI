@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "默认输出设备"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "自动"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "值越低画质越好，文件越大。0 为无损，51 为最低画质。"
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "值越低画质越好，文件越大。0 对 YUV 4:2:0 输入为无损（从 RGB 转换仍会损失色彩细节），51 为最低画质。"
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "无法检查可用编码器：{0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "预设："
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "编码器测试失败：{0}"

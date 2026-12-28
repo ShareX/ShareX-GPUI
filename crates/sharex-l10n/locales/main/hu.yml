@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "Alapértelmezett kimeneti eszköz"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "Automatikus"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Az alacsonyabb értékek jobb minőséget és nagyobb fájlméretet adnak. A 0 veszteségmentes; az 51 a legalacsonyabb minőség."
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Az alacsonyabb értékek jobb minőséget és nagyobb fájlméretet eredményeznek. A 0 veszteségmentes a YUV 4:2:0 bemenethez (az RGB-átalakítás színrészletei így is elvesznek); az 51 a legalacsonyabb minőség."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Nem sikerült ellenőrizni az elérhető kódolókat: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Előbeállítás:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "A kódoló tesztje sikertelen: {0}"

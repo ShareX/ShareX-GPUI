@@ -70,9 +70,9 @@ impl Mp4EncoderKind {
 pub enum VideoChoice {
     /// The first H.264 encoder that works, at a bit rate.
     Automatic { bitrate: u32, require_hardware: bool },
-    /// `libx264` and nothing else, at a constant quality (0 is lossless, 51 the worst).
+    /// `libx264` and nothing else, at a constant quality (0 is lossless for YUV 4:2:0 input, 51 the worst).
     X264 { preset: FFmpegPreset, crf: u8 },
-    /// `libx265` and nothing else, as [`Self::X264`].
+    /// `libx265` and nothing else, as [`Self::X264`] (0 enables x265's explicit lossless mode).
     X265 { preset: FFmpegPreset, crf: u8 },
 }
 
@@ -145,8 +145,14 @@ impl Mp4EncoderKind {
     fn options(&self, video: &VideoChoice) -> Vec<(&'static str, String)> {
         let bitrate = match *video {
             VideoChoice::Automatic { bitrate, .. } => bitrate,
-            // As the FFmpeg recorder sets them while it records.
-            VideoChoice::X264 { preset, crf } | VideoChoice::X265 { preset, crf } => {
+            // As the FFmpeg recorder sets them while it records. x265 requires explicit lossless=1 at CRF 0.
+            VideoChoice::X264 { preset, crf } => {
+                return vec![("preset", preset.name().to_owned()), ("tune", "zerolatency".to_owned()), ("crf", crf.to_string())];
+            }
+            VideoChoice::X265 { preset, crf: 0 } => {
+                return vec![("preset", preset.name().to_owned()), ("tune", "zerolatency".to_owned()), ("x265-params", "lossless=1".to_owned())];
+            }
+            VideoChoice::X265 { preset, crf } => {
                 return vec![("preset", preset.name().to_owned()), ("tune", "zerolatency".to_owned()), ("crf", crf.to_string())];
             }
         };
@@ -861,6 +867,16 @@ mod tests {
             assert_eq!(video.bit_rate(), 0);
             assert_eq!(kind.options(&video), [("preset", "slow".to_owned()), ("tune", "zerolatency".to_owned()), ("crf", "21".to_owned())]);
         }
+        let x264_zero = VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 0 };
+        assert_eq!(
+            x264_zero.chosen().unwrap().options(&x264_zero),
+            [("preset", "veryfast".to_owned()), ("tune", "zerolatency".to_owned()), ("crf", "0".to_owned())]
+        );
+        let x265_zero = VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 0 };
+        assert_eq!(
+            x265_zero.chosen().unwrap().options(&x265_zero),
+            [("preset", "veryfast".to_owned()), ("tune", "zerolatency".to_owned()), ("x265-params", "lossless=1".to_owned())]
+        );
     }
 
     #[test]
@@ -1409,5 +1425,96 @@ mod tests {
         assert!(mp4.finish(true).is_err());
         assert!(abort_start.elapsed() < Duration::from_millis(500));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn crf_zero_is_lossless_for_yuv420_input_on_x264_and_x265() {
+        if !available() {
+            return;
+        }
+        let (w, h) = (64u32, 64u32);
+        let mut src = Frame::video(sys::AV_PIX_FMT_YUV420P, w, h).unwrap();
+        src.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
+        src.renew(0, None);
+        // Synthetic high-contrast Y/U/V planes with fine detail so lossy quantization is obvious.
+        let (ys, us, vs) = (src.stride(0) as usize, src.stride(1) as usize, src.stride(2) as usize);
+        for y in 0..h as usize {
+            let row = &mut src.plane_mut(0, h as usize).unwrap()[y * ys..y * ys + w as usize];
+            for (x, p) in row.iter_mut().enumerate() {
+                *p = (16 + ((x * 13 + y * 29 + (x ^ y) * 7) % 219)) as u8;
+            }
+        }
+        for plane in [1usize, 2] {
+            let stride = if plane == 1 { us } else { vs };
+            let rows = (h / 2) as usize;
+            let cols = (w / 2) as usize;
+            for y in 0..rows {
+                let row = &mut src.plane_mut(plane, rows).unwrap()[y * stride..y * stride + cols];
+                for (x, p) in row.iter_mut().enumerate() {
+                    *p = (16 + ((x * 37 + y * 17 + plane * 41) % 224)) as u8;
+                }
+            }
+        }
+
+        let dir = sharex_test_support::temp_dir("mp4-crf0-lossless");
+        for video in [
+            VideoChoice::X264 { preset: FFmpegPreset::ultrafast, crf: 0 },
+            VideoChoice::X265 { preset: FFmpegPreset::ultrafast, crf: 0 },
+        ] {
+            let kind = video.chosen().unwrap();
+            if !Encoder::exists(kind.codec()) {
+                continue;
+            }
+            let path = dir.join(format!("{}.mp4", kind.codec()));
+            let s = Mp4Settings {
+                width: w,
+                height: h,
+                fps: 30,
+                video,
+                container: Container::Mp4,
+                sound_codec: SoundCodec::Aac,
+                audio_bitrate: 192_000,
+            };
+            let mut out = Output::create(&path, "mp4").unwrap();
+            let mut pictures = Pictures::open(&kind, &s, &out).unwrap();
+            let stream = out.add(&pictures.encoder).unwrap();
+            out.begin(&[]).unwrap();
+            pictures.encoder.encode(Some(&src), &mut out, stream).unwrap();
+            pictures.encoder.encode(None, &mut out, stream).unwrap();
+            out.finish().unwrap();
+
+            let mut file = Input::open(&path).unwrap();
+            let vs_info = file.best(Kind::Video).unwrap().clone();
+            let mut decoder = Decoder::open(&file, vs_info.index, DecodeOptions::default()).unwrap();
+            let mut packet = Packet::new().unwrap();
+            let mut decoded = None;
+            let mut more = true;
+            while more {
+                more = file.read(&mut packet).unwrap();
+                if more && packet.stream() != vs_info.index {
+                    continue;
+                }
+                decoder.send(more.then_some(&packet)).unwrap();
+                while let Some(f) = decoder.receive().unwrap() {
+                    decoded = Some(f);
+                }
+            }
+            let dst = decoded.expect("expected one decoded frame");
+            let mut diffs = 0usize;
+            for (plane, (rows, cols)) in [(h as usize, w as usize), ((h / 2) as usize, (w / 2) as usize), ((h / 2) as usize, (w / 2) as usize)].into_iter().enumerate() {
+                let s_stride = src.stride(plane) as usize;
+                let d_stride = dst.stride(plane) as usize;
+                let s_buf = src.plane(plane, rows).unwrap();
+                let d_buf = dst.plane(plane, rows).unwrap();
+                for y in 0..rows {
+                    for x in 0..cols {
+                        if s_buf[y * s_stride + x] != d_buf[y * d_stride + x] {
+                            diffs += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(diffs, 0, "{} changed {diffs} YUV420 samples at CRF 0", kind.codec());
+        }
     }
 }

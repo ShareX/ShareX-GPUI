@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "Standardenhet för ljudutgång"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "Automatisk"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Lägre värden ger bättre kvalitet och större filer. 0 är förlustfri; 51 är lägsta kvalitet."
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Lägre värden ger bättre kvalitet och större filer. 0 är förlustfri för YUV 4:2:0-indata (färgdetaljer från RGB-konvertering går fortfarande förlorade); 51 är lägsta kvalitet."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Kunde inte kontrollera tillgängliga kodare: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Förinställning:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodartest misslyckades: {0}"

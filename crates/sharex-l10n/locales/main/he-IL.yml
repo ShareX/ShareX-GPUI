@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "התקן הפלט המוגדר כברירת מחדל"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "אוטומטי"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "ערכים נמוכים יותר משפרים את האיכות ומגדילים את גודל הקובץ. 0 ללא איבוד; 51 האיכות הנמוכה ביותר."
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "ערכים נמוכים יותר משפרים את האיכות ומגדילים את גודל הקובץ. 0 ללא איבוד עבור קלט YUV 4:2:0 (פרטי צבע מהמרה מ-RGB עדיין אובדים); 51 האיכות הנמוכה ביותר."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "לא ניתן לבדוק מקודדים זמינים: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "הגדרה קבועה מראש:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "בדיקת המקודד נכשלה: {0}"

@@ -1158,7 +1158,7 @@ main:
   TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice: "Varsayılan çıkış aygıtı"
   TaskSettingsWindow_NativeRecorderEncoderAutomatic: "Otomatik"
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
-  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Daha düşük değerler kaliteyi artırır ve dosya boyutunu büyütür. 0 kayıpsızdır; 51 en düşük kalitedir."
+  TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Daha düşük değerler kaliteyi artırır ve dosya boyutunu büyütür. 0, YUV 4:2:0 girişi için kayıpsızdır (RGB dönüştürmede renk ayrıntısı yine de kaybolur); 51 en düşük kalitedir."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Kullanılabilir kodlayıcılar denetlenemedi: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Ön ayar:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodlayıcı testi başarısız: {0}"
