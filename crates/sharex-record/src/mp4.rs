@@ -1005,7 +1005,8 @@ mod tests {
             ..Default::default()
         };
         for (encoder, want_codec) in [
-            (ScreenRecordVideoEncoder::Automatic, "libx264"),
+            // The graphics card's, on a computer that has one.
+            (ScreenRecordVideoEncoder::Automatic, "H.264"),
             (ScreenRecordVideoEncoder::X264, "libx264"),
             (ScreenRecordVideoEncoder::X265, "libx265"),
         ] {
