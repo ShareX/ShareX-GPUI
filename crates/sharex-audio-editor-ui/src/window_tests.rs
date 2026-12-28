@@ -276,7 +276,7 @@ fn tracks_are_named_muted_and_scaled(cx: &mut TestAppContext) {
     view.update_in(cx, |v, window, cx| {
         v.history.mark_saved();
         v.rename_track(track, window, cx);
-        v.renaming.as_ref().unwrap().state.clone().update(cx, |s, cx| s.set_value("closing", window, cx));
+        sharex_ui::text_undo::SetText::set_text(&v.renaming.as_ref().unwrap().state.clone(), "closing", window, cx);
         assert!(!v.may_close(window, cx));
         assert_eq!(v.project().track(track).unwrap().name, "closing");
     });
