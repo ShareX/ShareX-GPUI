@@ -389,7 +389,7 @@ impl ImageConverterWindow {
             return;
         }
         let [r, g, b, _] = self.options.background_color.0;
-        let picker = cx.new(|cx| ColorPicker::new(Rgba8 { r, g, b, a: 255 }, window, cx).kind(BACKGROUND_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(Rgba8 { r, g, b, a: 255 }, window, cx).kind(BACKGROUND_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 // `IsAlphaEnabled="False"`: the color is always opaque.
