@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", Codec audio: {0}"
   VideoInfo_Summary: "Nume fișier: {0}, Durată: {1}, Rată de biți: {2} kb/s"
   VideoInfo_Video_details: ", Codec video: {0}, Rezoluție: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Privat"
-  YouTubeVideoPrivacy_Public: "Public"
-  YouTubeVideoPrivacy_Unlisted: "Nelistat"

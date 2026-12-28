@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: "，音频编解码器：{0}"
   VideoInfo_Summary: "文件名：{0}，时长：{1}，比特率：{2} kb/s"
   VideoInfo_Video_details: "，视频编解码器：{0}，分辨率：{1}x{2}，FPS：{3}"
-  YouTubeVideoPrivacy_Private: "私享"
-  YouTubeVideoPrivacy_Public: "公开"
-  YouTubeVideoPrivacy_Unlisted: "不公开"
