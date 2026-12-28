@@ -1,9 +1,9 @@
 //! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help or with a chosen x264 or x265 encoder: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
 //! [`Mp4Settings`] says what it is written with, decided before capture starts. [`VideoChoice::Automatic`] takes the first
-//! H.264 encoder that works, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,
-//! `h264_v4l2m2m`, `libx264`, `libopenh264`. A chosen encoder (`libx264`, `libx265`) is the only one tried. Nothing here is
-//! Linux's own, so the tests run everywhere.
+//! H.264 encoder that works, the graphics card's before those of the processor: `h264_nvenc`, `h264_v4l2m2m`, `libx264`,
+//! `libopenh264`. Repaired `h264_vaapi` stays opt-in so `Automatic` preserves its effective default on AMD systems. A chosen
+//! encoder (`libx264`, `libx265`) is the only one tried. Nothing here is Linux's own, so the tests run everywhere.
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
@@ -107,22 +107,18 @@ pub enum SoundCodec {
     Aac,
 }
 
-/// Ordered candidate encoder ladder built from available hardware/software encoders.
+/// Ordered candidate encoder ladder for `Automatic` built from available hardware/software encoders.
+///
+/// `h264_vaapi` is intentionally excluded here so the repaired VA-API path remains opt-in and
+/// `Automatic` preserves its effective default (including `require_hardware`) on AMD systems.
 pub fn build_encoder_candidates(
     available_codecs: &[&str],
-    render_devices: &[PathBuf],
+    _render_devices: &[PathBuf],
     require_hardware: bool,
 ) -> Vec<Mp4EncoderKind> {
     let has = |name: &str| available_codecs.contains(&name);
     let mut list = Vec::new();
 
-    if has("h264_vaapi") {
-        for dev in render_devices {
-            list.push(Mp4EncoderKind::Vaapi {
-                render_device: dev.clone(),
-            });
-        }
-    }
     if has("h264_nvenc") {
         list.push(Mp4EncoderKind::Nvenc);
     }
@@ -407,21 +403,46 @@ fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings) -> Result<()> {
     Ok(output.finish()?)
 }
 
-fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4EncoderKind> {
-    sharex_ffmpeg::init()?;
-    if let Some(kind) = s.video.chosen() {
-        // No other one takes its place: the file would not be what was asked for.
-        try_encoder(&kind, s).with_context(|| format!("The chosen encoder, {}, cannot record this", kind.info().name))?;
-        return Ok(kind);
+enum StartError {
+    /// Failure while spawning or opening the out-of-process GPU helper before capture starts.
+    /// `Automatic` may fall through to the next candidate on this error only.
+    HelperStart(anyhow::Error),
+    /// Non-candidate error (output file creation, audio setup, thread spawn) that must fail immediately.
+    Fatal(anyhow::Error),
+}
+
+impl StartError {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::HelperStart(err) | Self::Fatal(err) => err,
+        }
     }
-    let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
+}
+
+fn automatic_candidates(render_devices: &[PathBuf], require_hardware: bool) -> Vec<Mp4EncoderKind> {
     let names = ["h264_vaapi", "h264_nvenc", "h264_v4l2m2m", "libx264", "libopenh264"];
     let available: Vec<&str> = names.into_iter().filter(|name| Encoder::exists(name)).collect();
+    build_encoder_candidates(&available, render_devices, require_hardware)
+}
+
+fn start_automatic<T>(
+    candidates: Vec<Mp4EncoderKind>,
+    require_hardware: bool,
+    mut probe: impl FnMut(&Mp4EncoderKind) -> Result<()>,
+    mut start_candidate: impl FnMut(&Mp4EncoderKind) -> std::result::Result<T, StartError>,
+) -> Result<T> {
     let mut failures = Vec::new();
-    for kind in build_encoder_candidates(&available, render_devices, require_hardware) {
-        match try_encoder(&kind, s) {
-            Ok(()) => return Ok(kind),
-            Err(e) => failures.push(format!("{}: {e:#}", kind.info().name)),
+    for kind in candidates {
+        if let Err(e) = probe(&kind) {
+            failures.push(format!("{}: {e:#}", kind.info().name));
+            continue;
+        }
+        match start_candidate(&kind) {
+            Ok(started) => return Ok(started),
+            Err(StartError::HelperStart(e)) => {
+                failures.push(format!("{}: {e:#}", kind.info().name));
+            }
+            Err(StartError::Fatal(e)) => return Err(e),
         }
     }
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
@@ -656,8 +677,30 @@ impl Mp4Writer {
         final_path: PathBuf,
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
-        let kind = choose_encoder(&s, render_devices)?;
-        Self::start_with(&kind, s, temp_path, final_path, sound)
+        sharex_ffmpeg::init()?;
+        if let Some(kind) = s.video.chosen() {
+            // No other one takes its place: the file would not be what was asked for.
+            try_encoder(&kind, &s).with_context(|| format!("The chosen encoder, {}, cannot record this", kind.info().name))?;
+            return Self::start_with(&kind, s, temp_path, final_path, sound);
+        }
+        let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
+        let candidates = automatic_candidates(render_devices, require_hardware);
+        start_automatic(
+            candidates,
+            require_hardware,
+            |kind| try_encoder(kind, &s),
+            |kind| {
+                Self::start_with_inner(
+                    kind,
+                    s.clone(),
+                    temp_path.clone(),
+                    final_path.clone(),
+                    sound.clone(),
+                    #[cfg(target_os = "linux")]
+                    None,
+                )
+            },
+        )
     }
 
     fn start_with(
@@ -667,6 +710,29 @@ impl Mp4Writer {
         final_path: PathBuf,
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
+        Self::start_with_inner(
+            kind,
+            s,
+            temp_path,
+            final_path,
+            sound,
+            #[cfg(target_os = "linux")]
+            None,
+        )
+        .map_err(StartError::into_error)
+    }
+
+    fn start_with_inner(
+        kind: &Mp4EncoderKind,
+        s: Mp4Settings,
+        temp_path: PathBuf,
+        final_path: PathBuf,
+        sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
+        #[cfg(target_os = "linux")] helper_override: Option<(
+            std::process::Command,
+            crate::sys::linux::gpu_helper::HelperTimeouts,
+        )>,
+    ) -> std::result::Result<Self, StartError> {
         let (format, header_options): (_, &[_]) = match s.container {
             // The index is at the front, so the file plays while it loads.
             Container::Mp4 => ("mp4", &[("movflags", "+faststart")]),
@@ -695,13 +761,24 @@ impl Mp4Writer {
             temp_path,
             final_path,
         };
-        let mut output = Output::create(&this.temp_path, format)?;
+        let mut output = Output::create(&this.temp_path, format).map_err(|e| StartError::Fatal(e.into()))?;
         let (backend, stream, frame_return) = if uses_gpu_helper(kind) {
             #[cfg(target_os = "linux")]
             {
-                let mut helper = crate::sys::linux::gpu_helper::GpuEncoderHelper::start(kind, &s, &this.temp_path)?;
+                let mut helper = match helper_override {
+                    Some((cmd, timeouts)) => crate::sys::linux::gpu_helper::GpuEncoderHelper::spawn_and_open(
+                        kind,
+                        &s,
+                        crate::sys::linux::gpu_helper::RECORD_RING_SLOTS,
+                        Some(&this.temp_path),
+                        timeouts,
+                        Some(cmd),
+                    ),
+                    None => crate::sys::linux::gpu_helper::GpuEncoderHelper::start(kind, &s, &this.temp_path),
+                }
+                .map_err(StartError::HelperStart)?;
                 helper.set_abort_flag(Arc::clone(&abort_flag));
-                let stream = output.add_encoded_video(helper.params())?;
+                let stream = output.add_encoded_video(helper.params()).map_err(|e| StartError::Fatal(e.into()))?;
                 let (slot_tx, slot_rx) = channel();
                 for slot in 0..crate::sys::linux::gpu_helper::RECORD_RING_SLOTS {
                     let _ = slot_tx.send(slot);
@@ -711,7 +788,7 @@ impl Mp4Writer {
                     spare: slot_rx,
                     return_slot: slot_tx.clone(),
                 };
-                let packet = sharex_ffmpeg::Packet::new()?;
+                let packet = sharex_ffmpeg::Packet::new().map_err(|e| StartError::Fatal(e.into()))?;
                 (
                     VideoBackend::Remote {
                         kind: kind.clone(),
@@ -728,8 +805,8 @@ impl Mp4Writer {
                 unreachable!("GPU helper is only enabled on Linux");
             }
         } else {
-            let video = Pictures::open(kind, &s, &output)?;
-            let stream = output.add(&video.encoder)?;
+            let video = Pictures::open(kind, &s, &output).map_err(StartError::Fatal)?;
+            let stream = output.add(&video.encoder).map_err(|e| StartError::Fatal(e.into()))?;
             (VideoBackend::Local(video), stream, FrameReturn::Local(done))
         };
         let sound = match sound {
@@ -738,12 +815,12 @@ impl Mp4Writer {
                 let (codec, samples) = match s.sound_codec {
                     SoundCodec::Aac => ("aac", sys::AV_SAMPLE_FMT_FLTP),
                 };
-                let writer = SoundWriter::open(codec, samples, settings, &mut output)?;
+                let writer = SoundWriter::open(codec, samples, settings, &mut output).map_err(|e| StartError::Fatal(e.into()))?;
                 Some(Sound { mixer, clock, writer, read: 0 })
             }
             None => None,
         };
-        output.begin(header_options)?;
+        output.begin(header_options).map_err(|e| StartError::Fatal(e.into()))?;
         let fps = this.fps;
         let encode = move || {
             let res = encode(backend, stream, sound, output, fps, &queue, &frame_return);
@@ -756,7 +833,14 @@ impl Mp4Writer {
             cv.notify_all();
             res
         };
-        this.thread = Some(std::thread::Builder::new().name("sharex-mp4-encoder".into()).stack_size(8 << 20).spawn(encode).context("spawning the MP4 encoder thread")?);
+        this.thread = Some(
+            std::thread::Builder::new()
+                .name("sharex-mp4-encoder".into())
+                .stack_size(8 << 20)
+                .spawn(encode)
+                .context("spawning the MP4 encoder thread")
+                .map_err(StartError::Fatal)?,
+        );
         Ok(this)
     }
 
@@ -1133,32 +1217,100 @@ mod tests {
         let renders = vec![PathBuf::from("/dev/dri/renderD128")];
 
         let hw_only = build_encoder_candidates(&codecs, &renders, true);
-        assert_eq!(
-            hw_only,
-            vec![
-                Mp4EncoderKind::Vaapi {
-                    render_device: PathBuf::from("/dev/dri/renderD128"),
-                },
-                Mp4EncoderKind::Nvenc,
-                Mp4EncoderKind::V4l2M2m,
-            ]
-        );
+        assert_eq!(hw_only, vec![Mp4EncoderKind::Nvenc, Mp4EncoderKind::V4l2M2m]);
         assert!(hw_only.iter().all(Mp4EncoderKind::is_hardware));
 
         let with_sw = build_encoder_candidates(&codecs, &renders, false);
-        assert_eq!(with_sw.len(), 5);
-        assert_eq!(with_sw[3], Mp4EncoderKind::SoftwareX264);
-        assert_eq!(with_sw[4], Mp4EncoderKind::SoftwareOpenH264);
+        assert_eq!(
+            with_sw,
+            vec![
+                Mp4EncoderKind::Nvenc,
+                Mp4EncoderKind::V4l2M2m,
+                Mp4EncoderKind::SoftwareX264,
+                Mp4EncoderKind::SoftwareOpenH264,
+            ]
+        );
     }
 
     #[test]
-    fn encoder_ladder_skips_vaapi_when_no_render_nodes_exist() {
+    fn encoder_ladder_excludes_vaapi_even_when_render_nodes_exist() {
         let codecs = ["h264_vaapi", "libx264"];
-        let hw_only = build_encoder_candidates(&codecs, &[], true);
-        assert!(hw_only.is_empty());
+        let renders = vec![PathBuf::from("/dev/dri/renderD128")];
+        assert!(build_encoder_candidates(&codecs, &renders, true).is_empty());
+        assert_eq!(build_encoder_candidates(&codecs, &renders, false), vec![Mp4EncoderKind::SoftwareX264]);
+        assert!(build_encoder_candidates(&codecs, &[], true).is_empty());
+        assert_eq!(build_encoder_candidates(&codecs, &[], false), vec![Mp4EncoderKind::SoftwareX264]);
+    }
 
-        let sw = build_encoder_candidates(&codecs, &[], false);
-        assert_eq!(sw, vec![Mp4EncoderKind::SoftwareX264]);
+    #[test]
+    fn automatic_startup_fallback_and_require_hardware_are_deterministic() {
+        let candidates = vec![
+            Mp4EncoderKind::Nvenc,
+            Mp4EncoderKind::V4l2M2m,
+            Mp4EncoderKind::SoftwareX264,
+        ];
+
+        // 1. Probe success followed by HelperStart failure falls through to the next candidate.
+        let tried = std::cell::RefCell::new(Vec::new());
+        let chosen = start_automatic(
+            candidates.clone(),
+            false,
+            |k| {
+                tried.borrow_mut().push(("probe", k.clone()));
+                if *k == Mp4EncoderKind::V4l2M2m {
+                    bail!("v4l2 device missing");
+                }
+                Ok(())
+            },
+            |k| {
+                tried.borrow_mut().push(("start", k.clone()));
+                if *k == Mp4EncoderKind::Nvenc {
+                    return Err(StartError::HelperStart(anyhow!("helper spawn failed")));
+                }
+                Ok(k.clone())
+            },
+        )
+        .unwrap();
+        assert_eq!(chosen, Mp4EncoderKind::SoftwareX264);
+        assert_eq!(
+            *tried.borrow(),
+            vec![
+                ("probe", Mp4EncoderKind::Nvenc),
+                ("start", Mp4EncoderKind::Nvenc),
+                ("probe", Mp4EncoderKind::V4l2M2m),
+                ("probe", Mp4EncoderKind::SoftwareX264),
+                ("start", Mp4EncoderKind::SoftwareX264),
+            ]
+        );
+
+        // 2. Fatal non-helper error aborts immediately without trying later candidates.
+        let mut started = Vec::new();
+        let fatal = start_automatic(
+            candidates.clone(),
+            false,
+            |_| Ok(()),
+            |k| {
+                started.push(k.clone());
+                Err::<Mp4EncoderKind, _>(StartError::Fatal(anyhow!("disk full")))
+            },
+        )
+        .unwrap_err();
+        assert!(format!("{fatal:#}").contains("disk full"), "{fatal:#}");
+        assert_eq!(started, vec![Mp4EncoderKind::Nvenc]);
+
+        // 3. require_hardware: true fails cleanly when all hardware candidates fail probe or helper start.
+        let hw_only = vec![Mp4EncoderKind::Nvenc, Mp4EncoderKind::V4l2M2m];
+        let err = start_automatic(
+            hw_only,
+            true,
+            |_| Ok(()),
+            |k| Err::<Mp4EncoderKind, _>(StartError::HelperStart(anyhow!("{} failed", k.codec()))),
+        )
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("No working hardware H.264 encoder"), "{msg}");
+        assert!(msg.contains("h264_nvenc failed"), "{msg}");
+        assert!(msg.contains("h264_v4l2m2m failed"), "{msg}");
     }
 
     #[test]
@@ -1870,33 +2022,56 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_vaapi_automatic_uses_helper_with_two_pauses_abort_and_fallback() {
+    fn linux_automatic_default_preserves_software_x264_when_other_hw_unavailable() {
+        if !available() {
+            return;
+        }
+        let s = settings();
+        // Skip on hosts where NVENC or V4L2-M2M actually works (e.g., NVIDIA machines).
+        if (Encoder::exists("h264_nvenc") && try_encoder(&Mp4EncoderKind::Nvenc, &s).is_ok())
+            || (Encoder::exists("h264_v4l2m2m") && try_encoder(&Mp4EncoderKind::V4l2M2m, &s).is_ok())
+        {
+            eprintln!("skipping AMD default x264 regression: non-VA-API hardware encoder is available");
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-linux-auto-default");
+        let renders = crate::sys::discover_render_devices();
+        let path = dir.join("default.mp4");
+        let mut writer = Mp4Writer::start(s.clone(), &renders, temp_output_path(&path), path.clone(), None).unwrap();
+        assert_eq!(writer.info(), Mp4EncoderKind::SoftwareX264.info(), "Automatic must stay on libx264 on AMD");
+        assert!(!writer.info().is_hardware_accelerated);
+        assert!(!writer.is_explicit());
+        assert!(writer.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        writer.finish(false).unwrap();
+        assert!(path.exists());
+
+        let hw_only_s = Mp4Settings {
+            video: VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: true },
+            ..s
+        };
+        let hw_err = Mp4Writer::start(hw_only_s, &renders, temp_output_path(&dir.join("nohw.mp4")), dir.join("nohw.mp4"), None)
+            .err()
+            .expect("require_hardware must fail when only VA-API exists (VA-API is opt-in)");
+        assert!(format!("{hw_err:#}").contains("No working hardware H.264 encoder"), "{hw_err:#}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_vaapi_isolated_helper_two_pauses_and_abort() {
         let device = Path::new("/dev/dri/renderD128");
         if !device.exists() || !available() || !Encoder::exists("h264_vaapi") {
             return;
         }
+        let vaapi_kind = Mp4EncoderKind::Vaapi {
+            render_device: device.to_path_buf(),
+        };
+        if let Err(err) = crate::sys::linux::gpu_helper::GpuEncoderHelper::probe(&vaapi_kind, &settings()) {
+            eprintln!("skipping real VA-API isolated test: {err:#}");
+            return;
+        }
         let dir = sharex_test_support::temp_dir("mp4-linux-vaapi-helper");
 
-        // 1. Invalid render device falls back cleanly to software libx264 for Automatic,
-        //    and fails clearly when require_hardware is true.
-        let bad_dev = vec![PathBuf::from("/dev/dri/renderD999999")];
-        let path_fb = dir.join("fallback.mp4");
-        let mut fb = Mp4Writer::start(settings(), &bad_dev, temp_output_path(&path_fb), path_fb.clone(), None).unwrap();
-        assert!(!fb.info().is_hardware_accelerated, "expected fallback to software, got {:?}", fb.info());
-        assert!(fb.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
-        fb.finish(false).unwrap();
-        assert!(path_fb.exists());
-
-        let hw_only_s = Mp4Settings {
-            video: VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: true },
-            ..settings()
-        };
-        let hw_err = Mp4Writer::start(hw_only_s, &bad_dev, temp_output_path(&dir.join("nohw.mp4")), dir.join("nohw.mp4"), None)
-            .err()
-            .expect("require_hardware must fail when GPU probe fails");
-        assert!(format!("{hw_err:#}").contains("No working hardware H.264 encoder"), "{hw_err:#}");
-
-        // 2. Real AMD VA-API Automatic recording with sound and TWO pauses.
+        // Real VA-API isolated helper recording with sound and TWO pauses (invoked directly, opt-in).
         let clock = Arc::new(RecordingClock::new());
         clock.start(0);
         let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
@@ -1914,8 +2089,7 @@ mod tests {
         assert_eq!(clock.elapsed_ns(), 1_500_000_000);
 
         let path = dir.join("vaapi-two-pauses.mp4");
-        let renders = vec![device.to_path_buf()];
-        let mut mp4 = Mp4Writer::start(settings(), &renders, temp_output_path(&path), path.clone(), Some((mixer, clock))).unwrap();
+        let mut mp4 = Mp4Writer::start_with(&vaapi_kind, settings(), temp_output_path(&path), path.clone(), Some((mixer, clock))).unwrap();
         assert_eq!(mp4.info().name, "VA-API H.264 (/dev/dri/renderD128)");
         assert!(mp4.info().is_hardware_accelerated);
         assert!(!mp4.is_explicit());
@@ -1929,7 +2103,7 @@ mod tests {
         mp4.finish(false).unwrap();
 
         let shown = pictures(&path, "h264");
-        assert_eq!(shown.len(), 45, "Automatic VA-API must keep CFR frame count");
+        assert_eq!(shown.len(), 45, "VA-API helper must keep CFR frame count");
         for (n, (time, rgb)) in shown.iter().enumerate() {
             assert!((time - n as f64 / 30.0).abs() < 0.002, "{n}: {time}");
             let ends = [1, 22, 31, 45];
@@ -1941,12 +2115,12 @@ mod tests {
         let at = |name: &[u8]| bytes.windows(4).position(|w| w == name).unwrap();
         assert!(at(b"moov") < at(b"mdat"), "expected +faststart moov before mdat");
 
-        // 3. Abort leaves no temp file or final file.
+        // Abort leaves no temp file or final file.
         let abort_path = dir.join("vaapi-abort.mp4");
         let abort_temp = temp_output_path(&abort_path);
-        let mut mp4 = Mp4Writer::start(settings(), &renders, abort_temp.clone(), abort_path.clone(), None).unwrap();
+        let mut mp4 = Mp4Writer::start_with(&vaapi_kind, settings(), abort_temp.clone(), abort_path.clone(), None).unwrap();
         mp4.write_bgra(&plain([10, 20, 30, 255]), 200_000_000).unwrap();
-        assert!(mp4.finish(true).is_err());
+        assert_eq!(format!("{:#}", mp4.finish(true).unwrap_err()), "Recording aborted.");
         assert!(!abort_temp.exists());
         assert!(!abort_path.exists());
     }
