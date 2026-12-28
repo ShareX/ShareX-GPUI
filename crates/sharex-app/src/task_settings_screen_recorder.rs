@@ -1093,8 +1093,6 @@ impl Pages {
             )
             .tooltip(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
             .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
-            Row::hint(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
-                .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
         ];
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
