@@ -909,6 +909,7 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Continuar"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Editar este menú..."
   ScreenColorPicker: "Selector de color de pantalla"
+  ScreenPermissionRequired: "macOS no permite que ShareX vea la pantalla. En Ajustes del Sistema, permita ShareX en Privacidad y seguridad > Grabación de pantalla y audio del sistema y vuelva a iniciar ShareX."
   ScreenRecord_OutputExists: "{0} ya existe. La grabación terminada está en {1}."
   ScreenRecord_OutputNotMoved: "La grabación terminó, pero no se pudo mover a {0}: {1}\nLa grabación terminada está en {2}."
   ScreenRecorderBar_Bar: "Barra"

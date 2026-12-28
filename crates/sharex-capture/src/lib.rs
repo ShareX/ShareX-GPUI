@@ -540,6 +540,8 @@ fn retain_matching_bgra(
 /// `list_windows`: whether the screenshot lists the windows; a capture that only crops a rectangle out does not need them.
 fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -> Result<Screenshot> {
     profile::mark("capture: start");
+    #[cfg(target_os = "macos")]
+    sys::macos_windows::ensure_screen_access()?;
     // Hyprland lists its own windows (xcap sees none of the native Wayland ones); elsewhere they are listed first.
     let compositor_windows = if list_windows { sys::spawn_window_list() } else { None };
     // The windows listed before the grab, else the compositor's, else listed now.

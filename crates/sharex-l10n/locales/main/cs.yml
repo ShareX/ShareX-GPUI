@@ -909,6 +909,7 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Pokračovat"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Upravit tuto nabídku..."
   ScreenColorPicker: "Výběr barvy z obrazovky"
+  ScreenPermissionRequired: "macOS nedovoluje aplikaci ShareX vidět obrazovku. V Nastavení systému povolte ShareX v části Soukromí a zabezpečení > Nahrávání obrazovky a systémového zvuku a pak ShareX spusťte znovu."
   ScreenRecord_OutputExists: "Soubor {0} již existuje. Dokončená nahrávka je v {1}."
   ScreenRecord_OutputNotMoved: "Nahrávání skončilo, ale nahrávku se nepodařilo přesunout do {0}: {1}\nDokončená nahrávka je v {2}."
   ScreenRecorderBar_Bar: "Panel"

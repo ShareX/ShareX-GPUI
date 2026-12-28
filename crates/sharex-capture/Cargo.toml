@@ -37,6 +37,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13", default-features = false, features = ["randr", "xfixes", "xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# What to do about a missing Screen Recording permission.
+sharex-l10n.workspace = true
 # Scrolling capture's input: Quartz events for the keys and the wheel, and `NSRunningApplication` to bring the
 # target's app forward (the versions `sharex-record` and GPUI's dependencies already build).
 # The cursor's image drawn at the desktop's scale (`sys/macos/cursor.rs`): a bitmap context and its colour space.
