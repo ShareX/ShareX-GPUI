@@ -11,8 +11,8 @@
 //! | LXQt, LXDE | pcmanfm-qt's and pcmanfm's profile configs under the user's and the system's (`/etc/xdg`) config folders |
 //!
 //! In a Flatpak sandbox a path that is not visible is looked for again under `/run/host` and `/var/run/host`. A JPEG XL
-//! wallpaper, which the editor cannot decode, is converted to PNG once with FFmpeg's libraries and kept in the temp
-//! folder.
+//! wallpaper, which the editor cannot decode, is converted to PNG once with FFmpeg's libraries and kept in the user's
+//! cache folder.
 //!
 //! The parsers take text and are tested on every system, and so is the conversion; only the commands and files they read
 //! need Linux.
@@ -21,13 +21,13 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use crate::{DesktopWallpaper, WallpaperLayout};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 const SANDBOX_HOST_ROOT_PREFIXES: [&str; 2] = ["/run/host", "/var/run/host"];
 const COMMON_EXECUTABLE_DIRECTORIES: [&str; 3] = ["/usr/bin", "/bin", "/usr/local/bin"];
-const CONVERSION_CACHE_DIRECTORY_NAME: &str = "sharex-imageeditor-wallpaper-cache";
 /// How long a settings command may take (`WaitForExit(2000)`).
 const COMMAND_TIMEOUT: Duration = Duration::from_millis(2000);
 
@@ -550,12 +550,27 @@ pub(crate) fn largest_package_image(names: &[String]) -> Option<&str> {
 /// Serialises conversions, so two lookups never write the same cache file at once (`WallpaperConversionLocks`).
 static CONVERSION: Mutex<()> = Mutex::new(());
 
-/// The wallpaper converted to PNG in the temp folder, reused while the source is unchanged (`TryConvertWallpaper`).
+/// The folder of the converted wallpapers: in the user's own cache (`$XDG_CACHE_HOME`, else `~/.cache`), as everybody
+/// shares the temporary folder, where another user could read them or put a picture of their own there first.
+fn conversion_cache_folder(cache_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let absolute = |path: Option<OsString>| path.map(PathBuf::from).filter(|p| p.is_absolute());
+    let cache = absolute(cache_home).or_else(|| absolute(home).map(|h| h.join(".cache")))?;
+    Some(cache.join("sharex").join("wallpapers"))
+}
+
+/// The wallpaper converted to PNG in the user's cache folder, reused while the source is unchanged
+/// (`TryConvertWallpaper`).
 fn convert(source: &Path) -> Option<PathBuf> {
+    convert_in(&conversion_cache_folder(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))?, source)
+}
+
+fn convert_in(dir: &Path, source: &Path) -> Option<PathBuf> {
     let meta = std::fs::metadata(source).ok()?;
     let ticks = meta.modified().ok().map_or(0, dotnet_ticks);
-    let dir = std::env::temp_dir().join(CONVERSION_CACHE_DIRECTORY_NAME);
-    std::fs::create_dir_all(&dir).ok()?;
+    let mut folder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.recursive(true).create(dir).ok()?;
     let output = dir.join(conversion_cache_file_name(&source.to_string_lossy(), meta.len(), ticks));
     let _guard = CONVERSION.lock().unwrap_or_else(|e| e.into_inner());
     if output.is_file() {
@@ -720,19 +735,37 @@ mod tests {
         let dir = sharex_test_support::temp_dir("wallpaper-jxl");
         let source = dir.join("dü ne.jxl");
         std::fs::write(&source, JXL).unwrap();
-        let png = convert(&source).unwrap();
+        let cache = dir.join("cache").join("wallpapers");
+        let png = convert_in(&cache, &source).unwrap();
+        // A source on Windows has no `/` to take its name after.
+        #[cfg(unix)]
+        {
+            assert_eq!(png.parent(), Some(cache.as_path()));
+            assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&cache).unwrap().permissions()) & 0o777, 0o700);
+        }
         let picture = image::open(&png).unwrap().to_rgba8();
         assert_eq!(picture.dimensions(), (8, 6));
         assert_eq!((picture.get_pixel(0, 0).0, picture.get_pixel(3, 5).0, picture.get_pixel(4, 0).0), ([255, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 255]));
         assert!(!temporary_converted_path(&png).exists());
         // The one that is there is taken, until the wallpaper changes.
         std::fs::write(&png, "kept").unwrap();
-        assert_eq!(convert(&source).as_ref(), Some(&png));
+        assert_eq!(convert_in(&cache, &source).as_ref(), Some(&png));
         assert_eq!(std::fs::read(&png).unwrap(), b"kept");
-        std::fs::remove_file(&png).unwrap();
         // One that is damaged gives none, and leaves nothing.
         std::fs::write(&source, &JXL[..12]).unwrap();
-        assert_eq!(convert(&source), None);
+        assert_eq!(convert_in(&cache, &source), None);
+    }
+
+    #[test]
+    fn converted_wallpapers_are_kept_in_the_users_cache() {
+        let root = std::env::temp_dir();
+        let (cache, home) = (root.join("cache"), root.join("home"));
+        let folder = |cache: Option<&Path>, home: Option<&Path>| conversion_cache_folder(cache.map(|p| p.into()), home.map(|p| p.into()));
+        assert_eq!(folder(Some(&cache), Some(&home)), Some(cache.join("sharex").join("wallpapers")));
+        let in_home = Some(home.join(".cache").join("sharex").join("wallpapers"));
+        assert_eq!(folder(None, Some(&home)), in_home);
+        assert_eq!(folder(Some(Path::new("relative")), Some(&home)), in_home, "a relative path is to be ignored");
+        assert_eq!(folder(None, None), None);
     }
 
     #[test]
