@@ -1510,6 +1510,7 @@ impl EditorView {
         if self.modal.is_some() {
             return;
         }
+        self.commit_text(window, cx);
         if self.editor.options.show_exit_confirmation && self.is_dirty() {
             self.open_exit_confirmation(window, cx);
         } else {
@@ -1532,13 +1533,15 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Whether closing the window asks about unsaved changes first.
+    /// Whether closing the window asks about unsaved changes first. A text being typed is one before it is committed.
     pub fn asks_to_close(&self) -> bool {
-        !self.close_confirmed && self.editor.options.show_exit_confirmation && self.is_dirty()
+        !self.close_confirmed && self.editor.options.show_exit_confirmation && (self.is_dirty() || self.text_box.is_some())
     }
 
     /// Whether the window may close now (its close button); otherwise the exit confirmation opens.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The title bar's button doesn't take the keyboard from the text box, which would commit it.
+        self.commit_text(window, cx);
         if !self.asks_to_close() {
             self.hand_back_options(window, cx);
             return true;
@@ -2873,6 +2876,26 @@ mod tests {
             toolbar::apply_color(v, Popup::TextColor, color, None);
             assert_eq!(v.editor.selected().and_then(|a| a.text_style()).unwrap().color, color);
         });
+    }
+
+    /// The text box still has the keyboard when the title bar's close button is pressed.
+    #[gpui::test]
+    fn a_text_being_typed_is_asked_about_when_the_window_closes(cx: &mut gpui::TestAppContext) {
+        for text in ["", "typed"] {
+            let (view, cx) = editor(true, cx);
+            view.update_in(cx, |v, window, cx| {
+                v.editor.options.show_exit_confirmation = true;
+                // Only what is typed is not saved.
+                v.saved_edits = v.editor.edit_count();
+                crate::text_box::sync_text_box(v, window, cx);
+                let state = v.text_box.as_ref().unwrap().state.clone();
+                state.update(cx, |s, cx| s.set_value(text, window, cx));
+                assert!(v.asks_to_close());
+                assert_eq!(v.should_close(window, cx), text.is_empty(), "{text:?}");
+                assert_eq!(v.modal.is_some(), !text.is_empty());
+                assert!(v.text_box.is_none());
+            });
+        }
     }
 
     #[gpui::test]

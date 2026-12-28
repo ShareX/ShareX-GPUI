@@ -798,9 +798,11 @@ impl PhotoEditorWindow {
         true
     }
 
-    /// Whether a document has changes that closing the window asks about; a task's goes back to its task.
+    /// Whether a document has changes that closing the window asks about; a task's goes back to its task. A text being
+    /// typed and a property being changed are some, though their document hears of them only once they are done.
     pub fn has_unsaved_changes(&self) -> bool {
-        self.docs.iter().any(|e| e.doc.is_dirty && !e.task)
+        let unfinished = self.text_editing.is_some() || self.properties.pending.is_some();
+        self.docs.iter().enumerate().any(|(i, e)| (e.doc.is_dirty || (unfinished && self.active == Some(i))) && !e.task)
     }
 
     /// The caption's close button: closes as the system's close does.
