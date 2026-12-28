@@ -614,6 +614,23 @@ pub fn show(cx: &mut App) -> anyhow::Result<()> {
     show_with_activation_token(None, cx)
 }
 
+/// Shows the main window when it is hidden in the tray, without taking the keyboard, or opens it when there is none. A
+/// minimized one stays minimized.
+pub fn show_if_hidden(cx: &mut App) {
+    match main_window(cx) {
+        Some(handle) => {
+            if native_handle(cx).is_some_and(|h| !crate::sys::is_visible(h)) {
+                let _ = handle.update(cx, |_, window, cx| crate::platform::set_window_visible(window, true, cx));
+            }
+        }
+        None => {
+            if let Err(e) = open(cx) {
+                log::error!("opening the main window failed: {e:#}");
+            }
+        }
+    }
+}
+
 // The activation tokens `show_with_activation_token` was asked with, in order, for the tests of the forwarding path.
 #[cfg(test)]
 thread_local! {
