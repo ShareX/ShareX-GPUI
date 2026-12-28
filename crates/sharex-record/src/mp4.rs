@@ -29,12 +29,13 @@ pub enum Mp4EncoderKind {
     SoftwareOpenH264,
     // Only when they were chosen.
     NvencHevc,
+    AmfH264,
     SoftwareX265,
 }
 
 impl Mp4EncoderKind {
     pub fn is_hardware(&self) -> bool {
-        matches!(self, Self::Vaapi { .. } | Self::Nvenc | Self::V4l2M2m | Self::NvencHevc)
+        matches!(self, Self::Vaapi { .. } | Self::Nvenc | Self::V4l2M2m | Self::NvencHevc | Self::AmfH264)
     }
 
     pub fn codec(&self) -> &'static str {
@@ -43,6 +44,7 @@ impl Mp4EncoderKind {
             Self::Nvenc => "h264_nvenc",
             Self::NvencHevc => "hevc_nvenc",
             Self::V4l2M2m => "h264_v4l2m2m",
+            Self::AmfH264 => "h264_amf",
             Self::SoftwareX264 => "libx264",
             Self::SoftwareOpenH264 => "libopenh264",
             Self::SoftwareX265 => "libx265",
@@ -57,6 +59,7 @@ impl Mp4EncoderKind {
             Self::Nvenc => "NVENC H.264".into(),
             Self::NvencHevc => "NVENC H.265".into(),
             Self::V4l2M2m => "V4L2-M2M H.264".into(),
+            Self::AmfH264 => "AMF H.264".into(),
             Self::SoftwareX264 => "Software H.264 (libx264)".into(),
             Self::SoftwareOpenH264 => "Software H.264 (libopenh264)".into(),
             Self::SoftwareX265 => "Software H.265 (libx265)".into(),
@@ -87,6 +90,7 @@ pub enum VideoChoice {
 pub enum GraphicsCardEncoder {
     NvencH264,
     NvencH265,
+    AmfH264,
 }
 
 impl VideoChoice {
@@ -98,6 +102,7 @@ impl VideoChoice {
             Self::X265 { .. } => Some(Mp4EncoderKind::SoftwareX265),
             Self::GraphicsCard { encoder: GraphicsCardEncoder::NvencH264, .. } => Some(Mp4EncoderKind::Nvenc),
             Self::GraphicsCard { encoder: GraphicsCardEncoder::NvencH265, .. } => Some(Mp4EncoderKind::NvencHevc),
+            Self::GraphicsCard { encoder: GraphicsCardEncoder::AmfH264, .. } => Some(Mp4EncoderKind::AmfH264),
         }
     }
 
@@ -170,6 +175,7 @@ impl Mp4EncoderKind {
         let mut options = match self {
             Self::Nvenc | Self::NvencHevc => vec![("preset", "p4".to_owned())],
             Self::SoftwareX264 => vec![("preset", "veryfast".to_owned()), ("tune", "zerolatency".to_owned())],
+            Self::AmfH264 => vec![("quality", "balanced".to_owned())],
             Self::Vaapi { .. } | Self::V4l2M2m | Self::SoftwareOpenH264 | Self::SoftwareX265 => Vec::new(),
         };
         if !matches!(self, Self::V4l2M2m | Self::SoftwareOpenH264) {
@@ -181,6 +187,7 @@ impl Mp4EncoderKind {
             // The bit rate is what a busy picture may take; a still one needs almost nothing.
             let rate_control = match self {
                 Self::Nvenc | Self::NvencHevc => Some("vbr"),
+                Self::AmfH264 => Some("vbr_peak"),
                 _ => None,
             };
             options.extend(rate_control.map(|rc| ("rc", rc.to_owned())));
@@ -190,7 +197,10 @@ impl Mp4EncoderKind {
 
     /// The pixel format it is given.
     fn format(&self) -> sys::AVPixelFormat {
-        if let Self::Vaapi { .. } = self { sys::AV_PIX_FMT_NV12 } else { sys::AV_PIX_FMT_YUV420P }
+        match self {
+            Self::Vaapi { .. } | Self::AmfH264 => sys::AV_PIX_FMT_NV12,
+            _ => sys::AV_PIX_FMT_YUV420P,
+        }
     }
 }
 
@@ -248,6 +258,7 @@ impl Mp4Settings {
             },
             ScreenRecordVideoEncoder::NvencH264 => graphics_card(GraphicsCardEncoder::NvencH264),
             ScreenRecordVideoEncoder::NvencH265 => graphics_card(GraphicsCardEncoder::NvencH265),
+            ScreenRecordVideoEncoder::AmfH264 => graphics_card(GraphicsCardEncoder::AmfH264),
             ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
                 bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
             }
@@ -273,6 +284,8 @@ pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::MediaFoundationH265,
     ScreenRecordVideoEncoder::NvencH264,
     ScreenRecordVideoEncoder::NvencH265,
+    #[cfg(target_os = "windows")]
+    ScreenRecordVideoEncoder::AmfH264,
     ScreenRecordVideoEncoder::X264,
     ScreenRecordVideoEncoder::X265,
 ];
@@ -293,8 +306,9 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
             #[cfg(not(target_os = "windows"))]
             false
         }
-        ScreenRecordVideoEncoder::NvencH264 => crate::sys::has_nvidia_card() && Encoder::exists("h264_nvenc"),
-        ScreenRecordVideoEncoder::NvencH265 => crate::sys::has_nvidia_card() && Encoder::exists("hevc_nvenc"),
+        ScreenRecordVideoEncoder::NvencH264 => crate::sys::has_adapter_of(crate::sys::NVIDIA) && Encoder::exists("h264_nvenc"),
+        ScreenRecordVideoEncoder::NvencH265 => crate::sys::has_adapter_of(crate::sys::NVIDIA) && Encoder::exists("hevc_nvenc"),
+        ScreenRecordVideoEncoder::AmfH264 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("h264_amf"),
         ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
         ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
     }
@@ -367,8 +381,8 @@ struct Pictures {
 
 /// These pass frame PTS straight through to packets, so explicit choices can represent gaps with timestamps.
 fn supports_vfr_pts(kind: &Mp4EncoderKind) -> bool {
-    use Mp4EncoderKind::{Nvenc, NvencHevc, SoftwareX264, SoftwareX265};
-    matches!(kind, SoftwareX264 | SoftwareX265 | Nvenc | NvencHevc)
+    use Mp4EncoderKind::{AmfH264, Nvenc, NvencHevc, SoftwareX264, SoftwareX265};
+    matches!(kind, SoftwareX264 | SoftwareX265 | Nvenc | NvencHevc | AmfH264)
 }
 
 impl Pictures {
@@ -1512,7 +1526,11 @@ mod tests {
     const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: false };
     const CHOSEN: [VideoChoice; 2] = [VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 18 }, VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 18 }];
 
-    const GRAPHICS_CARD: [(GraphicsCardEncoder, &str); 2] = [(GraphicsCardEncoder::NvencH264, "h264"), (GraphicsCardEncoder::NvencH265, "hevc")];
+    const GRAPHICS_CARD: [(GraphicsCardEncoder, &str); 3] = [
+        (GraphicsCardEncoder::NvencH264, "h264"),
+        (GraphicsCardEncoder::NvencH265, "hevc"),
+        (GraphicsCardEncoder::AmfH264, "h264"),
+    ];
 
     /// The graphics card's encoders that work on this computer, with their codecs.
     fn graphics_card_choices() -> Vec<(VideoChoice, &'static str)> {

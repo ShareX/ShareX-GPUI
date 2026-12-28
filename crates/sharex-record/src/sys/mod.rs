@@ -99,14 +99,25 @@ pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
 #[cfg(target_os = "linux")]
 pub(crate) use linux::discover_render_devices;
 
-/// Whether this computer has a graphics card of NVIDIA's with its own driver, which NVENC needs. Loads no driver.
+/// NVIDIA's number as a maker of PCI devices.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
-pub(crate) fn has_nvidia_card() -> bool {
+pub(crate) const NVIDIA: u32 = 0x10DE;
+/// AMD's number as a maker of PCI devices.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) const AMD: u32 = 0x1002;
+
+/// Whether this computer has a graphics adapter of `vendor` whose encoder FFmpeg can use, without loading its driver.
+/// Outside Windows that is only NVIDIA's own driver.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) fn has_adapter_of(vendor: u32) -> bool {
     #[cfg(target_os = "windows")]
-    return windows::has_adapter_of(0x10DE);
+    return windows::has_adapter_of(vendor);
     #[cfg(not(target_os = "windows"))]
-    std::path::Path::new("/dev/nvidiactl").exists()
+    {
+        vendor == NVIDIA && std::path::Path::new("/dev/nvidiactl").exists()
+    }
 }
+
 #[cfg(target_os = "linux")]
 pub use linux::gpu_helper::maybe_run_gpu_encode_helper;
 

@@ -1164,6 +1164,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "預設："
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "編碼器測試失敗：{0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "編碼器已寫入測試影格：{0}（未測量速度）"

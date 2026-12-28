@@ -1164,6 +1164,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Prasetel:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Uji encoder gagal: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder menulis frame uji: {0} (kecepatan tidak diukur)"

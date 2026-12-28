@@ -1164,6 +1164,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Presetare:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Testul codificatorului a eșuat: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Codificatorul a scris un cadru de test: {0} (viteza nu a fost măsurată)"
