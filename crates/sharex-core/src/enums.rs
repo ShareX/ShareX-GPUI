@@ -353,6 +353,7 @@ named_enum! {
         NvencH264,
         NvencH265,
         AmfH264,
+        AmfH265,
     }
 }
 

@@ -1165,6 +1165,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Előbeállítás:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "A kódoló tesztje sikertelen: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "A kódoló írt egy tesztképkockát: {0} (sebesség nem mért)"

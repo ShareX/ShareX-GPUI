@@ -1165,6 +1165,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "프리셋:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "인코더 테스트 실패: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "인코더가 테스트 프레임을 기록했습니다: {0} (속도 미측정)"

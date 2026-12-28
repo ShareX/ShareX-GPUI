@@ -1165,6 +1165,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "الإعداد المسبق:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "فشل اختبار برنامج الترميز: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "كتب برنامج الترميز إطار اختبار: {0} (لم تُقس السرعة)"

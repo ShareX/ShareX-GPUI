@@ -1165,6 +1165,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "پیش‌تنظیم:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "آزمایش کدگذار ناموفق بود: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "کدگذار یک فریم آزمایشی نوشت: {0} (سرعت اندازه‌گیری نشد)"

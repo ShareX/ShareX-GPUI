@@ -1165,6 +1165,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
+  TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Cài sẵn:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kiểm tra bộ mã hóa thất bại: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Bộ mã hóa đã ghi một khung hình thử nghiệm: {0} (chưa đo tốc độ)"
