@@ -9,7 +9,7 @@
 //! - The program of the slot is hashed again right before it is started, so that a file that was changed after
 //!   it was unpacked is not run.
 //! - The child is started with an absolute path, so that it is the program of the slot that runs, and finds its
-//!   own libraries next to it. It starts in the folder of its program, and on Windows in the folder of the caller.
+//!   own libraries next to it. It starts in the folder of the caller.
 //! - On Windows the folders a DLL may be loaded from are narrowed before anything else happens, so that the
 //!   only programs that may be loaded are the ones of the system and the ones next to the program itself.
 //!
@@ -179,13 +179,10 @@ pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Laun
     })
 }
 
-/// The folder ShareX is started in: the one of its program. On Windows it is the caller's, as it is without the
-/// launcher, so that a file named relative to it (`sharex photo.png` in a terminal) is found.
+/// The folder ShareX is started in: the caller's, as it is without the launcher, so that a file named relative to it
+/// (`sharex photo.png` in a terminal) is found. The one of its program when the caller's is gone.
 fn working_folder(executable: &Path, fallback: &Path) -> PathBuf {
-    if cfg!(windows) && let Ok(folder) = std::env::current_dir() {
-        return folder;
-    }
-    executable.parent().unwrap_or(fallback).to_path_buf()
+    std::env::current_dir().unwrap_or_else(|_| executable.parent().unwrap_or(fallback).to_path_buf())
 }
 
 /// The lock of the running ShareX, or `None` when another launcher holds it.
@@ -320,15 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn the_program_starts_in_its_folder_or_on_windows_in_the_callers() {
+    fn the_program_starts_in_the_folder_of_the_caller() {
         let _guard = ENVIRONMENT.lock().unwrap_or_else(|error| error.into_inner());
         let program = Path::new("/opt/sharex/slot_a/sharex");
         let folder = working_folder(program, Path::new("/opt/sharex"));
-        if cfg!(windows) {
-            assert_eq!(folder, std::env::current_dir().expect("the folder is known"));
-        } else {
-            assert_eq!(folder, PathBuf::from("/opt/sharex/slot_a"));
-        }
+        assert_eq!(folder, std::env::current_dir().expect("the folder is known"));
     }
 
     #[test]
