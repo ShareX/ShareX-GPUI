@@ -238,6 +238,7 @@ pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static
         ScreenRecordVideoEncoder::Automatic => m::TaskSettingsWindow_NativeRecorderEncoderAutomatic,
         ScreenRecordVideoEncoder::MediaFoundationH264 => m::TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264,
         ScreenRecordVideoEncoder::MediaFoundationH265 => m::TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265,
+        ScreenRecordVideoEncoder::NvencH264 => m::TaskSettingsWindow_NativeRecorderEncoderNvencH264,
         ScreenRecordVideoEncoder::X264 => m::TaskSettingsWindow_NativeRecorderEncoderX264,
         ScreenRecordVideoEncoder::X265 => m::TaskSettingsWindow_NativeRecorderEncoderX265,
     })
@@ -1897,6 +1898,10 @@ mod tests {
             capture.screen_record_video_encoder = encoder;
             assert_eq!(controls(&capture), (true, true, false));
         }
+
+        // Nothing but the graphics card can encode with it.
+        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::NvencH264;
+        assert_eq!(controls(&capture), (false, true, false));
 
         capture.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;
         assert_eq!(controls(&capture), (false, false, true));

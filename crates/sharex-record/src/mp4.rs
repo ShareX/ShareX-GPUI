@@ -1,9 +1,9 @@
-//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help or with a chosen x264 or x265 encoder: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
+//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help or with a chosen encoder of FFmpeg's: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
 //! [`Mp4Settings`] says what it is written with, decided before capture starts. [`VideoChoice::Automatic`] takes the first
 //! H.264 encoder that works, the graphics card's before those of the processor: `h264_nvenc`, `h264_v4l2m2m`, `libx264`,
 //! `libopenh264`. Repaired `h264_vaapi` stays opt-in so `Automatic` preserves its effective default on AMD systems. A chosen
-//! encoder (`libx264`, `libx265`) is the only one tried. Nothing here is Linux's own, so the tests run everywhere.
+//! encoder ([`ScreenRecordVideoEncoder`]) is the only one tried. Nothing here is Linux's own, so the tests run everywhere.
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
@@ -75,6 +75,14 @@ pub enum VideoChoice {
     X264 { preset: FFmpegPreset, crf: u8 },
     /// `libx265` and nothing else, as [`Self::X264`] (0 enables x265's explicit lossless mode).
     X265 { preset: FFmpegPreset, crf: u8 },
+    /// One of the graphics card's and nothing else, at a bit rate.
+    GraphicsCard { encoder: GraphicsCardEncoder, bitrate: u32 },
+}
+
+/// An encoder of the graphics card that can be chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsCardEncoder {
+    NvencH264,
 }
 
 impl VideoChoice {
@@ -84,13 +92,14 @@ impl VideoChoice {
             Self::Automatic { .. } => None,
             Self::X264 { .. } => Some(Mp4EncoderKind::SoftwareX264),
             Self::X265 { .. } => Some(Mp4EncoderKind::SoftwareX265),
+            Self::GraphicsCard { encoder: GraphicsCardEncoder::NvencH264, .. } => Some(Mp4EncoderKind::Nvenc),
         }
     }
 
     /// Bits a second; 0 where the quality is constant.
     pub(crate) fn bit_rate(&self) -> u32 {
         match self {
-            Self::Automatic { bitrate, .. } => *bitrate,
+            Self::Automatic { bitrate, .. } | Self::GraphicsCard { bitrate, .. } => *bitrate,
             Self::X264 { .. } | Self::X265 { .. } => 0,
         }
     }
@@ -141,7 +150,7 @@ impl Mp4EncoderKind {
     /// The encoder's own options.
     pub(crate) fn options(&self, video: &VideoChoice) -> Vec<(&'static str, String)> {
         let bitrate = match *video {
-            VideoChoice::Automatic { bitrate, .. } => bitrate,
+            VideoChoice::Automatic { bitrate, .. } | VideoChoice::GraphicsCard { bitrate, .. } => bitrate,
             // As the FFmpeg recorder sets them while it records. x265 requires explicit lossless=1 at CRF 0.
             VideoChoice::X264 { preset, crf } => {
                 return vec![("preset", preset.name().to_owned()), ("tune", "zerolatency".to_owned()), ("crf", crf.to_string())];
@@ -160,6 +169,16 @@ impl Mp4EncoderKind {
         };
         if !matches!(self, Self::V4l2M2m | Self::SoftwareOpenH264) {
             options.extend([("maxrate", bitrate.to_string()), ("bufsize", bitrate.saturating_mul(2).to_string())]);
+        }
+        if let VideoChoice::GraphicsCard { .. } = video {
+            // Frames that build on later ones don't go with the gaps that dropped frames leave. Media Foundation's have none too.
+            options.push(("bf", "0".to_owned()));
+            // The bit rate is what a busy picture may take; a still one needs almost nothing.
+            let rate_control = match self {
+                Self::Nvenc => Some("vbr"),
+                _ => None,
+            };
+            options.extend(rate_control.map(|rc| ("rc", rc.to_owned())));
         }
         options
     }
@@ -198,10 +217,17 @@ pub struct Mp4Settings {
 }
 
 impl Mp4Settings {
+    /// How often a player finds a whole frame to start from when it seeks: every two seconds, in frames. Some encoders of
+    /// graphics cards write only the first unless they are told. 0 leaves it to the encoder.
+    pub(crate) fn key_interval(&self) -> u32 {
+        if let VideoChoice::GraphicsCard { .. } = self.video { self.fps * 2 } else { 0 }
+    }
+
     /// What a recording with `options` is written with, in pictures of `width` by `height`,
     /// honoring explicit choices and keeping `Automatic` unchanged. An error when FFmpeg isn't what was chosen.
     pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Result<Self> {
         let crf = options.video_crf.min(51);
+        let graphics_card = |encoder| VideoChoice::GraphicsCard { encoder, bitrate: options.video_bitrate };
         let video = match options.video_encoder {
             ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic {
                 bitrate: options.video_bitrate,
@@ -215,6 +241,7 @@ impl Mp4Settings {
                 preset: options.video_preset,
                 crf,
             },
+            ScreenRecordVideoEncoder::NvencH264 => graphics_card(GraphicsCardEncoder::NvencH264),
             ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
                 bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
             }
@@ -238,6 +265,7 @@ pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::MediaFoundationH264,
     #[cfg(target_os = "windows")]
     ScreenRecordVideoEncoder::MediaFoundationH265,
+    ScreenRecordVideoEncoder::NvencH264,
     ScreenRecordVideoEncoder::X264,
     ScreenRecordVideoEncoder::X265,
 ];
@@ -258,6 +286,7 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
             #[cfg(not(target_os = "windows"))]
             false
         }
+        ScreenRecordVideoEncoder::NvencH264 => crate::sys::has_nvidia_card() && Encoder::exists("h264_nvenc"),
         ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
         ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
     }
@@ -328,9 +357,9 @@ struct Pictures {
     written: i64,
 }
 
-/// `libx264` and `libx265` pass frame PTS straight through to packets, so explicit choices can represent gaps with timestamps.
+/// These pass frame PTS straight through to packets, so explicit choices can represent gaps with timestamps.
 fn supports_vfr_pts(kind: &Mp4EncoderKind) -> bool {
-    matches!(kind, Mp4EncoderKind::SoftwareX264 | Mp4EncoderKind::SoftwareX265)
+    matches!(kind, Mp4EncoderKind::SoftwareX264 | Mp4EncoderKind::SoftwareX265 | Mp4EncoderKind::Nvenc)
 }
 
 impl Pictures {
@@ -341,7 +370,7 @@ impl Pictures {
             frame_rate: Rational::new(s.fps as i32, 1),
             format: kind.format(),
             bit_rate: s.video.bit_rate().into(),
-            key_interval: 0,
+            key_interval: s.key_interval(),
             options: &kind.options(&s.video),
         };
         let mut upload = None;
@@ -666,7 +695,8 @@ fn is_aborted(queue: &(Mutex<PictureQueue>, Condvar)) -> bool {
 pub struct Mp4Writer {
     info: VideoEncoderInfo,
     fps: u32,
-    /// True for explicit `x264` / `x265` selections (bounded dropping queue + sparse VFR PTS).
+    /// True for explicit selections (bounded dropping queue + sparse VFR PTS), except those in Linux's GPU helper, which
+    /// gets every frame of the timeline as it does for `Automatic`.
     explicit: bool,
     /// Timeline frames handed to the encoder.
     written: u64,
@@ -764,7 +794,7 @@ impl Mp4Writer {
             // The index is at the front, so the file plays while it loads.
             Container::Mp4 => ("mp4", &[("movflags", "+faststart")]),
         };
-        let explicit = s.video.chosen().is_some();
+        let explicit = s.video.chosen().is_some() && !uses_gpu_helper(kind);
         let capacity = if explicit { WAITING_EXPLICIT } else { WAITING_AUTOMATIC };
         // The temporary file goes when this does. It is made before the output, so that a failed start closes the file first:
         // Windows removes no file that is open.
@@ -1414,6 +1444,14 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_graphics_card_encoder_builds_no_frame_on_a_later_one() {
+        for (encoder, _) in GRAPHICS_CARD {
+            let video = VideoChoice::GraphicsCard { encoder, bitrate: 1000 };
+            assert!(video.chosen().unwrap().options(&video).contains(&("bf", "0".to_owned())), "{encoder:?}");
+        }
+    }
+
+    #[test]
     fn a_chosen_encoder_gets_a_preset_and_a_constant_quality_instead_of_a_bit_rate() {
         for video in [VideoChoice::X264 { preset: FFmpegPreset::slow, crf: 21 }, VideoChoice::X265 { preset: FFmpegPreset::slow, crf: 21 }] {
             let kind = video.chosen().unwrap();
@@ -1464,6 +1502,15 @@ mod tests {
 
     const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: false };
     const CHOSEN: [VideoChoice; 2] = [VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 18 }, VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 18 }];
+
+    const GRAPHICS_CARD: [(GraphicsCardEncoder, &str); 1] = [(GraphicsCardEncoder::NvencH264, "h264")];
+
+    /// The graphics card's encoders that work on this computer, with their codecs.
+    fn graphics_card_choices() -> Vec<(VideoChoice, &'static str)> {
+        let choices = GRAPHICS_CARD.map(|(encoder, codec)| (VideoChoice::GraphicsCard { encoder, bitrate: 4_000_000 }, codec));
+        let works = |video: &VideoChoice| try_encoder(&video.chosen().unwrap(), &Mp4Settings { video: *video, ..settings() }).is_ok();
+        choices.into_iter().filter(|(video, _)| works(video)).collect()
+    }
 
     fn settings() -> Mp4Settings {
         Mp4Settings { width: SIZE.0, height: SIZE.1, fps: 30, video: AUTOMATIC, container: Container::Mp4, sound_codec: SoundCodec::Aac, audio_bitrate: 192_000 }
@@ -1555,7 +1602,7 @@ mod tests {
         if !available() {
             return;
         }
-        for (video, codec) in CHOSEN.into_iter().zip(["h264", "hevc"]) {
+        for (video, codec) in CHOSEN.into_iter().zip(["h264", "hevc"]).chain(graphics_card_choices()) {
             for paused_at in [None, Some(800)] {
                 record(&video.chosen().unwrap(), video, codec, paused_at);
             }
@@ -1575,6 +1622,7 @@ mod tests {
         }
         .unwrap();
         assert_eq!(mp4.info(), kind.info());
+        let explicit = mp4.is_explicit();
         // Red, green a third of a second later than its turn, blue and white.
         let colours = [([0, 0, 220, 255], [220, 0, 0]), ([0, 200, 0, 255], [0, 200, 0]), ([210, 0, 0, 255], [0, 0, 210]), ([255; 4], [255; 3])];
         let starts = [0i64, 700, 1000, 1200];
@@ -1586,7 +1634,7 @@ mod tests {
         mp4.finish(false).unwrap();
 
         let shown = pictures(&path, codec);
-        if video.chosen().is_some() {
+        if explicit {
             assert_eq!(shown.len(), 5);
             let expected = [
                 (0.0, colours[0].1),
@@ -1615,6 +1663,40 @@ mod tests {
         let at = |name: &[u8]| bytes.windows(4).position(|w| w == name).unwrap();
         assert!(at(b"moov") < at(b"mdat"));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    /// As a screen on which nothing happens. An encoder that keeps to its bit rate whatever it is given fills the file with
+    /// nothing, and one that writes a single key frame makes seeking slow.
+    #[test]
+    fn a_still_picture_takes_little_room_and_has_key_frames() {
+        if !available() {
+            return;
+        }
+        let still: Vec<u8> = (0..1280 * 720u32).flat_map(|i| [(i % 251) as u8, (i / 1280 % 241) as u8, (i % 239) as u8, 255]).collect();
+        for (video, _) in graphics_card_choices() {
+            let kind = video.chosen().unwrap();
+            let dir = sharex_test_support::temp_dir("mp4-still");
+            let path = dir.join("still.mp4");
+            let VideoChoice::GraphicsCard { encoder, .. } = video else { unreachable!() };
+            let video = VideoChoice::GraphicsCard { encoder, bitrate: 10_000_000 };
+            let s = Mp4Settings { width: 1280, height: 720, video, ..settings() };
+            let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), None).unwrap();
+            for n in 0..300i64 {
+                assert!(mp4.write_bgra(&still, n * 1_000_000_000 / 30 + 1_000_000).unwrap());
+            }
+            mp4.finish(false).unwrap();
+            let mut file = Input::open(&path).unwrap();
+            let mut packet = Packet::new().unwrap();
+            let (mut packets, mut keys) = (0, 0);
+            while file.read(&mut packet).unwrap() {
+                packets += 1;
+                keys += packet.flags() & sys::AV_PKT_FLAG_KEY as i32;
+            }
+            let bytes = fs::metadata(&path).unwrap().len();
+            println!("{}: {bytes} bytes, {packets} frames, {keys} key frames", kind.codec());
+            assert!(packets >= 299 && (5..=6).contains(&keys), "{}: {keys} key frames in {packets}", kind.codec());
+            assert!(bytes < 10_000_000 * 10 / 8 / 2, "{}: {bytes} bytes for a still picture", kind.codec());
+        }
     }
 
     #[test]
@@ -1721,6 +1803,15 @@ mod tests {
             Mp4Settings::from_options(&x265_opts, 1280, 720).unwrap().video,
             VideoChoice::X265 { preset: FFmpegPreset::medium, crf: 51 }
         );
+
+        // The graphics card's have the bit rate, and no constant quality.
+        let nvenc = RecordingOptions { video_encoder: ScreenRecordVideoEncoder::NvencH264, ..x265_opts.clone() };
+        let video = Mp4Settings::from_options(&nvenc, 1280, 720).unwrap().video;
+        assert_eq!(video, VideoChoice::GraphicsCard { encoder: GraphicsCardEncoder::NvencH264, bitrate: 8_000_000 });
+        assert_eq!(video.chosen(), Some(Mp4EncoderKind::Nvenc));
+        assert_eq!(video.bit_rate(), 8_000_000);
+        assert_eq!(Mp4Settings::from_options(&nvenc, 1280, 720).unwrap().key_interval(), 120);
+        assert_eq!(Mp4Settings::from_options(&auto_opts, 1280, 720).unwrap().key_interval(), 0, "as it was");
 
         // Nothing else takes the place of Windows' own.
         for video_encoder in [ScreenRecordVideoEncoder::MediaFoundationH264, ScreenRecordVideoEncoder::MediaFoundationH265] {
@@ -2631,9 +2722,12 @@ mod tests {
         for video in [
             VideoChoice::X264 { preset: FFmpegPreset::ultrafast, crf: 28 },
             VideoChoice::X265 { preset: FFmpegPreset::ultrafast, crf: 28 },
-        ] {
+        ]
+        .into_iter()
+        .chain(graphics_card_choices().into_iter().map(|(video, _)| video))
+        {
             let kind = video.chosen().unwrap();
-            if !Encoder::exists(kind.codec()) {
+            if !Encoder::exists(kind.codec()) || uses_gpu_helper(&kind) {
                 continue;
             }
             let path = dir.join(format!("tail-{}.mp4", kind.codec()));

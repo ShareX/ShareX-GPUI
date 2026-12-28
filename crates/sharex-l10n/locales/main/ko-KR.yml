@@ -1162,6 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "사용 가능한 인코더를 확인할 수 없습니다: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
+  TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "프리셋:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "인코더 테스트 실패: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "인코더가 테스트 프레임을 기록했습니다: {0} (속도 미측정)"

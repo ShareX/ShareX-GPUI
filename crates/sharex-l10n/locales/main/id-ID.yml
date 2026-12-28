@@ -1162,6 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Tidak dapat memeriksa encoder yang tersedia: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
+  TaskSettingsWindow_NativeRecorderEncoderNvencH264: "FFmpeg: H.264 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Prasetel:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Uji encoder gagal: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder menulis frame uji: {0} (kecepatan tidak diukur)"

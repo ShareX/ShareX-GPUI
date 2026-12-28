@@ -238,7 +238,7 @@ impl GpuEncoderHelper {
             height: s.height,
             fps: s.fps,
             bit_rate: s.video.bit_rate().into(),
-            key_interval: 0,
+            key_interval: s.key_interval(),
             options: kind
                 .options(&s.video)
                 .into_iter()

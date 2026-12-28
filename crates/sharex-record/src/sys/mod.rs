@@ -98,6 +98,15 @@ pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::discover_render_devices;
+
+/// Whether this computer has a graphics card of NVIDIA's with its own driver, which NVENC needs. Loads no driver.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) fn has_nvidia_card() -> bool {
+    #[cfg(target_os = "windows")]
+    return windows::has_adapter_of(0x10DE);
+    #[cfg(not(target_os = "windows"))]
+    std::path::Path::new("/dev/nvidiactl").exists()
+}
 #[cfg(target_os = "linux")]
 pub use linux::gpu_helper::maybe_run_gpu_encode_helper;
 

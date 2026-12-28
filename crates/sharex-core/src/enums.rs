@@ -350,6 +350,7 @@ named_enum! {
         X265,
         MediaFoundationH264,
         MediaFoundationH265,
+        NvencH264,
     }
 }
 

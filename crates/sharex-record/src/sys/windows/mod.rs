@@ -11,6 +11,7 @@ pub(crate) mod layout;
 mod recorder;
 
 pub use devices::exclude_window_from_capture;
+pub(crate) use graphics::has_adapter_of;
 pub(crate) use capture::desktop_screens;
 pub(crate) use encoder::{has_media_foundation_encoder, probe_builtin_encoder};
 pub(crate) use devices::{
