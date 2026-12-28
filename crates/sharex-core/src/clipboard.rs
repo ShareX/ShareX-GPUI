@@ -16,6 +16,12 @@ fn clipboard_lock() -> MutexGuard<'static, Option<arboard::Clipboard>> {
     CLIPBOARD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Lets go of the clipboard as ShareX closes. On X11 the copying program serves what it copied, so it would be gone with
+/// ShareX: arboard gives it to the desktop's clipboard manager when its handle is dropped, which a static one never is.
+pub fn hand_over() {
+    drop(clipboard_lock().take());
+}
+
 /// How often and how long to wait for another program that holds the clipboard, for example a clipboard manager reading
 /// the last copy. arboard itself gives up after 25 ms.
 pub(crate) const RETRY_COUNT: u32 = 10;

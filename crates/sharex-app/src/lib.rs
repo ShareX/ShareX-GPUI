@@ -1111,6 +1111,7 @@ fn close_sequence(cx: &mut App) {
     }
     sharex_media::save::wait_until_stopped();
     tasks::finish_history_writes();
+    sharex_core::clipboard::hand_over();
 }
 
 /// `ApplicationLifecycle.ForceClose`: Exit from the menus, the Exit ShareX hotkey and closing the main window with no
