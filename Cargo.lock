@@ -3034,8 +3034,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-base"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3078,8 +3078,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "anyhow",
  "core-text",
@@ -3126,8 +3126,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component-macros"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3502,8 +3502,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -3518,8 +3518,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit-assets"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "gpui-fast",
 ]
