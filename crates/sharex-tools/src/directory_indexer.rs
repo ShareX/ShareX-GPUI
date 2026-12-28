@@ -41,7 +41,9 @@
 //!   `yyyy-MM-dd 'at' HH:mm:ss 'UTC'` shape, whatever the process locale is.
 //! - An entry that cannot be stat'ed while scanning (a broken symlink, a file deleted between
 //!   listing and stat) is skipped, where legacy surfaces .NET's error. A folder the process may
-//!   not read is still an empty node, like legacy's `catch (UnauthorizedAccessException)`.
+//!   not read is still an empty node, like legacy's `catch (UnauthorizedAccessException)`, and so is
+//!   a sub folder that can't be listed for another reason (deleted meanwhile, on a share or cloud
+//!   drive that went away), which ends legacy's whole index in an error.
 //! - A symlinked folder that points back at a folder already being scanned is listed but not
 //!   descended into; legacy follows every symlink, so such a loop ends in a stack overflow.
 //! - Characters XML 1.0 does not allow (control characters other than tab and line breaks, and
@@ -193,7 +195,8 @@ pub fn output_choices() -> [IndexerOutputChoice; 4] {
 /// files are sorted by name as they are read and folders by name after the recursion, and
 /// sizes and totals are summed bottom-up. Errors surface like legacy's exceptions: a folder
 /// that does not exist (or cannot be listed for a reason other than permissions) is an error
-/// the window shows, while a folder the process may not read is an empty node.
+/// the window shows, while a folder the process may not read, or any sub folder that cannot be
+/// listed, is an empty node.
 pub fn index(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     match settings.output {
         IndexerOutput::Html => index_html(folder_path, settings),
@@ -342,7 +345,10 @@ fn get_folder_info(
                     folder_info.folders.push(FolderInfo::new(&sub_path));
                     continue;
                 }
-                let sub_folder_info = get_folder_info(&sub_path, settings, level + 1, ancestors)?;
+                let sub_folder_info = get_folder_info(&sub_path, settings, level + 1, ancestors).unwrap_or_else(|error| {
+                log::warn!("a folder is indexed as empty: {error:#}");
+                FolderInfo::new(&sub_path)
+            });
                 folder_info.folders.push(sub_folder_info);
             } else if !settings.skip_files {
                 if settings.skip_hidden_files && hidden {
@@ -2196,6 +2202,23 @@ mod tests {
             output,
             ["root [3 B]", "|___locked", "|___open.txt [3 B]"].join("\n")
         );
+    }
+
+    /// A sub folder that can't be listed doesn't end the index. One whose name is no Unicode text stands in for those
+    /// that vanish while they are scanned: its path is not found either.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_sub_folder_that_is_not_found_is_empty() {
+        #[cfg(windows)]
+        let name: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x61, 0xD800]);
+        #[cfg(unix)]
+        let name: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xFF]);
+        let base = test_dir("not-found");
+        let root = make_dir(&base, "root");
+        write_file(&root, "file.txt", 3);
+        std::fs::create_dir(root.join(name)).unwrap();
+        let output = index(&root.to_string_lossy(), &settings_with(IndexerOutput::Txt)).unwrap();
+        assert_eq!(output, ["root [3 B]", "|___a\u{FFFD}", "|___file.txt [3 B]"].join("\n"));
     }
 
     /// A tree deeper than the headings: the heading rank caps at h6, every folder shows its
