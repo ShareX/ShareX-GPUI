@@ -291,7 +291,7 @@ fn an_invalid_instance_sends_nothing_and_the_picker_offers_only_valid_ones() {
     let picker = Arc::new(Picker { choose: Some(working_id.clone()), calls: AtomicUsize::new(0), seen: Mutex::new(Vec::new()) });
     let interaction: Arc<dyn Interaction> = picker.clone();
     let result = upload_png(&table, &store, None, &interaction);
-    assert!(result.is_success, "errors: {:?}", result.errors);
+    assert!(result.is_success, "the upload to the picked instance failed");
     assert!(recorded.lock().unwrap()[0].starts_with("PUT /good-bucket/"), "{}", recorded.lock().unwrap()[0]);
     let seen = picker.seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
