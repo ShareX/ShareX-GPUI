@@ -411,8 +411,8 @@ impl Mp4Writer {
             // The index is at the front, so the file plays while it loads.
             Container::Mp4 => ("mp4", &[("movflags", "+faststart")]),
         };
-        let mut output = Output::create(&temp_path, format)?;
-        // From here on the temporary file goes when this does.
+        // The temporary file goes when this does. It is made before the output, so that a failed start closes the file first:
+        // Windows removes no file that is open.
         let (pictures, waiting) = sync_channel::<(Frame, u64)>(WAITING);
         let (done, spare) = channel();
         let aborted = Arc::new(AtomicBool::new(false));
@@ -428,6 +428,7 @@ impl Mp4Writer {
             temp_path,
             final_path,
         };
+        let mut output = Output::create(&this.temp_path, format)?;
         let video = Pictures::open(kind, &s, &output)?;
         let stream = output.add(&video.encoder)?;
         let sound = match sound {
@@ -820,6 +821,19 @@ mod tests {
             assert!(format!("{error:#}").starts_with(&format!("The chosen encoder, {chosen}, cannot record this: ")), "{error:#}");
             assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "{video:?}");
         }
+    }
+
+    #[test]
+    fn a_start_that_fails_after_the_file_is_made_leaves_nothing() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-start-fails");
+        let path = dir.join("a.mp4");
+        // Without the trial that `start` makes first, the odd width is noticed when the file is there already.
+        let s = Mp4Settings { width: SIZE.0 + 1, ..settings() };
+        assert!(Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, temp_output_path(&path), path.clone(), None).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     #[test]
