@@ -900,8 +900,9 @@ impl EditorView {
             ScrollDelta::Pages(p) => (p.x * 144.0, p.y * 144.0),
         };
         if e.modifiers.control || e.modifiers.platform {
-            if dy != 0.0 {
-                self.step_zoom(dy > 0.0, Some(e.position), cx);
+            match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
+                0 => {}
+                step => self.step_zoom(step > 0, Some(e.position), cx),
             }
             return;
         }

@@ -233,9 +233,9 @@ impl ImageSplitterWindow {
             }))
             .when(focused, |d| {
                 d.on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
-                    let dy = e.delta.pixel_delta(px(16.0)).y;
-                    if dy != px(0.0) {
-                        this.step_count(is_columns, if dy > px(0.0) { 1 } else { -1 }, window, cx);
+                    let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+                    if step != 0 {
+                        this.step_count(is_columns, step.into(), window, cx);
                     }
                 }))
             })

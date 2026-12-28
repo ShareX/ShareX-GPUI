@@ -374,9 +374,9 @@ impl PrintWindow {
             }))
             .when(focused, |d| {
                 d.on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                    let dy = e.delta.pixel_delta(px(16.0)).y;
-                    if dy != px(0.0) {
-                        this.step_margin(if dy > px(0.0) { 1 } else { -1 }, window, cx);
+                    let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+                    if step != 0 {
+                        this.step_margin(step, window, cx);
                     }
                 }))
             })

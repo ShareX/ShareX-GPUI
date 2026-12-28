@@ -376,10 +376,17 @@ pub fn keyboard(mut trigger: gpui::Stateful<gpui::Div>, state: &Entity<ComboStat
         .on_action(move |_: &FocusNextControl, window, cx| tab(false, &next, window, cx))
         .on_action(move |_: &FocusPreviousControl, window, cx| tab(true, &previous, window, cx))
         .on_scroll(move |e: &ScrollEvent, window, cx| {
-            let (dx, dy) = match e.delta {
+            let (mut dx, mut dy) = match e.delta {
                 ScrollDelta::Pixels(d) => (f32::from(d.x), f32::from(d.y)),
                 ScrollDelta::Lines(d) | ScrollDelta::Pages(d) => (d.x, d.y),
             };
+            // The small movements of a touchpad select nothing before they add up to a notch.
+            if !wheel.open && wheel_focus.is_focused(window) && (dx, dy) != (0.0, 0.0) {
+                (dx, dy) = (0.0, crate::wheel::step(e.delta, e.modifiers.shift) as f32);
+                if dy == 0.0 {
+                    return cx.stop_propagation();
+                }
+            }
             let selected = wheel_state.read(cx).nav.wheel_selected.or(wheel.selected);
             match wheel_action(dx, dy, e.modifiers.shift, wheel.open, wheel_focus.is_focused(window), selected, wheel.items.len()) {
                 Some(Action::Select(i)) => {

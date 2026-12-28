@@ -194,12 +194,12 @@ impl RulerOverlay {
     }
 
     fn on_scroll(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let dy = sharex_ui::wheel::vertical(e.delta);
         let Some(p) = self.to_screen(window, e.position) else { return };
-        if dy == 0.0 {
+        let step = sharex_ui::wheel::step(e.delta, false);
+        if step == 0 {
             return;
         }
-        self.ruler.wheel(p, if dy > 0.0 { 1 } else { -1 });
+        self.ruler.wheel(p, step);
         self.show_status(cx);
         cx.notify();
     }

@@ -1064,11 +1064,11 @@ impl RegionCapture {
         if !self.region_tool || !self.options.show_magnifier || self.ruler {
             return;
         }
-        let dy = sharex_ui::wheel::vertical(e.delta);
-        if dy == 0.0 {
+        let step = sharex_ui::wheel::step(e.delta, false);
+        if step == 0 {
             return;
         }
-        let up = dy > 0.0;
+        let up = step > 0;
         if self.magnifier_hidden_by_wheel {
             // A magnifier scrolled away comes back on scroll up, at the zoom and size it had.
             if up {
@@ -1982,13 +1982,16 @@ impl RegionCapture {
 
     /// Ctrl + mouse wheel over the toolbar makes it bigger or smaller, and keeps the size for the next capture.
     fn on_toolbar_scroll(&mut self, e: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let dy = sharex_ui::wheel::vertical(e.delta);
-        if !e.modifiers.control || dy == 0.0 {
+        if !e.modifiers.control {
             return;
         }
         cx.stop_propagation();
+        let step = sharex_ui::wheel::step(e.delta, false);
+        if step == 0 {
+            return;
+        }
         let current = self.capture_toolbar_metrics().button().round() as i32;
-        let size = (current + if dy > 0.0 { TOOLBAR_BUTTON_SIZE_STEP } else { -TOOLBAR_BUTTON_SIZE_STEP }).clamp(TOOLBAR_BUTTON_SIZE_MIN as i32, TOOLBAR_BUTTON_SIZE_MAX as i32);
+        let size = (current + step * TOOLBAR_BUTTON_SIZE_STEP).clamp(TOOLBAR_BUTTON_SIZE_MIN as i32, TOOLBAR_BUTTON_SIZE_MAX as i32);
         self.options.use_custom_toolbar_button_size = true;
         self.options.toolbar_button_size = size as u32;
         cx.notify();

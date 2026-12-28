@@ -524,7 +524,8 @@ impl ImageViewer {
             }
             return;
         }
-        if let Some(offset) = wheel_navigation(notches, &self.playlist) {
+        let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+        if let Some(offset) = wheel_navigation(step as f32, &self.playlist) {
             self.navigate(offset, window, cx);
         }
     }

@@ -563,15 +563,17 @@ impl PinnedImage {
         if self.minimized {
             return;
         }
-        let dy = sharex_ui::wheel::vertical(e.delta);
-        let direction = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { return };
+        cx.stop_propagation();
+        let direction = sharex_ui::wheel::step(e.delta, false);
+        if direction == 0 {
+            return;
+        }
         let m = e.modifiers;
         if sharex_ui::keys::ctrl_held(&m) {
             self.change_opacity(direction * self.options.opacity_step.max(1), cx);
         } else if !m.shift && !m.alt && !m.platform {
             self.change_scale(direction * self.options.scale_step.max(1), window, cx);
         }
-        cx.stop_propagation();
     }
 
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
