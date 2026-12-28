@@ -403,6 +403,39 @@ pub(crate) fn locale_info(item: LocaleItem) -> Option<String> {
     }
 }
 
+/// The `item` of a language, `de` or `es-MX`, whatever the user's region is. `None` where the system has none.
+pub(crate) fn language_info(language: &str, item: LocaleItem) -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::language_info(language, item)
+    }
+    #[cfg(unix)]
+    {
+        unix::language_info(language, item)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (language, item);
+        None
+    }
+}
+
+/// The language of the user's region, `de` for Germany. `None` for POSIX's `C`.
+pub(crate) fn region_language() -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::region_language()
+    }
+    #[cfg(unix)]
+    {
+        unix::region_language()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        None
+    }
+}
+
 /// The first day of the week of the user's region (`DateTimeFormat.FirstDayOfWeek`), or `None` when the system
 /// does not say.
 pub(crate) fn first_day_of_week() -> Option<chrono::Weekday> {
@@ -421,15 +454,16 @@ pub(crate) fn first_day_of_week() -> Option<chrono::Weekday> {
 }
 
 /// The system's own date formatter: on Windows `GetDateFormatEx` with the short date, or with `picture` when there
-/// is one. `None` elsewhere, where the caller formats the [`LocaleItem::ShortDatePattern`] itself.
-pub(crate) fn format_date(date: &chrono::NaiveDate, picture: Option<&str>) -> Option<String> {
+/// is one, for the user's region or for a `language`. `None` elsewhere, where the caller formats the
+/// [`LocaleItem::ShortDatePattern`] itself.
+pub(crate) fn format_date(date: &chrono::NaiveDate, picture: Option<&str>, language: Option<&str>) -> Option<String> {
     #[cfg(windows)]
     {
-        windows::format_date(date, picture)
+        windows::format_date(date, picture, language)
     }
     #[cfg(not(windows))]
     {
-        let _ = (date, picture);
+        let _ = (date, picture, language);
         None
     }
 }

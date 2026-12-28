@@ -32,16 +32,21 @@ use std::sync::Arc;
 use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
 
+/// What the options need for their boxes to show their values and buttons: their width in the window as it opens.
+const OPTIONS_WIDTH: f32 = 496.0;
+/// C# allows 820, where the boxes for the alignment, the spacing and the wrapping are cut down to nothing.
+const MIN_WIDTH: f32 = 900.0;
+
 /// `TaskHelpers.OpenImageCombiner(imageFiles, taskSettings)`: opens a new window with `files` already added. The
 /// options come from `task`'s tools settings, and Combine images runs `task`'s after capture tasks.
 pub fn show(files: Vec<PathBuf>, task: TaskSettings, cx: &mut App) {
-    // Width 980, Height 650, MinWidth 820, MinHeight 560, CenterScreen.
+    // Width 980, Height 650, MinHeight 560, CenterScreen.
     let bounds = sharex_ui::window_place::centered(None, size(px(980.0), px(650.0)), cx);
     let title = SharedString::from(tr(s::ImageCombinerWindow_ShareX_Image_Combiner));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
-        window_min_size: Some(size(px(820.0), px(560.0))),
+        window_min_size: Some(size(px(MIN_WIDTH), px(560.0))),
         is_resizable: true,
         app_id: Some("ShareX".into()),
         ..Default::default()
@@ -396,7 +401,8 @@ impl ImageCombinerWindow {
             .child(icon_button("combine-down", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_down), i::ARROW_DOWN, self.list.can_move(1), |this: &mut Self, window, cx| this.move_selected(1, window, cx), p, cx))
             .child(div().flex_1().flex().justify_end().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len())));
         let hint = drop_hint(tr(s::ImageCombinerWindow_Drop_images_here_or_use_the_Add_button), p).font_weight(FontWeight::NORMAL);
-        div().w(px(440.0)).flex_none().min_h_0().child(tool_panel(p).size_full().flex().flex_col().gap(px(10.0)).child(toolbar).child(image_list_box(self, hint, p, window, cx)))
+        // Gives up its width before the options do.
+        div().w(px(440.0)).flex_shrink(1.0).min_w_0().min_h_0().child(tool_panel(p).size_full().flex().flex_col().gap(px(10.0)).child(toolbar).child(image_list_box(self, hint, p, window, cx)))
     }
 
     /// A `NumericUpDown`: the number box with the two spinner buttons side by side on the right, filling its own `*`
@@ -590,7 +596,7 @@ impl Render for ImageCombinerWindow {
                     .flex()
                     .gap(px(12.0))
                     .child(self.image_list(&p, window, cx))
-                    .child(div().flex_1().min_w_0().min_h_0().flex().flex_col().gap(px(12.0)).child(self.layout_panel(&theme, window, cx)).child(self.preview_panel(&p))),
+                    .child(div().flex_1().min_w(px(OPTIONS_WIDTH)).min_h_0().flex().flex_col().gap(px(12.0)).child(self.layout_panel(&theme, window, cx)).child(self.preview_panel(&p))),
             )
             .child(
                 div().flex().justify_end().child(

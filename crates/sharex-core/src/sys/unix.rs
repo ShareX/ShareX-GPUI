@@ -389,6 +389,40 @@ pub(super) fn locale_info(item: LocaleItem) -> Option<String> {
     locale_data().get(item)
 }
 
+/// The `item` of a language's own locale, which macOS has for every language and Linux only when it is installed.
+pub(super) fn language_info(language: &str, item: LocaleItem) -> Option<String> {
+    type Read = Vec<(String, LocaleData)>;
+    static DATA: std::sync::Mutex<Read> = std::sync::Mutex::new(Vec::new());
+    let mut read = DATA.lock().unwrap_or_else(|e| e.into_inner());
+    let at = read.iter().position(|(name, _)| name == language).unwrap_or_else(|| {
+        read.push((language.to_string(), LocaleData::load("C", &language_locale(language))));
+        read.len() - 1
+    });
+    read[at].1.get(item)
+}
+
+/// The POSIX locale of a language in its main territory: `de_DE.UTF-8` for `de`, `es_MX.UTF-8` for `es-MX`.
+fn language_locale(language: &str) -> String {
+    let (language, territory) = language.split_once('-').unwrap_or((language, ""));
+    let territory = match (language, territory) {
+        ("cs", "") => "CZ",
+        ("da", "") => "DK",
+        ("en", "") => "US",
+        ("hi", "") => "IN",
+        ("sv", "") => "SE",
+        ("uk", "") => "UA",
+        (_, "") => &language.to_ascii_uppercase(),
+        (_, territory) => territory,
+    };
+    format!("{language}_{territory}.UTF-8")
+}
+
+/// The language of the environment's locale for dates, `None` for POSIX's `C`.
+pub(super) fn region_language() -> Option<String> {
+    let name = environment_locale("LC_TIME");
+    (!is_posix_locale(&name)).then(|| name.split(['_', '.', '@']).next().unwrap_or_default().to_string())
+}
+
 /// The environment locale's first day of the week: glibc's, else the territory's.
 pub(super) fn first_day_of_week() -> Option<chrono::Weekday> {
     locale_data().first_day
@@ -608,6 +642,18 @@ mod locale_tests {
         let mixed = LocaleData::load("C", name);
         assert_eq!(mixed.decimal, None);
         assert_eq!(mixed.short_date.as_deref(), Some("MM/dd/yyyy"));
+    }
+
+    #[test]
+    fn a_language_has_the_locale_of_its_main_territory() {
+        for (language, locale) in [("de", "de_DE.UTF-8"), ("en", "en_US.UTF-8"), ("cs", "cs_CZ.UTF-8"), ("es-MX", "es_MX.UTF-8"), ("zh-TW", "zh_TW.UTF-8")] {
+            assert_eq!(language_locale(language), locale);
+        }
+        // Read once, and the same the second time, installed or not.
+        assert_eq!(language_info("de", LocaleItem::DayName(3)), language_info("de", LocaleItem::DayName(3)));
+        // macOS has them all.
+        #[cfg(target_os = "macos")]
+        assert_eq!(language_info("de", LocaleItem::DayName(3)).as_deref(), Some("Donnerstag"));
     }
 
     #[test]

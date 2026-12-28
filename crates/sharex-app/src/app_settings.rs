@@ -48,6 +48,24 @@ fn enum_names(type_name: &str, names: &[&'static str]) -> Vec<SharedString> {
     names.iter().map(|n| SharedString::from(enum_description(type_name, n))).collect()
 }
 
+/// The names of [`ContentAlignment::ALL`].
+pub(crate) fn alignment_names() -> Vec<SharedString> {
+    [
+        m::ApplicationSettingsWindow_TopLeft,
+        m::ApplicationSettingsWindow_TopCenter,
+        m::ApplicationSettingsWindow_TopRight,
+        m::ApplicationSettingsWindow_MiddleLeft,
+        m::ApplicationSettingsWindow_MiddleCenter,
+        m::ApplicationSettingsWindow_MiddleRight,
+        m::ApplicationSettingsWindow_BottomLeft,
+        m::ApplicationSettingsWindow_BottomCenter,
+        m::ApplicationSettingsWindow_BottomRight,
+    ]
+    .into_iter()
+    .map(|k| SharedString::from(tr(k)))
+    .collect()
+}
+
 /// A combo box over a `named_enum!` field.
 macro_rules! enum_combo {
     ($label:expr, $ty:ident, $($field:ident).+) => {{
@@ -653,20 +671,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                         other_number(m::ApplicationSettingsWindow_DropOffset, "DropOffset", i32::MIN as f64, i32::MAX as f64, 5),
                         Row::combo(
                             tr(m::ApplicationSettingsWindow_DropAlignment),
-                            [
-                                m::ApplicationSettingsWindow_TopLeft,
-                                m::ApplicationSettingsWindow_TopCenter,
-                                m::ApplicationSettingsWindow_TopRight,
-                                m::ApplicationSettingsWindow_MiddleLeft,
-                                m::ApplicationSettingsWindow_MiddleCenter,
-                                m::ApplicationSettingsWindow_MiddleRight,
-                                m::ApplicationSettingsWindow_BottomLeft,
-                                m::ApplicationSettingsWindow_BottomCenter,
-                                m::ApplicationSettingsWindow_BottomRight,
-                            ]
-                            .into_iter()
-                            .map(|k| SharedString::from(tr(k)))
-                            .collect(),
+                            alignment_names(),
                             |cx| ContentAlignment::from_name(&AppState::get(cx).config.other_str("DropAlignment")).unwrap_or(ContentAlignment::BottomRight).index(),
                             |i, cx| AppState::get_mut(cx).config.set_other("DropAlignment", Value::String(ContentAlignment::ALL[i].name().into())),
                         ),

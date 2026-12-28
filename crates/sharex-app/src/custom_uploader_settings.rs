@@ -1186,6 +1186,8 @@ impl CustomUploaderSettings {
                     .child(
                         div()
                             .flex_1()
+                            // A long title (Ukrainian, Polish) wraps instead of pushing the buttons out.
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .gap(px(1.0))
@@ -1240,9 +1242,11 @@ impl CustomUploaderSettings {
                             .child(sharex_ui::a11y::name(compact("export", ButtonContent::TextBlock, has_selection, &p), tr(m::CustomUploaderSettingsWindow_Export)).flex_1().h(px(40.0)).child(button_icon(i::UPLOAD, 15.0, false, has_selection, &p)).button_tip_if_enabled(has_selection, tr(m::CustomUploaderSettingsWindow_Export)).when(has_selection, |d| d.on_click(cx.listener(|this, _, w, cx| this.export(w, cx)))))
                             .child(sharex_ui::a11y::name(compact("remove", ButtonContent::TextBlock, has_selection, &p), tr(m::CustomUploaderSettingsWindow_Remove)).flex_1().h(px(40.0)).child(button_icon(i::TRASH, 15.0, false, has_selection, &p)).button_tip_if_enabled(has_selection, tr(m::CustomUploaderSettingsWindow_Remove)).when(has_selection, |d| d.on_click(cx.listener(|this, _, w, cx| this.remove(w, cx))))),
                     )
+                    // One under the other where they don't fit beside each other (Russian).
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap(px(4.0))
                             .child(sharex_ui::a11y::name(compact("export-all", ButtonContent::Text, total > 0, &p), tr(m::CustomUploaderSettingsWindow_ExportAll)).flex_1().h(px(40.0)).child(tr(m::CustomUploaderSettingsWindow_ExportAll)).when(total > 0, |d| d.on_click(cx.listener(|this, _, w, cx| this.export_all(w, cx)))))
                             .child(sharex_ui::a11y::name(compact("clear-all", ButtonContent::Text, total > 0, &p), tr(m::CustomUploaderSettingsWindow_ClearAll)).flex_1().h(px(40.0)).child(tr(m::CustomUploaderSettingsWindow_ClearAll)).when(total > 0, |d| d.on_click(cx.listener(|this, _, w, cx| this.clear(w, cx))))),

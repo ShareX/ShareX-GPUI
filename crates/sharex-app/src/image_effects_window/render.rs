@@ -347,40 +347,42 @@ impl ImageEffectsWindow {
     }
 
     /// The bottom row: Open image and Load from clipboard (Tool mode), Package preset and Image effects page on the
-    /// left; Save image and Upload image (Tool mode) or Continue (Editor mode), and Close or Cancel on the right.
+    /// left; Save image and Upload image (Tool mode) or Continue (Editor mode), and Close or Cancel on the right. Where
+    /// they don't fit beside each other (Russian, French), those on the right go below, not off the window as in C#.
     fn bottom_bar(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         let tool = self.mode == Mode::Tool;
         let close_text = if self.mode == Mode::Editor { tr(s::ImageEffectsWindow_Cancel) } else { tr(s::ImageEffectsWindow_Close) };
-        let mut bar = div().flex().items_center().gap(px(8.0));
+        let mut left = div().flex().flex_wrap().items_center().gap(px(8.0));
         if tool {
-            bar = bar
+            left = left
                 .child(bar_button("effects-open", i::FOLDER_OPEN, tr(s::ImageEffectsWindow_Open_image), p, cx).on_click(cx.listener(|this, _, window, cx| this.load_file(window, cx))))
                 .child(
                     bar_button("effects-clipboard", i::CLIPBOARD_PASTE, tr(s::ImageEffectsWindow_Load_from_clipboard), p, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.load_clipboard(window, cx))),
                 );
         }
-        bar = bar
+        left = left
             .child(
                 bar_button_if("effects-package", i::PACKAGE, tr(s::ImageEffectsWindow_Package_preset), self.model.has_preset(), p, cx)
                     .when(self.model.has_preset(), |d| d.on_click(cx.listener(|this, _, window, cx| this.package(window, cx)))),
             )
-            .child(bar_button("effects-help", i::EXTERNAL_LINK, tr(s::ImageEffectsWindow_Image_effects_page), p, cx).on_click(|_, _, _| sharex_core::shell::open_url(IMAGE_EFFECTS_PAGE)))
-            .child(div().flex_1());
+            .child(bar_button("effects-help", i::EXTERNAL_LINK, tr(s::ImageEffectsWindow_Image_effects_page), p, cx).on_click(|_, _, _| sharex_core::shell::open_url(IMAGE_EFFECTS_PAGE)));
+        let mut right = div().flex_grow(1.0).flex().items_center().justify_end().gap(px(8.0));
         if tool {
-            bar = bar
+            right = right
                 .child(bar_button("effects-save", i::SAVE, tr(s::ImageEffectsWindow_Save_image), p, cx).on_click(cx.listener(|this, _, window, cx| this.save(window, cx))))
                 .child(bar_button("effects-upload", i::UPLOAD, tr(s::ImageEffectsWindow_Upload_image), p, cx).on_click(cx.listener(|this, _, _, cx| this.upload(cx))));
         }
         if self.mode == Mode::Editor {
-            bar = bar.child(
+            right = right.child(
                 sharex_ui::a11y::name(dialog::button("effects-continue", p), tr(s::ImageEffectsWindow_Continue))
                     .track_focus(&self.continue_focus)
                     .child(tr(s::ImageEffectsWindow_Continue))
                     .on_click(cx.listener(|this, _, window, _| this.close(window))),
             );
         }
-        bar.child(sharex_ui::a11y::name(dialog::button("effects-close", p), close_text).child(close_text).on_click(cx.listener(|this, _, window, _| this.close(window))))
+        let close = sharex_ui::a11y::name(dialog::button("effects-close", p), close_text).child(close_text).on_click(cx.listener(|this, _, window, _| this.close(window)));
+        div().flex().flex_wrap().items_center().gap(px(8.0)).child(left).child(right.child(close))
     }
 }
 

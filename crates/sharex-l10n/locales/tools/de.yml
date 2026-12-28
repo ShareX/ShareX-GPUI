@@ -243,7 +243,7 @@ tools:
   ImageCombinerWindow_Drop_images_here_or_use_the_Add_button: "Bilder hier ablegen oder die Schaltfläche „Hinzufügen“ verwenden"
   ImageCombinerWindow_Horizontal: "Horizontal"
   ImageCombinerWindow_Layout: "Layout"
-  ImageCombinerWindow_Orientation: "Ausrichtung"
+  ImageCombinerWindow_Orientation: "Anordnung"
   ImageCombinerWindow_ShareX_Image_Combiner: "ShareX - Bildkombinierer"
   ImageCombinerWindow_Spacing: "Abstand"
   ImageCombinerWindow_Vertical: "Vertikal"

@@ -178,7 +178,11 @@ impl Element for LineText {
         let runs = runs(&self.text, &style, &self.highlights);
         let (text, exact, measured) = (self.text.clone(), self.exact, self.measured.clone());
         measured.borrow_mut().clear();
-        let id = window.request_measured_layout(Style::default(), move |known, available, window, _| {
+        // GPUI Fast keeps the size it had measured, in device pixels, while the measured one stays the same in logical
+        // pixels: also when the window's scale changed, as on another monitor. A style that differs at each scale has it
+        // measured again. Only an element that scrolls uses this width.
+        let style = Style { scrollbar_width: px(1000.0).into(), ..Style::default() };
+        let id = window.request_measured_layout(style, move |known, available, window, _| {
             let wrap_width = if wraps {
                 known.width.or(match available.width {
                     gpui::AvailableSpace::Definite(x) => Some(x),
@@ -244,6 +248,7 @@ impl Element for LineText {
 #[cfg(test)]
 mod tests {
     use super::{block_height, clip_runs, pick_measurement, row_top};
+    use gpui::px;
 
     /// Segoe UI's line height: (2210 + 514) / 2048 of the font size.
     const SEGOE: f32 = 2724.0 / 2048.0;
@@ -288,6 +293,35 @@ mod tests {
         assert_eq!(pick_measurement(&[(Some(300.0), 290.0)], 420.0, slack), None);
         // Text that doesn't wrap: its one measurement.
         assert_eq!(pick_measurement(&[(None, 120.0)], 121.0, slack), Some(0));
+    }
+
+    /// A window moved to a monitor with another scale lays its text out for that scale, on the frames after the first one
+    /// there too.
+    #[gpui::test]
+    fn another_scale_measures_the_text_again(cx: &mut gpui::TestAppContext) {
+        use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, VisualTestContext, div, size};
+        struct Row;
+        impl gpui::Render for Row {
+            fn render(&mut self, window: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+                crate::border::set_scale(window);
+                let text = div().flex_1().child(super::LineText::new("a text that takes most of the width").into_any_element());
+                div().w(px(400.0)).flex().child(text).child(div().debug_selector(|| "button".into()).w(px(50.0)).h(px(10.0)))
+            }
+        }
+        cx.update(gpui::init);
+        let window = cx.add_window(|_, _| Row);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        for scale in [2.0, 1.0, 1.5, 1.0] {
+            cx.simulate_scale_factor_change(scale);
+            cx.simulate_resize(size(px(500.0), px(300.0)));
+            for frame in 0..3 {
+                window.update(&mut cx, |_, _, cx| cx.notify()).unwrap();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                cx.run_until_parked();
+                let right = cx.debug_bounds("button").unwrap().right();
+                assert_eq!(right, px(400.0), "at {scale}, frame {frame}");
+            }
+        }
     }
 
     #[test]

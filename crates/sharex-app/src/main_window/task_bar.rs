@@ -240,13 +240,17 @@ impl MainWindow {
             .border_color(hsla(p.separator))
             .child(search_box)
             .child(
+                // Cut, the last one first, only when the search box can't give up more room (a narrow window in Spanish,
+                // Polish), so that the buttons after them stay in the window.
                 div()
                     .ml(px(8.0))
+                    .min_w_0()
+                    .flex_shrink(0.001)
                     .flex()
                     .items_center()
                     .gap(px(4.0))
-                    .child(filter_chip("filter-all", TaskFilter::All, tr(m::MainWindow_FilterAll), counts[0]))
-                    .child(filter_chip("filter-images", TaskFilter::Images, tr(m::MainWindow_FilterImages), counts[1]))
+                    .child(filter_chip("filter-all", TaskFilter::All, tr(m::MainWindow_FilterAll), counts[0]).flex_shrink(0.001))
+                    .child(filter_chip("filter-images", TaskFilter::Images, tr(m::MainWindow_FilterImages), counts[1]).flex_shrink(0.001))
                     .child(filter_chip("filter-videos", TaskFilter::Videos, tr(m::MainWindow_FilterVideos), counts[2])),
             )
             .child(div().flex_1())
@@ -299,7 +303,7 @@ fn chip(id: &'static str, name: &'static str, count: usize, on: bool, p: &Palett
     a11y.toggled = Some(on);
     let chip = a11y
         .apply(div().id(id))
-        .flex_none()
+        .min_w_0()
         .h(px(CONTROL_HEIGHT))
         .px(px(10.0))
         .rounded(px(4.0))
@@ -316,8 +320,8 @@ fn chip(id: &'static str, name: &'static str, count: usize, on: bool, p: &Palett
                 d.border_color(hover).text_color(hsla(p.text_secondary)).hover(move |s| s.bg(hover))
             }
         })
-        .child(name)
-        .when(count > 0, |d| d.child(div().ml(px(6.0)).opacity(0.65).child(count.to_string())));
+        .child(div().min_w_0().truncate().child(name))
+        .when(count > 0, |d| d.child(div().flex_none().ml(px(6.0)).opacity(0.65).child(count.to_string())));
     sharex_ui::focus::tab_stop(chip, true, p)
 }
 
