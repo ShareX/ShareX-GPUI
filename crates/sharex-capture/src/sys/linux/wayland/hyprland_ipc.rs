@@ -62,31 +62,61 @@ fn workspace_key(workspace: &Value) -> Option<String> {
     workspace["name"].as_str().filter(|n| !n.is_empty()).map(|n| format!("name:{n}"))
 }
 
-/// `ParseHyprlandClients` of the C# cross-platform app: mapped windows on a workspace that is on screen, pinned ones
-/// first, then floating, then tiled, as Hyprland draws them, each by `focusHistoryID` (the closest it has to Z order):
-/// the focused tiled window can be under a floating one. Hidden ones (the other tabs of a group) are left out.
+/// `ParseHyprlandClients` of the C# cross-platform app: mapped windows on a workspace that is on screen, topmost first
+/// ([`layer`]), each layer by `focusHistoryID` (the closest Hyprland has to Z order). Hidden ones (the other tabs of a
+/// group) are left out.
 fn parse_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
     let monitors: Value = serde_json::from_str(monitors).ok()?;
     let clients: Value = serde_json::from_str(clients).ok()?;
-    let monitors = monitors.as_array()?;
-    let visible: Vec<String> = monitors.iter().flat_map(|m| [workspace_key(&m["activeWorkspace"]), workspace_key(&m["specialWorkspace"])]).flatten().collect();
-    let mut found: Vec<((bool, bool, i64), Window)> = clients
-        .as_array()?
+    let (monitors, clients) = (monitors.as_array()?, clients.as_array()?);
+    let shown = |kind: &str| -> Vec<String> { monitors.iter().filter_map(|m| workspace_key(&m[kind])).collect() };
+    let (active, special) = (shown("activeWorkspace"), shown("specialWorkspace"));
+    let on_screen: Vec<(&Value, Option<String>)> = clients
         .iter()
-        .filter_map(|c| {
-            if c["mapped"].as_bool() == Some(false) || c["hidden"].as_bool() == Some(true) {
-                return None;
-            }
-            let pinned = c["pinned"].as_bool() == Some(true);
-            if !pinned && !workspace_key(&c["workspace"]).is_some_and(|w| visible.contains(&w)) {
-                return None;
-            }
-            let floating = c["floating"].as_bool() == Some(true);
-            Some(((!pinned, !floating, c["focusHistoryID"].as_i64().unwrap_or(i64::MAX)), on_monitor(c, monitors, true)?))
+        .filter(|c| c["mapped"].as_bool() != Some(false) && c["hidden"].as_bool() != Some(true))
+        .map(|c| (c, workspace_key(&c["workspace"])))
+        .filter(|(c, w)| is_pinned(c) || w.as_ref().is_some_and(|w| active.contains(w) || special.contains(w)))
+        .collect();
+    let mut found: Vec<((bool, bool, u8, i64), Window)> = on_screen
+        .iter()
+        .filter_map(|(c, workspace)| {
+            let fullscreen = on_screen.iter().find(|(other, w)| w == workspace && is_fullscreen(other)).map(|(other, _)| focus_order(other));
+            let on_special = workspace.as_ref().is_some_and(|w| special.contains(w));
+            Some(((!is_pinned(c), !on_special, layer(c, fullscreen), focus_order(c)), on_monitor(c, monitors, true)?))
         })
         .collect();
     found.sort_by_key(|(order, _)| *order);
     Some(found.into_iter().map(|(_, w)| w).collect())
+}
+
+fn is_pinned(client: &Value) -> bool {
+    client["pinned"].as_bool() == Some(true)
+}
+
+/// Whether a window is maximized or fullscreen: `fullscreen` is a number, a yes or no in older versions.
+fn is_fullscreen(client: &Value) -> bool {
+    client["fullscreen"].as_bool().unwrap_or_else(|| client["fullscreen"].as_i64().is_some_and(|mode| mode > 0))
+}
+
+/// 0 for the window that had the focus last.
+fn focus_order(client: &Value) -> i64 {
+    client["focusHistoryID"].as_i64().unwrap_or(i64::MAX)
+}
+
+/// Where Hyprland draws a window among those of its workspace, 0 on top. Floating windows are above tiled ones, even a
+/// focused one, and a fullscreen window (`fullscreen` is its [`focus_order`]) covers all but the floating windows
+/// opened over it, which had the focus since. Across workspaces, pinned windows are on top, then the special workspace.
+fn layer(client: &Value, fullscreen: Option<i64>) -> u8 {
+    let floating = client["floating"].as_bool() == Some(true);
+    if is_fullscreen(client) {
+        1
+    } else if floating && fullscreen.is_some_and(|f| focus_order(client) < f) {
+        0
+    } else if floating {
+        2
+    } else {
+        3
+    }
 }
 
 /// Every mapped window, whole, on any workspace, most recently focused first: `ParseHyprlandClients` without a
@@ -334,6 +364,34 @@ mod tests {
             client(shown, (0, 0), (100, 100), 1, r#","floating":false"#),
         ];
         assert_eq!(titles(MONITORS, &clients), ["t5", "t2", "t0", "t1"]);
+    }
+
+    #[test]
+    fn a_fullscreen_window_covers_all_but_what_was_opened_over_it() {
+        let shown = r#"{"name":"s4:4"}"#;
+        for fullscreen in ["2", "true"] {
+            let clients = [
+                client(shown, (0, 0), (100, 100), 0, r#","floating":true,"fullscreen":0"#),
+                client(shown, (0, 0), (100, 100), 1, &format!(r#","floating":false,"fullscreen":{fullscreen}"#)),
+                client(shown, (0, 0), (100, 100), 2, r#","floating":true,"fullscreen":false"#),
+                client(shown, (0, 0), (100, 100), 3, r#","floating":false"#),
+                client(shown, (0, 0), (100, 100), 4, r#","floating":true,"pinned":true"#),
+            ];
+            assert_eq!(titles(MONITORS, &clients), ["t4", "t0", "t1", "t2", "t3"]);
+        }
+    }
+
+    #[test]
+    fn the_special_workspace_is_above_the_active_one() {
+        let monitors = MONITORS.replace(r#""address":"","name":"""#, r#""address":"special","name":"special""#);
+        let (shown, special) = (r#"{"name":"s4:4"}"#, r#"{"name":"special"}"#);
+        let clients = [
+            client(shown, (0, 0), (100, 100), 0, r#","floating":true"#),
+            client(shown, (0, 0), (100, 100), 1, r#","fullscreen":2"#),
+            client(special, (0, 0), (100, 100), 2, r#","floating":false"#),
+            client(special, (0, 0), (100, 100), 3, r#","floating":true"#),
+        ];
+        assert_eq!(titles(&monitors, &clients), ["t3", "t2", "t0", "t1"]);
     }
 
     #[test]
