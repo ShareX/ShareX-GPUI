@@ -5,6 +5,7 @@
 
 use crate::PixelRect;
 use anyhow::{Result, bail};
+use sharex_core::enums::ScreenRecordVideoEncoder;
 use std::collections::HashSet;
 
 pub const MAX_D3D11_TEXTURE_DIM: u32 = 16_384;
@@ -97,20 +98,89 @@ pub const DEFAULT_HDR_PEAK_NITS: f32 = 1000.0;
 pub const HNS_PER_SECOND: i64 = 10_000_000;
 pub const NS_PER_HNS: i64 = 100;
 
-/// Whether a Windows recording takes the zero-copy Media Foundation GPU path (`true`) or the
-/// CPU-staged [`FrameBridge`] path (`false`).
+/// One way to write a Windows recording's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriterStep {
+    /// Windows' Media Foundation, with pictures that stay on the graphics card.
+    MediaFoundation { require_hardware: bool },
+    /// The encoder of FFmpeg's that this names, with pictures from the main memory.
+    FFmpeg(ScreenRecordVideoEncoder),
+    /// What works without a graphics card: a GIF, and for an MP4 FFmpeg's software H.264 at a bit rate.
+    Processor,
+}
+
+/// What Windows can record with, as far as it is known before anything is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriterChances<'a> {
+    /// The maker of the graphics adapter that shows what is recorded.
+    pub vendor: u32,
+    /// The makers of all graphics adapters.
+    pub vendors: &'a [u32],
+    /// Whether that adapter converts pictures for encoders, which Media Foundation's recording needs.
+    pub has_video: bool,
+}
+
+/// What to try for a recording of `width` by `height`, in order. The first that works records.
 ///
-/// GIF always uses the bridge. `Automatic` and a chosen Media Foundation encoder take the Media Foundation path whenever
-/// the graphics adapter has video support. Without it `Automatic` falls back to the bridge, where a chosen Media Foundation
-/// encoder is an error. FFmpeg's encoders always use the bridge (`Mp4Writer`).
-pub fn uses_media_foundation_path(
-    is_gif: bool,
-    video_encoder: sharex_core::enums::ScreenRecordVideoEncoder,
-    adapter_has_video: bool,
-) -> bool {
-    !is_gif
-        && adapter_has_video
-        && (video_encoder == sharex_core::enums::ScreenRecordVideoEncoder::Automatic || video_encoder.is_media_foundation())
+/// A chosen encoder is the only one. `Automatic` starts with the one of the adapter that shows what is recorded, by its
+/// maker's own interface, then takes Media Foundation, then the other adapters, and the processor last. Encoders whose maker
+/// has no adapter here are left out.
+pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, require_hardware: bool, (width, height): (u32, u32), chances: WriterChances) -> Vec<WriterStep> {
+    use ScreenRecordVideoEncoder::{FFmpegAmfH264, FFmpegNvencH264, FFmpegQuickSyncH264};
+    use crate::sys::{AMD, INTEL, NVIDIA};
+    if is_gif {
+        return vec![WriterStep::Processor];
+    }
+    if encoder.is_media_foundation() && chances.has_video {
+        return vec![WriterStep::MediaFoundation { require_hardware }];
+    }
+    if encoder != ScreenRecordVideoEncoder::Automatic {
+        return vec![WriterStep::FFmpeg(encoder)];
+    }
+    let ffmpeg = [(NVIDIA, FFmpegNvencH264), (INTEL, FFmpegQuickSyncH264), (AMD, FFmpegAmfH264)];
+    let here = ffmpeg.into_iter().filter(|(vendor, _)| chances.vendors.contains(vendor));
+    let (own, others): (Vec<_>, Vec<_>) = here.partition(|(vendor, _)| *vendor == chances.vendor);
+    let steps = |list: Vec<(u32, ScreenRecordVideoEncoder)>| list.into_iter().map(|(_, encoder)| WriterStep::FFmpeg(encoder));
+    let mut order: Vec<WriterStep> = steps(own).collect();
+    // Hardware encoders of Media Foundation get black bars around a region that is too small for them. The processor needs none.
+    let small = width < MIN_ENCODER_WIDTH || height < MIN_ENCODER_HEIGHT;
+    if chances.has_video && (require_hardware || !small) {
+        order.push(WriterStep::MediaFoundation { require_hardware: true });
+    }
+    order.extend(steps(others));
+    if !require_hardware {
+        order.push(WriterStep::Processor);
+        if chances.has_video {
+            // Without FFmpeg's libraries Windows still has an encoder of its own.
+            order.push(WriterStep::MediaFoundation { require_hardware: false });
+        }
+    }
+    order
+}
+
+/// Gives the first of `steps` that `open` can, or an error that says why none could.
+pub fn first_that_opens<T>(steps: &[WriterStep], mut open: impl FnMut(WriterStep) -> Result<T>) -> Result<T> {
+    let mut failures = Vec::new();
+    for &step in steps {
+        match open(step) {
+            Ok(opened) => return Ok(opened),
+            // The one reason there is, as it is.
+            Err(err) if steps.len() == 1 => return Err(err),
+            Err(err) => {
+                let name = match step {
+                    WriterStep::MediaFoundation { .. } => "Media Foundation",
+                    WriterStep::FFmpeg(encoder) => encoder.name(),
+                    WriterStep::Processor => "Software H.264",
+                };
+                log::info!("{name} cannot record this: {err:#}");
+                failures.push(format!("{name}: {err:#}"));
+            }
+        }
+    }
+    let hardware_only = !steps.contains(&WriterStep::Processor);
+    let advice = if hardware_only { " Disable \"Require hardware video encoding\" to allow software encoding." } else { "" };
+    let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
+    bail!("No working video encoder is available ({detail}).{advice}")
 }
 
 /// Clamps dimensions to even values for YUV 4:2:0 (NV12) MP4 encoding, or preserves exact pixels for GIF.
@@ -833,31 +903,73 @@ mod tests {
     }
 
     #[test]
-    fn windows_path_selection_maps_encoder_choices_and_gif() {
-        use sharex_core::enums::ScreenRecordVideoEncoder;
+    fn automatic_starts_with_the_adapter_that_shows_what_is_recorded() {
+        use ScreenRecordVideoEncoder::{Automatic, FFmpegAmfH264, FFmpegNvencH264, FFmpegQuickSyncH264};
+        use WriterStep::{FFmpeg, MediaFoundation, Processor};
+        use crate::sys::{AMD, INTEL, NVIDIA};
+        let all = [AMD, INTEL, NVIDIA];
+        let steps = |vendor, vendors: &[u32], has_video, require_hardware| {
+            writer_steps(false, Automatic, require_hardware, (1920, 1080), WriterChances { vendor, vendors, has_video })
+        };
+        let windows = MediaFoundation { require_hardware: true };
+        let last = [Processor, MediaFoundation { require_hardware: false }];
 
-        // Automatic keeps the Media Foundation zero-copy path iff the adapter has video support.
-        assert!(uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, true));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, false));
+        let nvidia = [FFmpeg(FFmpegNvencH264), windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegAmfH264)];
+        assert_eq!(steps(NVIDIA, &all, true, true), nvidia, "no software when hardware is required");
+        assert_eq!(steps(NVIDIA, &all, true, false), [&nvidia[..], &last[..]].concat());
+        assert_eq!(steps(AMD, &all, true, true), [FFmpeg(FFmpegAmfH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegQuickSyncH264)]);
+        assert_eq!(steps(INTEL, &all, true, true), [FFmpeg(FFmpegQuickSyncH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegAmfH264)]);
 
-        // So does a chosen Media Foundation encoder, which the bridge refuses.
-        for encoder in [ScreenRecordVideoEncoder::MediaFoundationH264, ScreenRecordVideoEncoder::MediaFoundationH265] {
-            assert!(uses_media_foundation_path(false, encoder, true));
-            assert!(!uses_media_foundation_path(false, encoder, false));
-        }
+        // Only what is there, and Windows' own first for the adapters of other makers.
+        assert_eq!(steps(INTEL, &[INTEL], true, true), [FFmpeg(FFmpegQuickSyncH264), windows]);
+        assert_eq!(steps(0x5143, &[0x5143], true, true), [windows]);
+        // A virtual machine or a remote session, whose adapter has no video support.
+        assert_eq!(steps(0x1414, &[0x1414], false, false), [Processor]);
+        assert_eq!(steps(0x1414, &[0x1414, NVIDIA], false, false), [FFmpeg(FFmpegNvencH264), Processor]);
+        assert_eq!(steps(0x1414, &[0x1414], false, true), []);
 
-        // Explicit x264 / x265 always use FrameBridge + Mp4Writer.
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX264, true));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX264, false));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX265, true));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX265, false));
+        // A region that Media Foundation would put black bars around.
+        let chances = WriterChances { vendor: NVIDIA, vendors: &[NVIDIA], has_video: true };
+        assert_eq!(writer_steps(false, Automatic, false, (100, 40), chances), [&[FFmpeg(FFmpegNvencH264)][..], &last[..]].concat());
+        assert_eq!(writer_steps(false, Automatic, true, (100, 40), chances), [FFmpeg(FFmpegNvencH264), windows]);
+    }
 
-        // GIF always uses the bridge regardless of the saved encoder choice.
-        for &encoder in ScreenRecordVideoEncoder::ALL {
-            for has_video in [false, true] {
-                assert!(!uses_media_foundation_path(true, encoder, has_video));
+    #[test]
+    fn a_chosen_encoder_and_a_gif_have_one_step() {
+        for has_video in [false, true] {
+            let chances = WriterChances { vendor: crate::sys::NVIDIA, vendors: &[crate::sys::NVIDIA], has_video };
+            for &encoder in ScreenRecordVideoEncoder::ALL {
+                for require_hardware in [false, true] {
+                    let steps = |is_gif| writer_steps(is_gif, encoder, require_hardware, (640, 360), chances);
+                    assert_eq!(steps(true), [WriterStep::Processor]);
+                    if encoder.is_media_foundation() && has_video {
+                        assert_eq!(steps(false), [WriterStep::MediaFoundation { require_hardware }]);
+                    } else if encoder != ScreenRecordVideoEncoder::Automatic {
+                        // Without video support FFmpeg's writer refuses Media Foundation's, with the reason.
+                        assert_eq!(steps(false), [WriterStep::FFmpeg(encoder)]);
+                    }
+                }
             }
         }
+    }
+
+    #[test]
+    fn the_first_step_that_opens_is_taken_and_every_failure_is_told() {
+        use ScreenRecordVideoEncoder::FFmpegNvencH264;
+        let steps = [WriterStep::FFmpeg(FFmpegNvencH264), WriterStep::MediaFoundation { require_hardware: true }, WriterStep::Processor];
+        let mut tried = Vec::new();
+        let opened = first_that_opens(&steps, |step| {
+            tried.push(step);
+            if step == steps[1] { Ok(step) } else { bail!("no") }
+        });
+        assert_eq!(opened.unwrap(), steps[1]);
+        assert_eq!(tried, steps[..2]);
+
+        let error = |steps: &[WriterStep]| first_that_opens(steps, |_| -> Result<()> { bail!("busy") }).unwrap_err().to_string();
+        assert_eq!(error(&steps), "No working video encoder is available (FFmpegNvencH264: busy; Media Foundation: busy; Software H.264: busy).");
+        assert!(error(&steps[..2]).ends_with("to allow software encoding."));
+        assert_eq!(error(&steps[..1]), "busy");
+        assert!(error(&[]).contains("none was found"));
     }
 
     #[test]
