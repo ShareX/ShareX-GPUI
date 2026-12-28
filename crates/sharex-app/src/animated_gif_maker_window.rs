@@ -10,6 +10,7 @@
 use sharex_core::files::file_stem;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
+use sharex_ui::tooltip::TooltipExt as _;
 use crate::tool_style::{path_text, section_heading, tool_panel};
 use crate::image_list::{add_button, drop_hint, icon_button, image_count_text, image_list_box, ImageList, ImageListWindow};
 use crate::image_resizer_window::cut_label;
@@ -460,7 +461,12 @@ impl AnimatedGifMakerWindow {
                         .gap(px(8.0))
                         .child(path_text(o.to_string_lossy().into_owned(), p).flex_1())
                         // `OpenOutput`: the folder with the GIF selected.
-                        .child(dialog::button("gif-open-output", p).child(icon(i::FOLDER_OPEN, 16.0, p.text)).on_click(move |_, _, _| sharex_core::shell::show_in_explorer(&path))),
+                        .child(
+                            sharex_ui::a11y::name(dialog::button("gif-open-output", p), tr(s::VideoTrimmer_ShowOutput))
+                                .child(icon(i::FOLDER_OPEN, 16.0, p.text))
+                                .button_tip(tr(s::VideoTrimmer_ShowOutput))
+                                .on_click(move |_, _, _| sharex_core::shell::show_in_explorer(&path)),
+                        ),
                 )
         });
         div()
