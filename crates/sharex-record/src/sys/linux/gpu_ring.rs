@@ -250,6 +250,43 @@ impl DeadlineSocket {
 
     pub(crate) fn read_frame(&self, timeout: Duration) -> Result<Vec<u8>> {
         let deadline = Instant::now() + timeout;
+        self.read_frame_until(deadline)
+    }
+
+    /// Waits indefinitely for the next command (so long recording pauses never time out),
+    /// then reads the length-prefixed frame within `body_timeout`.
+    pub(crate) fn read_frame_idle(&self, body_timeout: Duration) -> Result<Vec<u8>> {
+        loop {
+            if self.is_aborted() {
+                bail!("GPU encoder helper aborted while waiting for command");
+            }
+            let poll_ms = if self.abort.is_some() { 25 } else { -1 };
+            let mut pfd = libc::pollfd {
+                fd: self.fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let rc = unsafe { libc::poll(&mut pfd, 1, poll_ms) };
+            if rc < 0 {
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() == Some(libc::EINTR) {
+                    continue;
+                }
+                bail!("poll failed while waiting for command: {err}");
+            }
+            if rc == 0 {
+                continue;
+            }
+            if pfd.revents & libc::POLLNVAL != 0 {
+                bail!("GPU encoder helper socket invalid while waiting for command");
+            }
+            break;
+        }
+        let deadline = Instant::now() + body_timeout;
+        self.read_frame_until(deadline)
+    }
+
+    fn read_frame_until(&self, deadline: Instant) -> Result<Vec<u8>> {
         let mut len_buf = [0u8; 4];
         self.read_exact_until(&mut len_buf, deadline)?;
         let len = u32::from_le_bytes(len_buf) as usize;
@@ -317,6 +354,24 @@ mod tests {
 
         drop(a);
         let err = b.read_frame(Duration::from_secs(1)).unwrap_err();
+        assert!(format!("{err:#}").contains("closed"), "{err:#}");
+    }
+
+    #[test]
+    fn deadline_socket_read_frame_idle_waits_for_command_and_handles_eof() {
+        let (a, b) = socket_pair().unwrap();
+        let a = DeadlineSocket::new(a).unwrap();
+        let b = DeadlineSocket::new(b).unwrap();
+
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            a.write_frame(b"after-pause", Duration::from_secs(1)).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        });
+        assert_eq!(b.read_frame_idle(Duration::from_millis(50)).unwrap(), b"after-pause");
+        writer.join().unwrap();
+
+        let err = b.read_frame_idle(Duration::from_millis(50)).unwrap_err();
         assert!(format!("{err:#}").contains("closed"), "{err:#}");
     }
 }

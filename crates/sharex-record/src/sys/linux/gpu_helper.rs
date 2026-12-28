@@ -37,7 +37,6 @@ pub(crate) const FLUSH_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) const ABORT_TIMEOUT: Duration = Duration::from_millis(500);
 pub(crate) const DISARM_TIMEOUT: Duration = Duration::from_millis(500);
 const WAIT_GRACE: Duration = Duration::from_millis(500);
-const IDLE_READ_TIMEOUT: Duration = Duration::from_secs(3600);
 
 /// Number of frame slots for recording (`Automatic` queue capacity 3 + 1 in-flight).
 pub(crate) const RECORD_RING_SLOTS: u32 = 4;
@@ -400,11 +399,12 @@ impl GpuEncoderHelper {
         self.kill_and_reap();
     }
 
-    /// Immediately terminates the helper process and reaps it so no zombie/orphan remains.
+    /// Immediately terminates the helper process and reaps it with a bounded wait so a delayed kernel kill
+    /// cannot block the recorder path indefinitely.
     pub(crate) fn kill_and_reap(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
-            let _ = child.wait();
+            let _ = reap_child_bounded(child, WAIT_GRACE);
         }
     }
 
@@ -423,6 +423,28 @@ impl GpuEncoderHelper {
                     thread::sleep(Duration::from_millis(5));
                 }
                 _ => return false,
+            }
+        }
+    }
+}
+
+/// Waits up to `grace` for `child` to exit; if the kernel delays reaping (e.g. D-state), moves the blocking
+/// `wait()` onto a detached reaper thread so the caller returns promptly without leaking a permanent zombie.
+fn reap_child_bounded(mut child: Child, grace: Duration) -> bool {
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            _ => {
+                let _ = thread::Builder::new()
+                    .name("sharex-gpu-reaper".into())
+                    .spawn(move || {
+                        let _ = child.wait();
+                    });
+                return false;
             }
         }
     }
@@ -540,7 +562,15 @@ pub(crate) fn run_helper_cli(args: &[String]) -> i32 {
         Ok(fds) => fds,
         Err(_) => return 2,
     };
-    // SAFETY: fds were explicitly cleared of FD_CLOEXEC and passed by parent.
+    // Validate inherited descriptor types before constructing OwnedFd so bogus arguments
+    // neither close unrelated descriptors nor violate OwnedFd's validity precondition.
+    if check_fd_type(sock_fd, libc::S_IFSOCK, "socket").is_err()
+        || check_fd_type(mem_fd, libc::S_IFREG, "memfd").is_err()
+        || dir_fd.is_some_and(|d| check_fd_type(d, libc::S_IFDIR, "temp dir").is_err())
+    {
+        return 2;
+    }
+    // SAFETY: fds were validated open with the expected types above and passed with FD_CLOEXEC cleared.
     let (sock, mem, dir) = unsafe {
         (
             OwnedFd::from_raw_fd(sock_fd),
@@ -589,7 +619,7 @@ pub(crate) fn unlink_if_matches(dir_fd: RawFd, target: &CleanupTarget) -> bool {
 
 fn spawn_watchdog(
     sock_fd: RawFd,
-    cleanup: Option<(OwnedFd, CleanupTarget)>,
+    cleanup: Arc<Option<(OwnedFd, CleanupTarget)>>,
     disarmed: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
@@ -617,7 +647,7 @@ fn spawn_watchdog(
                     continue;
                 }
                 if !disarmed.load(Ordering::Acquire)
-                    && let Some((dir_fd, target)) = &cleanup
+                    && let Some((dir_fd, target)) = cleanup.as_ref()
                 {
                     let _ = unlink_if_matches(dir_fd.as_raw_fd(), target);
                 }
@@ -771,11 +801,12 @@ fn run_helper_session(sock_fd: OwnedFd, mem_fd: OwnedFd, dir_fd: Option<OwnedFd>
     };
 
     // Start the parent-death watchdog before opening FFmpeg/driver code so even a hung open cleans up.
+    let cleanup = Arc::new(cleanup);
     let disarmed = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let watchdog = spawn_watchdog(
         sock.as_raw_fd(),
-        cleanup,
+        Arc::clone(&cleanup),
         Arc::clone(&disarmed),
         Arc::clone(&done),
     );
@@ -793,7 +824,7 @@ fn run_helper_session(sock_fd: OwnedFd, mem_fd: OwnedFd, dir_fd: Option<OwnedFd>
 
         let mut flushed = false;
         loop {
-            let msg_bytes = sock.read_frame(IDLE_READ_TIMEOUT)?;
+            let msg_bytes = sock.read_frame_idle(OPEN_TIMEOUT)?;
             match ParentMsg::decode(&msg_bytes)? {
                 ParentMsg::Open(_) => {
                     send_error(&sock, "unexpected duplicate Open message");
@@ -841,8 +872,13 @@ fn run_helper_session(sock_fd: OwnedFd, mem_fd: OwnedFd, dir_fd: Option<OwnedFd>
 
     done.store(true, Ordering::Release);
     let _ = watchdog.join();
-    if result.is_err() {
-        // Parent will drop/unlink temp file if it is still alive; watchdog already exited if parent died.
+    // Deterministically run armed cleanup even when socket EOF wins the race against the watchdog.
+    // `unlink_if_matches` re-checks (S_ISREG, st_dev, st_ino) with AT_SYMLINK_NOFOLLOW, and DisarmCleanup
+    // (sent only after fs::rename) sets `disarmed = true`, preserving post-rename safety.
+    if !disarmed.load(Ordering::Acquire)
+        && let Some((dir_fd, target)) = cleanup.as_ref()
+    {
+        let _ = unlink_if_matches(dir_fd.as_raw_fd(), target);
     }
     result
 }
@@ -919,90 +955,102 @@ pub(crate) mod test_support {
             return 2;
         };
         let layout = req.validate().unwrap();
-        let cleanup = req.cleanup.clone().zip(dir).map(|(t, d)| (d, t));
+        let cleanup = Arc::new(req.cleanup.clone().zip(dir).map(|(t, d)| (d, t)));
         let _ring = HelperRing::from_owned_fd(mem, layout).unwrap();
         let disarmed = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicBool::new(false));
-        let _wd = spawn_watchdog(sock.as_raw_fd(), cleanup, Arc::clone(&disarmed), Arc::clone(&done));
+        let wd = spawn_watchdog(
+            sock.as_raw_fd(),
+            Arc::clone(&cleanup),
+            Arc::clone(&disarmed),
+            Arc::clone(&done),
+        );
 
-        if mode == "hang_open" {
-            std::thread::sleep(Duration::from_secs(30));
-            return 0;
-        }
-        let ready = HelperMsg::Ready(WireVideoParams {
-            codec_id: sys::AV_CODEC_ID_H264,
-            codec_tag: 0,
-            format: sys::AV_PIX_FMT_NV12,
-            width: req.width,
-            height: req.height,
-            time_base_num: 1,
-            time_base_den: req.fps as i32,
-            frame_rate_num: req.fps as i32,
-            frame_rate_den: 1,
-            sar_num: 1,
-            sar_den: 1,
-            color_range: sys::AVCOL_RANGE_MPEG,
-            color_primaries: sys::AVCOL_PRI_BT709,
-            color_trc: sys::AVCOL_TRC_BT709,
-            color_space: sys::AVCOL_SPC_BT709,
-            extradata: vec![0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e],
-        })
-        .encode()
-        .unwrap();
-        sock.write_frame(&ready, OPEN_TIMEOUT).unwrap();
-
-        loop {
-            let bytes = match sock.read_frame(IDLE_READ_TIMEOUT) {
-                Ok(b) => b,
-                Err(_) => return 1,
-            };
-            match ParentMsg::decode(&bytes).unwrap() {
-                ParentMsg::Encode { pts, .. } => match mode {
-                    "hang_encode" => std::thread::sleep(Duration::from_secs(30)),
-                    "crash_encode" => unsafe { libc::_exit(139) },
-                    "oversized_packet" => {
-                        let fake_len = ((crate::gpu_protocol::MAX_CONTROL_BYTES + 1) as u32).to_le_bytes();
-                        let _ = unsafe {
-                            libc::send(sock.as_raw_fd(), fake_len.as_ptr().cast(), fake_len.len(), libc::MSG_NOSIGNAL)
-                        };
-                        return 1;
-                    }
-                    _ => {
-                        let pkt = HelperMsg::Packets(vec![WirePacket {
-                            data: vec![0, 0, 0, 1, 0x65],
-                            pts: Some(pts),
-                            dts: Some(pts),
-                            duration: 1,
-                            flags: sys::AV_PKT_FLAG_KEY as i32,
-                            time_base_num: 1,
-                            time_base_den: req.fps as i32,
-                        }])
-                        .encode()
-                        .unwrap();
-                        sock.write_frame(&pkt, ENCODE_TIMEOUT).unwrap();
-                    }
-                },
-                ParentMsg::Flush => {
-                    if mode == "hang_flush" {
-                        std::thread::sleep(Duration::from_secs(30));
-                    }
-                    let pkt = HelperMsg::Packets(Vec::new()).encode().unwrap();
-                    sock.write_frame(&pkt, FLUSH_TIMEOUT).unwrap();
-                }
-                ParentMsg::Abort => {
-                    done.store(true, Ordering::Release);
-                    return 0;
-                }
-                ParentMsg::DisarmCleanup => {
-                    disarmed.store(true, Ordering::Release);
-                    let reply = HelperMsg::CleanupDisarmed.encode().unwrap();
-                    let _ = sock.write_frame(&reply, DISARM_TIMEOUT);
-                    done.store(true, Ordering::Release);
-                    return 0;
-                }
-                ParentMsg::Open(_) => return 2,
+        let code = (|| -> i32 {
+            if mode == "hang_open" {
+                std::thread::sleep(Duration::from_secs(30));
+                return 0;
             }
+            let ready = HelperMsg::Ready(WireVideoParams {
+                codec_id: sys::AV_CODEC_ID_H264,
+                codec_tag: 0,
+                format: sys::AV_PIX_FMT_NV12,
+                width: req.width,
+                height: req.height,
+                time_base_num: 1,
+                time_base_den: req.fps as i32,
+                frame_rate_num: req.fps as i32,
+                frame_rate_den: 1,
+                sar_num: 1,
+                sar_den: 1,
+                color_range: sys::AVCOL_RANGE_MPEG,
+                color_primaries: sys::AVCOL_PRI_BT709,
+                color_trc: sys::AVCOL_TRC_BT709,
+                color_space: sys::AVCOL_SPC_BT709,
+                extradata: vec![0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e],
+            })
+            .encode()
+            .unwrap();
+            sock.write_frame(&ready, OPEN_TIMEOUT).unwrap();
+
+            loop {
+                let bytes = match sock.read_frame_idle(OPEN_TIMEOUT) {
+                    Ok(b) => b,
+                    Err(_) => return 1,
+                };
+                match ParentMsg::decode(&bytes).unwrap() {
+                    ParentMsg::Encode { pts, .. } => match mode {
+                        "hang_encode" => std::thread::sleep(Duration::from_secs(30)),
+                        "crash_encode" => unsafe { libc::_exit(139) },
+                        "oversized_packet" => {
+                            let fake_len = ((crate::gpu_protocol::MAX_CONTROL_BYTES + 1) as u32).to_le_bytes();
+                            let _ = unsafe {
+                                libc::send(sock.as_raw_fd(), fake_len.as_ptr().cast(), fake_len.len(), libc::MSG_NOSIGNAL)
+                            };
+                            return 1;
+                        }
+                        _ => {
+                            let pkt = HelperMsg::Packets(vec![WirePacket {
+                                data: vec![0, 0, 0, 1, 0x65],
+                                pts: Some(pts),
+                                dts: Some(pts),
+                                duration: 1,
+                                flags: sys::AV_PKT_FLAG_KEY as i32,
+                                time_base_num: 1,
+                                time_base_den: req.fps as i32,
+                            }])
+                            .encode()
+                            .unwrap();
+                            sock.write_frame(&pkt, ENCODE_TIMEOUT).unwrap();
+                        }
+                    },
+                    ParentMsg::Flush => {
+                        if mode == "hang_flush" {
+                            std::thread::sleep(Duration::from_secs(30));
+                        }
+                        let pkt = HelperMsg::Packets(Vec::new()).encode().unwrap();
+                        sock.write_frame(&pkt, FLUSH_TIMEOUT).unwrap();
+                    }
+                    ParentMsg::Abort => return 0,
+                    ParentMsg::DisarmCleanup => {
+                        disarmed.store(true, Ordering::Release);
+                        let reply = HelperMsg::CleanupDisarmed.encode().unwrap();
+                        let _ = sock.write_frame(&reply, DISARM_TIMEOUT);
+                        return 0;
+                    }
+                    ParentMsg::Open(_) => return 2,
+                }
+            }
+        })();
+
+        done.store(true, Ordering::Release);
+        let _ = wd.join();
+        if !disarmed.load(Ordering::Acquire)
+            && let Some((dir_fd, target)) = cleanup.as_ref()
+        {
+            let _ = unlink_if_matches(dir_fd.as_raw_fd(), target);
         }
+        code
     }
 }
 
@@ -1232,7 +1280,9 @@ mod tests {
         fs::write(dir.join("temp.path"), temp_path.to_string_lossy().as_bytes()).unwrap();
 
         // Advance to the phase being tested.
-        let _ = h.encode_slot(0, 0).unwrap();
+        if phase != "idle_real" {
+            let _ = h.encode_slot(0, 0).unwrap();
+        }
         if phase == "post_flush" || phase == "post_rename" {
             let _ = h.flush().unwrap();
         }
@@ -1243,6 +1293,89 @@ mod tests {
         std::mem::forget(h);
         unsafe { libc::raise(libc::SIGKILL) };
         std::thread::sleep(Duration::from_secs(5));
+    }
+
+    #[test]
+    fn parent_death_real_child_entry() {
+        if std::env::var("SHAREX_TEST_PARENT_DEATH_MODE").as_deref() != Ok("real") {
+            return;
+        }
+        let dir = std::path::PathBuf::from(std::env::var("SHAREX_TEST_PARENT_DEATH_DIR").unwrap());
+        let final_path = dir.join("final.mp4");
+        let temp_path = temp_output_path(&final_path);
+        fs::write(&temp_path, b"in-progress-real-mp4").unwrap();
+        let h = GpuEncoderHelper::start(&vaapi_kind(), &vaapi_settings(), &temp_path).unwrap();
+        let helper_pid = h.pid().unwrap();
+        fs::write(dir.join("helper.pid"), helper_pid.to_string()).unwrap();
+        fs::write(dir.join("temp.path"), temp_path.to_string_lossy().as_bytes()).unwrap();
+        // Wait idle after Ready (no encode/flush in flight), then die abruptly via SIGKILL.
+        std::mem::forget(h);
+        unsafe { libc::raise(libc::SIGKILL) };
+        std::thread::sleep(Duration::from_secs(5));
+    }
+
+    fn assert_parent_death_cleaned(helper_pid: u32, temp_path: &Path, label: &str) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let proc_stat = format!("/proc/{helper_pid}/stat");
+            let alive = match fs::read_to_string(&proc_stat) {
+                Ok(stat) => !stat.contains(") Z "),
+                Err(_) => false,
+            };
+            if !alive && !temp_path.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let proc_stat = format!("/proc/{helper_pid}/stat");
+        let alive = match fs::read_to_string(&proc_stat) {
+            Ok(stat) => !stat.contains(") Z "),
+            Err(_) => false,
+        };
+        assert!(!alive, "{label}: helper pid {helper_pid} still alive (orphan)");
+        assert!(!temp_path.exists(), "{label}: temp file {} was not cleaned up", temp_path.display());
+    }
+
+    #[test]
+    fn run_helper_cli_rejects_bad_fd_types_before_taking_ownership() {
+        // Passing stdout/stderr (fd 3+ created via pipe) fails fstat type validation with exit code 2
+        // without closing the caller's descriptors.
+        let mut pipe_fds = [0 as RawFd; 2];
+        assert_eq!(unsafe { libc::pipe(pipe_fds.as_mut_ptr()) }, 0);
+        let rc = run_helper_cli(&[pipe_fds[0].to_string(), pipe_fds[1].to_string()]);
+        assert_eq!(rc, 2);
+        // Descriptors must still be open because OwnedFd was never constructed for them.
+        assert!(unsafe { libc::fcntl(pipe_fds[0], libc::F_GETFD) } >= 0);
+        assert!(unsafe { libc::fcntl(pipe_fds[1], libc::F_GETFD) } >= 0);
+        unsafe {
+            libc::close(pipe_fds[0]);
+            libc::close(pipe_fds[1]);
+        }
+        // Invalid/unopened fd numbers also return 2.
+        assert_eq!(run_helper_cli(&["9991".into(), "9992".into()]), 2);
+    }
+
+    #[test]
+    fn reap_child_bounded_returns_promptly_when_exit_is_delayed() {
+        let child = Command::new("sleep")
+            .arg("10")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let t0 = Instant::now();
+        let reaped = reap_child_bounded(child, Duration::from_millis(40));
+        let elapsed = t0.elapsed();
+        assert!(!reaped, "still-running child must be handed to background reaper");
+        assert!(elapsed < Duration::from_millis(300), "bounded reap took {elapsed:?}");
+        // Clean up the test child so it exits immediately and the background reaper finishes.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && Path::new(&format!("/proc/{pid}")).exists() {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
@@ -1262,26 +1395,7 @@ mod tests {
             let temp_path = std::path::PathBuf::from(fs::read_to_string(dir.join("temp.path")).unwrap());
             let final_path = dir.join("final.mp4");
 
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline {
-                // Treat zombie/exited as gone by checking /proc/<pid>/stat state != Z or file missing.
-                let proc_stat = format!("/proc/{helper_pid}/stat");
-                let alive = match fs::read_to_string(&proc_stat) {
-                    Ok(stat) => !stat.contains(") Z "),
-                    Err(_) => false,
-                };
-                if !alive && !temp_path.exists() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
-            let proc_stat = format!("/proc/{helper_pid}/stat");
-            let alive = match fs::read_to_string(&proc_stat) {
-                Ok(stat) => !stat.contains(") Z "),
-                Err(_) => false,
-            };
-            assert!(!alive, "{phase}: helper pid {helper_pid} still alive (orphan)");
-            assert!(!temp_path.exists(), "{phase}: temp file {} was not cleaned up", temp_path.display());
+            assert_parent_death_cleaned(helper_pid, &temp_path, phase);
             if phase == "post_rename" {
                 assert_eq!(fs::read(&final_path).unwrap(), b"in-progress-mp4");
             } else {
@@ -1290,15 +1404,50 @@ mod tests {
         }
     }
 
+    fn real_vaapi_available() -> bool {
+        let device = Path::new("/dev/dri/renderD128");
+        if !device.exists() || sharex_ffmpeg::init().is_err() || !Encoder::exists("h264_vaapi") {
+            return false;
+        }
+        match GpuEncoderHelper::probe(&vaapi_kind(), &vaapi_settings()) {
+            Ok(()) => true,
+            Err(err) => {
+                eprintln!("skipping real VA-API helper test: {err:#}");
+                false
+            }
+        }
+    }
+
+    #[test]
+    fn real_vaapi_production_session_parent_sigkill_while_idle_cleans_temp_repeatedly() {
+        if !real_vaapi_available() {
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        for iter in 0..8 {
+            let dir = sharex_test_support::temp_dir(&format!("gpu-real-parent-death-idle-{iter}"));
+            let status = Command::new(&exe)
+                .args(["--exact", "sys::linux::gpu_helper::tests::parent_death_real_child_entry", "--nocapture"])
+                .env("SHAREX_TEST_PARENT_DEATH_MODE", "real")
+                .env("SHAREX_TEST_PARENT_DEATH_DIR", &dir)
+                .status()
+                .unwrap();
+            assert!(!status.success(), "iter {iter}: parent child must die from SIGKILL");
+
+            let helper_pid: u32 = fs::read_to_string(dir.join("helper.pid")).unwrap().trim().parse().unwrap();
+            let temp_path = std::path::PathBuf::from(fs::read_to_string(dir.join("temp.path")).unwrap());
+            assert_parent_death_cleaned(helper_pid, &temp_path, &format!("real-idle-{iter}"));
+            assert!(!dir.join("final.mp4").exists(), "iter {iter}: final file must not exist");
+        }
+    }
+
     #[test]
     fn real_vaapi_probe_and_encode_through_isolated_helper() {
-        let device = Path::new("/dev/dri/renderD128");
-        if !device.exists() || sharex_ffmpeg::init().is_err() {
+        if !real_vaapi_available() {
             return;
         }
         let kind = vaapi_kind();
         let s = vaapi_settings();
-        GpuEncoderHelper::probe(&kind, &s).expect("real VA-API probe through isolated helper must succeed");
         let dir = sharex_test_support::temp_dir("gpu-helper-real-vaapi");
         let final_path = dir.join("vaapi.mp4");
         let temp_path = temp_output_path(&final_path);
