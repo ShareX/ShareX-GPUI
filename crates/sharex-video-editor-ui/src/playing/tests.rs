@@ -139,3 +139,12 @@ fn a_double_click_fills_the_screen(cx: &mut TestAppContext) {
     assert!(!double(cx));
     assert!(state(&view, cx).1);
 }
+
+#[gpui::test]
+fn every_control_has_a_name(cx: &mut TestAppContext) {
+    let (_, cx) = player(cx);
+    cx.simulate_accessibility_activation();
+    draw(cx);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0]);
+}

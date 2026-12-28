@@ -173,7 +173,7 @@ impl EditorView {
                 .items_center()
                 .gap(px(8.0))
                 .child(div().w(px(60.0)).child(tr(label)))
-                .child(form::text_box_frame(true, p).flex_1().h(px(32.0)).child(sharex_ui::text_menu::input(Input::new(state).appearance(false).px_0(), state)))
+                .child(form::text_box_frame(true, p).flex_1().h(px(32.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state), tr(label)).appearance(false).px_0(), state)))
                 .child(div().text_color(hsla(p.text_secondary)).child(tr(s::NewImageDialogView_Pixels)))
         };
         // A `TextBlock FontWeight="Normal"` in a `RadioButton`.

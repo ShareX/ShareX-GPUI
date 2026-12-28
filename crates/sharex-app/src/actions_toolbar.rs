@@ -1086,8 +1086,7 @@ impl Render for ActionsToolbarWindow {
             let item_height = bar.button();
             let tip: SharedString = sharex_core::text::hotkey_type_description(job).into();
             row = row.child(
-                div()
-                    .id(("toolbar-action", index))
+                sharex_ui::a11y::button(div().id(("toolbar-action", index)), tip.clone())
                     .map(|d| place(d, index + 1, bar.button))
                     .rounded(px(4.0))
                     // Icons sit on the toolbar surface, so they use the accent icon color. `IconPresenter` measures 17

@@ -51,6 +51,8 @@ fn check(show: impl FnOnce(PathBuf, &mut App), (db, items): (PathBuf, usize), cx
     let windows = cx.windows();
     assert_eq!(windows.len(), 1);
     let mut window = VisualTestContext::from_window(windows[0], cx);
+    // As with a screen reader running.
+    window.simulate_accessibility_activation();
     let settle = |window: &mut VisualTestContext| {
         for _ in 0..20 {
             window.run_until_parked();
@@ -75,6 +77,8 @@ fn check(show: impl FnOnce(PathBuf, &mut App), (db, items): (PathBuf, usize), cx
             let delta = ScrollDelta::Lines(point(0.0, if x % 2 == 0 { -3.0 } else { 3.0 }));
             window.simulate_event(ScrollEvent { position: at, delta, ..Default::default() });
         }
+        let tree = window.update(|window, _| window.debug_a11y_tree_json().unwrap());
+        assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0], "{w} by {h}");
         // The keys that move and select; the others open, copy or delete.
         for keys in ["down down shift-down", "end", "pageup", "home up", "right left", "secondary-a", "tab tab tab tab", "shift-tab"] {
             window.simulate_keystrokes(keys);

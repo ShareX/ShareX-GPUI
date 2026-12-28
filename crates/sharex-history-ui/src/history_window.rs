@@ -1204,11 +1204,15 @@ fn cell_text(item: &HistoryItem, column: HistoryColumn) -> String {
 }
 
 /// What a history item reports to screen readers, in the list and in the Image history grid: an option named after
-/// its file, or its URL when it has no file name, with the URL read after a file name. The C# app's items are named
+/// its file, or its URL when it has no file name (else its path or its type), with the URL read after a file name. The C# app's items are named
 /// after their type (`ShareX.HistoryLib.HistoryItem`), which tells nothing.
 pub(crate) fn item_a11y(item: &HistoryItem, index: usize, selected: bool, focused: bool) -> sharex_ui::a11y::OptionA11y {
     let file_name = item.file_name.trim();
-    let (name, description) = if file_name.is_empty() { (item.url.as_str(), "") } else { (file_name, item.url.as_str()) };
+    let (name, description) = if file_name.is_empty() {
+        ([&item.url, &item.file_path, &item.kind].into_iter().map(|t| t.trim()).find(|t| !t.is_empty()).unwrap_or_default(), "")
+    } else {
+        (file_name, item.url.as_str())
+    };
     sharex_ui::a11y::OptionA11y::new(name.to_string(), index, selected, focused).description(description.to_string())
 }
 

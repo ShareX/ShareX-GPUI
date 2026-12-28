@@ -483,9 +483,9 @@ impl Render for VideoConverterWindow {
             let on = o.video_quality_use_bitrate;
             quality_section = quality_section.child(
                 div().flex().mb(px(10.0)).child(
-                    check_box_with("vc-use-bitrate", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(tr(t::VideoConverterWindow_Use_a_target_bitrate)), on, idle, &p, move |v, _, cx| {
+                    sharex_ui::a11y::name(check_box_with("vc-use-bitrate", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(tr(t::VideoConverterWindow_Use_a_target_bitrate)), on, idle, &p, move |v, _, cx| {
                         let _ = view.update(cx, |this, cx| this.update(cx, |o| o.video_quality_use_bitrate = v));
-                    }),
+                    }), tr(t::VideoConverterWindow_Use_a_target_bitrate)),
                 ),
             );
         }
@@ -538,9 +538,9 @@ impl Render for VideoConverterWindow {
         let auto_open = {
             let view = cx.entity().downgrade();
             // A `TextBlock` label: ShareX's font at Normal weight.
-            check_box_with("vc-auto-open", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(t::VideoConverterWindow_Open_the_output_folder_when_finished))), o.auto_open_folder, idle, &p, move |v, _, cx| {
+            sharex_ui::a11y::name(check_box_with("vc-auto-open", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(t::VideoConverterWindow_Open_the_output_folder_when_finished))), o.auto_open_folder, idle, &p, move |v, _, cx| {
                 let _ = view.update(cx, |this, cx| this.update(cx, |o| o.auto_open_folder = v));
-            })
+            }), tr(t::VideoConverterWindow_Open_the_output_folder_when_finished))
         };
         let browse_folder = sharex_ui::a11y::name(dialog::button_for("vc-browse-folder", ButtonContent::TextBlock, idle, &p), tr(t::VideoConverterWindow_Choose_an_output_folder))
             .flex_none()

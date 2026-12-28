@@ -274,3 +274,25 @@ fn a_right_click_on_a_snapshot_deletes_it(cx: &mut gpui::TestAppContext) {
     right_click(cx, bottom);
     assert!(!menu(cx));
 }
+
+#[gpui::test]
+fn every_control_has_a_name(cx: &mut gpui::TestAppContext) {
+    let (window, mut cx) = editor(cx);
+    cx.simulate_resize(gpui::size(px(1600.0), px(1000.0)));
+    cx.simulate_accessibility_activation();
+    let tools: Vec<_> = sharex_photo_editor::tools::default_layout().into_iter().flat_map(|(_, tools)| tools).collect();
+    assert!(tools.len() > 40);
+    let mut unnamed = std::collections::BTreeMap::new();
+    for tool in tools {
+        window.update(&mut cx, |v, window, cx| v.select_tool(tool, window, cx)).unwrap();
+        cx.run_until_parked();
+        let tree = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.debug_a11y_tree_json().unwrap()
+        });
+        for control in sharex_test_support::unnamed_controls(&tree) {
+            unnamed.entry(control).or_insert(tool);
+        }
+    }
+    assert!(unnamed.is_empty(), "each with the first tool that shows it: {unnamed:#?}");
+}

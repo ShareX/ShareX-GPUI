@@ -673,6 +673,7 @@ impl Render for DisplayDiagnosticsWindow {
                                     .child(
                                         // Cascadia Mono 12 lines are 14 apart in ShareX.
                                         sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(&self.text)
+                                            .aria_label(tr(m::DisplayDiagnosticsWindow_Title))
                                             .appearance(false)
                                             .readonly(true)
                                             .with_size(gpui::component::Size::XSmall)

@@ -319,7 +319,7 @@ impl HistoryView {
                     .flex_col()
                     .gap(px(12.0))
                     .child(heading(tr(s::HistoryWindows_History_statistics)))
-                    .child(text_area_box(state, VerticalContent::Top, gpui::component::Size::Size(px(16.0)), false, true, &p, sharex_ui::text_menu::textarea(Textarea::new(state).appearance(false).readonly(true).with_size(gpui::component::Size::Size(px(16.0))).h_full(), state), cx).flex_1().min_h_0().px(px(DIALOG_TEXT_FRAME_PX)).py(px(DIALOG_TEXT_FRAME_PY)))
+                    .child(text_area_box(state, VerticalContent::Top, gpui::component::Size::Size(px(16.0)), false, true, &p, sharex_ui::text_menu::textarea(Textarea::new(state).appearance(false).aria_label(tr(s::HistoryWindows_History_statistics)).readonly(true).with_size(gpui::component::Size::Size(px(16.0))).h_full(), state), cx).flex_1().min_h_0().px(px(DIALOG_TEXT_FRAME_PX)).py(px(DIALOG_TEXT_FRAME_PY)))
                     .child(buttons().child(text_button("stats-close", tr(s::HistoryWindows_Close), true, &p).on_click(cx.listener(|this, _, w, cx| this.close_modal(w, cx)))))
                     .into_any_element(),
             ),
@@ -473,7 +473,7 @@ impl HistoryView {
                     .gap(px(12.0))
                     .child(heading(title))
                     .child(div().font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(message.clone())))
-                    .children(input.as_ref().map(|i| sharex_ui::fields::text_box_for(&gpui::Focusable::focus_handle(i, cx), true, &p).child(div().flex_1().child(sharex_ui::text_menu::input(crate::widgets::input(i), i)))))
+                    .children(input.as_ref().map(|i| sharex_ui::fields::text_box_for(&gpui::Focusable::focus_handle(i, cx), true, &p).child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(crate::widgets::input(i), message.clone()), i)))))
                     .child(
                         buttons()
                             .child(text_button("prompt-confirm", *confirm, true, &p).on_click(cx.listener(|this, _, w, cx| this.confirm_prompt(w, cx))))

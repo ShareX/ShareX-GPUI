@@ -106,13 +106,13 @@ pub fn displayed_toolbar_width(
 }
 
 /// Formats a recording duration as `mm:ss:ff` (centiseconds), as `value.ToString("mm\\:ss\\:ff")` does, except that
-/// the minutes keep counting past an hour (up to 99, so the text keeps its width) where .NET's `mm` starts again at 0.
+/// the minutes keep counting past an hour where .NET's `mm` starts again at 0.
 pub fn format_timer(duration: Duration) -> String {
     let total_cs = (duration.as_millis() / 10) as u64;
     let cs = total_cs % 100;
     let total_secs = total_cs / 100;
     let secs = total_secs % 60;
-    let mins = (total_secs / 60) % 100;
+    let mins = total_secs / 60;
     format!("{mins:02}:{secs:02}:{cs:02}")
 }
 
@@ -1605,6 +1605,7 @@ mod tests {
     fn timer_formatting_and_fixed_duration_countdown() {
         assert_eq!(format_timer(Duration::from_millis(0)), "00:00:00");
         assert_eq!(format_timer(Duration::from_millis(65_430)), "01:05:43");
+        assert_eq!(format_timer(Duration::from_secs(2 * 60 * 60 + 5)), "120:05:00");
 
         let mut state = RecordControlState::new(PixelRect::new(0, 0, 320, 240));
         state.duration = Duration::from_secs(10);

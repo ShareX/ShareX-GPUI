@@ -66,6 +66,25 @@ pub fn temp_dir(label: impl AsRef<str>) -> PathBuf {
     path
 }
 
+/// The controls without a name in a window's accessibility tree (`Window::debug_a11y_tree_json`), each with its element
+/// and the code that made it. A screen reader only says what kind of control such a one is.
+pub fn unnamed_controls(tree: &str) -> Vec<String> {
+    const CONTROLS: [&str; 13] =
+        ["Button", "CheckBox", "RadioButton", "Switch", "TextInput", "MultilineTextInput", "PasswordInput", "SpinButton", "Slider", "ComboBox", "ListBoxOption", "TreeItem", "MenuItem"];
+    let tree: serde_json::Value = serde_json::from_str(tree).expect("the tree is JSON");
+    let nodes = tree["nodes"].as_object().expect("the tree has nodes");
+    assert!(!nodes.is_empty(), "the tree is built");
+    let text = |node: &serde_json::Value, key: &str| node["aria"][key].as_str().unwrap_or_default().trim().to_owned();
+    let mut unnamed: Vec<String> = nodes
+        .values()
+        .filter(|n| CONTROLS.contains(&text(n, "role").as_str()) && text(n, "label").is_empty())
+        .map(|n| format!("{} {} at {}", text(n, "role"), n["element_id"], n["source_location"]))
+        .collect();
+    unnamed.sort();
+    unnamed.dedup();
+    unnamed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

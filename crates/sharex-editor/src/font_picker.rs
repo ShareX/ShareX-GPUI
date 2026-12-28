@@ -269,7 +269,7 @@ impl Render for FontSizePicker {
                     .mb(px(4.0))
                     .self_center()
                     .text_size(px(12.0))
-                    .child(div().pl(px(indent)).flex_1().child(sharex_ui::text_menu::input(Input::new(&self.input).appearance(false).px_0().text_size(px(12.0)), &self.input))),
+                    .child(div().pl(px(indent)).flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&self.input), tr(s::AnnotationToolbar_Fontsize)).appearance(false).px_0().text_size(px(12.0)), &self.input))),
             )
             .child(list)
     }

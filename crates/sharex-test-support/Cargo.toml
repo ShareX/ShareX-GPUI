@@ -1,7 +1,10 @@
 [package]
 name = "sharex-test-support"
-description = "Temporary files and folders for the tests, deleted when the test that made them ends. A dev-dependency only."
+description = "Temporary files and folders for the tests, deleted when the test that made them ends, and a check of the names screen readers read. A dev-dependency only."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+
+[dependencies]
+serde_json.workspace = true

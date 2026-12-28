@@ -445,7 +445,7 @@ pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_
                 let entity = cx.entity();
                 let mut wrapper = div().relative().child(
                     // Like the other dropdowns: the chevron turns up, and no hover or tooltip while the menu is open.
-                    button_frame_with("file-menu", p, false, false, !open)
+                    sharex_ui::a11y::name(button_frame_with("file-menu", p, false, false, !open), tr(s::ToolbarCustomizationItemViewModel_File))
                         .h(px(m.button()))
                         .min_w(px(m.s(if m.compact { 40.0 } else { 54.0 })))
                         .px(px(m.s(if m.compact { 4.0 } else { 6.0 })))
@@ -1469,6 +1469,7 @@ fn strength_slider<H: ToolbarHost>(
         .child(div().w(px(24.0)).mr(px(5.0)).text_center().text_size(px(12.0)).text_color(hsla(p.text_secondary)).child(format!("{}", value.round() as i32)))
         .child(
             Slider::new(SharedString::from(format!("{id}-slider")), value, min, max)
+                .name(tip)
                 .width(120.0)
                 .height(m.button())
                 .track(p.control_background_disabled)

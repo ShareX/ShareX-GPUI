@@ -762,6 +762,28 @@ mod tests {
     }
 
     #[gpui::test]
+    fn every_control_has_a_name(cx: &mut gpui::TestAppContext) {
+        use sharex_video_editor::model::{Content, Region, RegionKind, Shape, ShapeKind, Text, Zoom};
+        let (view, [a, _], cx) = editor(cx);
+        cx.simulate_accessibility_activation();
+        let mut contents = vec![None, Some(Content::Text(Text::default())), Some(Content::Zoom(Zoom::default()))];
+        contents.extend(ShapeKind::ALL.map(|kind| Some(Content::Shape(Shape::new(kind)))));
+        contents.extend(RegionKind::ALL.map(|kind| Some(Content::Region(Region::new(kind)))));
+        for content in contents {
+            let what = format!("{content:?}");
+            view.update(cx, |w, cx| {
+                let mut id = a;
+                w.edit(cx, |p| id = content.map_or(a, |c| p.add_content(c, Time::ZERO)));
+                w.selection = vec![id];
+                cx.notify();
+            });
+            draw(cx);
+            let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+            assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0], "{what}");
+        }
+    }
+
+    #[gpui::test]
     fn the_keys_cut_and_undo(cx: &mut gpui::TestAppContext) {
         let (view, [a, _], cx) = editor(cx);
         let ruler = at(&view, 0, 1.0, cx) - point(px(0.0), px(50.0));

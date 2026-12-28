@@ -197,8 +197,7 @@ impl AboutWindow {
         // The line rounded as the section links' is ([`Self::sections_view`]), and the 1px transparent border scaled.
         let scale = window.scale_factor();
         let about_link = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
+            sharex_ui::a11y::button(div().id(id), label)
                 .text_font(theme.content_font_family)
                 .line_height(px(sharex_ui::layout_round::round_up(LINK_FONT_SIZE * theme.content_line_height, scale)))
                 .text_size(px(LINK_FONT_SIZE))
@@ -348,8 +347,8 @@ impl AboutWindow {
                         .my(px(round(2.0, scale)))
                         .child(div().w(px(180.0)).flex_none().font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(item.label)))
                         .child(
-                            div()
-                                .id(("about-link", si * 100 + ii))
+                            // Read with the label beside it, which is no node of its own.
+                            sharex_ui::a11y::help_text(sharex_ui::a11y::button(div().id(("about-link", si * 100 + ii)), url), item.label)
                                 // `ColumnDefinitions="180,*"`: in a narrow window the URL is cut off on the right.
                                 .min_w_0()
                                 .overflow_hidden()

@@ -588,7 +588,7 @@ impl ColorPickerView {
         Some(Arc::new(RenderImage::new([image::Frame::new(image)])))
     }
 
-    fn number_box(&self, id: BoxId, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn number_box(&self, id: BoxId, name: &'static str, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let input = self.boxes.iter().find(|(b, _, _)| *b == id).map(|(_, i, _)| i.clone()).expect("a box");
         // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
         sharex_ui::text_undo::number_box(&input, cx);
@@ -618,7 +618,7 @@ impl ColorPickerView {
                     _ => {}
                 }
             }))
-            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::fields::input(&input), gpui::component::Size::XSmall), &input))
+            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&input), name.trim_end_matches(':')), gpui::component::Size::XSmall), &input))
             .into_any_element()
     }
 
@@ -789,7 +789,7 @@ impl Render for ColorPickerView {
             .gap(px(6.0))
             .child(tr(s::EditorCommands_OpacityColon))
             .child(div().flex_1().child(slider))
-            .child(self.number_box(BoxId::Alpha, 48.0, window, cx))
+            .child(self.number_box(BoxId::Alpha, tr(s::EditorCommands_OpacityColon), 48.0, window, cx))
             .child("%");
         let web_focus = self.web_focus.clone();
         let web_row = div()
@@ -905,10 +905,10 @@ impl Render for ColorPickerView {
         // The grid's columns (`Auto,Auto,18,12,Auto,Auto,Auto`, 3 apart), the auto ones as wide as they measure on the
         // reference at 100%: the first 34, the fifth 32, the last ("%") 10. The window is as wide as the content.
         let mode_cell = |v: &Self, label: &'static str, mode: PickMode, id: BoxId, u: &'static str, width: f32, window: &mut Window, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            vec![div().flex_none().w(px(width)).pl(px(4.0)).child(v.radio(label, mode, cx)).into_any_element(), v.number_box(id, 48.0, window, cx), unit(u, 18.0)]
+            vec![div().flex_none().w(px(width)).pl(px(4.0)).child(v.radio(label, mode, cx)).into_any_element(), v.number_box(id, label, 48.0, window, cx), unit(u, 18.0)]
         };
         let ink_cell = |v: &Self, label: &'static str, id: BoxId, window: &mut Window, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            vec![div().flex_none().w(px(32.0)).flex().justify_end().pr(px(4.0)).child(label).into_any_element(), v.number_box(id, 48.0, window, cx), unit("%", 10.0)]
+            vec![div().flex_none().w(px(32.0)).flex().justify_end().pr(px(4.0)).child(label).into_any_element(), v.number_box(id, label, 48.0, window, cx), unit("%", 10.0)]
         };
         let gap = || div().flex_none().w(px(12.0)).into_any_element();
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -946,7 +946,7 @@ impl Render for ColorPickerView {
             .w(px(80.0))
             .h(px(22.0))
             .overflow_hidden()
-            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::fields::input(&self.hex), gpui::component::Size::XSmall), &self.hex));
+            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&self.hex), tr(sharex_l10n::helpers::ColorPickerWindow_Hex)), gpui::component::Size::XSmall), &self.hex));
         let mut last = vec![
             div().flex_none().w(px(34.0)).flex().justify_end().pr(px(4.0)).child("#").into_any_element(),
             div().flex_none().w(px(48.0 + 3.0 + 18.0 + 3.0 + 12.0)).child(hex).into_any_element(),

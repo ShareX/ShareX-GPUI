@@ -322,7 +322,7 @@ impl QrCodeWindow {
             .w(px(120.0))
             .h(px(40.0))
             .pr(px(0.0))
-            .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(fields::input(&self.size_box).text_center(), &self.size_box)))
+            .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&self.size_box), tr(t::QRCodeWindow_QR_code_size)).text_center(), &self.size_box)))
             .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin(true, cx)).child(spin(false, cx)))
     }
 }
@@ -419,8 +419,7 @@ impl Render for QrCodeWindow {
                 "qr-content-links",
                 &self.text,
                 sharex_ui::text_menu::textarea(
-                    sharex_ui::content_text(gpui::component::Sizable::with_size(Textarea::new(&self.text).appearance(false), gpui::component::Size::XSmall).text_size(px(14.0)))
-                        .aria_label(tr(t::QRCodeWindow_Content))
+                    sharex_ui::content_text(gpui::component::Sizable::with_size(Textarea::new(&self.text).appearance(false).aria_label(tr(t::QRCodeWindow_Content)), gpui::component::Size::XSmall).text_size(px(14.0)))
                         .h_full(),
                     &self.text,
                 ),

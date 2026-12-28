@@ -148,6 +148,16 @@ impl ColorTarget {
         }
     }
 
+    /// The text of its row, which names its button for screen readers.
+    fn label(self) -> &'static str {
+        tr(match self {
+            ColorTarget::Primary => t::MouseHighlighter_PrimaryColor,
+            ColorTarget::Secondary => t::MouseHighlighter_SecondaryColor,
+            ColorTarget::Middle => t::MouseHighlighter_MiddleColor,
+            ColorTarget::Always => t::MouseHighlighter_AlwaysColor,
+        })
+    }
+
     fn key(self) -> &'static str {
         match self {
             ColorTarget::Primary => "mh-primary-color",
@@ -268,7 +278,7 @@ impl MouseHighlighterSettings {
     fn color_button(&self, target: ColorTarget, enabled: bool, p: &Palette, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let color = target.get(&(self.get)(cx));
         // `HorizontalAlignment="Left"`: as wide as its swatch, which has no checkerboard (`Brushes.Gray` border).
-        let button = sharex_ui::dialog::button_for(target.key(), sharex_ui::controls::ButtonContent::Text, enabled, p)
+        let button = sharex_ui::a11y::name(sharex_ui::dialog::button_for(target.key(), sharex_ui::controls::ButtonContent::Text, enabled, p), target.label())
             .h(px(40.0))
             .flex()
             .items_center()

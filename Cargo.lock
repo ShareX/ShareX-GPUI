@@ -8405,6 +8405,7 @@ dependencies = [
  "sharex-imaging",
  "sharex-l10n",
  "sharex-render",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-ui",
  "tiny-skia",
@@ -8732,6 +8733,9 @@ dependencies = [
 [[package]]
 name = "sharex-test-support"
 version = "0.5.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "sharex-theme"
