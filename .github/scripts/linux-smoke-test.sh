@@ -43,6 +43,14 @@ HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" PREFIX="$work/local" "$wo
 app="$work/local/lib/sharex/app"
 test -x "$app/sharex-launcher"
 check_ffmpeg_libraries "$app/slot_a"
+# Uninstalling takes the autostart entry that starts this install with it, and leaves another program's.
+mkdir -p "$work/home/.config/autostart"
+printf '[Desktop Entry]\nExec="%s" -silent\n' "$app/sharex" >"$work/home/.config/autostart/ShareX.desktop"
+printf '[Desktop Entry]\nExec=other\n' >"$work/home/.config/autostart/other.desktop"
+HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" PREFIX="$work/local" "$work/tar/$base/install.sh" --uninstall
+test ! -e "$app"
+test ! -e "$work/home/.config/autostart/ShareX.desktop"
+test -e "$work/home/.config/autostart/other.desktop"
 echo "::endgroup::"
 
 echo "::group::AppImage"
