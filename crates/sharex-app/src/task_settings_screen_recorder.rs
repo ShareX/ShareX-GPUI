@@ -11,8 +11,10 @@ use gpui::{
 use sharex_core::enums::{
     CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape,
 };
+#[cfg(target_os = "linux")]
+use sharex_core::enums::FFmpegPreset;
 #[cfg(any(target_os = "linux", test))]
-use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
+use sharex_core::enums::ScreenRecordVideoEncoder;
 use sharex_core::settings::{HotkeyId, TaskSettings, TaskSettingsCapture};
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr, Key};
