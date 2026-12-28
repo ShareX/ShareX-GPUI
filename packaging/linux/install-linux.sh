@@ -165,6 +165,18 @@ write_manifest() {
     "$source_app/host-manifest-$1.json" >"$2/$(manifest_name "$1")"
 }
 
+# What ShareX itself writes when it is turned on in its settings: the autostart entry and the file managers' menus, those
+# that start this install.
+remove_own_entries() {
+  local data_home="${XDG_DATA_HOME:-$HOME/.local/share}" file
+  for file in "$config_home/autostart/ShareX.desktop" "$data_home"/kio/servicemenus/sharex-*.desktop \
+    "$data_home"/nemo/actions/* "$data_home"/nautilus/scripts/* "$data_home"/Thunar/sendto/sharex-*.desktop "$config_home"/caja/scripts/*; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    [ "$file" = "$config_home/autostart/ShareX.desktop" ] || grep -qsx "# Created by ShareX" "$file" || continue
+    if grep -qsF "$app_dir/sharex" "$file"; then rm -f "$file"; fi
+  done
+}
+
 stop_running() {
   local pids
   pids="$(running_pids)"
@@ -186,6 +198,7 @@ if [ $do_uninstall -eq 1 ]; then
     manifest="$folder/$(manifest_name "$family")"
     if [ -f "$manifest" ] && grep -qsF "\"$browser_host\"" "$manifest"; then rm -f "$manifest"; fi
   done
+  remove_own_entries
   rmdir "$prefix/lib/sharex" "$prefix/share/licenses/sharex" 2>/dev/null || true
   command -v update-desktop-database >/dev/null && update-desktop-database "$prefix/share/applications" 2>/dev/null || true
   echo "ShareX removed. Settings and screenshots were kept."
