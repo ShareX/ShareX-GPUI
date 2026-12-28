@@ -934,7 +934,7 @@ impl Mp4Writer {
     /// asked for one that is written.
     #[cfg(windows)]
     pub(crate) fn try_write_on_card(&mut self, relative_ns: i64, draw: impl FnOnce() -> Result<Frame>) -> Result<bool> {
-        self.submit(relative_ns, false, |_| draw())
+        self.submit(relative_ns, false, |_| draw().map(Some))
     }
 
     /// Captures directly into a recycled queued BGRA `AVFrame` when tightly packed (`stride == width * 4`),
@@ -945,64 +945,16 @@ impl Mp4Writer {
         relative_ns: i64,
         fill_direct: impl FnOnce(&mut [u8], usize) -> Result<bool>,
     ) -> Result<bool> {
-        let wait = !self.explicit;
-        if let Some(msg) = &self.failure {
-            bail!("{msg}");
-        }
-        let due = frames_due(relative_ns, self.fps);
-        if self.written >= due {
-            let ended = {
-                let q = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
-                q.closed || q.aborted
-            };
-            if ended {
-                return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
+        self.submit(relative_ns, !self.explicit, |this| {
+            let mut frame = this.take_spare_bgra()?;
+            let (stride, rows) = (frame.stride(0) as usize, frame.height() as usize);
+            let produced = frame.plane_mut(0, rows).context("no room for the picture").and_then(|plane| fill_direct(plane, stride));
+            if matches!(produced, Ok(true)) {
+                return Ok(Some(frame));
             }
-            return Ok(false);
-        }
-        {
-            let (lock, cv) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            while q.pending.len() >= q.capacity && !q.closed && !q.aborted {
-                if !wait {
-                    return Ok(false);
-                }
-                q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
-            }
-            if q.closed || q.aborted {
-                drop(q);
-                return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
-            }
-        }
-        let mut frame = self.take_spare_bgra()?;
-        let stride = frame.stride(0) as usize;
-        let rows = frame.height() as usize;
-        let plane = frame.plane_mut(0, rows).context("no room for the picture")?;
-        let produced = match fill_direct(plane, stride) {
-            Ok(produced) => produced,
-            Err(err) => {
-                self.local_spare = Some(frame);
-                return Err(err);
-            }
-        };
-        if !produced {
-            self.local_spare = Some(frame);
-            return Ok(false);
-        }
-        let (lock, cv) = &*self.queue;
-        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        if q.closed || q.aborted {
-            drop(q);
-            return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
-        }
-        q.pending.push_back(PendingPicture {
-            frame,
-            start_frame: self.written,
-            end_frame: due,
-        });
-        self.written = due;
-        cv.notify_all();
-        Ok(true)
+            this.local_spare = Some(frame);
+            produced.map(|_| None)
+        })
     }
 
     fn take_spare_bgra(&mut self) -> Result<Frame> {
@@ -1012,13 +964,16 @@ impl Mp4Writer {
         }
     }
 
-    fn picture_of(&mut self, bgra: &[u8]) -> Result<Frame> {
+    fn picture_of(&mut self, bgra: &[u8]) -> Result<Option<Frame>> {
         let mut frame = self.take_spare_bgra()?;
         fill(&mut frame, bgra)?;
-        Ok(frame)
+        Ok(Some(frame))
     }
 
-    fn submit(&mut self, relative_ns: i64, wait: bool, picture: impl FnOnce(&mut Self) -> Result<Frame>) -> Result<bool> {
+    /// Queues the picture that `picture` gives for the frame that is due at `relative_ns`. It is only asked for when that
+    /// frame isn't covered yet and the queue has room, which `wait` waits for. False when nothing was queued, also when
+    /// `picture` gives none.
+    fn submit(&mut self, relative_ns: i64, wait: bool, picture: impl FnOnce(&mut Self) -> Result<Option<Frame>>) -> Result<bool> {
         if let Some(msg) = &self.failure {
             bail!("{msg}");
         }
@@ -1047,7 +1002,7 @@ impl Mp4Writer {
                 return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
             }
         }
-        let frame = picture(self)?;
+        let Some(frame) = picture(self)? else { return Ok(false) };
         let (lock, cv) = &*self.queue;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         if q.closed || q.aborted {
@@ -1090,22 +1045,21 @@ impl Mp4Writer {
 
     /// Ends the file at `duration_ns`, keeping any trailing gap represented on explicit VFR
     /// encoders with at most one tail frame (no unbounded re-encoding), or removes it on abort.
-    pub fn finish_with_duration(mut self, duration_ns: i64, aborted: bool) -> Result<()> {
-        let target_end = (!aborted && self.explicit && duration_ns > 0)
-            .then(|| frames_due(duration_ns - 1, self.fps));
-        self.signal_close_with(aborted, target_end);
-        self.join()?;
-        if aborted {
-            bail!("Recording aborted.");
-        }
-        fs::rename(&self.temp_path, &self.final_path)
-            .with_context(|| format!("renaming {} to {}", self.temp_path.display(), self.final_path.display()))
+    pub fn finish_with_duration(self, duration_ns: i64, aborted: bool) -> Result<()> {
+        let extend_to = if self.explicit { duration_ns } else { 0 };
+        self.finish_at(extend_to, aborted)
     }
 
     /// Ends the file at `duration_ns`, repeating the encoder thread's last picture for any trailing gap
     /// on both explicit VFR and `Automatic` encoders without keeping an extra full-frame copy on the capture thread.
     #[cfg(any(target_os = "linux", test))]
-    pub(crate) fn finish_extending(mut self, duration_ns: i64, aborted: bool) -> Result<()> {
+    pub(crate) fn finish_extending(self, duration_ns: i64, aborted: bool) -> Result<()> {
+        self.finish_at(duration_ns, aborted)
+    }
+
+    /// Ends the file, repeating the last picture up to `duration_ns` (0: not at all), or removes it when the recording was
+    /// `aborted`.
+    fn finish_at(mut self, duration_ns: i64, aborted: bool) -> Result<()> {
         let target_end = (!aborted && duration_ns > 0)
             .then(|| frames_due(duration_ns - 1, self.fps));
         self.signal_close_with(aborted, target_end);
