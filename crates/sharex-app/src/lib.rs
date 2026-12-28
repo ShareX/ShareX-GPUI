@@ -875,7 +875,7 @@ fn start(options: StartOptions, silent: bool, cx: &mut App) {
     bind_clipboard_copy_image(cx);
     sharex_ui::numeric::set_decimal_comma(sharex_core::locale::decimal_separator() == ",");
     bind_upload_buffer_size(cx);
-    bind_dev_mode_title(cx);
+    bind_title_and_progress(cx);
     // `RecentManager.InitItems`, before the main window lists its tasks.
     recent_tasks::init(cx);
     if let Some(layer_watcher) = sys::hyprland_layer_rule::start() {
@@ -1276,12 +1276,17 @@ fn bind_white_icon(cx: &mut App) {
 }
 
 /// `MainWindowIntegration.SetTitle(ApplicationInfo.Title)` (`ApplicationSettingsRuntime.ApplyCore`): turning
-/// developer mode on or off shows or hides the build in the main window's title and the tray icon's tooltip.
-fn bind_dev_mode_title(cx: &mut App) {
-    let shown = std::cell::Cell::new(AppState::get(cx).config.dev_mode);
+/// developer mode on or off shows or hides the build in the main window's title and the tray icon's tooltip. The upload
+/// progress on the tray icon and the taskbar button comes and goes with its settings too.
+fn bind_title_and_progress(cx: &mut App) {
+    let settings = |cx: &App| {
+        let config = &AppState::get(cx).config;
+        (config.dev_mode, config.tray_icon_progress_enabled, config.taskbar_progress_enabled)
+    };
+    let shown = std::cell::Cell::new(settings(cx));
     cx.observe_global::<AppState>(move |cx| {
-        let dev_mode = AppState::get(cx).config.dev_mode;
-        if shown.replace(dev_mode) != dev_mode {
+        let now = settings(cx);
+        if shown.replace(now) != now {
             progress_ui::update(cx);
         }
     })

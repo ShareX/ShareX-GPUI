@@ -87,16 +87,39 @@ fn apply(cx: &mut App) {
         cx.set_global(ShownTitle(title));
     }
     crate::tray::update_progress(average, cx);
-    // `TaskbarManager.Enabled` (`TaskbarProgressEnabled`): when off nothing is set, not even cleared. It is set on
-    // every update, as ShareX does, so the button a window shown again from the tray gets picks up the next one.
-    if taskbar_enabled && let Some(handle) = crate::main_window::native_handle(cx) {
-        crate::sys::set_taskbar_progress(handle, taskbar_progress(average));
+    // It is set on every update, as ShareX does, so the button a window shown again from the tray gets picks up the
+    // next one.
+    let on_button = cx.default_global::<OnTaskbarButton>().0;
+    if let Some(progress) = button_progress(taskbar_enabled, on_button, average)
+        && let Some(handle) = crate::main_window::native_handle(cx)
+    {
+        crate::sys::set_taskbar_progress(handle, progress);
+        cx.set_global(OnTaskbarButton(progress != TaskbarProgress::None));
     }
+}
+
+/// Whether the taskbar button shows a percentage.
+#[derive(Default)]
+struct OnTaskbarButton(bool);
+impl Global for OnTaskbarButton {}
+
+/// What to set on the taskbar button. With `TaskbarProgressEnabled` off nothing (`TaskbarManager.Enabled`), but what is
+/// `on_button` from before is cleared: the C# app leaves it there for good.
+fn button_progress(enabled: bool, on_button: bool, average: Option<f64>) -> Option<TaskbarProgress> {
+    if enabled { Some(taskbar_progress(average)) } else { on_button.then_some(TaskbarProgress::None) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_leaves_the_taskbar_button_when_it_is_turned_off() {
+        assert_eq!(button_progress(true, false, Some(40.0)), Some(TaskbarProgress::Value(40)));
+        assert_eq!(button_progress(true, true, None), Some(TaskbarProgress::None));
+        assert_eq!(button_progress(false, true, Some(40.0)), Some(TaskbarProgress::None));
+        assert_eq!(button_progress(false, false, Some(40.0)), None);
+    }
 
     #[test]
     fn average_progress_follows_update_progress_ui() {
