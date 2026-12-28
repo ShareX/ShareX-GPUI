@@ -74,7 +74,7 @@ impl StartupTarget {
             // the program in a slot.
             None => match sharex_core::paths::launcher_path() {
                 Some(launcher) => launcher,
-                None => current?,
+                None => sharex_core::sys::original_executable(current?),
             },
         };
         Ok(StartupTarget { path, case_insensitive: cfg!(windows) })

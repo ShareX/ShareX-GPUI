@@ -37,6 +37,15 @@ pub fn portable_base_folder(application_folder: &Path) -> PathBuf {
     application_folder.to_path_buf()
 }
 
+/// The running program `exe` at the path the user has it at, which on macOS need not be the one it runs from
+/// (`macos::original_executable`).
+pub fn original_executable(exe: PathBuf) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    return macos::original_executable(exe);
+    #[cfg(not(target_os = "macos"))]
+    exe
+}
+
 /// `Environment.GetFolderPath(SpecialFolder.MyDocuments)`: the user's Documents folder where .NET finds it. On Linux
 /// that is `XDG_DOCUMENTS_DIR`, its `user-dirs.dirs` line, or `~/Documents` (`dirs` has no fallback and ignores the
 /// variable); elsewhere it is `dirs::document_dir`.

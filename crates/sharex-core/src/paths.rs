@@ -449,7 +449,7 @@ pub fn launcher_path() -> Option<PathBuf> {
 ///
 /// Without the launcher this is the running program, so everything behaves as it did before the slots existed.
 pub fn effective_executable_path() -> Option<PathBuf> {
-    launcher_path().or_else(|| std::env::current_exe().ok())
+    launcher_path().or_else(|| std::env::current_exe().ok().map(crate::sys::original_executable))
 }
 
 /// The executable's folder (`AppDomain.BaseDirectory`).

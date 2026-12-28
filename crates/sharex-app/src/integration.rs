@@ -428,7 +428,8 @@ pub mod file_manager {
         if let Some(launcher) = sharex_core::paths::launcher_path() {
             return Ok(launcher);
         }
-        resolve_exe(appimage, appdir, std::env::var_os("FLATPAK_ID").is_some(), std::env::current_exe())
+        let running = std::env::current_exe().map(sharex_core::sys::original_executable);
+        resolve_exe(appimage, appdir, std::env::var_os("FLATPAK_ID").is_some(), running)
     }
 
     /// Whether the option is on for this executable.
