@@ -498,7 +498,9 @@ pub fn pages(cx: &App) -> Vec<Page> {
             title: tr(m::ApplicationSettingsWindow_Upload).into(),
             cards: vec![Card::untitled(vec![
                 number(tr(m::ApplicationSettingsWindow_SimultaneousUploadLimitLabel), 0.0, 25.0, |cx| AppState::get(cx).config.upload_limit as f64, |v, cx| {
-                    AppState::get_mut(cx).config.upload_limit = v as i32
+                    AppState::get_mut(cx).config.upload_limit = v as i32;
+                    // What waits starts now if there is room, not only when another upload ends.
+                    cx.defer(crate::upload::start_queued);
                 })
                 .suffix(tr(m::ApplicationSettingsWindow_ZeroDisablesTheLimit)),
                 Row::combo(
