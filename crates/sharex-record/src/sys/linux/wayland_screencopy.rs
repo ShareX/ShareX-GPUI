@@ -272,19 +272,26 @@ pub fn wl_shm_to_frame_format(format: wl_shm::Format) -> Option<FrameFormat> {
         wl_shm::Format::Xbgr8888 => Some(FrameFormat::Rgbx8),
         wl_shm::Format::Rgba8888 => Some(FrameFormat::Abgr8),
         wl_shm::Format::Bgra8888 => Some(FrameFormat::Argb8),
+        // The only ones wlr-screencopy offers for a monitor in 10 bit colour.
+        wl_shm::Format::Xrgb2101010 | wl_shm::Format::Argb2101010 => Some(FrameFormat::Xrgb2101010),
+        wl_shm::Format::Xbgr2101010 | wl_shm::Format::Abgr2101010 => Some(FrameFormat::Xbgr2101010),
         _ => None,
     }
 }
 
 /// Picks the preferred SHM format from a list advertised by `ext-image-copy-capture-v1`.
 pub fn pick_preferred_shm_format(formats: &[wl_shm::Format]) -> Option<wl_shm::Format> {
-    const PREFERENCE: [wl_shm::Format; 6] = [
+    const PREFERENCE: [wl_shm::Format; 10] = [
         wl_shm::Format::Xrgb8888,
         wl_shm::Format::Argb8888,
         wl_shm::Format::Xbgr8888,
         wl_shm::Format::Abgr8888,
         wl_shm::Format::Bgra8888,
         wl_shm::Format::Rgba8888,
+        wl_shm::Format::Xrgb2101010,
+        wl_shm::Format::Argb2101010,
+        wl_shm::Format::Xbgr2101010,
+        wl_shm::Format::Abgr2101010,
     ];
     PREFERENCE
         .into_iter()

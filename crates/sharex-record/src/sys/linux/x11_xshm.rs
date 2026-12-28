@@ -321,10 +321,11 @@ impl Drop for X11XShmCapturer {
 fn x11_depth_to_format(depth: u8, data_len: usize, width: u16, height: u16) -> FrameFormat {
     let pixels = (width as usize).saturating_mul(height as usize);
     if pixels > 0 && data_len >= pixels * 4 {
-        if depth == 32 {
-            FrameFormat::Bgra8
-        } else {
-            FrameFormat::Bgrx8
+        match depth {
+            32 => FrameFormat::Bgra8,
+            // `Option "DefaultDepth" "30"`, for monitors in 10 bit colour.
+            30 => FrameFormat::Xrgb2101010,
+            _ => FrameFormat::Bgrx8,
         }
     } else {
         FrameFormat::Bgr24
