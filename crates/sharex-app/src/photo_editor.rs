@@ -35,10 +35,18 @@ fn services(task: &TaskSettings, cx: &mut App) -> PhotoEditorServices {
     let state = AppState::get(cx);
     let default_folder = sharex_core::task_helpers::get_screenshots_folder(&state.paths, &state.config, task, &TaskMetadata::default());
     let (settings_task, upload_task, pin_task, run_task, region_task, fullscreen_task) = (task.clone(), task.clone(), task.clone(), task.clone(), task.clone(), task.clone());
+    // What the settings were when this window last wrote or read them.
+    let last = std::cell::RefCell::new(settings.clone().unwrap_or_default().normalize());
     PhotoEditorServices {
         settings,
         // Kept with the other tools' options, which ShareX writes when it saves its settings.
-        save_settings: Some(Rc::new(move |settings, cx| AppState::get_mut(cx).tools_owner_mut(&settings_task).set_photo_editor_options(settings))),
+        save_settings: Some(Rc::new(move |settings, cx| {
+            let owner = AppState::get_mut(cx).tools_owner_mut(&settings_task);
+            let last = last.replace(settings.clone());
+            // None yet: also those of the C# app are written then.
+            let settings = owner.photo_editor_options().map_or_else(|| settings.clone(), |stored| sharex_core::settings::with_changes(&last, settings, &stored));
+            owner.set_photo_editor_options(&settings);
+        })),
         default_folder: Some(default_folder),
         upload_image: Some(Rc::new(move |image, cx| crate::upload_jobs::process_image_upload(image, upload_task.clone(), cx))),
         pin_image: Some(Rc::new(move |image, cx| crate::pin_to_screen::pin_image(image, &pin_task, cx))),

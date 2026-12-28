@@ -388,6 +388,18 @@ fn read<T>(path: &Path, parse: &mut dyn FnMut(serde_json::Value) -> anyhow::Resu
     Ok(Some(parse_value(value, parse)?))
 }
 
+/// `stored` with what changed from `opened` to `now`: what a window that was opened with a copy of some settings writes
+/// back. What another window changed meanwhile stays. C# shares one object between them.
+pub fn with_changes<T: Serialize + DeserializeOwned + Clone>(opened: &T, now: &T, stored: &T) -> T {
+    let members = |settings: &T| match serde_json::to_value(settings) {
+        Ok(serde_json::Value::Object(members)) => Some(members),
+        _ => None,
+    };
+    let (Some(opened), Some(changed), Some(mut merged)) = (members(opened), members(now), members(stored)) else { return now.clone() };
+    merged.extend(changed.into_iter().filter(|(name, value)| opened.get(name) != Some(value)));
+    serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_else(|_| now.clone())
+}
+
 /// Saves `value` to `path` through `path.temp`, moving the previous file to `backup_folder` and making a
 /// weekly backup there. Settings hold secrets (the passwords and tokens of the destinations): on Unix the file, the
 /// file it is written through and the backups are readable by their owner only (`0600`), so another user of the
@@ -506,6 +518,20 @@ fn backup_weekly(path: &Path, folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_writes_back_only_what_it_changed() {
+        use super::photo_editor::EditorSettings;
+        let opened = EditorSettings::default();
+        let (mut first, mut second) = (opened.clone(), opened.clone());
+        first.grid_subdivisions += 1;
+        second.grid_spacing += 7.5;
+        second.recent_files = vec!["a.png".into()];
+        let stored = with_changes(&opened, &second, &opened);
+        assert_eq!(stored, second);
+        let stored = with_changes(&opened, &first, &stored);
+        assert_eq!(stored, EditorSettings { grid_subdivisions: first.grid_subdivisions, ..second });
+    }
 
     #[test]
     fn only_dated_backups_count_as_weekly() {

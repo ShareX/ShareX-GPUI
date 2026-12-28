@@ -1105,6 +1105,7 @@ fn close_sequence(cx: &mut App) {
     sharex_media::save::stop_all();
     upload::stop_all(cx);
     sharex_photo_editor_ui::save_open_settings(cx);
+    sharex_editor::save_open_options(cx);
     AppState::get_mut(cx).save();
     if let Some(recording) = recording {
         recording.finish();

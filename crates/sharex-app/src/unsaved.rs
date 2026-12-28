@@ -68,6 +68,35 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
+    /// The editors were opened with a copy of the options each: closing one keeps what changed in another meanwhile, and
+    /// ShareX's exit keeps those of one that is still open.
+    #[gpui::test]
+    fn editors_keep_each_others_options(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = crate::test_support::temp_dir("editor-options");
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            cx.set_global(crate::state::AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true }));
+        });
+        let stored = |cx: &App| crate::state::AppState::get(cx).config.default_task_settings.image_editor_options();
+        let options = cx.update(|cx| stored(cx));
+        assert!(options.remember_window_state);
+        let mut other = options.clone();
+        other.canvas_fill_color = sharex_theme::Rgba8::rgb(0x123456);
+        let config = sharex_editor::EditorConfig { on_options: Some(crate::jobs::editor_options_saver(None, options.clone())), ..Default::default() };
+        let opened = options.clone();
+        let editor = cx.add_window(move |_, cx| EditorView::new(image::RgbaImage::new(40, 30), opened, config, cx));
+        cx.update(|cx| crate::jobs::editor_options_saver(None, options.clone())(&other, cx));
+        editor.update(cx, |v, _, _| v.editor.options.show_exit_confirmation = !options.show_exit_confirmation).unwrap();
+        cx.update(|cx| {
+            sharex_editor::save_open_options(cx);
+            let now = stored(cx);
+            assert_eq!(now.show_exit_confirmation, !options.show_exit_confirmation, "the open editor's");
+            assert_eq!(now.canvas_fill_color, other.canvas_fill_color, "the other's");
+        });
+    }
+
     #[gpui::test]
     fn closing_sharex_asks_while_an_image_editor_has_changes(cx: &mut TestAppContext) {
         cx.executor().allow_parking();

@@ -272,7 +272,7 @@ fn open_task_editor(image: image::RgbaImage, task: &TaskSettings, background: bo
     let options = task.image_editor_options();
     let config = sharex_editor::EditorConfig {
         show_file_menu: false,
-        on_options: Some(crate::jobs::editor_options_saver(Some(task.clone()))),
+        on_options: Some(crate::jobs::editor_options_saver(Some(task.clone()), options.clone())),
         services: crate::jobs::editor_services(task),
         open_background_panel: background,
         ..Default::default()
