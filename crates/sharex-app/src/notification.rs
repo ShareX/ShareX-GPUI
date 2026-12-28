@@ -8,8 +8,7 @@
 //! `Feature::Notifications`), and `SHAREX_BACKEND_NOTIFICATIONS` overrides both ([`toast_presentation`]).
 //!
 //! A left press on the card that moves 20 px drags the notification's file out to other apps, copy or move
-//! (`OnCardPointerMoved`), on Windows only, where `sharex_ui::file_drag` has a drag source; elsewhere the press stays a
-//! click. The hover buttons' tooltips are drawn inside the toast window, where ShareX opens a popup for them.
+//! (`OnCardPointerMoved`, `sharex_ui::file_drag`). The hover buttons' tooltips are drawn inside the toast window, where ShareX opens a popup for them.
 //! The desktop's notifications on Linux keep their own timeout and show no preview.
 
 use sharex_ui::border::ScaledBorder;

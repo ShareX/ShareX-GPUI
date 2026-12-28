@@ -273,7 +273,7 @@ pub fn virtual_file_count(descriptor: &[u8]) -> usize {
 ///
 /// A file drag that the window itself started ([`crate::file_drag`]) is not taken as an upload, as `UpdateDropOverlay`
 /// refuses it while `_thumbnailDragSource` is set; the window hears of it with [`DropEvent::OwnOver`] and
-/// [`DropEvent::OwnDrop`] instead (Windows only, where the window can start one).
+/// [`DropEvent::OwnDrop`] instead (Windows only; elsewhere its own drag comes back as a GPUI file drop).
 pub fn register(window: &gpui::Window, cx: &mut gpui::App, on_event: impl Fn(DropEvent, &mut gpui::App) + 'static) -> bool {
     crate::sys::register_drop_target(window, cx, Box::new(on_event))
 }
