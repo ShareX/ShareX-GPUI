@@ -585,6 +585,10 @@ impl RecorderBackend for LinuxNativeRecorder {
                     log::warn!("the recording ended early: {err:#}");
                     callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
                 }
+                // Such as a stop before the first picture, or a stream that never gave one: a file without any is no recording.
+                if video_frames == 0 && loop_error.is_none() && !abort_requested.load(Ordering::Acquire) {
+                    loop_error = Some(anyhow::anyhow!("No video frames were accepted by the encoder."));
+                }
                 if let Some(err) = loop_error {
                     abort_requested.store(true, Ordering::Release);
                     let _ = pipeline.sink.finish(final_duration_ns, &callbacks, &abort_requested);
