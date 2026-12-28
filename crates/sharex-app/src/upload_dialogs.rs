@@ -1539,16 +1539,9 @@ impl PromptDialog {
         }
     }
 
-    fn header(&self, p: &Palette, cx: &App) -> impl IntoElement {
+    /// The destination picker's banner; the other prompts have none, as their C# windows.
+    fn picker_header(p: &Palette, cx: &App) -> impl IntoElement + use<> {
         let line_height = Theme::get(cx).line_height;
-        let (icon_key, heading): (&str, SharedString) = match &self.body {
-            PromptBody::InputBox { state, .. } => (i::EDIT, state.display_title().to_string().into()),
-            PromptBody::Select(_) => (i::CLIPBOARD_LIST, tr(u::ParserSelectWindow_ShareX_Select).into()),
-            PromptBody::OutputBox { title, .. } => (i::TERMINAL, output_box_display_title(title).to_string().into()),
-            PromptBody::Email { .. } => (i::EDIT, tr(u::EmailWindow_ShareX_Send_email).into()),
-            PromptBody::PickInstance(_) => (i::UPLOAD, tr(m::InstancePickerWindow_ChooseDestination).into()),
-            PromptBody::YouTube { .. } => (i::UPLOAD, tr(u::YouTubeVideoOptionsWindow_ShareX_YouTube_video_options).into()),
-        };
         div()
             .flex_none()
             .bg(hsla(p.background_toolbar))
@@ -1557,8 +1550,8 @@ impl PromptDialog {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(div().size(px(36.0)).flex_none().rounded(px(6.0)).bg(hsla(p.background_panel)).flex().items_center().justify_center().child(icon(icon_key, 18.0, p.accent_icon)))
-            .child(div().flex_1().min_w_0().h(line_box(17.0, line_height)).text_size(px(17.0)).text_color(hsla(p.accent_text)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(heading))
+            .child(div().size(px(36.0)).flex_none().rounded(px(6.0)).bg(hsla(p.background_panel)).flex().items_center().justify_center().child(icon(i::UPLOAD, 18.0, p.accent_icon)))
+            .child(div().flex_1().min_w_0().h(line_box(17.0, line_height)).text_size(px(17.0)).text_color(hsla(p.accent_text)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(tr(m::InstancePickerWindow_ChooseDestination)))
     }
 
     fn body(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1938,7 +1931,7 @@ impl Render for PromptDialog {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.header(&p, cx))
+                .child(Self::picker_header(&p, cx))
                 .child(self.body(&p, window, cx))
                 .child(self.footer(&p, cx))
         };
