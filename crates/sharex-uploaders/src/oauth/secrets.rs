@@ -6,7 +6,7 @@
 //! Linux desktops without a Secret Service daemon, or on Windows for a secret over the Credential Manager size limit).
 //!
 //! On Windows the file is protected with DPAPI for the current user. On Linux and macOS its key is derived from the
-//! machine and the environment, which keeps nothing from someone who can read the file: its `0600` mode does that.
+//! machine and the home folder, which keeps nothing from someone who can read the file: its `0600` mode does that.
 
 use crate::crypto;
 use crate::sys::{self, OsSecretError};
@@ -127,7 +127,8 @@ struct UserProtection {
 const DPAPI: UserProtection = UserProtection { protect: sys::dpapi_protect_with_entropy, unprotect: sys::dpapi_unprotect_with_entropy };
 
 enum KeySource {
-    RawKey([u8; 32]),
+    /// Writes with `key`; `old` only reads the files written with the key of [`OLD_KEY_VARIABLES`].
+    Derived { key: [u8; 32], old: [u8; 32] },
     /// Writes with the user's data protection; `legacy` only reads the files written before that.
     User { protection: UserProtection, legacy: [u8; 32] },
 }
@@ -145,11 +146,15 @@ pub struct FileSecretStore {
 
 impl FileSecretStore {
     /// Creates a store at `path`: protected by DPAPI for the current user on Windows, elsewhere by a key derived from
-    /// the machine and the environment.
+    /// the machine and the home folder.
     pub fn default_at(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let key = derive_local_key(&path);
-        let key_source = if sys::HAS_DPAPI { KeySource::User { protection: DPAPI, legacy: key } } else { KeySource::RawKey(key) };
+        let old = derive_local_key(&path, &OLD_KEY_VARIABLES);
+        let key_source = if sys::HAS_DPAPI {
+            KeySource::User { protection: DPAPI, legacy: old }
+        } else {
+            KeySource::Derived { key: derive_local_key(&path, &KEY_VARIABLES), old }
+        };
         Self { path, key_source, lock: Mutex::new(()) }
     }
 
@@ -164,9 +169,25 @@ impl FileSecretStore {
         if self.read_envelope()?.version != FILE_MAGIC {
             return Ok(false);
         }
+        let _file = self.lock_file();
         let map = self.load_map()?;
         self.save_map(&map)?;
         Ok(true)
+    }
+
+    /// Held while the file is read, changed and written, as the app and the command line both write it. A folder that
+    /// takes no lock file still gets the secrets.
+    fn lock_file(&self) -> Option<sys::lock::FileLock> {
+        sys::lock::FileLock::acquire(&self.path).inspect_err(|e| log::warn!("{} could not be locked: {e}", self.path.display())).ok()
+    }
+
+    fn create_folder(&self) -> Result<(), SecretError> {
+        match self.path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => {
+                sharex_core::sys::create_dir_all_owner_only(parent).map_err(|e| SecretError::Io(e.to_string()))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn read_envelope(&self) -> Result<EncryptedEnvelope, SecretError> {
@@ -182,7 +203,7 @@ impl FileSecretStore {
     /// Creates a store protected by a caller-provided 32-byte key.
     #[cfg(test)]
     pub fn with_key(path: impl Into<PathBuf>, key: [u8; 32]) -> Self {
-        Self { path: path.into(), key_source: KeySource::RawKey(key), lock: Mutex::new(()) }
+        Self { path: path.into(), key_source: KeySource::Derived { key, old: key }, lock: Mutex::new(()) }
     }
 
     pub fn path(&self) -> &Path {
@@ -214,27 +235,28 @@ impl FileSecretStore {
         let ciphertext = b64.decode(&env.ciphertext).map_err(|e| SecretError::Corrupted(format!("bad ciphertext: {e}")))?;
         let tag = b64.decode(&env.mac).map_err(|e| SecretError::Corrupted(format!("bad mac: {e}")))?;
 
-        let master = self.derive_master_key(&salt);
-        let (enc_key, mac_key) = split_keys(&master);
-        let expected_tag = compute_mac(&mac_key, &env.version, &env.kdf, env.iterations, &salt, &nonce, &ciphertext);
-        if !crypto::constant_time_eq(&tag, &expected_tag) {
+        let keys = match &self.key_source {
+            KeySource::Derived { key, old } => [key, old],
+            KeySource::User { legacy, .. } => [legacy, legacy],
+        };
+        let opened_by = keys.into_iter().map(|key| split_keys(&crypto::hmac_sha256(key, &salt))).find(|(_, mac_key)| {
+            let expected_tag = compute_mac(mac_key, &env.version, &env.kdf, env.iterations, &salt, &nonce, &ciphertext);
+            crypto::constant_time_eq(&tag, &expected_tag)
+        });
+        let Some((enc_key, _)) = opened_by else {
             return Err(SecretError::Corrupted("MAC verification failed".into()));
-        }
+        };
 
         let plaintext = xor_sha256_ctr(&enc_key, &nonce, &ciphertext);
         serde_json::from_slice(&plaintext).map_err(|e| SecretError::Corrupted(format!("invalid payload: {e}")))
     }
 
     fn save_map(&self, map: &BTreeMap<String, String>) -> Result<(), SecretError> {
-        if let Some(parent) = self.path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            sharex_core::sys::create_dir_all_owner_only(parent).map_err(|e| SecretError::Io(e.to_string()))?;
-        }
+        self.create_folder()?;
         let plaintext = serde_json::to_vec(map).map_err(|e| SecretError::Backend(e.to_string()))?;
         let env = match &self.key_source {
             KeySource::User { protection, .. } => seal_for_user(*protection, &plaintext)?,
-            _ => self.seal_with_key(&plaintext)?,
+            KeySource::Derived { key, .. } => seal_with_key(key, &plaintext),
         };
         let json = serde_json::to_string_pretty(&env).map_err(|e| SecretError::Backend(e.to_string()))?;
 
@@ -250,31 +272,25 @@ impl FileSecretStore {
         Ok(())
     }
 
-    fn seal_with_key(&self, plaintext: &[u8]) -> Result<EncryptedEnvelope, SecretError> {
-        let salt = crypto::random_bytes(16);
-        let nonce = crypto::random_bytes(16);
-        let (kdf, iterations) = ("hkdf-sha256", 1);
-        let master = self.derive_master_key(&salt);
-        let (enc_key, mac_key) = split_keys(&master);
-        let ciphertext = xor_sha256_ctr(&enc_key, &nonce, plaintext);
-        let tag = compute_mac(&mac_key, FILE_MAGIC, kdf, iterations, &salt, &nonce, &ciphertext);
+}
 
-        let b64 = base64::engine::general_purpose::STANDARD;
-        Ok(EncryptedEnvelope {
-            version: FILE_MAGIC.into(),
-            kdf: kdf.into(),
-            iterations,
-            salt: b64.encode(&salt),
-            nonce: b64.encode(&nonce),
-            ciphertext: b64.encode(&ciphertext),
-            mac: b64.encode(tag),
-        })
-    }
+fn seal_with_key(key: &[u8; 32], plaintext: &[u8]) -> EncryptedEnvelope {
+    let salt = crypto::random_bytes(16);
+    let nonce = crypto::random_bytes(16);
+    let (kdf, iterations) = ("hkdf-sha256", 1);
+    let (enc_key, mac_key) = split_keys(&crypto::hmac_sha256(key, &salt));
+    let ciphertext = xor_sha256_ctr(&enc_key, &nonce, plaintext);
+    let tag = compute_mac(&mac_key, FILE_MAGIC, kdf, iterations, &salt, &nonce, &ciphertext);
 
-    fn derive_master_key(&self, salt: &[u8]) -> [u8; 32] {
-        match &self.key_source {
-            KeySource::RawKey(key) | KeySource::User { legacy: key, .. } => crypto::hmac_sha256(key, salt),
-        }
+    let b64 = base64::engine::general_purpose::STANDARD;
+    EncryptedEnvelope {
+        version: FILE_MAGIC.into(),
+        kdf: kdf.into(),
+        iterations,
+        salt: b64.encode(&salt),
+        nonce: b64.encode(&nonce),
+        ciphertext: b64.encode(&ciphertext),
+        mac: b64.encode(tag),
     }
 }
 
@@ -304,6 +320,8 @@ impl SecretStore for FileSecretStore {
 
     fn set(&self, key: &str, value: &str) -> Result<(), SecretError> {
         let _guard = self.lock.lock().map_err(|_| SecretError::Backend("lock poisoned".into()))?;
+        self.create_folder()?;
+        let _file = self.lock_file();
         let mut map = self.load_map()?;
         map.insert(key.to_string(), value.to_string());
         self.save_map(&map)
@@ -311,6 +329,10 @@ impl SecretStore for FileSecretStore {
 
     fn delete(&self, key: &str) -> Result<(), SecretError> {
         let _guard = self.lock.lock().map_err(|_| SecretError::Backend("lock poisoned".into()))?;
+        if !self.path.exists() {
+            return Ok(());
+        }
+        let _file = self.lock_file();
         let mut map = self.load_map()?;
         if map.remove(key).is_some() {
             self.save_map(&map)?;
@@ -426,14 +448,20 @@ fn xor_sha256_ctr(enc_key: &[u8; 32], nonce: &[u8], data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn derive_local_key(path: &Path) -> [u8; 32] {
+/// The variables the key of a file is derived from: the same in every program the user starts.
+const KEY_VARIABLES: [&str; 1] = ["HOME"];
+/// Those of the files older builds wrote. `HOSTNAME`, which not every program is given and which changes with the
+/// network, closed the file to a ShareX that was started another way.
+const OLD_KEY_VARIABLES: [&str; 7] = ["USER", "USERNAME", "LOGNAME", "HOME", "USERPROFILE", "COMPUTERNAME", "HOSTNAME"];
+
+fn derive_local_key(path: &Path, variables: &[&str]) -> [u8; 32] {
     let mut material = Vec::new();
     material.extend_from_slice(b"ShareX-LocalSecretStore-v1\0");
     if let Ok(mid) = std::fs::read_to_string("/etc/machine-id") {
         material.extend_from_slice(mid.trim().as_bytes());
         material.push(0);
     }
-    for var in ["USER", "USERNAME", "LOGNAME", "HOME", "USERPROFILE", "COMPUTERNAME", "HOSTNAME"] {
+    for var in variables {
         if let Ok(val) = std::env::var(var) {
             material.extend_from_slice(var.as_bytes());
             material.push(b'=');
@@ -509,6 +537,32 @@ mod tests {
         sharex_test_support::temp_dir(format!("secrets-{name}"))
     }
 
+    #[test]
+    fn a_file_of_an_older_build_is_read_and_then_written_with_the_new_key() {
+        let path = temp_dir("old-key").join("Secrets.dat");
+        FileSecretStore::with_key(&path, [1; 32]).set("a", "first").unwrap();
+        let store = FileSecretStore { path: path.clone(), key_source: KeySource::Derived { key: [2; 32], old: [1; 32] }, lock: Mutex::new(()) };
+        assert_eq!(store.get("a").unwrap().as_deref(), Some("first"));
+        store.set("b", "second").unwrap();
+        let new = FileSecretStore::with_key(&path, [2; 32]);
+        assert_eq!(new.get("a").unwrap().as_deref(), Some("first"));
+        assert_eq!(new.get("b").unwrap().as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn stores_that_write_at_once_lose_no_secret() {
+        let path = temp_dir("at-once").join("Secrets.dat");
+        // Each with a lock of its own, as another process has.
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let path = &path;
+                scope.spawn(move || FileSecretStore::with_key(path, [1; 32]).set(&format!("k{i}"), "v").unwrap());
+            }
+        });
+        let store = FileSecretStore::with_key(&path, [1; 32]);
+        assert!((0..8).all(|i| store.get(&format!("k{i}")).unwrap().is_some()));
+    }
+
     /// Stands in for DPAPI: reversible, and bound to the entropy.
     fn fake_protect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>, String> {
         Ok(entropy.iter().copied().chain(data.iter().map(|b| b ^ 0x5a)).collect())
@@ -524,14 +578,14 @@ mod tests {
     fn user_store(path: &Path, protection: UserProtection) -> FileSecretStore {
         FileSecretStore {
             path: path.to_path_buf(),
-            key_source: KeySource::User { protection, legacy: derive_local_key(path) },
+            key_source: KeySource::User { protection, legacy: derive_local_key(path, &OLD_KEY_VARIABLES) },
             lock: Mutex::new(()),
         }
     }
 
     /// A file as the builds before data protection wrote it.
     fn write_legacy(path: &Path, entries: &[(&str, &str)]) {
-        let old = FileSecretStore::with_key(path, derive_local_key(path));
+        let old = FileSecretStore::with_key(path, derive_local_key(path, &OLD_KEY_VARIABLES));
         for (key, value) in entries {
             old.set(key, value).unwrap();
         }
@@ -560,7 +614,7 @@ mod tests {
         assert_eq!(store.get("a").unwrap().as_deref(), Some("first-fake-secret"));
         assert_eq!(store.get("b").unwrap().as_deref(), Some(long.as_str()));
         assert!(!std::fs::read_to_string(&path).unwrap().contains("first-fake-secret"));
-        let derived = FileSecretStore::with_key(&path, derive_local_key(&path));
+        let derived = FileSecretStore::with_key(&path, derive_local_key(&path, &OLD_KEY_VARIABLES));
         assert!(matches!(derived.get("a"), Err(SecretError::Corrupted(_))));
         assert!(derived.set("c", "x").is_err(), "an older build must not overwrite it");
 
@@ -569,7 +623,9 @@ mod tests {
         assert_eq!(store.get("a").unwrap(), None);
         assert_eq!(store.get("b").unwrap().as_deref(), Some(long.as_str()));
         assert_eq!(store.get("c").unwrap().as_deref(), Some("third-fake-secret"));
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file is left");
+        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+        files.sort();
+        assert_eq!(files, ["Secrets.dat", "Secrets.dat.lock"], "no temp file is left");
     }
 
     #[test]

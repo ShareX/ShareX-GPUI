@@ -1,7 +1,7 @@
 //! The Video trimmer window: one video with the part of it that is kept, on what the Video editor's window is made of.
 //!
-//! The video plays as a project with one clip, which never changes; the kept part is a [`Span`] of it. The export is the
-//! FFmpeg program (`sharex_tools::video_trimmer`), a lossless copy or an exact re-encode.
+//! The video plays as a project with one clip, which never changes; the kept part is a [`Span`] of it. The export
+//! (`sharex_tools::video_trimmer`) is a lossless copy or an exact re-encode.
 
 use crate::controls::{palette, tool_button, vsep};
 use crate::exporting::{ExportDialog, ExportServices, Exports};

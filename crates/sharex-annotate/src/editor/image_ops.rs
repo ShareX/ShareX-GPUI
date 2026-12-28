@@ -79,6 +79,12 @@ impl ImageTransform {
             }
             Self::Flip { horizontal, vertical, .. } => {
                 self.move_box(a);
+                // The eraser's stretched edge follows the pixels it matches.
+                match &mut a.kind {
+                    Kind::SmartEraser { fill: EraserFill::StretchVertically(columns) } if horizontal => columns.reverse(),
+                    Kind::SmartEraser { fill: EraserFill::StretchHorizontally(rows) } if vertical => rows.reverse(),
+                    _ => {}
+                }
                 if supports_rotation(a) && horizontal != vertical {
                     a.rotation = normalize_angle(-a.rotation);
                 }
@@ -166,6 +172,19 @@ mod tests {
         assert!(e.undo().any());
         assert_eq!(e.document.annotations[0].rotation, 0.0);
         assert_eq!(e.document.width(), 100);
+    }
+
+    #[test]
+    fn a_flip_mirrors_the_edge_a_smart_eraser_stretches() {
+        let (red, blue) = (sharex_theme::Rgba8::rgb(0xFF0000), sharex_theme::Rgba8::rgb(0x0000FF));
+        let columns = |colors: [_; 2]| Kind::SmartEraser { fill: EraserFill::StretchVertically(colors.to_vec()) };
+        let mut a = Annotation::new(EditorTool::SmartEraser, columns([red, blue]), Point::new(10.0, 10.0));
+        a.end = Point::new(12.0, 20.0);
+        let flip = |horizontal| ImageTransform::Flip { horizontal, vertical: !horizontal, width: 100.0, height: 50.0 };
+        flip(false).apply(&mut a);
+        assert_eq!(a.kind, columns([red, blue]), "the columns stay in place");
+        flip(true).apply(&mut a);
+        assert_eq!(a.kind, columns([blue, red]));
     }
 
     #[test]

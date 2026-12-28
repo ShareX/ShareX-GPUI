@@ -176,10 +176,8 @@ pub fn first_that_opens<T>(steps: &[WriterStep], mut open: impl FnMut(WriterStep
             }
         }
     }
-    let hardware_only = !steps.contains(&WriterStep::Processor);
-    let advice = if hardware_only { " Disable \"Require hardware video encoding\" to allow software encoding." } else { "" };
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
-    bail!("No working video encoder is available ({detail}).{advice}")
+    bail!("No working video encoder is available ({detail}).")
 }
 
 /// Clamps dimensions to even values for YUV 4:2:0 (NV12) MP4 encoding, or preserves exact pixels for GIF.
@@ -959,7 +957,6 @@ mod tests {
 
         let error = |steps: &[WriterStep]| first_that_opens(steps, |_| -> Result<()> { bail!("busy") }).unwrap_err().to_string();
         assert_eq!(error(&steps), "No working video encoder is available (FFmpegNvencH264: busy; Media Foundation: busy; Software H.264: busy).");
-        assert!(error(&steps[..2]).ends_with("to allow software encoding."));
         assert_eq!(error(&steps[..1]), "busy");
         assert!(error(&[]).contains("none was found"));
     }

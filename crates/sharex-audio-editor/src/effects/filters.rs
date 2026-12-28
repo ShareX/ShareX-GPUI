@@ -96,6 +96,8 @@ impl Biquad {
 
     fn process(&mut self, sound: &mut [f32]) {
         if self.shape == Shape::FLAT {
+            // What it had from before would click once it is not flat any more.
+            self.state = [[0.0; 2]; 2];
             return;
         }
         for frame in sound.as_chunks_mut::<2>().0 {
@@ -285,6 +287,21 @@ mod tests {
             assert!((f64::from(heard(Kind::Equalizer, &values, hz)) - response(&values, hz, RATE as u32)).abs() < 0.3, "{hz}");
         }
         assert_eq!(run(Kind::Equalizer, &usual(Kind::Equalizer), None, &tone(440.0, 0.3, 0.1), 512), tone(440.0, 0.3, 0.1), "flat changes nothing");
+    }
+
+    #[test]
+    fn a_band_that_was_flat_begins_without_a_click() {
+        let mut equalizer = Equalizer::new(RATE as f64);
+        let mut gains = usual(Kind::Equalizer);
+        gains[1] = 12.0;
+        equalizer.set(&gains, None);
+        equalizer.process(&mut tone(62.0, 0.5, 0.1));
+        equalizer.set(&usual(Kind::Equalizer), None);
+        equalizer.process(&mut [0.0; 512]);
+        equalizer.set(&gains, None);
+        let mut silence = [0.0; 512];
+        equalizer.process(&mut silence);
+        assert_eq!(silence, [0.0; 512]);
     }
 
     #[test]

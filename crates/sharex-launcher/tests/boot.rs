@@ -102,6 +102,7 @@ fn run_launcher(root: &Path, arguments: &[&str], output: &Path) -> Output {
     let mut command = Command::new(LAUNCHER);
     command.env("SHAREX_SLOT_ROOT", root);
     command.env("SHAREX_TEST_OUTPUT", output);
+    command.current_dir(root);
     command.args(arguments);
     command.output().expect("the launcher runs")
 }
@@ -122,8 +123,8 @@ fn the_launcher_starts_the_program_of_the_active_slot() {
     assert!(text.contains("arg=hello"), "{text}");
     assert!(text.contains(&format!("root={}", root.display())), "{text}");
     assert!(text.contains("launcher="), "{text}");
-    // The program runs in the folder of its slot.
-    assert!(text.contains(&format!("cwd={}", store.slot_dir(Slot::A).display())), "{text}");
+    // The program runs in the folder of the caller, where a file named relative to it is.
+    assert!(text.lines().any(|line| line == format!("cwd={}", root.display())), "{text}");
 
     // The digest of the program is remembered, so that every start after this one is checked against it.
     let state = store.load().expect("the state is read");

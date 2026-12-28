@@ -99,7 +99,7 @@ pub fn validate_target_config(
             let (applied, custom_idx) = try_apply_instance_to_config_with_secrets(config, inst, secret_store)?;
             match custom_idx {
                 Some(idx) => validate_custom_index(&applied, idx, name),
-                None => validate_uploader_config(uploader, &applied).map_err(|e| format!("Destination instance '{name}': {e}")),
+                None => validate_uploader_config(uploader, &applied),
             }
         }
     }

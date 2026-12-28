@@ -49,12 +49,13 @@ pub(crate) fn address_path(account: &FtpAccount, normalized: &str) -> String {
     if normalized.is_empty() { format!("{address}/") } else { format!("{address}/{normalized}") }
 }
 
-/// `GetUrl` of the FTP and SFTP providers: the account's `GetUriPath` for the file in its folder.
+/// `GetUrl` of the FTP and SFTP providers: the account's `GetUriPath` for the file in its folder, which is escaped whole
+/// as an upload's is: a `#`, `?` or `%` in its name is part of it.
 pub(crate) fn file_url(account: &FtpAccount, item: &RemoteStorageItem, parent: &str) -> Option<String> {
     if item.is_folder {
         return None;
     }
-    account.uri_path(&item.name, Some(parent)).ok().filter(|u| !u.is_empty())
+    account.uri_path(&item.name, Some(&crate::url::url_encode(parent, true))).ok().filter(|u| !u.is_empty())
 }
 
 /// A reply that says the server does not know the command (500 to 504).
@@ -279,5 +280,13 @@ mod tests {
         let ftps = FtpStorage::new(FtpAccount { protocol: FtpProtocol::FTPS, ..account("  ") }, TransferOptions::default(), false);
         assert_eq!(ftps.display_name(), "FTPS - example.com:2121");
         assert!(!ftps.capabilities().upload);
+    }
+
+    #[test]
+    fn a_files_link_escapes_its_folder_whole() {
+        let account = FtpAccount { http_home_path: Some("files.example.com".into()), http_home_path_auto_add_sub_folder_path: true, ..account("Home") };
+        let s = FtpStorage::new(account, TransferOptions::default(), true);
+        let file = |path: &str, name: &str| RemoteStorageItem { name: name.into(), path: path.into(), is_folder: false, size: None, modified: None };
+        assert_eq!(s.url(&file("a #1/100%/x y.png", "x y.png")).as_deref(), Some("http://files.example.com/a%20%231/100%25/x%20y.png"));
     }
 }

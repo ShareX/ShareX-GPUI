@@ -1517,7 +1517,7 @@ fn show_window(config: NotificationConfig, preview: Option<Arc<RenderImage>>, pl
     let inset = config.offset.max(0) as f32 / place.scale;
     let (x, y) = window_origin(config.placement, place.area, window_size, inset, shadow_margin(layout_scale));
     // On a Wayland compositor the card is a layer surface: it anchors itself, so `x` and `y` are not used there.
-    let layer_spec = (presentation() == ToastPresentation::LayerWindow).then(|| layer_toast(config.placement, window_size, inset, shadow_margin(layout_scale)));
+    let layer_spec = layered.then(|| layer_toast(config.placement, window_size, inset, shadow_margin(layout_scale)));
     let layer = layer_spec.as_ref().and_then(crate::sys::layer_toast::window_kind);
     let is_layer = layer.is_some();
     let (bw, bh) = layer_spec.filter(|_| is_layer).map(|spec| spec.size).unwrap_or(window_size);
