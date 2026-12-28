@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kiểm tra bộ mã hóa thất bại: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Bộ mã hóa đã ghi một khung hình thử nghiệm: {0} (chưa đo tốc độ)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (không khả dụng)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Dùng trình quay màn hình tích hợp"

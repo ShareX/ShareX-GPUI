@@ -21,7 +21,6 @@ use std::time::Duration;
 /// The video encoder of the MP4 output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mp4EncoderKind {
-    #[cfg_attr(not(test), allow(dead_code))] // Kept opt-in internally until Step 5 exposes VA-API choice.
     Vaapi { render_device: PathBuf },
     Nvenc,
     V4l2M2m,
@@ -103,10 +102,13 @@ pub enum GraphicsCardEncoder {
     AmfH265,
     QuickSyncH264,
     QuickSyncH265,
+    /// On whichever graphics card has it.
+    VaapiH264,
 }
 
 impl VideoChoice {
-    /// The one encoder that was chosen, or `None` to look for one that works.
+    /// The one encoder that was chosen, or `None` to look for one that works, as for `Automatic` and for the graphics card
+    /// of VA-API.
     fn chosen(&self) -> Option<Mp4EncoderKind> {
         match self {
             Self::Automatic { .. } => None,
@@ -118,6 +120,18 @@ impl VideoChoice {
             Self::GraphicsCard { encoder: GraphicsCardEncoder::AmfH265, .. } => Some(Mp4EncoderKind::AmfHevc),
             Self::GraphicsCard { encoder: GraphicsCardEncoder::QuickSyncH264, .. } => Some(Mp4EncoderKind::QuickSyncH264),
             Self::GraphicsCard { encoder: GraphicsCardEncoder::QuickSyncH265, .. } => Some(Mp4EncoderKind::QuickSyncHevc),
+            Self::GraphicsCard { encoder: GraphicsCardEncoder::VaapiH264, .. } => None,
+        }
+    }
+
+    /// What to try for a chosen encoder: itself, on every graphics card where it matters which. `None` for `Automatic`.
+    fn candidates(&self, render_devices: &[PathBuf]) -> Option<Vec<Mp4EncoderKind>> {
+        match self {
+            Self::Automatic { .. } => None,
+            Self::GraphicsCard { encoder: GraphicsCardEncoder::VaapiH264, .. } => {
+                Some(render_devices.iter().map(|device| Mp4EncoderKind::Vaapi { render_device: device.clone() }).collect())
+            }
+            _ => Some(self.chosen().into_iter().collect()),
         }
     }
 
@@ -195,8 +209,11 @@ impl Mp4EncoderKind {
             Self::Vaapi { .. } | Self::V4l2M2m | Self::SoftwareOpenH264 | Self::SoftwareX265 => Vec::new(),
         };
         if !matches!(self, Self::V4l2M2m | Self::SoftwareOpenH264) {
-            // Quick Sync takes the same number twice as a constant bit rate, which fills a still picture up with nothing.
-            let most = if let Self::QuickSyncH264 | Self::QuickSyncHevc = self { bitrate.saturating_mul(3) / 2 } else { bitrate };
+            // Quick Sync and VA-API take the same number twice as a constant bit rate, which fills a still picture up with
+            // nothing.
+            let varies = matches!(self, Self::QuickSyncH264 | Self::QuickSyncHevc)
+                || matches!((self, video), (Self::Vaapi { .. }, VideoChoice::GraphicsCard { .. }));
+            let most = if varies { bitrate.saturating_mul(3) / 2 } else { bitrate };
             options.extend([("maxrate", most.to_string()), ("bufsize", bitrate.saturating_mul(2).to_string())]);
         }
         if let VideoChoice::GraphicsCard { .. } = video {
@@ -280,6 +297,7 @@ impl Mp4Settings {
             ScreenRecordVideoEncoder::AmfH265 => graphics_card(GraphicsCardEncoder::AmfH265),
             ScreenRecordVideoEncoder::QuickSyncH264 => graphics_card(GraphicsCardEncoder::QuickSyncH264),
             ScreenRecordVideoEncoder::QuickSyncH265 => graphics_card(GraphicsCardEncoder::QuickSyncH265),
+            ScreenRecordVideoEncoder::VaapiH264 => graphics_card(GraphicsCardEncoder::VaapiH264),
             ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
                 bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
             }
@@ -313,6 +331,8 @@ pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::QuickSyncH264,
     #[cfg(target_os = "windows")]
     ScreenRecordVideoEncoder::QuickSyncH265,
+    #[cfg(target_os = "linux")]
+    ScreenRecordVideoEncoder::VaapiH264,
     ScreenRecordVideoEncoder::X264,
     ScreenRecordVideoEncoder::X265,
 ];
@@ -339,6 +359,12 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
         ScreenRecordVideoEncoder::AmfH265 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("hevc_amf"),
         ScreenRecordVideoEncoder::QuickSyncH264 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("h264_qsv"),
         ScreenRecordVideoEncoder::QuickSyncH265 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("hevc_qsv"),
+        ScreenRecordVideoEncoder::VaapiH264 => {
+            #[cfg(target_os = "linux")]
+            return crate::sys::has_va_api_device() && Encoder::exists("h264_vaapi");
+            #[cfg(not(target_os = "linux"))]
+            false
+        }
         ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
         ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
     }
@@ -789,10 +815,16 @@ impl Mp4Writer {
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
         sharex_ffmpeg::init()?;
-        if let Some(kind) = s.video.chosen() {
+        if let Some(kinds) = s.video.candidates(render_devices) {
             // No other one takes its place: the file would not be what was asked for.
-            try_encoder(&kind, &s).with_context(|| format!("The chosen encoder, {}, cannot record this", kind.info().name))?;
-            return Self::start_with(&kind, s, temp_path, final_path, sound);
+            let mut failure = anyhow!("No graphics card was found for the chosen encoder.");
+            for kind in kinds {
+                match try_encoder(&kind, &s) {
+                    Ok(()) => return Self::start_with(&kind, s, temp_path, final_path, sound),
+                    Err(e) => failure = e.context(format!("The chosen encoder, {}, cannot record this", kind.info().name)),
+                }
+            }
+            return Err(failure);
         }
         let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
         let candidates = automatic_candidates(render_devices, require_hardware);
@@ -1506,6 +1538,25 @@ mod tests {
         let quick_sync = VideoChoice::GraphicsCard { encoder: GraphicsCardEncoder::QuickSyncH264, bitrate: 1000 };
         let options = quick_sync.chosen().unwrap().options(&quick_sync);
         assert_eq!(options, [("preset", "medium"), ("maxrate", "1500"), ("bufsize", "2000"), ("bf", "0")].map(|(k, v)| (k, v.to_owned())));
+    }
+
+    #[test]
+    fn va_api_is_tried_on_every_graphics_card_and_has_no_other_take_its_place() {
+        let video = VideoChoice::GraphicsCard { encoder: GraphicsCardEncoder::VaapiH264, bitrate: 1000 };
+        let devices = ["/dev/dri/renderD128", "/dev/dri/renderD129"].map(PathBuf::from);
+        let kinds = video.candidates(&devices).unwrap();
+        assert_eq!(kinds, devices.clone().map(|render_device| Mp4EncoderKind::Vaapi { render_device }));
+        assert_eq!(kinds[0].options(&video), [("maxrate", "1500"), ("bufsize", "2000"), ("bf", "0")].map(|(k, v)| (k, v.to_owned())));
+        assert_eq!(AUTOMATIC.candidates(&devices), None);
+        assert_eq!(CHOSEN[0].candidates(&devices), Some(vec![Mp4EncoderKind::SoftwareX264]));
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-va-api-missing");
+        let path = dir.join("a.mp4");
+        let s = Mp4Settings { video, ..settings() };
+        assert!(Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), None).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     #[test]

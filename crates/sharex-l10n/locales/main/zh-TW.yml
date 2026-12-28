@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "編碼器測試失敗：{0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "編碼器已寫入測試影格：{0}（未測量速度）"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0}（無法使用）"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "使用內建螢幕錄製功能"

@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "एन्कोडर परीक्षण विफल रहा: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "एन्कोडर ने एक परीक्षण फ़्रेम लिखा: {0} (गति नहीं मापी गई)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (अनुपलब्ध)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "अंतर्निहित स्क्रीन रिकॉर्डर का उपयोग करें"

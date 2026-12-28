@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Échec du test de l'encodeur : {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "L'encodeur a écrit une image de test : {0} (vitesse non mesurée)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (indisponible)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Utiliser l’enregistreur d’écran intégré"

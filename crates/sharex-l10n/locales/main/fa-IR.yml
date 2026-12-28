@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "آزمایش کدگذار ناموفق بود: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "کدگذار یک فریم آزمایشی نوشت: {0} (سرعت اندازه‌گیری نشد)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (در دسترس نیست)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "استفاده از ضبط‌کننده داخلی صفحه"

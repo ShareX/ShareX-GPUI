@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Uji encoder gagal: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder menulis frame uji: {0} (kecepatan tidak diukur)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (tidak tersedia)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Gunakan perekam layar bawaan"

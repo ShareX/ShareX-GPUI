@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodartest misslyckades: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kodaren skrev en testbildruta: {0} (hastighet inte mätt)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (otillgänglig)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Använd den inbyggda skärminspelaren"

@@ -97,7 +97,7 @@ pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::discover_render_devices;
+pub(crate) use linux::{discover_render_devices, has_va_api_device};
 
 /// NVIDIA's number as a maker of PCI devices.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]

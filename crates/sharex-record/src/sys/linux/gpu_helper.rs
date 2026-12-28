@@ -225,7 +225,7 @@ impl GpuEncoderHelper {
                     .to_owned(),
             ),
             Mp4EncoderKind::Nvenc | Mp4EncoderKind::NvencHevc | Mp4EncoderKind::V4l2M2m => None,
-            _ => bail!("{} is not a hardware encoder", kind.info().name),
+            _ => bail!("{} is not a hardware encoder of Linux", kind.info().name),
         };
         let layout = validate_geometry(s.width, s.height, s.fps, slot_count)?;
         let cleanup = pinned.map(|p| p.target.clone());

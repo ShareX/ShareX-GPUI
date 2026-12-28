@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "La prueba del codificador falló: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "El codificador escribió un fotograma de prueba: {0} (velocidad no medida)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (no disponible)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Usar el grabador de pantalla integrado"

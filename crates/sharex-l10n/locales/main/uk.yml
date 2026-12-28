@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Перевірка кодувальника не вдалася: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Кодувальник записав тестовий кадр: {0} (швидкість не вимірювалася)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (недоступно)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Використовувати вбудований запис екрана"

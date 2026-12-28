@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Testul codificatorului a eșuat: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Codificatorul a scris un cadru de test: {0} (viteza nu a fost măsurată)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (indisponibil)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "Folosește înregistratorul de ecran integrat"

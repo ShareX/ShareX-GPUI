@@ -1172,6 +1172,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "A kódoló tesztje sikertelen: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "A kódoló írt egy tesztképkockát: {0} (sebesség nem mért)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (nem elérhető)"
+  TaskSettingsWindow_NativeRecorderEncoderVaapiH264: "FFmpeg: H.264 (VA-API)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderEnabled: "A beépített képernyőfelvevő használata"

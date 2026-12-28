@@ -5,7 +5,7 @@ use crate::mp4::{temp_output_path, Mp4Settings, Mp4Writer};
 use crate::{AudioMixer, GifWriter, RecorderCallbacks, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, bail};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -110,6 +110,16 @@ impl LinuxEncoderSink {
             Self::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted.load(Ordering::Acquire)),
         }
     }
+}
+
+/// Whether there is a graphics card that VA-API may encode on, without loading its driver. NVIDIA's own can't.
+pub(crate) fn has_va_api_device() -> bool {
+    let nvidia = format!("0x{:04x}", crate::sys::NVIDIA);
+    discover_render_devices().iter().filter_map(|device| device.file_name()).any(|name| {
+        let vendor = fs::read_to_string(Path::new("/sys/class/drm").join(name).join("device/vendor"));
+        // Not every system on a chip has a PCI vendor.
+        vendor.map_or(true, |vendor| !vendor.trim().eq_ignore_ascii_case(&nvidia))
+    })
 }
 
 /// The render nodes of the graphics cards, which VA-API encoders are opened with.
