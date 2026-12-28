@@ -40,7 +40,7 @@ impl LinuxEncoderSink {
                 info: GifWriter::encoder_info(),
             })
         } else {
-            let settings = Mp4Settings::from_options(options, width, height);
+            let settings = Mp4Settings::from_options(options, width, height)?;
             let sound = mixer.filter(|_| options.has_audio()).map(|mixer| (mixer, clock));
             Ok(Self::Mp4(Box::new(Mp4Writer::start(settings, &discover_render_devices(), temp_path, options.output_path.clone(), sound)?)))
         }

@@ -1160,6 +1160,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Valores más bajos mejoran la calidad y aumentan el tamaño del archivo. 0 es sin pérdida para la entrada YUV 4:2:0 (aún se pierde detalle de color al convertir desde RGB); 51 es la menor calidad."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "No se pudieron comprobar los codificadores disponibles: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Preajuste:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "La prueba del codificador falló: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "El codificador escribió un fotograma de prueba: {0} (velocidad no medida)"

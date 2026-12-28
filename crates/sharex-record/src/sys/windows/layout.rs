@@ -100,9 +100,9 @@ pub const NS_PER_HNS: i64 = 100;
 /// Whether a Windows recording takes the zero-copy Media Foundation GPU path (`true`) or the
 /// CPU-staged [`FrameBridge`] path (`false`).
 ///
-/// GIF always uses the bridge. `Automatic` keeps the Media Foundation path whenever the graphics
-/// adapter has video support, and falls back to the bridge otherwise. Explicit `x264` and `x265`
-/// choices always use the bridge (`Mp4Writer`).
+/// GIF always uses the bridge. `Automatic` and a chosen Media Foundation encoder take the Media Foundation path whenever
+/// the graphics adapter has video support. Without it `Automatic` falls back to the bridge, where a chosen Media Foundation
+/// encoder is an error. FFmpeg's encoders always use the bridge (`Mp4Writer`).
 pub fn uses_media_foundation_path(
     is_gif: bool,
     video_encoder: sharex_core::enums::ScreenRecordVideoEncoder,
@@ -110,7 +110,7 @@ pub fn uses_media_foundation_path(
 ) -> bool {
     !is_gif
         && adapter_has_video
-        && video_encoder == sharex_core::enums::ScreenRecordVideoEncoder::Automatic
+        && (video_encoder == sharex_core::enums::ScreenRecordVideoEncoder::Automatic || video_encoder.is_media_foundation())
 }
 
 /// Clamps dimensions to even values for YUV 4:2:0 (NV12) MP4 encoding, or preserves exact pixels for GIF.
@@ -393,13 +393,15 @@ pub fn encoder_takes_size(encoder: &str, width: u32, height: u32) -> bool {
     !encoder.contains("DX12") || (width >= MIN_ENCODER_WIDTH && height >= MIN_ENCODER_HEIGHT)
 }
 
-/// Builds the ordered Media Foundation H.264/HEVC negotiation ladder (`MediaFoundationWriter.BuildAttempts`).
+/// Builds the ordered Media Foundation H.264/HEVC negotiation ladder (`MediaFoundationWriter.BuildAttempts`), of only one
+/// of the two when it was `chosen`.
 pub fn build_encoder_attempts(
     width: u32,
     height: u32,
     fps: u32,
     bitrate: u32,
     require_hardware_encoder: bool,
+    chosen: Option<EncoderCodec>,
 ) -> Vec<EncoderAttempt> {
     let mut attempts = Vec::new();
     let mut seen = HashSet::new();
@@ -419,7 +421,7 @@ pub fn build_encoder_attempts(
             full_media_type,
             enable_hardware_transforms,
         };
-        if seen.insert(candidate) {
+        if chosen.is_none_or(|chosen| chosen == codec) && seen.insert(candidate) {
             attempts.push(candidate);
         }
     };
@@ -678,7 +680,7 @@ mod tests {
     #[test]
     fn a_small_region_is_encoded_as_it_is_before_it_is_padded() {
         let sizes = |hardware| -> Vec<(u32, u32, bool)> {
-            build_encoder_attempts(1000, 40, 30, 8_000_000, hardware).iter().map(|a| (a.width, a.height, a.enable_hardware_transforms)).collect()
+            build_encoder_attempts(1000, 40, 30, 8_000_000, hardware, None).iter().map(|a| (a.width, a.height, a.enable_hardware_transforms)).collect()
         };
         let any = sizes(false);
         let software = any.iter().position(|a| *a == (1000, 40, false)).unwrap();
@@ -693,7 +695,7 @@ mod tests {
     #[test]
     fn encoder_attempt_ladder_respects_hardware_requirement_and_limits() {
         // Standard 1080p@60 with require_hardware_encoder = true: no software attempts.
-        let hw_only = build_encoder_attempts(1920, 1080, 60, 8_000_000, true);
+        let hw_only = build_encoder_attempts(1920, 1080, 60, 8_000_000, true, None);
         assert!(!hw_only.is_empty());
         assert_eq!(hw_only[0].codec, EncoderCodec::H264);
         assert_eq!(EncoderCodec::H264.display_name(), "H.264");
@@ -702,12 +704,12 @@ mod tests {
         assert!(hw_only.iter().all(|a| a.enable_hardware_transforms));
 
         // Same with require_hardware_encoder = false includes software fallback at the end.
-        let with_sw = build_encoder_attempts(1920, 1080, 60, 8_000_000, false);
+        let with_sw = build_encoder_attempts(1920, 1080, 60, 8_000_000, false, None);
         assert!(with_sw.iter().any(|a| !a.enable_hardware_transforms));
         assert!(with_sw.first().unwrap().enable_hardware_transforms);
 
         // 5120x1440 ultrawide exceeds H264_MAX_WIDTH -> tries HEVC first, then downscaled H.264.
-        let ultrawide = build_encoder_attempts(5120, 1440, 60, 16_000_000, true);
+        let ultrawide = build_encoder_attempts(5120, 1440, 60, 16_000_000, true, None);
         assert_eq!(ultrawide[0].codec, EncoderCodec::Hevc);
         assert_eq!((ultrawide[0].width, ultrawide[0].height), (5120, 1440));
         assert!(
@@ -717,11 +719,22 @@ mod tests {
         );
 
         // Tiny 64x64 region gets padded attempt >= 160x128 for hardware minimums.
-        let tiny = build_encoder_attempts(64, 64, 30, 2_000_000, true);
+        let tiny = build_encoder_attempts(64, 64, 30, 2_000_000, true, None);
         assert!(
             tiny.iter()
                 .any(|a| a.width >= MIN_ENCODER_WIDTH && a.height >= MIN_ENCODER_HEIGHT)
         );
+    }
+
+    #[test]
+    fn a_chosen_h264_encoder_is_never_replaced_by_hevc() {
+        for (width, height) in [(1920, 1080), (5120, 1440), (3840, 2160)] {
+            let attempts = build_encoder_attempts(width, height, 60, 16_000_000, true, Some(EncoderCodec::H264));
+            assert!(!attempts.is_empty());
+            assert!(attempts.iter().all(|a| a.codec == EncoderCodec::H264));
+            let (w, h) = EncoderLimits::H264.fit_size(width, height, 60, 2);
+            assert_eq!((attempts[0].width, attempts[0].height), (w, h));
+        }
     }
 
     #[test]
@@ -774,6 +787,10 @@ mod tests {
         assert!(uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, true));
         assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, false));
 
+        // So does a chosen Media Foundation encoder, which the bridge refuses.
+        assert!(uses_media_foundation_path(false, ScreenRecordVideoEncoder::MediaFoundationH264, true));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::MediaFoundationH264, false));
+
         // Explicit x264 / x265 always use FrameBridge + Mp4Writer.
         assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, true));
         assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, false));
@@ -781,11 +798,7 @@ mod tests {
         assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X265, false));
 
         // GIF always uses the bridge regardless of the saved encoder choice.
-        for encoder in [
-            ScreenRecordVideoEncoder::Automatic,
-            ScreenRecordVideoEncoder::X264,
-            ScreenRecordVideoEncoder::X265,
-        ] {
+        for &encoder in ScreenRecordVideoEncoder::ALL {
             for has_video in [false, true] {
                 assert!(!uses_media_foundation_path(true, encoder, has_video));
             }

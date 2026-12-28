@@ -367,7 +367,7 @@ fn run_worker(
 
         let graphics = GraphicsDevice::new(targets[0].monitor)?;
 
-        // Without video support, or when x264/x265 is chosen, an MP4 is encoded from main memory, as a GIF is.
+        // Without video support, or when an encoder of FFmpeg's is chosen, an MP4 is encoded from main memory, as a GIF is.
         let on_adapter = super::layout::uses_media_foundation_path(
             options.is_gif(),
             options.video_encoder,
@@ -891,6 +891,39 @@ mod tests {
         }
     }
 
+    /// Chosen encoders of the graphics card record what was asked for. Those this computer doesn't have are passed over.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn records_with_every_graphics_card_encoder() {
+        use sharex_core::enums::ScreenRecordVideoEncoder;
+
+        let usable = crate::usable_builtin_encoders().unwrap();
+        for encoder in usable.into_iter().filter(|e| *e != ScreenRecordVideoEncoder::Automatic && !e.has_constant_quality()) {
+            let dir = sharex_test_support::temp_dir("record-graphics-card");
+            let path = dir.join("a.mp4");
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 643, 361)),
+                capture_system_audio: false,
+                video_encoder: encoder,
+                duration: Duration::from_secs(1),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap_or_else(|e| panic!("{encoder:?}: {e:#}"));
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap();
+            println!("{encoder:?}: {result:?}");
+            assert!(result.encoder.is_hardware_accelerated, "{encoder:?}: {result:?}");
+            assert!(result.video_frames >= 25, "{encoder:?}: {result:?}");
+            let file = sharex_ffmpeg::Input::open(&path).unwrap();
+            let video = file.best(sharex_ffmpeg::Kind::Video).unwrap();
+            let codec = if encoder.name().ends_with("H265") { "hevc" } else { "h264" };
+            assert_eq!(video.codec, codec, "{encoder:?}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left for {encoder:?}");
+        }
+    }
+
     /// Windows encoder probe tests Media Foundation for Automatic (when video support exists)
     /// and FFmpeg for explicit x264 / x265, leaving no probe temp directories behind.
     #[test]
@@ -900,6 +933,7 @@ mod tests {
 
         for (encoder, not_ffmpeg_sw) in [
             (ScreenRecordVideoEncoder::Automatic, true),
+            (ScreenRecordVideoEncoder::MediaFoundationH264, true),
             (ScreenRecordVideoEncoder::X264, false),
             (ScreenRecordVideoEncoder::X265, false),
         ] {
@@ -921,7 +955,7 @@ mod tests {
                 if not_ffmpeg_sw {
                     assert!(
                         !info.name.contains("libx264") && !info.name.contains("libopenh264"),
-                        "Automatic should probe Media Foundation when adapter has video support, got: {}",
+                        "{encoder:?} should probe Media Foundation when adapter has video support, got: {}",
                         info.name
                     );
                 } else if encoder == ScreenRecordVideoEncoder::X264 {

@@ -199,8 +199,8 @@ pub struct Mp4Settings {
 
 impl Mp4Settings {
     /// What a recording with `options` is written with, in pictures of `width` by `height`,
-    /// honoring explicit `x264` / `x265` choices and keeping `Automatic` unchanged.
-    pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Self {
+    /// honoring explicit choices and keeping `Automatic` unchanged. An error when FFmpeg isn't what was chosen.
+    pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Result<Self> {
         let crf = options.video_crf.min(51);
         let video = match options.video_encoder {
             ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic {
@@ -215,8 +215,11 @@ impl Mp4Settings {
                 preset: options.video_preset,
                 crf,
             },
+            ScreenRecordVideoEncoder::MediaFoundationH264 => {
+                bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
+            }
         };
-        Self {
+        Ok(Self {
             width,
             height,
             fps: options.frames_per_second.max(1),
@@ -224,13 +227,15 @@ impl Mp4Settings {
             container: Container::Mp4,
             sound_codec: SoundCodec::Aac,
             audio_bitrate: options.audio_bitrate,
-        }
+        })
     }
 }
 
 /// The video encoders the built-in recorder offers on this system, in the order they are shown.
 pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::Automatic,
+    #[cfg(target_os = "windows")]
+    ScreenRecordVideoEncoder::MediaFoundationH264,
     ScreenRecordVideoEncoder::X264,
     ScreenRecordVideoEncoder::X265,
 ];
@@ -245,6 +250,12 @@ pub fn usable_builtin_encoders() -> Result<Vec<ScreenRecordVideoEncoder>> {
 fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
     match encoder {
         ScreenRecordVideoEncoder::Automatic => true,
+        ScreenRecordVideoEncoder::MediaFoundationH264 => {
+            #[cfg(target_os = "windows")]
+            return crate::sys::windows::has_media_foundation_encoder(encoder);
+            #[cfg(not(target_os = "windows"))]
+            false
+        }
         ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
         ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
     }
@@ -266,7 +277,7 @@ pub(crate) fn probe_ffmpeg_encoder(
     let temp_path = temp_output_path(&final_path);
     let w = crate::even_size(width);
     let h = crate::even_size(height);
-    let settings = Mp4Settings::from_options(options, w, h);
+    let settings = Mp4Settings::from_options(options, w, h)?;
     let sound = if options.has_audio() {
         let clock = Arc::new(RecordingClock::new());
         clock.start(0);
@@ -1423,7 +1434,7 @@ mod tests {
     fn the_recording_options_leave_the_encoder_automatic() {
         for require_hardware_encoder in [false, true] {
             let options = RecordingOptions { frames_per_second: 0, video_bitrate: 5_000_000, audio_bitrate: 128_000, require_hardware_encoder, ..Default::default() };
-            let s = Mp4Settings::from_options(&options, 640, 360);
+            let s = Mp4Settings::from_options(&options, 640, 360).unwrap();
             assert_eq!(
                 s,
                 Mp4Settings {
@@ -1680,7 +1691,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            Mp4Settings::from_options(&auto_opts, 1280, 720).video,
+            Mp4Settings::from_options(&auto_opts, 1280, 720).unwrap().video,
             VideoChoice::Automatic {
                 bitrate: 8_000_000,
                 require_hardware: true,
@@ -1694,7 +1705,7 @@ mod tests {
             ..auto_opts.clone()
         };
         assert_eq!(
-            Mp4Settings::from_options(&x264_opts, 1280, 720).video,
+            Mp4Settings::from_options(&x264_opts, 1280, 720).unwrap().video,
             VideoChoice::X264 { preset: FFmpegPreset::faster, crf: 21 }
         );
 
@@ -1702,12 +1713,16 @@ mod tests {
             video_encoder: ScreenRecordVideoEncoder::X265,
             video_preset: FFmpegPreset::medium,
             video_crf: 99,
-            ..auto_opts
+            ..auto_opts.clone()
         };
         assert_eq!(
-            Mp4Settings::from_options(&x265_opts, 1280, 720).video,
+            Mp4Settings::from_options(&x265_opts, 1280, 720).unwrap().video,
             VideoChoice::X265 { preset: FFmpegPreset::medium, crf: 51 }
         );
+
+        // Nothing else takes the place of Windows' own.
+        let windows = RecordingOptions { video_encoder: ScreenRecordVideoEncoder::MediaFoundationH264, ..x265_opts };
+        assert!(Mp4Settings::from_options(&windows, 1280, 720).is_err());
     }
 
     #[test]

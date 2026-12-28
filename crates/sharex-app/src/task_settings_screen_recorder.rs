@@ -236,6 +236,7 @@ pub(super) fn build_encoder_choices(
 pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static str {
     tr(match encoder {
         ScreenRecordVideoEncoder::Automatic => m::TaskSettingsWindow_NativeRecorderEncoderAutomatic,
+        ScreenRecordVideoEncoder::MediaFoundationH264 => m::TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264,
         ScreenRecordVideoEncoder::X264 => m::TaskSettingsWindow_NativeRecorderEncoderX264,
         ScreenRecordVideoEncoder::X265 => m::TaskSettingsWindow_NativeRecorderEncoderX265,
     })
@@ -1889,6 +1890,9 @@ mod tests {
             assert_eq!(e.test_encoder, capture.screen_record_use_native);
             (e.hardware_requirement, e.encoder_bitrate, e.encoder_quality)
         };
+        assert_eq!(controls(&capture), (true, true, false));
+
+        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::MediaFoundationH264;
         assert_eq!(controls(&capture), (true, true, false));
 
         capture.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;

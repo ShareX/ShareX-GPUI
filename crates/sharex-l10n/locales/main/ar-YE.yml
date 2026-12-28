@@ -1160,6 +1160,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "القيم الأقل تحسّن الجودة وتزيد حجم الملف. 0 بدون فقدان لمدخل YUV 4:2:0 (تُفقد بعض تفاصيل الألوان عند التحويل من RGB)؛ 51 أقل جودة."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "تعذر التحقق من برامج الترميز المتاحة: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "الإعداد المسبق:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "فشل اختبار برنامج الترميز: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "كتب برنامج الترميز إطار اختبار: {0} (لم تُقس السرعة)"

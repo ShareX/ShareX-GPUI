@@ -1160,6 +1160,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Az alacsonyabb értékek jobb minőséget és nagyobb fájlméretet eredményeznek. A 0 veszteségmentes a YUV 4:2:0 bemenethez (az RGB-átalakítás színrészletei így is elvesznek); az 51 a legalacsonyabb minőség."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Nem sikerült ellenőrizni az elérhető kódolókat: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Előbeállítás:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "A kódoló tesztje sikertelen: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "A kódoló írt egy tesztképkockát: {0} (sebesség nem mért)"

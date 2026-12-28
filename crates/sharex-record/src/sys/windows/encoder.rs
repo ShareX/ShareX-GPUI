@@ -34,11 +34,13 @@ use windows::Win32::Media::MediaFoundation::{
     MFAudioFormat_PCM, MFCreateDXGISurfaceBuffer,
     MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
     MFCreateVideoSampleFromSurface, MFMediaType_Audio, MFMediaType_Video,
-    MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_HARDWARE_URL_Attribute,
-    MFT_FRIENDLY_NAME_Attribute, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
+    MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE,
+    MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_ENUM_HARDWARE_URL_Attribute, MFT_FRIENDLY_NAME_Attribute,
+    MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
     MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
     eAVEncCommonRateControlMode_UnconstrainedVBR,
 };
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
 use windows_core::{GUID, HRESULT, HSTRING, Interface, Ref, implement};
 
@@ -184,6 +186,45 @@ impl Drop for VideoTexturePool {
     }
 }
 
+/// The format of a chosen Media Foundation encoder.
+fn chosen_codec(encoder: ScreenRecordVideoEncoder) -> Option<EncoderCodec> {
+    match encoder {
+        ScreenRecordVideoEncoder::MediaFoundationH264 => Some(EncoderCodec::H264),
+        _ => None,
+    }
+}
+
+/// Whether Windows lists an encoder for the format of `encoder`, on the graphics card or not. Opens none of them.
+pub(crate) fn has_media_foundation_encoder(encoder: ScreenRecordVideoEncoder) -> bool {
+    let subtype = match chosen_codec(encoder) {
+        Some(EncoderCodec::H264) => MFVideoFormat_H264,
+        Some(EncoderCodec::Hevc) => MFVideoFormat_HEVC,
+        None => return false,
+    };
+    let listed = || -> Result<bool> {
+        let _com = ComGuard::init_mta(true)?;
+        let _mf = MfGuard::startup()?;
+        let output = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: subtype };
+        let flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+        let (mut found, mut count) = (std::ptr::null_mut(), 0);
+        // SAFETY: Windows gives an array of `count` objects, which are released here, in memory that is freed here.
+        unsafe {
+            MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, None, Some(&output), &mut found, &mut count)?;
+            if !found.is_null() {
+                for i in 0..count as usize {
+                    drop(found.add(i).read());
+                }
+                CoTaskMemFree(Some(found.cast()));
+            }
+        }
+        Ok(count > 0)
+    };
+    listed().unwrap_or_else(|e| {
+        log::warn!("listing Media Foundation's encoders failed: {e:#}");
+        false
+    })
+}
+
 /// Windows chose an encoder that isn't the graphics card's although one was required.
 #[derive(Debug)]
 struct NoHardwareEncoder(String);
@@ -230,7 +271,9 @@ impl MediaFoundationWriter {
             options.frames_per_second,
             options.video_bitrate,
             options.require_hardware_encoder,
+            chosen_codec(options.video_encoder),
         );
+        let wanted = chosen_codec(options.video_encoder).unwrap_or(EncoderCodec::H264);
         let mut last_err: Option<anyhow::Error> = None;
         let mut no_hardware: Option<anyhow::Error> = None;
 
@@ -245,7 +288,7 @@ impl MediaFoundationWriter {
                         || attempt.height != height
                         || attempt.frames_per_second != options.frames_per_second
                         || attempt.video_bitrate != options.video_bitrate
-                        || attempt.codec != EncoderCodec::H264
+                        || attempt.codec != wanted
                         || !attempt.full_media_type
                         || !attempt.enable_hardware_transforms
                     {
@@ -613,7 +656,7 @@ fn configure_low_latency(transform: &IMFTransform) {
 
 /// Probes the configured built-in encoder on Windows without opening a capture device.
 ///
-/// When `Automatic` would use Media Foundation (the graphics adapter has video support), probes
+/// When Media Foundation was chosen, or `Automatic` would use it (the graphics adapter has video support), probes
 /// Media Foundation in a temporary MP4 file with real dimensions, frame rate, one GPU frame, and
 /// silent audio if sound is enabled. Otherwise probes FFmpeg (`Mp4Writer`). Always removes its
 /// temporary folder before returning.
@@ -624,7 +667,7 @@ pub(crate) fn probe_builtin_encoder(
 ) -> Result<VideoEncoderInfo> {
     let w = crate::even_size(width);
     let h = crate::even_size(height);
-    if options.video_encoder == ScreenRecordVideoEncoder::Automatic {
+    if options.video_encoder == ScreenRecordVideoEncoder::Automatic || options.video_encoder.is_media_foundation() {
         let _com = ComGuard::init_mta(true)?;
         let _mf = MfGuard::startup()?;
         let monitor = super::capture::probe_monitor_handle(options.target);
@@ -711,7 +754,7 @@ impl FrameBridge {
         let writer = if options.is_gif() {
             FrameWriter::Gif(GifWriter::new(&options.output_path, width, height)?)
         } else {
-            let settings = Mp4Settings::from_options(options, width, height);
+            let settings = Mp4Settings::from_options(options, width, height)?;
             let sound = options.has_audio().then_some((mixer, clock));
             let temp_path = temp_output_path(&options.output_path);
             FrameWriter::Mp4(Mp4Writer::start(settings, &[], temp_path, options.output_path.clone(), sound)?)

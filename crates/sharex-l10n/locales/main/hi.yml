@@ -1160,6 +1160,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRF: "CRF:"
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "कम मान गुणवत्ता बढ़ाते हैं और फ़ाइल का आकार बढ़ाते हैं। 0, YUV 4:2:0 इनपुट के लिए बिना हानि वाला है (RGB रूपांतरण में रंग का विवरण फिर भी कम होता है); 51 सबसे कम गुणवत्ता है।"
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "उपलब्ध एन्कोडर की जाँच नहीं हो सकी: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "प्रीसेट:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "एन्कोडर परीक्षण विफल रहा: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "एन्कोडर ने एक परीक्षण फ़्रेम लिखा: {0} (गति नहीं मापी गई)"
