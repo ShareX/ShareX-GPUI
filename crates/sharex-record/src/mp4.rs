@@ -594,7 +594,7 @@ impl Pictures {
     }
 }
 
-/// A BGRA picture for [`Pictures::write`]. The encoders are told that theirs is BT.709 in the limited range, so it is
+/// A BGRA picture for [`Pictures::prepare`]. The encoders are told that theirs is BT.709 in the limited range, so it is
 /// converted to that.
 fn bgra_frame(width: u32, height: u32) -> Result<Frame> {
     let mut frame = Frame::video(sys::AV_PIX_FMT_BGRA, width, height)?;
