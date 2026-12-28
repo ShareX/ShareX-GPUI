@@ -30,9 +30,6 @@ pub(crate) use audio::{
 };
 #[cfg(target_os = "macos")]
 pub(crate) use camera::list_cameras;
-#[cfg(target_os = "macos")]
-#[cfg_attr(not(target_arch = "aarch64"), allow(unused_imports))]
-pub(crate) use devices::current_macos_version;
 
 #[cfg(target_os = "macos")]
 use crate::sound::SoundStreams;
