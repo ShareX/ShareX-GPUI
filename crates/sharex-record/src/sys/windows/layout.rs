@@ -101,7 +101,8 @@ pub const NS_PER_HNS: i64 = 100;
 /// One way to write a Windows recording's file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriterStep {
-    /// Windows' Media Foundation, with pictures that stay on the graphics card.
+    /// Windows' Media Foundation, with pictures that stay on the graphics card. Its software encoder is taken too, unless
+    /// hardware is required, as when there are other graphics cards to try.
     MediaFoundation { require_hardware: bool },
     /// The encoder of FFmpeg's that this names, with pictures that stay on the graphics card where it is the encoder's own.
     FFmpeg(ScreenRecordVideoEncoder),
@@ -125,14 +126,14 @@ pub struct WriterChances<'a> {
 /// A chosen encoder is the only one. `Automatic` starts with the one of the adapter that shows what is recorded, by its
 /// maker's own interface, then takes Media Foundation, then the other adapters, and the processor last. Encoders whose maker
 /// has no adapter here are left out.
-pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, require_hardware: bool, (width, height): (u32, u32), chances: WriterChances) -> Vec<WriterStep> {
+pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, (width, height): (u32, u32), chances: WriterChances) -> Vec<WriterStep> {
     use ScreenRecordVideoEncoder::{FFmpegAmfH264, FFmpegNvencH264, FFmpegQuickSyncH264};
     use crate::sys::{AMD, INTEL, NVIDIA};
     if is_gif {
         return vec![WriterStep::Processor];
     }
     if encoder.is_media_foundation() && chances.has_video {
-        return vec![WriterStep::MediaFoundation { require_hardware }];
+        return vec![WriterStep::MediaFoundation { require_hardware: false }];
     }
     if encoder != ScreenRecordVideoEncoder::Automatic {
         return vec![WriterStep::FFmpeg(encoder)];
@@ -144,16 +145,14 @@ pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, require_har
     let mut order: Vec<WriterStep> = steps(own).collect();
     // Hardware encoders of Media Foundation get black bars around a region that is too small for them. The processor needs none.
     let small = width < MIN_ENCODER_WIDTH || height < MIN_ENCODER_HEIGHT;
-    if chances.has_video && (require_hardware || !small) {
+    if chances.has_video && !small {
         order.push(WriterStep::MediaFoundation { require_hardware: true });
     }
     order.extend(steps(others));
-    if !require_hardware {
-        order.push(WriterStep::Processor);
-        if chances.has_video {
-            // Without FFmpeg's libraries Windows still has an encoder of its own.
-            order.push(WriterStep::MediaFoundation { require_hardware: false });
-        }
+    order.push(WriterStep::Processor);
+    if chances.has_video {
+        // Without FFmpeg's libraries Windows still has an encoder of its own.
+        order.push(WriterStep::MediaFoundation { require_hardware: false });
     }
     order
 }
@@ -177,10 +176,8 @@ pub fn first_that_opens<T>(steps: &[WriterStep], mut open: impl FnMut(WriterStep
             }
         }
     }
-    let hardware_only = !steps.contains(&WriterStep::Processor);
-    let advice = if hardware_only { " Disable \"Require hardware video encoding\" to allow software encoding." } else { "" };
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
-    bail!("No working video encoder is available ({detail}).{advice}")
+    bail!("No working video encoder is available ({detail}).")
 }
 
 /// Clamps dimensions to even values for YUV 4:2:0 (NV12) MP4 encoding, or preserves exact pixels for GIF.
@@ -908,30 +905,25 @@ mod tests {
         use WriterStep::{FFmpeg, MediaFoundation, Processor};
         use crate::sys::{AMD, INTEL, NVIDIA};
         let all = [AMD, INTEL, NVIDIA];
-        let steps = |vendor, vendors: &[u32], has_video, require_hardware| {
-            writer_steps(false, Automatic, require_hardware, (1920, 1080), WriterChances { vendor, vendors, has_video })
-        };
+        let steps = |vendor, vendors: &[u32], has_video| writer_steps(false, Automatic, (1920, 1080), WriterChances { vendor, vendors, has_video });
         let windows = MediaFoundation { require_hardware: true };
-        let last = [Processor, MediaFoundation { require_hardware: false }];
+        // The processor after everything else.
+        let and_last = |first: &[WriterStep]| [first, &[Processor, MediaFoundation { require_hardware: false }]].concat();
 
-        let nvidia = [FFmpeg(FFmpegNvencH264), windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegAmfH264)];
-        assert_eq!(steps(NVIDIA, &all, true, true), nvidia, "no software when hardware is required");
-        assert_eq!(steps(NVIDIA, &all, true, false), [&nvidia[..], &last[..]].concat());
-        assert_eq!(steps(AMD, &all, true, true), [FFmpeg(FFmpegAmfH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegQuickSyncH264)]);
-        assert_eq!(steps(INTEL, &all, true, true), [FFmpeg(FFmpegQuickSyncH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegAmfH264)]);
+        assert_eq!(steps(NVIDIA, &all, true), and_last(&[FFmpeg(FFmpegNvencH264), windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegAmfH264)]));
+        assert_eq!(steps(AMD, &all, true), and_last(&[FFmpeg(FFmpegAmfH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegQuickSyncH264)]));
+        assert_eq!(steps(INTEL, &all, true), and_last(&[FFmpeg(FFmpegQuickSyncH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegAmfH264)]));
 
         // Only what is there, and Windows' own first for the adapters of other makers.
-        assert_eq!(steps(INTEL, &[INTEL], true, true), [FFmpeg(FFmpegQuickSyncH264), windows]);
-        assert_eq!(steps(0x5143, &[0x5143], true, true), [windows]);
+        assert_eq!(steps(INTEL, &[INTEL], true), and_last(&[FFmpeg(FFmpegQuickSyncH264), windows]));
+        assert_eq!(steps(0x5143, &[0x5143], true), and_last(&[windows]));
         // A virtual machine or a remote session, whose adapter has no video support.
-        assert_eq!(steps(0x1414, &[0x1414], false, false), [Processor]);
-        assert_eq!(steps(0x1414, &[0x1414, NVIDIA], false, false), [FFmpeg(FFmpegNvencH264), Processor]);
-        assert_eq!(steps(0x1414, &[0x1414], false, true), []);
+        assert_eq!(steps(0x1414, &[0x1414], false), [Processor]);
+        assert_eq!(steps(0x1414, &[0x1414, NVIDIA], false), [FFmpeg(FFmpegNvencH264), Processor]);
 
         // A region that Media Foundation would put black bars around.
         let chances = WriterChances { vendor: NVIDIA, vendors: &[NVIDIA], has_video: true };
-        assert_eq!(writer_steps(false, Automatic, false, (100, 40), chances), [&[FFmpeg(FFmpegNvencH264)][..], &last[..]].concat());
-        assert_eq!(writer_steps(false, Automatic, true, (100, 40), chances), [FFmpeg(FFmpegNvencH264), windows]);
+        assert_eq!(writer_steps(false, Automatic, (100, 40), chances), and_last(&[FFmpeg(FFmpegNvencH264)]));
     }
 
     #[test]
@@ -939,15 +931,13 @@ mod tests {
         for has_video in [false, true] {
             let chances = WriterChances { vendor: crate::sys::NVIDIA, vendors: &[crate::sys::NVIDIA], has_video };
             for &encoder in ScreenRecordVideoEncoder::ALL {
-                for require_hardware in [false, true] {
-                    let steps = |is_gif| writer_steps(is_gif, encoder, require_hardware, (640, 360), chances);
-                    assert_eq!(steps(true), [WriterStep::Processor]);
-                    if encoder.is_media_foundation() && has_video {
-                        assert_eq!(steps(false), [WriterStep::MediaFoundation { require_hardware }]);
-                    } else if encoder != ScreenRecordVideoEncoder::Automatic {
-                        // Without video support FFmpeg's writer refuses Media Foundation's, with the reason.
-                        assert_eq!(steps(false), [WriterStep::FFmpeg(encoder)]);
-                    }
+                let steps = |is_gif| writer_steps(is_gif, encoder, (640, 360), chances);
+                assert_eq!(steps(true), [WriterStep::Processor]);
+                if encoder.is_media_foundation() && has_video {
+                    assert_eq!(steps(false), [WriterStep::MediaFoundation { require_hardware: false }]);
+                } else if encoder != ScreenRecordVideoEncoder::Automatic {
+                    // Without video support FFmpeg's writer refuses Media Foundation's, with the reason.
+                    assert_eq!(steps(false), [WriterStep::FFmpeg(encoder)]);
                 }
             }
         }
@@ -967,7 +957,6 @@ mod tests {
 
         let error = |steps: &[WriterStep]| first_that_opens(steps, |_| -> Result<()> { bail!("busy") }).unwrap_err().to_string();
         assert_eq!(error(&steps), "No working video encoder is available (FFmpegNvencH264: busy; Media Foundation: busy; Software H.264: busy).");
-        assert!(error(&steps[..2]).ends_with("to allow software encoding."));
         assert_eq!(error(&steps[..1]), "busy");
         assert!(error(&[]).contains("none was found"));
     }

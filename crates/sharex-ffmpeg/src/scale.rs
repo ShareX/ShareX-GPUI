@@ -26,7 +26,16 @@ impl Default for Scaler {
 impl Scaler {
     /// `source` in `format` at `width` x `height`, keeping its time.
     pub fn convert(&mut self, source: &Frame, format: sys::AVPixelFormat, width: u32, height: u32) -> Result<Frame> {
-        let out = Frame::video(format, width, height)?;
+        let mut out = Frame::video(format, width, height)?;
+        self.convert_into(source, &mut out)?;
+        Ok(out)
+    }
+
+    /// Converts `source` into an already-allocated `out` frame, ensuring it is writable first, keeping its time and
+    /// properties.
+    pub fn convert_into(&mut self, source: &Frame, out: &mut Frame) -> Result<()> {
+        out.make_writable()?;
+        let (format, width, height) = (out.format(), out.width(), out.height());
         let key = (source.format(), source.width(), source.height(), format, width, height, source.color_space(), source.color_range());
         // SAFETY: every size and format is the frames' own, and FFmpeg gives null for a conversion it can't do.
         unsafe {
@@ -52,7 +61,7 @@ impl Scaler {
                 sys::sws_scale(self.context, s.data.as_ptr().cast(), s.linesize.as_ptr(), 0, s.height, d.data.as_ptr(), d.linesize.as_ptr()),
             )?;
         }
-        Ok(out)
+        Ok(())
     }
 
     fn free(&mut self) {

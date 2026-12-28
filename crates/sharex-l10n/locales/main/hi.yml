@@ -1172,7 +1172,6 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderX264: "FFmpeg: H.264 (x264, CPU)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "FFmpeg: H.265 (x265, CPU)"
   TaskSettingsWindow_NativeRecorderHDRToneMapping: "HDR टोन मैपिंग"
-  TaskSettingsWindow_NativeRecorderHardware: "हार्डवेयर वीडियो एन्कोडिंग आवश्यक करें"
   TaskSettingsWindow_NativeRecorderMicrophone: "माइक्रोफ़ोन रिकॉर्ड करें"
   TaskSettingsWindow_NativeRecorderMicrophoneDevice: "माइक्रोफ़ोन:"
   TaskSettingsWindow_NativeRecorderSystemAudio: "सिस्टम ऑडियो रिकॉर्ड करें"

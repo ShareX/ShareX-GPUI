@@ -831,7 +831,6 @@ mod tests {
                 output_path: path.clone(),
                 target: RecordingTarget::Region(PixelRect::new(0, 0, 402, 300)),
                 capture_system_audio: false,
-                require_hardware_encoder: false,
                 duration: Duration::from_secs(1),
                 ..Default::default()
             };
@@ -931,7 +930,6 @@ mod tests {
                     frames_per_second: 60,
                     video_bitrate: 10_000_000,
                     audio_bitrate: 192_000,
-                    require_hardware_encoder: false,
                     capture_system_audio: audio,
                     capture_microphone: false,
                     video_encoder: encoder,

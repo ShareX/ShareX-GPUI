@@ -50,7 +50,7 @@ unsafe extern "C" {
 }
 
 /// Probes VideoToolbox for an H.264 encoder and reports whether hardware acceleration is present.
-pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
+pub fn probe_h264_encoder() -> Result<VideoEncoderInfo> {
     let mut list_ptr: *const CFArray = null();
     let status = unsafe { VTCopyVideoEncoderList(null(), &mut list_ptr) };
 
@@ -111,11 +111,8 @@ pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
         });
     }
 
-    if require_hardware && status == 0 && sw_name.is_some() {
-        bail!(
-            "No hardware-accelerated VideoToolbox H.264 encoder is available, and \
-             \"Require hardware video encoding\" is enabled."
-        );
+    if status == 0 && sw_name.is_some() {
+        log::warn!("no hardware H.264 encoder of VideoToolbox is available: the processor encodes the recording");
     }
 
     Ok(VideoEncoderInfo {
@@ -152,7 +149,7 @@ impl AvAssetWriterEncoder {
         height: u32,
         pixel_format: u32,
     ) -> Result<Self> {
-        let encoder_info = probe_h264_encoder(options.require_hardware_encoder)?;
+        let encoder_info = probe_h264_encoder()?;
 
         crate::create_parent_dir(&options.output_path)?;
         // `AVAssetWriter` refuses to overwrite an existing file; remove any empty placeholder.

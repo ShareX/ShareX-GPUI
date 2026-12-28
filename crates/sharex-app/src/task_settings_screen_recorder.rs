@@ -260,7 +260,6 @@ struct ProbeKey {
     preset: FFmpegPreset,
     crf: i32,
     bitrate: i32,
-    require_hardware: bool,
     system_audio: bool,
     microphone: bool,
     fps: i32,
@@ -274,7 +273,6 @@ impl ProbeKey {
             preset: c.screen_record_video_preset,
             crf: c.screen_record_video_crf.clamp(0, 51),
             bitrate: c.screen_record_video_bitrate,
-            require_hardware: c.screen_record_require_hardware_encoder,
             system_audio: c.screen_record_system_audio,
             microphone: c.screen_record_microphone,
             fps: c.screen_record_fps,
@@ -303,8 +301,6 @@ pub(super) struct ScreenRecorderEnablement {
     pub start_delay_seconds: bool,
     pub duration_seconds: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
-    pub hardware_requirement: bool,
-    #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub encoder_bitrate: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub encoder_quality: bool,
@@ -322,8 +318,6 @@ impl ScreenRecorderEnablement {
             camera_controls: on && capture.screen_record_camera,
             start_delay_seconds: on && capture.screen_record_start_delay_enabled,
             duration_seconds: on && capture.screen_record_fixed_duration,
-            #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            hardware_requirement: on && encoder.can_require_hardware(),
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
             encoder_bitrate: on && !encoder.has_constant_quality(),
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
@@ -1286,14 +1280,6 @@ impl Pages {
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         let encoding_rows = vec![
             video_encoder_row(t, ui),
-            capture_check(
-                t,
-                m::TaskSettingsWindow_NativeRecorderHardware,
-                |c| c.screen_record_require_hardware_encoder,
-                |c, v| c.screen_record_require_hardware_encoder = v,
-                |e| e.hardware_requirement,
-            )
-            .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.can_require_hardware()),
             capture_number_row(
                 t,
                 ui,
@@ -1325,13 +1311,6 @@ impl Pages {
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let encoding_rows = vec![
-            capture_check(
-                t,
-                m::TaskSettingsWindow_NativeRecorderHardware,
-                |c| c.screen_record_require_hardware_encoder,
-                |c, v| c.screen_record_require_hardware_encoder = v,
-                |e| e.controls,
-            ),
             capture_number_row(
                 t,
                 ui,
@@ -1750,7 +1729,6 @@ mod tests {
                 camera_controls: false,
                 start_delay_seconds: false,
                 duration_seconds: false,
-                hardware_requirement: false,
                 encoder_bitrate: false,
                 encoder_quality: false,
             }
@@ -1800,21 +1778,20 @@ mod tests {
         let mut capture = TaskSettingsCapture::default();
         let controls = |capture: &TaskSettingsCapture| {
             let e = ScreenRecorderEnablement::from_settings(true, capture);
-            (e.hardware_requirement, e.encoder_bitrate, e.encoder_quality)
+            (e.encoder_bitrate, e.encoder_quality)
         };
-        assert_eq!(controls(&capture), (true, true, false));
+        assert_eq!(controls(&capture), (true, false));
 
         for encoder in [ScreenRecordVideoEncoder::MediaFoundationH264, ScreenRecordVideoEncoder::MediaFoundationH265] {
             capture.screen_record_video_encoder = encoder;
-            assert_eq!(controls(&capture), (true, true, false));
+            assert_eq!(controls(&capture), (true, false));
         }
 
-        // Nothing but the graphics card can encode with it.
         capture.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegNvencH264;
-        assert_eq!(controls(&capture), (false, true, false));
+        assert_eq!(controls(&capture), (true, false));
 
         capture.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegX264;
-        assert_eq!(controls(&capture), (false, false, true));
+        assert_eq!(controls(&capture), (false, true));
     }
 
     #[test]
@@ -1829,7 +1806,6 @@ mod tests {
             c.screen_record_system_audio_device_id = "sys-out-1".into();
             c.screen_record_microphone = true;
             c.screen_record_microphone_device_id = "mic-usb-2".into();
-            c.screen_record_require_hardware_encoder = false;
             c.screen_record_video_bitrate = 25_000;
             c.screen_record_hdr_tone_mapping = true;
             c.screen_record_camera = true;
@@ -1863,7 +1839,6 @@ mod tests {
         assert_eq!(cap.screen_record_system_audio_device_id, "sys-out-1");
         assert!(cap.screen_record_microphone);
         assert_eq!(cap.screen_record_microphone_device_id, "mic-usb-2");
-        assert!(!cap.screen_record_require_hardware_encoder);
         assert_eq!(cap.screen_record_video_bitrate, 25_000);
         assert!(cap.screen_record_hdr_tone_mapping);
         assert!(cap.screen_record_camera);

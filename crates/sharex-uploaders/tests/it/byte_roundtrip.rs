@@ -223,9 +223,9 @@ fn byte_roundtrip_application_config() {
     let config: ApplicationConfig = serde_json::from_str(text).unwrap();
     let actual = settings_save_bytes("application-config", &config);
     // Not byte-identical: key order only. What isn't modelled goes to the end of its object: in `CaptureSettings` the
-    // settings of the FFmpeg program, which only the C# version records with (`FFmpegOptions`, `ScreenRecordUseNative`,
-    // `ScreenRecordTwoPassEncoding`), and at the top level `ProxySettings`, `ExperimentalFeatures` and
-    // `LastUpdateCheckUtc`. Every value, null, number and the 2-space indentation match. Two assertions pin that: the
+    // recording settings that only the C# version has (`FFmpegOptions`, `ScreenRecordUseNative`,
+    // `ScreenRecordTwoPassEncoding`, `ScreenRecordRequireHardwareEncoder`), and at the top level `ProxySettings`,
+    // `ExperimentalFeatures` and `LastUpdateCheckUtc`. Every value, null, number and the 2-space indentation match. Two assertions pin that: the
     // first differing line, and the sorted line multiset (the same lines, a different order).
     //
     // Whether those keys, and the ones inside them and `CustomTimeZone`, are also sorted alphabetically depends on how the

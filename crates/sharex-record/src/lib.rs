@@ -117,7 +117,6 @@ pub struct RecordingOptions {
     pub camera_margin: u32,
     pub system_audio_gain: f32,
     pub microphone_gain: f32,
-    pub require_hardware_encoder: bool,
     /// Built-in MP4 video encoder choice (used on Linux and Windows; macOS stays `Automatic` until Step 6).
     pub video_encoder: ScreenRecordVideoEncoder,
     /// Preset for explicit `libx264` / `libx265` recording.
@@ -152,7 +151,6 @@ impl Default for RecordingOptions {
             camera_margin: 16,
             system_audio_gain: 1.0,
             microphone_gain: 1.0,
-            require_hardware_encoder: true,
             video_encoder: ScreenRecordVideoEncoder::Automatic,
             video_preset: FFmpegPreset::veryfast,
             video_crf: 28,
@@ -203,7 +201,6 @@ impl RecordingOptions {
             camera_margin: capture.screen_record_camera_margin.max(0) as u32,
             system_audio_gain: capture.screen_record_system_audio_gain,
             microphone_gain: capture.screen_record_microphone_gain,
-            require_hardware_encoder: capture.screen_record_require_hardware_encoder,
             video_encoder: capture.screen_record_video_encoder,
             video_preset: capture.screen_record_video_preset,
             video_crf: capture.screen_record_video_crf.clamp(0, 51) as u8,
@@ -614,7 +611,7 @@ impl FakeRecorder {
         } else {
             VideoEncoderInfo {
                 name: "Fake H.264 encoder".into(),
-                is_hardware_accelerated: self.options.require_hardware_encoder,
+                is_hardware_accelerated: true,
                 is_gpu_surface_aware: false,
             }
         }
