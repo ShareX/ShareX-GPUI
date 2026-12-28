@@ -663,6 +663,12 @@ pub struct Mp4Writer {
     /// Helper returned by the encoder thread after `output.finish()`, kept alive until `fs::rename` completes.
     #[cfg(target_os = "linux")]
     helper: Option<crate::sys::linux::gpu_helper::GpuEncoderHelper>,
+    /// True when this writer uses the out-of-process Linux GPU encoder helper.
+    #[cfg(target_os = "linux")]
+    is_gpu: bool,
+    /// Pinned identity of `temp_path` for GPU writers so parent unlink/publish refuses replaced files or symlinks.
+    #[cfg(target_os = "linux")]
+    temp_pin: Option<crate::sys::linux::gpu_helper::PinnedCleanup>,
     #[cfg(all(test, target_os = "linux"))]
     helper_pid: Option<u32>,
     /// Remembered failure from the encoder thread so later calls report the same reason.
@@ -746,6 +752,8 @@ impl Mp4Writer {
         // Windows removes no file that is open.
         let queue = PictureQueue::new(capacity);
         #[cfg(target_os = "linux")]
+        let is_gpu = uses_gpu_helper(kind);
+        #[cfg(target_os = "linux")]
         let abort_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (done, spare) = channel();
         let mut this = Self {
@@ -760,6 +768,10 @@ impl Mp4Writer {
             thread: None,
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
             #[cfg(all(test, target_os = "linux"))]
             helper_pid: None,
             failure: None,
@@ -767,20 +779,28 @@ impl Mp4Writer {
             final_path,
         };
         let mut output = Output::create(&this.temp_path, format).map_err(|e| StartError::Fatal(e.into()))?;
+        #[cfg(target_os = "linux")]
+        if is_gpu {
+            this.temp_pin = Some(
+                crate::sys::linux::gpu_helper::PinnedCleanup::open(&this.temp_path)
+                    .map_err(StartError::HelperStart)?,
+            );
+        }
         let (backend, stream, frame_return) = if uses_gpu_helper(kind) {
             #[cfg(target_os = "linux")]
             {
-                let mut helper = match helper_override {
-                    Some((cmd, timeouts)) => crate::sys::linux::gpu_helper::GpuEncoderHelper::spawn_and_open(
-                        kind,
-                        &s,
-                        crate::sys::linux::gpu_helper::RECORD_RING_SLOTS,
-                        Some(&this.temp_path),
-                        timeouts,
-                        Some(cmd),
-                    ),
-                    None => crate::sys::linux::gpu_helper::GpuEncoderHelper::start(kind, &s, &this.temp_path),
-                }
+                let (cmd, timeouts) = match helper_override {
+                    Some((cmd, timeouts)) => (Some(cmd), timeouts),
+                    None => (None, crate::sys::linux::gpu_helper::HelperTimeouts::default()),
+                };
+                let mut helper = crate::sys::linux::gpu_helper::GpuEncoderHelper::spawn_and_open_pinned(
+                    kind,
+                    &s,
+                    crate::sys::linux::gpu_helper::RECORD_RING_SLOTS,
+                    this.temp_pin.as_ref(),
+                    timeouts,
+                    cmd,
+                )
                 .map_err(StartError::HelperStart)?;
                 helper.set_abort_flag(Arc::clone(&abort_flag));
                 #[cfg(test)]
@@ -975,7 +995,7 @@ impl Mp4Writer {
         self.signal_close_with(aborted, target_end);
         let joined = self.join();
         if aborted {
-            let _ = fs::remove_file(&self.temp_path);
+            self.remove_temp_file();
             #[cfg(target_os = "linux")]
             if let Some(mut helper) = self.helper.take() {
                 helper.abort_and_reap();
@@ -983,14 +1003,14 @@ impl Mp4Writer {
             bail!("Recording aborted.");
         }
         if let Err(err) = joined {
-            let _ = fs::remove_file(&self.temp_path);
+            self.remove_temp_file();
             #[cfg(target_os = "linux")]
             if let Some(mut helper) = self.helper.take() {
                 helper.kill_and_reap();
             }
             return Err(err);
         }
-        match fs::rename(&self.temp_path, &self.final_path) {
+        match self.publish_temp_file() {
             Ok(()) => {
                 #[cfg(target_os = "linux")]
                 if let Some(mut helper) = self.helper.take() {
@@ -999,7 +1019,7 @@ impl Mp4Writer {
                 Ok(())
             }
             Err(err) => {
-                let _ = fs::remove_file(&self.temp_path);
+                self.remove_temp_file();
                 #[cfg(target_os = "linux")]
                 if let Some(mut helper) = self.helper.take() {
                     helper.disarm_and_wait();
@@ -1009,6 +1029,38 @@ impl Mp4Writer {
                 })
             }
         }
+    }
+
+    fn remove_temp_file(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.is_gpu {
+            if let Some(pin) = self.temp_pin.as_ref()
+                && crate::sys::linux::gpu_helper::unlink_if_matches(pin)
+            {
+                self.temp_pin = None;
+            }
+            return;
+        }
+        let _ = fs::remove_file(&self.temp_path);
+    }
+
+    fn publish_temp_file(&mut self) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        if self.is_gpu {
+            let Some(pin) = self.temp_pin.as_ref() else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "GPU temporary output file is no longer pinned",
+                ));
+            };
+            let res = crate::sys::linux::gpu_helper::rename_if_matches(pin, &self.final_path);
+            if res.is_ok() {
+                // Clear pin after publish so Drop cannot unlink a later file at temp_path.
+                self.temp_pin = None;
+            }
+            return res;
+        }
+        fs::rename(&self.temp_path, &self.final_path)
     }
 
     fn join(&mut self) -> Result<()> {
@@ -1044,7 +1096,7 @@ impl Drop for Mp4Writer {
         if let Some(mut helper) = self.helper.take() {
             helper.abort_and_reap();
         }
-        let _ = fs::remove_file(&self.temp_path);
+        self.remove_temp_file();
     }
 }
 
@@ -1755,6 +1807,10 @@ mod tests {
             thread: Some(thread),
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu: false,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
             #[cfg(all(test, target_os = "linux"))]
             helper_pid: None,
             failure: None,
@@ -1919,6 +1975,10 @@ mod tests {
             thread: Some(thread),
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu: false,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
             #[cfg(all(test, target_os = "linux"))]
             helper_pid: None,
             failure: None,
@@ -2278,6 +2338,174 @@ mod tests {
         wait_gone(pid);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mp4_writer_gpu_guards_replaced_temp_on_abort_error_drop_and_publish() {
+        use crate::sys::linux::gpu_helper::{HelperTimeouts, test_support::test_helper_command};
+
+        if !available() {
+            return;
+        }
+        let kind = Mp4EncoderKind::Vaapi {
+            render_device: PathBuf::from("/dev/dri/renderD128"),
+        };
+        let wait_gone = |pid: u32| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                let alive = match fs::read_to_string(format!("/proc/{pid}/stat")) {
+                    Ok(stat) => !stat.contains(") Z "),
+                    Err(_) => false,
+                };
+                if !alive {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("helper pid {pid} still alive after cleanup");
+        };
+        let dir = sharex_test_support::temp_dir("mp4-gpu-replace-guards");
+
+        // 1. Publish refuses replaced regular file and does not delete it.
+        let pub_final = dir.join("pub-replace.mp4");
+        let pub_temp = temp_output_path(&pub_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            pub_temp.clone(),
+            pub_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        fs::remove_file(&pub_temp).unwrap();
+        fs::write(&pub_temp, b"replacement-publish").unwrap();
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("replaced"), "{err:#}");
+        assert!(!pub_final.exists());
+        assert_eq!(fs::read(&pub_temp).unwrap(), b"replacement-publish");
+        wait_gone(pid);
+
+        // 2. Publish refuses symlink replacement and keeps both symlink and target.
+        let sym_final = dir.join("pub-symlink.mp4");
+        let sym_temp = temp_output_path(&sym_final);
+        let victim = dir.join("victim.mp4");
+        fs::write(&victim, b"keep-victim").unwrap();
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            sym_temp.clone(),
+            sym_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        fs::remove_file(&sym_temp).unwrap();
+        std::os::unix::fs::symlink(&victim, &sym_temp).unwrap();
+        assert!(mp4.finish(false).is_err());
+        assert!(!sym_final.exists());
+        assert!(sym_temp.symlink_metadata().is_ok());
+        assert_eq!(fs::read(&victim).unwrap(), b"keep-victim");
+        wait_gone(pid);
+
+        // 3. Abort refuses to delete replaced temp file.
+        let ab_final = dir.join("abort-replace.mp4");
+        let ab_temp = temp_output_path(&ab_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            ab_temp.clone(),
+            ab_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        fs::remove_file(&ab_temp).unwrap();
+        fs::write(&ab_temp, b"replacement-abort").unwrap();
+        let err = mp4.finish(true).unwrap_err();
+        assert_eq!(format!("{err:#}"), "Recording aborted.");
+        assert!(!ab_final.exists());
+        assert_eq!(fs::read(&ab_temp).unwrap(), b"replacement-abort");
+        wait_gone(pid);
+
+        // 4. Failed join followed by finish(false) refuses to delete replaced temp file.
+        let err_final = dir.join("join-err-replace.mp4");
+        let err_temp = temp_output_path(&err_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            err_temp.clone(),
+            err_final.clone(),
+            None,
+            Some((test_helper_command("crash_encode"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        fs::remove_file(&err_temp).unwrap();
+        fs::write(&err_temp, b"replacement-join-err").unwrap();
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        std::thread::sleep(Duration::from_millis(60));
+        let _ = mp4.write_bgra(&plain([10, 20, 30, 255]), 100_000_000);
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("helper failed"), "{err:#}");
+        assert!(!err_final.exists());
+        assert_eq!(fs::read(&err_temp).unwrap(), b"replacement-join-err");
+        wait_gone(pid);
+
+        // 5. Drop (including after failed join) refuses to delete replaced temp file.
+        let drop_final = dir.join("drop-replace.mp4");
+        let drop_temp = temp_output_path(&drop_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            drop_temp.clone(),
+            drop_final.clone(),
+            None,
+            Some((test_helper_command("crash_encode"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        fs::remove_file(&drop_temp).unwrap();
+        fs::write(&drop_temp, b"replacement-drop").unwrap();
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        std::thread::sleep(Duration::from_millis(60));
+        let _ = mp4.write_bgra(&plain([10, 20, 30, 255]), 100_000_000);
+        drop(mp4);
+        assert!(!drop_final.exists());
+        assert_eq!(fs::read(&drop_temp).unwrap(), b"replacement-drop");
+        wait_gone(pid);
+
+        // 6. Unreplaced temp file still publishes cleanly.
+        let ok_final = dir.join("ok-publish.mp4");
+        let ok_temp = temp_output_path(&ok_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            ok_temp.clone(),
+            ok_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.unwrap();
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        mp4.finish(false).unwrap();
+        assert!(!ok_temp.exists());
+        assert!(ok_final.exists());
+        wait_gone(pid);
+    }
+
     #[test]
     fn automatic_resolving_to_x264_preserves_queue_backpressure_and_cfr_timing() {
         if !available() {
@@ -2311,6 +2539,10 @@ mod tests {
             thread: Some(thread),
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(target_os = "linux")]
+            is_gpu: false,
+            #[cfg(target_os = "linux")]
+            temp_pin: None,
             #[cfg(all(test, target_os = "linux"))]
             helper_pid: None,
             failure: None,

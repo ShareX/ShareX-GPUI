@@ -172,8 +172,9 @@ impl GpuEncoderHelper {
         res.map(|_| ())
     }
 
-    /// Spawns a helper process for a recording, passes the `memfd` ring and optional cleanup `dirfd`, and waits for
-    /// `Ready`.
+    /// Spawns a helper process for a recording, passes the `memfd` ring and optional cleanup `dirfd`/`file_fd`,
+    /// and waits for `Ready`.
+    #[cfg(test)]
     pub(crate) fn start(
         kind: &Mp4EncoderKind,
         s: &Mp4Settings,
@@ -609,6 +610,12 @@ pub fn maybe_run_gpu_encode_helper(args: &[String]) -> Option<i32> {
     Some(run_helper_cli(&args[1..]))
 }
 
+struct CliFds {
+    sock: RawFd,
+    mem: RawFd,
+    cleanup: Option<(RawFd, RawFd)>,
+}
+
 pub(crate) fn run_helper_cli(args: &[String]) -> i32 {
     let parse_fd = |s: &str| -> Result<RawFd> {
         let fd: RawFd = s.parse().context("invalid fd number")?;
@@ -617,32 +624,36 @@ pub(crate) fn run_helper_cli(args: &[String]) -> i32 {
         }
         Ok(fd)
     };
-    let parsed = (|| -> Result<(RawFd, RawFd, Option<(RawFd, RawFd)>)> {
+    let parsed = (|| -> Result<CliFds> {
         if args.len() != 2 && args.len() != 4 {
             bail!("expected 2 or 4 fd arguments");
         }
-        let sock_fd = parse_fd(&args[0])?;
-        let mem_fd = parse_fd(&args[1])?;
-        let cleanup_fds = if args.len() == 4 {
+        let sock = parse_fd(&args[0])?;
+        let mem = parse_fd(&args[1])?;
+        let cleanup = if args.len() == 4 {
             Some((parse_fd(&args[2])?, parse_fd(&args[3])?))
         } else {
             None
         };
-        if sock_fd == mem_fd {
+        if sock == mem {
             bail!("helper fds must be distinct");
         }
-        if let Some((dir_fd, file_fd)) = cleanup_fds
-            && (dir_fd == sock_fd
-                || dir_fd == mem_fd
-                || file_fd == sock_fd
-                || file_fd == mem_fd
+        if let Some((dir_fd, file_fd)) = cleanup
+            && (dir_fd == sock
+                || dir_fd == mem
+                || file_fd == sock
+                || file_fd == mem
                 || file_fd == dir_fd)
         {
             bail!("helper fds must be distinct");
         }
-        Ok((sock_fd, mem_fd, cleanup_fds))
+        Ok(CliFds { sock, mem, cleanup })
     })();
-    let (sock_fd, mem_fd, cleanup_fds) = match parsed {
+    let CliFds {
+        sock: sock_fd,
+        mem: mem_fd,
+        cleanup: cleanup_fds,
+    } = match parsed {
         Ok(fds) => fds,
         Err(_) => return 2,
     };
@@ -730,6 +741,31 @@ pub(crate) fn unlink_if_matches(cleanup: &PinnedCleanup) -> bool {
         return false;
     };
     unsafe { libc::unlinkat(cleanup.dir_fd.as_raw_fd(), c_name.as_ptr(), 0) == 0 }
+}
+
+/// Renames `<dir_fd>/<basename>` to `final_path` only if `file_fd` still pins the original regular
+/// file and the directory entry still refers to that exact inode (never a symlink or replacement).
+pub(crate) fn rename_if_matches(cleanup: &PinnedCleanup, final_path: &Path) -> std::io::Result<()> {
+    if !matches_pinned_target(cleanup) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "temporary output file was replaced or is no longer a regular file",
+        ));
+    }
+    let c_src = CString::new(cleanup.target.basename.as_str()).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "temp output basename contains NUL")
+    })?;
+    let c_dst = CString::new(final_path.as_os_str().as_bytes()).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "final output path contains NUL")
+    })?;
+    let rc = unsafe {
+        libc::renameat(cleanup.dir_fd.as_raw_fd(), c_src.as_ptr(), libc::AT_FDCWD, c_dst.as_ptr())
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 fn spawn_watchdog(
@@ -1243,6 +1279,43 @@ mod tests {
         let pinned2 = PinnedCleanup::open(&temp).unwrap();
         assert!(unlink_if_matches(&pinned2));
         assert!(!temp.exists());
+    }
+
+    #[test]
+    fn rename_if_matches_refuses_symlinks_and_replaced_files() {
+        let dir = sharex_test_support::temp_dir("gpu-rename-guard");
+        let final_path = dir.join("final.mp4");
+        let temp = temp_output_path(&final_path);
+        fs::write(&temp, b"original").unwrap();
+        let pinned = PinnedCleanup::open(&temp).unwrap();
+
+        // Replace with a symlink: must NOT rename.
+        let victim = dir.join("victim.mp4");
+        fs::write(&victim, b"keep").unwrap();
+        fs::remove_file(&temp).unwrap();
+        std::os::unix::fs::symlink(&victim, &temp).unwrap();
+        assert!(rename_if_matches(&pinned, &final_path).is_err());
+        assert!(temp.symlink_metadata().is_ok());
+        assert!(victim.exists());
+        assert!(!final_path.exists());
+
+        // Replace with a new regular file: must NOT rename even across inode-reuse attempts.
+        for i in 0..16u32 {
+            fs::remove_file(&temp).unwrap();
+            fs::write(&temp, format!("replacement-{i}")).unwrap();
+            assert!(
+                rename_if_matches(&pinned, &final_path).is_err(),
+                "cycle {i}: replacement file must not be published"
+            );
+            assert!(!final_path.exists());
+            assert_eq!(fs::read_to_string(&temp).unwrap(), format!("replacement-{i}"));
+        }
+
+        // Matching pin publishes cleanly.
+        let pinned2 = PinnedCleanup::open(&temp).unwrap();
+        rename_if_matches(&pinned2, &final_path).unwrap();
+        assert!(!temp.exists());
+        assert_eq!(fs::read_to_string(&final_path).unwrap(), "replacement-15");
     }
 
     #[test]
