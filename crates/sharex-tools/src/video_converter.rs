@@ -287,7 +287,7 @@ pub fn convert(s: &Settings, output: &Path, stop: &AtomicBool, progress: impl Fn
         Ok(Written::Cancelled) => return Ok(Outcome::Stopped),
         Err(e) => return Ok(Outcome::Failed(Some(format!("{e:#}")))),
     }
-    std::fs::rename(&temporary.0, output).with_context(|| format!("{} can't be written", output.display()))?;
+    sharex_files::rename(&temporary.0, output).with_context(|| format!("{} can't be written", output.display()))?;
     finished();
     Ok(Outcome::Succeeded(output_info(output)))
 }

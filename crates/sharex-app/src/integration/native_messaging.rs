@@ -180,7 +180,7 @@ fn write(path: &Path, contents: &str) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let temp = parent.join(format!(".sharex-{}.tmp", std::process::id()));
-    let result = std::fs::write(&temp, contents).and_then(|()| std::fs::rename(&temp, path));
+    let result = std::fs::write(&temp, contents).and_then(|()| sharex_files::rename(&temp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }

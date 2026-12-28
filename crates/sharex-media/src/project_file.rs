@@ -71,7 +71,7 @@ pub fn save<P: Serialize + Clone>(project: &P, version: u32, files: Files<P>, pa
     let temp = path.with_file_name(name);
     // On the disk before it replaces the old one: a power cut after an unflushed rename leaves an empty file.
     let write = |mut file: std::fs::File| file.write_all(&json).and_then(|()| file.sync_all());
-    std::fs::File::create(&temp).and_then(write).and_then(|()| std::fs::rename(&temp, path)).inspect_err(|_| {
+    std::fs::File::create(&temp).and_then(write).and_then(|()| sharex_files::rename(&temp, path)).inspect_err(|_| {
         let _ = std::fs::remove_file(&temp);
     })?;
     Ok(())

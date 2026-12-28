@@ -1595,7 +1595,7 @@ fn write_table_atomic(path: &Path, table: &FileTypeRouteTable) -> std::io::Resul
     let json = serde_json::to_string_pretty(table).map_err(std::io::Error::other)?;
     let tmp = path.with_extension(format!("tmp.{}", crypto::random_alphanumeric(8)));
     sharex_core::sys::write_owner_only(&tmp, json.as_bytes())?;
-    if let Err(e) = std::fs::rename(&tmp, path) {
+    if let Err(e) = sharex_files::rename(&tmp, path) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }

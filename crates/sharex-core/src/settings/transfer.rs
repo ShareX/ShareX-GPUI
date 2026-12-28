@@ -128,7 +128,7 @@ pub fn write_archive(path: &Path, entries: &[(&str, &[u8])]) -> Result<(), Trans
         file.flush()?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temp, path)?;
+        sharex_files::rename(&temp, path)?;
         crate::sys::set_owner_only_permissions(path)?;
         Ok(())
     })();
@@ -386,7 +386,7 @@ pub struct CommitFailure {
 pub fn commit_staged(staged: &[Staged]) -> Result<(), CommitFailure> {
     let mut committed = Vec::new();
     for (i, s) in staged.iter().enumerate() {
-        if let Err(error) = std::fs::rename(&s.temp, &s.target) {
+        if let Err(error) = sharex_files::rename(&s.temp, &s.target) {
             discard_staged(&staged[i..]);
             return Err(CommitFailure { committed, error });
         }

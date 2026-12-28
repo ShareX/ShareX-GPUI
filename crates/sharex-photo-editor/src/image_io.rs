@@ -213,7 +213,7 @@ pub(crate) fn through_temp<E: From<std::io::Error>>(path: &Path, write: impl FnO
     let temp = PathBuf::from(temp);
     let replace = || {
         std::fs::OpenOptions::new().write(true).open(&temp)?.sync_all()?;
-        std::fs::rename(&temp, path)
+        sharex_files::rename(&temp, path)
     };
     let result = write(&temp).and_then(|()| Ok(replace()?));
     if temp.exists() {

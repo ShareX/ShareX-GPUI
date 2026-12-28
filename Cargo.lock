@@ -8240,6 +8240,7 @@ dependencies = [
  "sharex-capture",
  "sharex-core",
  "sharex-editor",
+ "sharex-files",
  "sharex-history",
  "sharex-history-ui",
  "sharex-icons",
@@ -8383,6 +8384,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sharex-annotate",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
@@ -8428,6 +8430,13 @@ dependencies = [
  "ureq",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "sharex-files"
+version = "0.5.0"
+dependencies = [
+ "sharex-test-support",
 ]
 
 [[package]]
@@ -8537,6 +8546,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sharex-ffmpeg",
+ "sharex-files",
  "sharex-test-support",
  "windows 0.101.0",
 ]
@@ -8613,6 +8623,7 @@ dependencies = [
  "linesweeper",
  "moxcms",
  "png",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
@@ -8682,6 +8693,7 @@ dependencies = [
  "serde_json",
  "sharex-core",
  "sharex-ffmpeg",
+ "sharex-files",
  "sharex-l10n",
  "sharex-media",
  "sharex-session",
@@ -8771,6 +8783,7 @@ dependencies = [
  "sha2",
  "sharex-capture",
  "sharex-ffmpeg",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-media",
@@ -8834,6 +8847,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sharex-files",
  "sharex-session",
  "sharex-test-support",
  "tar",
@@ -8870,6 +8884,7 @@ dependencies = [
  "sha1",
  "sha2",
  "sharex-core",
+ "sharex-files",
  "sharex-l10n",
  "sharex-test-support",
  "suppaftp",

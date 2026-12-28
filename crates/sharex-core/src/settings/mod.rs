@@ -413,7 +413,7 @@ pub fn save_private<T: Serialize>(
     {
         backup_to(path, folder, &folder.join(name));
     }
-    std::fs::rename(&temp, target).with_context(|| format!("replacing {}", target.display()))?;
+    sharex_files::rename(&temp, target).with_context(|| format!("replacing {}", target.display()))?;
     crate::sys::set_owner_only_permissions(target)
         .with_context(|| format!("setting permissions on {}", target.display()))?;
     if let Some(folder) = backup_folder {
@@ -467,7 +467,7 @@ fn copy_owner_only(src: &Path, dst: &Path) -> std::io::Result<()> {
     let bytes = std::fs::read(src)?;
     let temp = with_suffix(dst, ".temp");
     crate::sys::write_owner_only(&temp, &bytes)?;
-    if let Err(e) = std::fs::rename(&temp, dst) {
+    if let Err(e) = sharex_files::rename(&temp, dst) {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }

@@ -12,6 +12,7 @@ license.workspace = true
 routes-ui = []
 
 [dependencies]
+sharex-files.workspace = true
 sharex-panic.workspace = true
 gpui.workspace = true
 sharex-annotate.workspace = true

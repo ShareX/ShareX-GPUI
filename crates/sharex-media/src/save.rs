@@ -82,7 +82,7 @@ pub fn whole_file(path: &Path, write: impl FnOnce(&Path) -> Result<Outcome>) -> 
     let partial = partial_path(path);
     let result = write(&partial);
     if matches!(result, Ok(Outcome::Saved)) {
-        std::fs::rename(&partial, path).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
+        sharex_files::rename(&partial, path).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
             let _ = std::fs::remove_file(&partial);
         })?;
     } else {

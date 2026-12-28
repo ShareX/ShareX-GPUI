@@ -687,7 +687,7 @@ fn download_to(target: &std::path::Path, download: impl FnOnce(&mut std::fs::Fil
     let mut file = std::fs::File::create(&partial).map_err(failed)?;
     let result = download(&mut file);
     drop(file);
-    let result = result.and_then(|()| std::fs::rename(&partial, target).map_err(failed));
+    let result = result.and_then(|()| sharex_files::rename(&partial, target).map_err(failed));
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }

@@ -102,7 +102,7 @@ pub fn commit_temp_output(
     {
         std::fs::create_dir_all(parent)?;
     }
-    match std::fs::rename(temp_path, final_path) {
+    match sharex_files::rename(temp_path, final_path) {
         Ok(()) => Ok(()),
         Err(err) if replace_existing && final_path.exists() => {
             std::fs::remove_file(final_path)?;

@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-files.workspace = true
 image.workspace = true
 # Image converter and capture saving: lossy WebP, as Skia's encoder writes it in C#. JPEG has its own writer
 # (`image_converter::jpeg`), libjpeg-turbo's steps in Rust.

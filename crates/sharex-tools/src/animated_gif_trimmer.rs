@@ -1195,7 +1195,7 @@ impl TemporaryFile {
     /// Move the file over `output`, replacing it.
     pub(crate) fn persist(mut self, output: &Path) -> Result<()> {
         self.file = None; // Closed before the move, which Windows needs.
-        fs::rename(&self.path, output).with_context(|| output.display().to_string())?;
+        sharex_files::rename(&self.path, output).with_context(|| output.display().to_string())?;
         self.path = PathBuf::new();
         Ok(())
     }
