@@ -103,7 +103,7 @@ pub const NS_PER_HNS: i64 = 100;
 pub enum WriterStep {
     /// Windows' Media Foundation, with pictures that stay on the graphics card.
     MediaFoundation { require_hardware: bool },
-    /// The encoder of FFmpeg's that this names, with pictures from the main memory.
+    /// The encoder of FFmpeg's that this names, with pictures that stay on the graphics card where it is the encoder's own.
     FFmpeg(ScreenRecordVideoEncoder),
     /// What works without a graphics card: a GIF, and for an MP4 FFmpeg's software H.264 at a bit rate.
     Processor,

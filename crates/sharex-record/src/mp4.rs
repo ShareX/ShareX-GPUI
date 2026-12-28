@@ -8,7 +8,7 @@
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
 use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
-use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
+use sharex_ffmpeg::{AudioSettings, D3d11Frames, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
 use std::collections::VecDeque;
 use std::fs;
@@ -135,6 +135,12 @@ impl VideoChoice {
         }
     }
 
+    /// Whether the chosen encoder takes pictures that are on a graphics card of `vendor`, without a copy in main memory.
+    #[cfg(windows)]
+    pub(crate) fn takes_d3d11_of(&self, vendor: u32) -> bool {
+        self.chosen().and_then(|kind| kind.takes_d3d11_of()) == Some(vendor)
+    }
+
     /// Bits a second; 0 where the quality is constant.
     fn bit_rate(&self) -> u32 {
         match self {
@@ -230,6 +236,16 @@ impl Mp4EncoderKind {
         match self {
             Self::Vaapi { .. } | Self::AmfH264 | Self::AmfHevc | Self::QuickSyncH264 | Self::QuickSyncHevc => sys::AV_PIX_FMT_NV12,
             _ => sys::AV_PIX_FMT_YUV420P,
+        }
+    }
+
+    /// The maker of the graphics cards whose memory it can take pictures from.
+    #[cfg(windows)]
+    fn takes_d3d11_of(&self) -> Option<u32> {
+        match self {
+            Self::Nvenc | Self::NvencHevc => Some(crate::sys::NVIDIA),
+            Self::AmfH264 | Self::AmfHevc => Some(crate::sys::AMD),
+            _ => None,
         }
     }
 }
@@ -367,6 +383,7 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
 
 /// Probes the configured FFmpeg built-in encoder in a temporary MP4 file with real dimensions,
 /// frame rate, container, and audio settings. Always removes the temporary folder before returning.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn probe_ffmpeg_encoder(
     options: &RecordingOptions,
     width: u32,
@@ -417,7 +434,7 @@ pub fn probe_builtin_encoder(
     }
 }
 
-/// An open video encoder with what a picture goes through before it.
+/// An open video encoder with what a picture from main memory goes through before it.
 struct Pictures {
     encoder: Encoder,
     scaler: Scaler,
@@ -438,7 +455,8 @@ fn supports_vfr_pts(kind: &Mp4EncoderKind) -> bool {
 }
 
 impl Pictures {
-    fn open(kind: &Mp4EncoderKind, s: &Mp4Settings, output: &Output) -> Result<Self> {
+    /// With `on_card` the pictures are from there instead of main memory.
+    fn open(kind: &Mp4EncoderKind, s: &Mp4Settings, output: &Output, on_card: Option<&D3d11Frames>) -> Result<Self> {
         let settings = VideoSettings {
             width: s.width,
             height: s.height,
@@ -449,7 +467,9 @@ impl Pictures {
             options: &kind.options(&s.video),
         };
         let mut upload = None;
-        let encoder = if let Mp4EncoderKind::Vaapi { render_device } = kind {
+        let encoder = if let Some(frames) = on_card {
+            Encoder::video_on_d3d11(kind.codec(), output, &settings, frames)?
+        } else if let Mp4EncoderKind::Vaapi { render_device } = kind {
             let mut like = Frame::video(kind.format(), s.width, s.height)?;
             like.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
             let card = upload.insert(Upload::vaapi(render_device, &like, settings.frame_rate.inverse())?);
@@ -468,7 +488,7 @@ impl Pictures {
         })
     }
 
-    /// Converts a BGRA picture to the encoder's input format (and uploads it to the GPU when needed).
+    /// Converts a BGRA picture from main memory to the encoder's input format (and uploads it to the GPU when needed).
     fn prepare(&mut self, bgra: &Frame) -> Result<Frame> {
         let mut picture = self.scaler.convert(bgra, self.format, self.size.0, self.size.1)?;
         if let Some(upload) = &mut self.upload {
@@ -508,14 +528,18 @@ fn fill(frame: &mut Frame, bgra: &[u8]) -> Result<()> {
 
 /// Encodes a picture with everything the recording will use, so an encoder that is there but doesn't work is passed over
 /// before the recording starts.
-fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings) -> Result<()> {
+fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings, on_card: Option<&D3d11Frames>) -> Result<()> {
     let mut output = Output::nowhere()?;
-    let mut pictures = Pictures::open(kind, s, &output)?;
+    let mut pictures = Pictures::open(kind, s, &output, on_card)?;
     let stream = output.add(&pictures.encoder)?;
     output.begin(&[])?;
-    let mut black = bgra_frame(s.width, s.height)?;
-    black.plane_mut(0, s.height as usize).context("no room for the picture")?.fill(0);
-    let mut picture = pictures.prepare(&black)?;
+    let mut picture = if let Some(frames) = on_card {
+        frames.take()?
+    } else {
+        let mut black = bgra_frame(s.width, s.height)?;
+        black.plane_mut(0, s.height as usize).context("no room for the picture")?.fill(0);
+        pictures.prepare(&black)?
+    };
     pictures.encode_frame(&mut picture, 0, &mut output, stream)?;
     pictures.written = 1;
     pictures.encoder.encode(None, &mut output, stream)?;
@@ -528,7 +552,7 @@ fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4Enco
         // No other one takes its place: the file would not be what was asked for.
         let mut failure = anyhow!("No graphics card was found for the chosen encoder.");
         for kind in kinds {
-            match try_encoder(&kind, s) {
+            match try_encoder(&kind, s, None) {
                 Ok(()) => return Ok(kind),
                 Err(e) => failure = e.context(format!("The chosen encoder, {}, cannot record this", kind.info().name)),
             }
@@ -541,7 +565,7 @@ fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4Enco
     let available: Vec<&str> = names.iter().copied().filter(|name| Encoder::exists(name)).collect();
     let mut failures = Vec::new();
     for kind in build_encoder_candidates(&available, require_hardware) {
-        match try_encoder(&kind, s) {
+        match try_encoder(&kind, s, None) {
             Ok(()) => return Ok(kind),
             Err(e) => failures.push(format!("{}: {e:#}", kind.info().name)),
         }
@@ -605,6 +629,7 @@ const WAITING_AUTOMATIC: usize = 3;
 const WAITING_EXPLICIT: usize = 1;
 
 struct PendingPicture {
+    /// BGRA in main memory, or on the graphics card as the encoder takes it.
     frame: Frame,
     /// First timeline frame index covered by this picture.
     start_frame: u64,
@@ -671,12 +696,28 @@ impl Mp4Writer {
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
         let kind = choose_encoder(&s, render_devices)?;
-        Self::start_with(&kind, s, temp_path, final_path, sound)
+        Self::start_with(&kind, s, None, temp_path, final_path, sound)
+    }
+
+    /// [`Self::start`] for pictures from `frames` ([`Self::try_write_on_card`]), with an encoder that takes them
+    /// ([`VideoChoice::takes_d3d11_of`]).
+    #[cfg(windows)]
+    pub(crate) fn start_on_card(
+        s: Mp4Settings,
+        frames: &D3d11Frames,
+        temp_path: PathBuf,
+        final_path: PathBuf,
+        sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
+    ) -> Result<Self> {
+        let kind = s.video.chosen().context("no encoder was chosen")?;
+        try_encoder(&kind, &s, Some(frames)).with_context(|| kind.info().name)?;
+        Self::start_with(&kind, s, Some(frames), temp_path, final_path, sound)
     }
 
     fn start_with(
         kind: &Mp4EncoderKind,
         s: Mp4Settings,
+        on_card: Option<&D3d11Frames>,
         temp_path: PathBuf,
         final_path: PathBuf,
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
@@ -692,7 +733,7 @@ impl Mp4Writer {
         let queue = PictureQueue::new(capacity);
         let (done, spare) = channel();
         let mut this = Self {
-            info: kind.info(),
+            info: VideoEncoderInfo { is_gpu_surface_aware: on_card.is_some(), ..kind.info() },
             size: (s.width, s.height),
             fps: s.fps.max(1),
             explicit,
@@ -705,7 +746,7 @@ impl Mp4Writer {
             final_path,
         };
         let mut output = Output::create(&this.temp_path, format)?;
-        let video = Pictures::open(kind, &s, &output)?;
+        let video = Pictures::open(kind, &s, &output, on_card)?;
         let stream = output.add(&video.encoder)?;
         let sound = match sound {
             Some((mixer, clock)) => {
@@ -767,16 +808,29 @@ impl Mp4Writer {
     /// Shows the tightly packed picture from the frame that is due at `relative_ns`, waiting if the queue is full.
     /// False when that frame is already covered.
     pub fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
-        self.submit_bgra(bgra, relative_ns, true)
+        self.submit(relative_ns, true, |this| this.picture_of(bgra))
     }
 
     /// Non-blocking variant of [`Self::write_bgra`] for real-time capture loops. Returns `Ok(false)` when the frame
     /// is already covered or the encoder queue is full, so Stop/Abort stays responsive under overload.
     pub fn try_write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
-        self.submit_bgra(bgra, relative_ns, false)
+        self.submit(relative_ns, false, |this| this.picture_of(bgra))
     }
 
-    fn submit_bgra(&mut self, bgra: &[u8], relative_ns: i64, wait: bool) -> Result<bool> {
+    /// [`Self::try_write_bgra`] for a writer of [`Self::start_on_card`]: `draw` gives a picture from its frames, and is only
+    /// asked for one that is written.
+    #[cfg(windows)]
+    pub(crate) fn try_write_on_card(&mut self, relative_ns: i64, draw: impl FnOnce() -> Result<Frame>) -> Result<bool> {
+        self.submit(relative_ns, false, |_| draw())
+    }
+
+    fn picture_of(&mut self, bgra: &[u8]) -> Result<Frame> {
+        let mut frame = self.spare.try_recv().or_else(|_| bgra_frame(self.size.0, self.size.1))?;
+        fill(&mut frame, bgra)?;
+        Ok(frame)
+    }
+
+    fn submit(&mut self, relative_ns: i64, wait: bool, picture: impl FnOnce(&mut Self) -> Result<Frame>) -> Result<bool> {
         if let Some(msg) = &self.failure {
             bail!("{msg}");
         }
@@ -805,8 +859,7 @@ impl Mp4Writer {
                 return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
             }
         }
-        let mut frame = self.spare.try_recv().or_else(|_| bgra_frame(self.size.0, self.size.1))?;
-        fill(&mut frame, bgra)?;
+        let frame = picture(self)?;
         let (lock, cv) = &*self.queue;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         if q.closed || q.aborted {
@@ -842,6 +895,7 @@ impl Mp4Writer {
     }
 
     /// Ends the file and puts it in its place, or removes it when the recording was `aborted`.
+    #[cfg(any(target_os = "linux", test))]
     pub fn finish(self, aborted: bool) -> Result<()> {
         self.finish_with_duration(0, aborted)
     }
@@ -922,8 +976,13 @@ fn encode(
             }
         };
         if let Some(item) = item {
-            let mut picture = video.prepare(&item.frame)?;
-            let _ = done.send(item.frame);
+            let mut picture = if item.frame.d3d11_texture().is_null() {
+                let picture = video.prepare(&item.frame)?;
+                let _ = done.send(item.frame);
+                picture
+            } else {
+                item.frame
+            };
             if video.vfr_pts {
                 if is_aborted(queue) {
                     return Ok(());
@@ -975,7 +1034,7 @@ fn encode(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use sharex_ffmpeg::{DecodeOptions, Decoder, Input, Kind, Packet};
 
@@ -1098,7 +1157,7 @@ mod tests {
         available
     }
 
-    const SIZE: (u32, u32) = (322, 180);
+    pub(crate) const SIZE: (u32, u32) = (322, 180);
 
     const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: false };
     const CHOSEN: [VideoChoice; 2] = [VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 18 }, VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 18 }];
@@ -1115,7 +1174,7 @@ mod tests {
     /// The graphics card's encoders that work on this computer, with their codecs.
     fn graphics_card_choices() -> Vec<(VideoChoice, &'static str)> {
         let choices = GRAPHICS_CARD.map(|(encoder, codec)| (VideoChoice::GraphicsCard { encoder, bitrate: 4_000_000 }, codec));
-        let works = |video: &VideoChoice| try_encoder(&video.chosen().unwrap(), &Mp4Settings { video: *video, ..settings() }).is_ok();
+        let works = |video: &VideoChoice| try_encoder(&video.chosen().unwrap(), &Mp4Settings { video: *video, ..settings() }, None).is_ok();
         choices.into_iter().filter(|(video, _)| works(video)).collect()
     }
 
@@ -1128,7 +1187,7 @@ mod tests {
     }
 
     /// The RGB of the middle of each picture, with its time in seconds.
-    fn pictures(path: &Path, codec: &str) -> Vec<(f64, [u8; 3])> {
+    pub(crate) fn pictures(path: &Path, codec: &str) -> Vec<(f64, [u8; 3])> {
         let mut file = Input::open(path).unwrap();
         assert_eq!(file.best(Kind::Audio).unwrap().codec, "aac");
         let s = file.best(Kind::Video).unwrap().clone();
@@ -1199,7 +1258,7 @@ mod tests {
         }
         // On a computer with a graphics card its encoder is tried too.
         let kinds = [Mp4EncoderKind::Nvenc, Mp4EncoderKind::SoftwareX264];
-        for kind in kinds.into_iter().filter(|kind| *kind == Mp4EncoderKind::SoftwareX264 || try_encoder(kind, &settings()).is_ok()) {
+        for kind in kinds.into_iter().filter(|kind| *kind == Mp4EncoderKind::SoftwareX264 || try_encoder(kind, &settings(), None).is_ok()) {
             record(&kind, AUTOMATIC, "h264", None);
         }
     }
@@ -1226,7 +1285,7 @@ mod tests {
         let video = VideoChoice::GraphicsCard { encoder: GraphicsCardEncoder::VaapiH264, bitrate: 4_000_000 };
         let s = Mp4Settings { video, ..settings() };
         for kind in video.candidates(&crate::sys::discover_render_devices()).unwrap() {
-            if let Err(e) = try_encoder(&kind, &s) {
+            if let Err(e) = try_encoder(&kind, &s, None) {
                 eprintln!("{}: {e:#}", kind.info().name);
                 continue;
             }
@@ -1245,7 +1304,7 @@ mod tests {
         // A chosen encoder is found the way a recording finds it.
         let mut mp4 = match video.chosen() {
             Some(_) => Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), sound),
-            None => Mp4Writer::start_with(kind, s, temp_output_path(&path), path.clone(), sound),
+            None => Mp4Writer::start_with(kind, s, None, temp_output_path(&path), path.clone(), sound),
         }
         .unwrap();
         assert_eq!(mp4.info(), kind.info());
@@ -1374,7 +1433,7 @@ mod tests {
         let path = dir.join("a.mp4");
         // Without the trial that `start` makes first, the odd width is noticed when the file is there already.
         let s = Mp4Settings { width: SIZE.0 + 1, ..settings() };
-        assert!(Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, temp_output_path(&path), path.clone(), None).is_err());
+        assert!(Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, None, temp_output_path(&path), path.clone(), None).is_err());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 
@@ -1776,7 +1835,7 @@ mod tests {
                 audio_bitrate: 192_000,
             };
             let mut out = Output::create(&path, "mp4").unwrap();
-            let mut pictures = Pictures::open(&kind, &s, &out).unwrap();
+            let mut pictures = Pictures::open(&kind, &s, &out, None).unwrap();
             let stream = out.add(&pictures.encoder).unwrap();
             out.begin(&[]).unwrap();
             pictures.encoder.encode(Some(&src), &mut out, stream).unwrap();
@@ -1864,7 +1923,7 @@ mod tests {
 
         // Real Automatic resolved to libx264 (empty render_devices) writes all 45 CFR frames.
         let s = settings();
-        let mut mp4 = Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, temp_output_path(&path), path.clone(), None).unwrap();
+        let mut mp4 = Mp4Writer::start_with(&Mp4EncoderKind::SoftwareX264, s, None, temp_output_path(&path), path.clone(), None).unwrap();
         assert!(!mp4.explicit);
         assert!(!mp4.is_explicit());
         assert_eq!(mp4.queue.0.lock().unwrap().capacity, WAITING_AUTOMATIC);

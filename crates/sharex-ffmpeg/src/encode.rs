@@ -1,6 +1,6 @@
 use crate::error::{check, AGAIN, END};
 use crate::input::{file_url, Dictionary};
-use crate::{sys, Error, Frame, Input, Packet, Rational, Result, Upload};
+use crate::{sys, D3d11Frames, Error, Frame, Input, Packet, Rational, Result, Upload};
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr::{self, NonNull};
@@ -68,7 +68,12 @@ impl Encoder {
 
     /// [`Self::video`] for pictures that `upload` has put in a graphics card's memory (`h264_vaapi`).
     pub fn video_uploaded(name: &str, output: &Output, s: &VideoSettings, upload: &Upload) -> Result<Self> {
-        Self::open_video(name, output, &VideoSettings { format: sys::AV_PIX_FMT_VAAPI, ..s.clone() }, None, Some(upload))
+        Self::open_video(name, output, &VideoSettings { format: sys::AV_PIX_FMT_VAAPI, ..s.clone() }, None, Some(upload.frames()))
+    }
+
+    /// [`Self::video`] for pictures from `frames`, which stay on the graphics card (`h264_nvenc`, `h264_amf`).
+    pub fn video_on_d3d11(name: &str, output: &Output, s: &VideoSettings, frames: &D3d11Frames) -> Result<Self> {
+        Self::open_video(name, output, &VideoSettings { format: sys::AV_PIX_FMT_D3D11, ..s.clone() }, None, Some(frames.as_ptr()))
     }
 
     /// [`Self::video`] for pictures like `like`: of its size, format, colours and pixel shape, with times in `time_base`.
@@ -77,7 +82,7 @@ impl Encoder {
         Self::open_video(name, output, &s, Some((like, time_base)), None)
     }
 
-    fn open_video(name: &str, output: &Output, s: &VideoSettings, like: Option<(&Frame, Rational)>, upload: Option<&Upload>) -> Result<Self> {
+    fn open_video(name: &str, output: &Output, s: &VideoSettings, like: Option<(&Frame, Rational)>, on_card: Option<*mut sys::AVBufferRef>) -> Result<Self> {
         let (encoder, codec) = Self::new(name)?;
         if (name.ends_with("_qsv") || name.ends_with("_vaapi")) && !crate::load::has_va_api() {
             return Err(Error::new(format!("{name} needs VA-API's libraries")));
@@ -95,9 +100,9 @@ impl Encoder {
             (*c).framerate = s.frame_rate.into();
             (*c).sample_aspect_ratio = Rational::new(1, 1).into();
             (*c).pix_fmt = s.format;
-            if let Some(upload) = upload {
+            if let Some(frames) = on_card {
                 // The encoder frees this reference with itself.
-                (*c).hw_frames_ctx = sys::av_buffer_ref(upload.frames());
+                (*c).hw_frames_ctx = sys::av_buffer_ref(frames);
             }
             (*c).bit_rate = s.bit_rate as i64;
             if s.key_interval > 0 {

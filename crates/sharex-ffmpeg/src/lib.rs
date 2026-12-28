@@ -6,6 +6,7 @@
 //! for. On Windows the executable links to the DLLs but loads them only then (`crates/sharex/build.rs`), so ShareX
 //! starts as fast as without them and runs when they are missing.
 
+mod d3d11;
 mod decode;
 mod encode;
 mod error;
@@ -25,6 +26,7 @@ pub mod sys {
     include!("bindings.rs");
 }
 
+pub use d3d11::D3d11Frames;
 pub use decode::{DecodeOptions, Decoder};
 pub use encode::{AudioSettings, Encoder, Output, VideoSettings};
 pub use error::{Error, Result};
