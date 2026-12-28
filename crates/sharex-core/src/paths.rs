@@ -580,12 +580,14 @@ pub fn read_personal_path_config(file: &Path) -> String {
 }
 
 /// `PersonalPathManager.WriteConfig`: stores `path` (trimmed) in `file` as UTF-8 with a byte order mark, like
-/// the C# app. Nothing is written when the path is unchanged (ignoring case), or empty and there is no file yet.
+/// the C# app. Nothing is written when the path is unchanged (ignoring case, but on Linux, where `ShareX` and `sharex`
+/// are two folders), or empty and there is no file yet.
 /// Returns whether the file was written, so the caller knows a restart is needed.
 pub fn write_personal_path_config(file: &Path, path: &str) -> std::io::Result<bool> {
     let path = path.trim();
     let is_default_path = path.is_empty() && !file.exists();
-    if is_default_path || path.to_lowercase() == read_personal_path_config(file).to_lowercase() {
+    let stored = read_personal_path_config(file);
+    if is_default_path || crate::files::comparable_path(path) == crate::files::comparable_path(&stored) {
         return Ok(false);
     }
     if let Some(parent) = file.parent() {
@@ -1779,7 +1781,7 @@ mod tests {
         );
         assert_eq!(read_personal_path_config(&file), "D:\\ShareX data");
         // The same path in another case is not a change.
-        assert!(!write_personal_path_config(&file, "d:\\sharex DATA").unwrap());
+        assert_eq!(write_personal_path_config(&file, "d:\\sharex DATA").unwrap(), !crate::sys::FILE_NAMES_IGNORE_CASE);
         // Clearing it keeps the file, empty, which means the default folder.
         assert!(write_personal_path_config(&file, "").unwrap());
         assert_eq!(read_personal_path_config(&file), "");
