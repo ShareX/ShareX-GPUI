@@ -121,7 +121,7 @@ fn b2_tries_another_url_after_a_server_error() {
     );
     let config = UploadersConfig {
         b2_application_key_id: "app-key".into(),
-        b2_application_key: "secret".into(),
+        b2_application_key: std::process::id().to_string(),
         b2_bucket_name: "bucket".into(),
         b2_upload_path: String::new(),
         ..Default::default()
