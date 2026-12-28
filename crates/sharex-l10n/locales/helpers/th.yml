@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", ตัวแปลงสัญญาณเสียง: {0}"
   VideoInfo_Summary: "ชื่อไฟล์: {0}, ระยะเวลา: {1}, อัตราบิต: {2} kb/s"
   VideoInfo_Video_details: ", ตัวแปลงสัญญาณวิดีโอ: {0}, ความละเอียด: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "ส่วนตัว"
-  YouTubeVideoPrivacy_Public: "สาธารณะ"
-  YouTubeVideoPrivacy_Unlisted: "ไม่แสดงในรายการ"

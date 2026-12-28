@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", 오디오 코덱: {0}"
   VideoInfo_Summary: "파일 이름: {0}, 길이: {1}, 비트 전송률: {2}kb/s"
   VideoInfo_Video_details: ", 비디오 코덱: {0}, 해상도: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "비공개"
-  YouTubeVideoPrivacy_Public: "공개"
-  YouTubeVideoPrivacy_Unlisted: "일부 공개"

@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: "، کدک صدا: {0}"
   VideoInfo_Summary: "نام فایل: {0}، مدت: {1}، نرخ بیت: {2} کیلوبیت/ثانیه"
   VideoInfo_Video_details: "، کدک ویدیو: {0}، وضوح: {1}x{2}، فریم بر ثانیه: {3}"
-  YouTubeVideoPrivacy_Private: "خصوصی"
-  YouTubeVideoPrivacy_Public: "عمومی"
-  YouTubeVideoPrivacy_Unlisted: "فهرست‌نشده"

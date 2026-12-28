@@ -4103,7 +4103,7 @@ fn cyanotype(s: &RgbaImage, v: &Values) -> RgbaImage {
             let c = px[y * w + x];
             let lum = apply_contrast(luminance01(c), contrast);
             let ink = 1.0 - lum;
-            let tone = if ink < 0.36 { lerp_color(PAPER, MID, ink / 0.36) } else { lerp_color(MID, DEEP, (ink - 0.36) / 0.64) };
+            let tone = if ink < 0.36 { blend(PAPER, MID, ink / 0.36) } else { blend(MID, DEEP, (ink - 0.36) / 0.64) };
             let paper_noise = (fractal_noise(xf * 0.022, yf * 0.022, 4, 2.1, 0.55, SEED) - 0.5) * paper_texture;
             let stain_noise = fractal_noise(xf * 0.006, yf * 0.006, 5, 2.0, 0.5, SEED ^ 901);
             let stain_mask = smooth_step(0.56, 0.92, stain_noise) * stain;
@@ -4116,12 +4116,6 @@ fn cyanotype(s: &RgbaImage, v: &Values) -> RgbaImage {
             *out = rgb01(r, g, b, c[3]);
         }
     })
-}
-
-/// `AnalogEffectHelper.LerpColor` / `DistortionEffectHelper.Blend`.
-fn lerp_color(from: Px, to: Px, t: f32) -> Px {
-    let a = clamp01(t);
-    std::array::from_fn(|i| to_byte(lerp(from[i] as f32, to[i] as f32, a)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -7988,10 +7982,6 @@ fn rainy_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let droplet_cell_size = (30.0 - droplets * 22.0).max(8.0);
     let two_pi = PI * 2.0;
-    let blend_c = |a: Px, b: Px, t: f32| -> Px {
-        let t = clamp01(t);
-        std::array::from_fn(|i| to_byte(lerp(a[i] as f32, b[i] as f32, t)))
-    };
     par_rows(s.w, s.h, |y, row| {
         let yf = y as f32;
         let y_wave = yf * 0.09;
@@ -8010,7 +8000,7 @@ fn rainy_window(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let b2 = bilinear_skia(&s, sx, sy - 1.25);
                 let b3 = bilinear_skia(&s, sx, sy + 1.25);
                 let blur: Px = std::array::from_fn(|i| ((b0[i] as u32 + b1[i] as u32 + b2[i] as u32 + b3[i] as u32) / 4) as u8);
-                base = blend_c(base, blur, mist * 0.45);
+                base = blend(base, blur, mist * 0.45);
             }
             let column_noise = hash01(x as i32 / 6, 11, SEED);
             let mut streak = 0.0;
@@ -8032,7 +8022,7 @@ fn rainy_window(source: &RgbaImage, v: &Values) -> RgbaImage {
             }
             let lum = luminance01(base);
             let fog = [186, 196, 206, base[3]];
-            let mist_color = blend_c(base, fog, mist * (0.2 + (1.0 - lum) * 0.8));
+            let mist_color = blend(base, fog, mist * (0.2 + (1.0 - lum) * 0.8));
             let wet_shade = 1.0 - (0.08 * mist + 0.06 * streak);
             let highlight = droplet_mask * 0.50 + streak * 0.20;
             let r = mist_color[0] as f32 * wet_shade + highlight * 88.0;

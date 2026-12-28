@@ -180,6 +180,7 @@ pub fn open_toolbar_customization(
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(sharex_l10n::tr(sharex_l10n::image_editor::ToolbarCustomizationDialogView_CustomizeToolbar).to_string().into()), appears_transparent: false, traffic_light_position: None }),
+        app_id: Some("ShareX".into()),
         ..Default::default()
     };
     let on_save = std::rc::Rc::new(on_save);

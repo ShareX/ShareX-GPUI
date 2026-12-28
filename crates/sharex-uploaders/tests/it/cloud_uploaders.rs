@@ -2,60 +2,9 @@
 
 use sharex_uploaders::UploadData;
 use sharex_uploaders::{DataKind, Destinations, Interaction, Job, NoInteraction, UploadersConfig};
-use std::io::{BufRead, BufReader, Read, Write};
+use crate::support::{Reply, serve, serve_on};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
-
-struct MockResponse {
-    status: &'static str,
-    headers: Vec<(&'static str, String)>,
-    body: String,
-}
-
-impl MockResponse {
-    fn ok(body: impl Into<String>) -> Self {
-        Self { status: "200 OK", headers: vec![("Content-Type", "application/json".into())], body: body.into() }
-    }
-}
-
-/// Serves a scripted sequence of HTTP responses and records each raw request.
-fn serve_sequence(responses: Vec<MockResponse>) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let store = recorded.clone();
-    std::thread::spawn(move || {
-        for resp in responses {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = Vec::new();
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap();
-                }
-                head.extend_from_slice(line.as_bytes());
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).unwrap();
-            head.extend(body);
-            store.lock().unwrap().push(String::from_utf8_lossy(&head).into_owned());
-            let mut raw = format!("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n", resp.status, resp.body.len());
-            for (k, v) in resp.headers {
-                raw.push_str(&format!("{k}: {v}\r\n"));
-            }
-            raw.push_str("\r\n");
-            raw.push_str(&resp.body);
-            stream.write_all(raw.as_bytes()).unwrap();
-        }
-    });
-    (address, recorded)
-}
+use std::sync::Arc;
 
 fn file_destinations(dest: &str) -> Destinations {
     Destinations {
@@ -71,7 +20,7 @@ fn file_destinations(dest: &str) -> Destinations {
 #[test]
 fn owncloud_webdav_upload_and_ocs_share() {
     let share_json = r#"{"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK"},"data":{"id":7,"url":"https://cloud.example/s/abc","token":"abc"}}}"#;
-    let (address, recorded) = serve_sequence(vec![MockResponse::ok(""), MockResponse::ok(share_json)]);
+    let (address, recorded) = serve(vec![Reply::ok(""), Reply::ok(share_json)]);
     let config = UploadersConfig {
         own_cloud_host: address,
         own_cloud_username: "alice".into(),
@@ -117,7 +66,7 @@ fn owncloud_webdav_upload_and_ocs_share() {
 #[test]
 fn owncloud_preview_link_and_no_share_mode() {
     let share_json = r#"{"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK"},"data":{"id":8,"url":"https://cloud.example/s/img","token":"img"}}}"#;
-    let (address, _) = serve_sequence(vec![MockResponse::ok(""), MockResponse::ok(share_json), MockResponse::ok("")]);
+    let (address, _) = serve(vec![Reply::ok(""), Reply::ok(share_json), Reply::ok("")]);
     let mut config = UploadersConfig {
         own_cloud_host: address,
         own_cloud_username: "alice".into(),
@@ -142,47 +91,11 @@ fn seafile_upload_and_shared_link_raw() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let upload_url = format!("{address}/seafhttp/upload-api/tok123");
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let store = recorded.clone();
-    let responses = vec![
-        MockResponse::ok(format!("\"{upload_url}\"")),
-        MockResponse::ok("ok"),
-        MockResponse {
-            status: "201 Created",
-            headers: vec![("Location", "https://seafile.example/f/abcd1234/".into())],
-            body: String::new(),
-        },
-    ];
-    std::thread::spawn(move || {
-        for resp in responses {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = Vec::new();
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap();
-                }
-                head.extend_from_slice(line.as_bytes());
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).unwrap();
-            head.extend(body);
-            store.lock().unwrap().push(String::from_utf8_lossy(&head).into_owned());
-            let mut raw = format!("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n", resp.status, resp.body.len());
-            for (k, v) in resp.headers {
-                raw.push_str(&format!("{k}: {v}\r\n"));
-            }
-            raw.push_str("\r\n");
-            raw.push_str(&resp.body);
-            stream.write_all(raw.as_bytes()).unwrap();
-        }
-    });
+    let recorded = serve_on(listener, vec![
+        Reply::ok(format!("\"{upload_url}\"")),
+        Reply::ok("ok"),
+        Reply::new("201 Created", "").header("Location", "https://seafile.example/f/abcd1234/"),
+    ]);
 
     let config = UploadersConfig {
         seafile_api_url: format!("{address}/api2"),
@@ -233,10 +146,10 @@ fn immich_upload_share_link_and_url_normalization() {
     assert_eq!(sharex_uploaders::services::immich_web_url("https://photos.example/api/assets"), "https://photos.example");
     assert_eq!(sharex_uploaders::services::immich_web_url("https://photos.example/api"), "https://photos.example");
 
-    let (address, recorded) = serve_sequence(vec![
-        MockResponse::ok(r#"{"id":"asset-99","status":"created","duplicate":false}"#),
-        MockResponse::ok(r#"{"key":"share-key-7"}"#),
-        MockResponse::ok(r#"{"id":"asset-100","status":"created","duplicate":false}"#),
+    let (address, recorded) = serve(vec![
+        Reply::ok(r#"{"id":"asset-99","status":"created","duplicate":false}"#),
+        Reply::ok(r#"{"key":"share-key-7"}"#),
+        Reply::ok(r#"{"id":"asset-100","status":"created","duplicate":false}"#),
     ]);
     let mut config = UploadersConfig {
         immich_url: format!("{address}/api"),

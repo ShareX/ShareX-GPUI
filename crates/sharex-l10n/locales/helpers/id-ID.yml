@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", Kodek audio: {0}"
   VideoInfo_Summary: "Nama file: {0}, Durasi: {1}, Laju bit: {2} kb/dtk"
   VideoInfo_Video_details: ", Kodek video: {0}, Resolusi: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Pribadi"
-  YouTubeVideoPrivacy_Public: "Publik"
-  YouTubeVideoPrivacy_Unlisted: "Tidak publik"

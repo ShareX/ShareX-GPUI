@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", аудиокодек: {0}"
   VideoInfo_Summary: "Имя файла: {0}, длительность: {1}, битрейт: {2} кбит/с"
   VideoInfo_Video_details: ", видеокодек: {0}, разрешение: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Ограниченный доступ"
-  YouTubeVideoPrivacy_Public: "Открытый доступ"
-  YouTubeVideoPrivacy_Unlisted: "Доступ по ссылке"

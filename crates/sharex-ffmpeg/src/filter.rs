@@ -97,24 +97,36 @@ impl FilterGraph {
                 sys::avfilter_graph_create_filter(&mut graph.sink, sys::avfilter_get_by_name(sink_name.as_ptr()), c"out".as_ptr(), ptr::null(), ptr::null_mut(), graph.graph),
             )?;
             let filters_str = filters.to_str().map_err(|_| Error::new("a filter is not valid UTF-8"))?;
-            if !device.is_null() && palette.is_none() && !filters_str.contains([',', ';']) {
+            if !device.is_null() && palette.is_none() && !filters_str.contains(';') {
                 // `avfilter_graph_parse_ptr` runs `avfilter_graph_segment_init` before returning, which makes
                 // `hwupload_init` fail with `EINVAL` when `hw_device_ctx` is still null.
-                let filter = sys::avfilter_get_by_name(filters.as_ptr());
-                if filter.is_null() {
-                    return Err(Error::new(format!("unknown filter: {filters_str}")));
+                let mut prev = graph.source;
+                for (index, segment) in filters_str.split(',').enumerate() {
+                    let segment = segment.trim();
+                    let (name, args) = match segment.split_once('=') {
+                        Some((n, a)) => (n.trim(), Some(CString::new(a.trim()).map_err(nul)?)),
+                        None => (segment, None),
+                    };
+                    let name_c = CString::new(name).map_err(nul)?;
+                    let filter = sys::avfilter_get_by_name(name_c.as_ptr());
+                    if filter.is_null() {
+                        return Err(Error::new(format!("unknown filter: {name}")));
+                    }
+                    let inst_name = CString::new(format!("hw{index}")).map_err(nul)?;
+                    let ctx = sys::avfilter_graph_alloc_filter(graph.graph, filter, inst_name.as_ptr());
+                    if ctx.is_null() {
+                        return Err(Error::new("out of memory"));
+                    }
+                    (*ctx).hw_device_ctx = sys::av_buffer_ref(device);
+                    if (*ctx).hw_device_ctx.is_null() {
+                        return Err(Error::new("out of memory"));
+                    }
+                    let args_ptr = args.as_ref().map_or(ptr::null(), |a| a.as_ptr());
+                    check("making a filter", sys::avfilter_init_str(ctx, args_ptr))?;
+                    check("joining the filters", sys::avfilter_link(prev, 0, ctx, 0))?;
+                    prev = ctx;
                 }
-                let ctx = sys::avfilter_graph_alloc_filter(graph.graph, filter, c"hw".as_ptr());
-                if ctx.is_null() {
-                    return Err(Error::new("out of memory"));
-                }
-                (*ctx).hw_device_ctx = sys::av_buffer_ref(device);
-                if (*ctx).hw_device_ctx.is_null() {
-                    return Err(Error::new("out of memory"));
-                }
-                check("making a filter", sys::avfilter_init_str(ctx, ptr::null()))?;
-                check("joining the filters", sys::avfilter_link(graph.source, 0, ctx, 0))?;
-                check("joining the filters", sys::avfilter_link(ctx, 0, graph.sink, 0))?;
+                check("joining the filters", sys::avfilter_link(prev, 0, graph.sink, 0))?;
             } else {
                 let mut outputs = Ends::new(c"in", graph.source)?;
                 if let Some(args) = &palette {
