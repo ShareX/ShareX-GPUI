@@ -22,6 +22,23 @@ pub fn run(launch: impl 'static + FnOnce(&mut App)) {
     run_on(crate::application(), launch)
 }
 
+/// What macOS asks of a running app outside its windows. Other systems start the program again with arguments instead.
+pub struct Requests {
+    /// To open files or addresses (their URIs): one was double clicked, chosen for ShareX with Open With, or dropped on its
+    /// icon in the Dock. One that ShareX is started for comes right after the launch.
+    pub open: fn(Vec<String>),
+    /// To show itself: it was started again, or its icon in the Dock was clicked, and it has no window on the screen.
+    pub reopen: fn(),
+}
+
+/// [`run`], answering `requests` too.
+pub fn run_with_requests(requests: Requests, launch: impl 'static + FnOnce(&mut App)) {
+    let application = crate::application();
+    application.on_open_urls(requests.open);
+    application.on_reopen(move |_| (requests.reopen)());
+    run_on(application, launch)
+}
+
 /// [`run`] on a given application, for tests with their own platform.
 pub fn run_on(application: Application, launch: impl 'static + FnOnce(&mut App)) {
     application.run(move |cx| {

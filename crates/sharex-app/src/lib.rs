@@ -1015,6 +1015,32 @@ pub fn forward_args(args: Vec<String>, activation_token: Option<String>) -> Resu
     FORWARDED_ARGS.0.try_send((args, activation_token)).map_err(|_| "ShareX is busy, try again".to_string())
 }
 
+/// What macOS asks ShareX for while it runs, done as a second launch with those arguments is on the other systems.
+pub fn system_requests() -> sharex_ui::launch::Requests {
+    fn forward(args: Vec<String>) {
+        if let Err(e) = forward_args(args, None) {
+            log::warn!("a request of the system was not taken: {e}");
+        }
+    }
+    sharex_ui::launch::Requests { open: |uris| forward(arguments_to_open(&uris)), reopen: || forward(Vec::new()) }
+}
+
+/// The arguments that open `uris`: custom uploaders and image effects as their file types do on Windows
+/// (`-CustomUploader`, `-ImageEffect`), anything else as an upload.
+fn arguments_to_open(uris: &[String]) -> Vec<String> {
+    let (mut uploads, mut imports) = (Vec::new(), Vec::new());
+    for uri in uris {
+        let path = sharex_ui::file_uri::file_uri_path(uri).map(|p| p.to_string_lossy().into_owned());
+        let argument = path.unwrap_or_else(|| uri.clone());
+        match [("sxcu", "-CustomUploader"), ("sxie", "-ImageEffect")].iter().find(|(e, _)| has_extension_ignore_case(&argument, e)) {
+            Some((_, command)) => imports.extend([command.to_string(), argument]),
+            None => uploads.push(argument),
+        }
+    }
+    uploads.extend(imports);
+    uploads
+}
+
 /// What the running instance does with a second launch (`ApplicationCommandLine.ExecuteReceivedAsync`): no arguments
 /// bring the main window to the front, otherwise the same code path as the start options runs them. Unlike the C# app
 /// it does not raise the main window for a job, so `-RectangleRegion` from a key binding does not pop it up first.
@@ -1306,6 +1332,18 @@ Do you want to abort the active screen recording?");
     /// The parameters given to each `-<name>` command.
     fn parameters(opts: &StartOptions, name: &str) -> Vec<String> {
         opts.commands.iter().filter(|c| c.is_command && c.check_command(name)).filter_map(|c| c.parameter.clone()).collect()
+    }
+
+    /// Files opened with ShareX on macOS: uploads first, so that none is taken for a command's parameter.
+    #[test]
+    fn opened_files_become_the_arguments_windows_passes() {
+        let open = |uris: &[&str]| arguments_to_open(&uris.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+        assert_eq!(open(&["file:///Users/me/a%20b.png"]), ["/Users/me/a b.png"]);
+        let args = open(&["file:///tmp/My%20host.SXCU", "file:///tmp/a.png", "file:///tmp/b.sxie", "https://example.com/c.png"]);
+        assert_eq!(args, ["/tmp/a.png", "https://example.com/c.png", "-CustomUploader", "/tmp/My host.SXCU", "-ImageEffect", "/tmp/b.sxie"]);
+        let commands: Vec<_> = StartOptions::parse(args).commands.into_iter().map(|c| (c.command, c.parameter.is_some())).collect();
+        let expected = [("/tmp/a.png", false), ("https://example.com/c.png", false), ("CustomUploader", true), ("ImageEffect", true)];
+        assert_eq!(commands, expected.map(|(c, p)| (c.to_string(), p)));
     }
 
     #[test]
