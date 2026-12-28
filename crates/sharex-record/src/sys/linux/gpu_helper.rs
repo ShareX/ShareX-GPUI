@@ -5,15 +5,18 @@
 //!   `memfd_create` BGRA frame ring, then spawns `sharex --gpu-encode-helper <sock_fd> <mem_fd> [dir_fd]`.
 //! - Probe runs (`cleanup = None`) encode one black frame and flush inside the helper so driver code never loads in
 //!   ShareX before or during capture.
-//! - Recording runs pass an open `dir_fd` for the parent temp folder plus `(basename, st_dev, st_ino)`. A dedicated
-//!   watchdog thread in the helper polls the socket for `POLLHUP`/`POLLRDHUP`/`POLLERR` (without consuming protocol
-//!   bytes); if the parent dies before sending `DisarmCleanup` (sent only after `fs::rename` succeeds), the watchdog
-//!   verifies `(S_ISREG, st_dev, st_ino)` via `fstatat(..., AT_SYMLINK_NOFOLLOW)`, calls `unlinkat`, and calls `_exit(1)`
-//!   so no stray temp file or orphan helper remains even if the encode thread is hung in a userspace driver call.
+//! - Recording runs pass an open `dir_fd` for the parent temp folder plus an `O_PATH | O_NOFOLLOW` `file_fd`
+//!   pinning the original temp file inode and `(basename, st_dev, st_ino)`. Keeping `file_fd` open prevents Linux from
+//!   freeing and reusing the inode for a replacement file during cleanup. A dedicated watchdog thread in the helper
+//!   polls the socket for `POLLHUP`/`POLLRDHUP`/`POLLERR` (without consuming protocol bytes); if the parent dies
+//!   before sending `DisarmCleanup` (sent only after `fs::rename` succeeds), the watchdog verifies `file_fd` and
+//!   `<dir_fd>/<basename>` `(S_ISREG, st_dev, st_ino)` via `fstat`/`fstatat(..., AT_SYMLINK_NOFOLLOW)`, calls
+//!   `unlinkat`, and calls `_exit(1)` so no stray temp file or orphan helper remains even if the encode thread is hung
+//!   in a userspace driver call.
 
 use crate::gpu_protocol::{
     CleanupTarget, HELPER_FLAG, HelperMsg, OpenRequest, PROTOCOL_VERSION, ParentMsg, WirePacket,
-    WireVideoParams, validate_geometry,
+    WireVideoParams, validate_geometry, validate_temp_basename,
 };
 use crate::mp4::{Mp4EncoderKind, Mp4Settings};
 use crate::sys::linux::gpu_ring::{DeadlineSocket, HelperRing, ParentRing, clear_cloexec, socket_pair};
@@ -22,7 +25,6 @@ use sharex_ffmpeg::{EncodedVideoParams, Encoder, Frame, Output, Rational, Scaler
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -195,6 +197,25 @@ impl GpuEncoderHelper {
         timeouts: HelperTimeouts,
         command_override: Option<Command>,
     ) -> Result<Self> {
+        let pinned = temp_path.map(PinnedCleanup::open).transpose()?;
+        Self::spawn_and_open_pinned(
+            kind,
+            s,
+            slot_count,
+            pinned.as_ref(),
+            timeouts,
+            command_override,
+        )
+    }
+
+    pub(crate) fn spawn_and_open_pinned(
+        kind: &Mp4EncoderKind,
+        s: &Mp4Settings,
+        slot_count: u32,
+        pinned: Option<&PinnedCleanup>,
+        timeouts: HelperTimeouts,
+        command_override: Option<Command>,
+    ) -> Result<Self> {
         let render_device = match kind {
             Mp4EncoderKind::Vaapi { render_device } => Some(
                 render_device
@@ -206,13 +227,8 @@ impl GpuEncoderHelper {
             _ => bail!("{} is not a hardware encoder", kind.info().name),
         };
         let layout = validate_geometry(s.width, s.height, s.fps, slot_count)?;
-        let (cleanup, dir_fd) = match temp_path {
-            Some(path) => {
-                let (target, dir) = open_cleanup_target(path)?;
-                (Some(target), Some(dir))
-            }
-            None => (None, None),
-        };
+        let cleanup = pinned.map(|p| p.target.clone());
+        let cleanup_raw = pinned.map(|p| (p.dir_fd.as_raw_fd(), p.file_fd.as_raw_fd()));
         let req = OpenRequest {
             version: PROTOCOL_VERSION,
             codec: kind.codec().to_owned(),
@@ -238,15 +254,14 @@ impl GpuEncoderHelper {
 
         let sock_raw = child_sock.as_raw_fd();
         let mem_raw = ring.as_raw_fd();
-        let dir_raw = dir_fd.as_ref().map(AsRawFd::as_raw_fd);
 
         let mut cmd = match command_override {
             Some(cmd) => cmd,
             None => default_helper_command()?,
         };
         cmd.arg(sock_raw.to_string()).arg(mem_raw.to_string());
-        if let Some(d) = dir_raw {
-            cmd.arg(d.to_string());
+        if let Some((dir_raw, file_raw)) = cleanup_raw {
+            cmd.arg(dir_raw.to_string()).arg(file_raw.to_string());
         }
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -260,17 +275,19 @@ impl GpuEncoderHelper {
                 if clear_cloexec(mem_raw) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                if let Some(d) = dir_raw
-                    && clear_cloexec(d) < 0
-                {
-                    return Err(std::io::Error::last_os_error());
+                if let Some((dir_raw, file_raw)) = cleanup_raw {
+                    if clear_cloexec(dir_raw) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    if clear_cloexec(file_raw) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
                 }
                 Ok(())
             });
         }
         let child = cmd.spawn().context("spawning GPU encoder helper process")?;
         drop(child_sock);
-        drop(dir_fd);
 
         let mut helper = Self {
             child: Some(child),
@@ -456,37 +473,91 @@ impl Drop for GpuEncoderHelper {
     }
 }
 
-fn open_cleanup_target(temp_path: &Path) -> Result<(CleanupTarget, OwnedFd)> {
-    let parent = temp_path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let basename = temp_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("temp output basename is not valid UTF-8")?
-        .to_owned();
-    let meta = std::fs::symlink_metadata(temp_path)
-        .with_context(|| format!("reading metadata for {}", temp_path.display()))?;
-    if !meta.file_type().is_file() {
-        bail!("temp output path {} is not a regular file", temp_path.display());
-    }
-    let target = CleanupTarget {
-        basename,
-        dev: meta.dev(),
-        ino: meta.ino(),
-    };
-    target.validate()?;
+/// Pinned identity of a temporary output file.
+///
+/// Holding `file_fd` (`O_PATH | O_NOFOLLOW | O_CLOEXEC`) keeps the original inode allocated on Linux
+/// for the entire cleanup lifetime, preventing the kernel from freeing and reusing `(st_dev, st_ino)`
+/// for a replacement file created at the same path.
+pub(crate) struct PinnedCleanup {
+    pub(crate) dir_fd: OwnedFd,
+    pub(crate) file_fd: OwnedFd,
+    pub(crate) target: CleanupTarget,
+}
 
-    let c_dir = CString::new(parent.as_os_str().as_bytes())
-        .context("temp output directory contains NUL")?;
-    let raw_dir = unsafe { libc::open(c_dir.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
-    if raw_dir < 0 {
-        bail!("opening temp directory {}: {}", parent.display(), std::io::Error::last_os_error());
+impl PinnedCleanup {
+    /// Opens the parent directory and pins `temp_path` via `O_PATH | O_NOFOLLOW | O_CLOEXEC`,
+    /// verifying via `fstat` that it is a regular file before recording `(dev, ino)`.
+    pub(crate) fn open(temp_path: &Path) -> Result<Self> {
+        let parent = temp_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let basename = temp_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("temp output basename is not valid UTF-8")?
+            .to_owned();
+        validate_temp_basename(&basename)?;
+
+        let c_dir = CString::new(parent.as_os_str().as_bytes())
+            .context("temp output directory contains NUL")?;
+        let raw_dir = unsafe {
+            libc::open(c_dir.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC)
+        };
+        if raw_dir < 0 {
+            bail!("opening temp directory {}: {}", parent.display(), std::io::Error::last_os_error());
+        }
+        // SAFETY: `open` returned a valid owned directory fd.
+        let dir_fd = unsafe { OwnedFd::from_raw_fd(raw_dir) };
+
+        let c_name = CString::new(basename.as_str())
+            .context("temp output basename contains NUL")?;
+        let raw_file = unsafe {
+            libc::openat(
+                dir_fd.as_raw_fd(),
+                c_name.as_ptr(),
+                libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if raw_file < 0 {
+            bail!("pinning temp file {}: {}", temp_path.display(), std::io::Error::last_os_error());
+        }
+        // SAFETY: `openat` returned a valid owned O_PATH fd.
+        let file_fd = unsafe { OwnedFd::from_raw_fd(raw_file) };
+
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(file_fd.as_raw_fd(), &mut st) } < 0 {
+            bail!("fstat on temp file {}: {}", temp_path.display(), std::io::Error::last_os_error());
+        }
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+            bail!("temp output path {} is not a regular file", temp_path.display());
+        }
+        let target = CleanupTarget {
+            basename,
+            dev: st.st_dev,
+            ino: st.st_ino,
+        };
+        target.validate()?;
+        Ok(Self { dir_fd, file_fd, target })
     }
-    // SAFETY: `open` returned a valid owned directory fd.
-    let dir_fd = unsafe { OwnedFd::from_raw_fd(raw_dir) };
-    Ok((target, dir_fd))
+
+    /// Validates inherited helper cleanup descriptors against `target`.
+    pub(crate) fn from_inherited(dir_fd: OwnedFd, file_fd: OwnedFd, target: CleanupTarget) -> Result<Self> {
+        target.validate()?;
+        check_fd_type(dir_fd.as_raw_fd(), libc::S_IFDIR, "temp dir")?;
+        check_fd_type(file_fd.as_raw_fd(), libc::S_IFREG, "temp file")?;
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(file_fd.as_raw_fd(), &mut st) } < 0 {
+            bail!("fstat on temp file failed: {}", std::io::Error::last_os_error());
+        }
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+            bail!("inherited temp file fd is not a regular file");
+        }
+        if st.st_dev != target.dev || st.st_ino != target.ino {
+            bail!("inherited temp file fd does not match cleanup target");
+        }
+        Ok(Self { dir_fd, file_fd, target })
+    }
 }
 
 fn params_to_wire(p: &EncodedVideoParams) -> WireVideoParams {
@@ -546,19 +617,32 @@ pub(crate) fn run_helper_cli(args: &[String]) -> i32 {
         }
         Ok(fd)
     };
-    let parsed = (|| -> Result<(RawFd, RawFd, Option<RawFd>)> {
-        if args.len() != 2 && args.len() != 3 {
-            bail!("expected 2 or 3 fd arguments");
+    let parsed = (|| -> Result<(RawFd, RawFd, Option<(RawFd, RawFd)>)> {
+        if args.len() != 2 && args.len() != 4 {
+            bail!("expected 2 or 4 fd arguments");
         }
         let sock_fd = parse_fd(&args[0])?;
         let mem_fd = parse_fd(&args[1])?;
-        let dir_fd = args.get(2).map(|s| parse_fd(s)).transpose()?;
-        if sock_fd == mem_fd || dir_fd == Some(sock_fd) || dir_fd == Some(mem_fd) {
+        let cleanup_fds = if args.len() == 4 {
+            Some((parse_fd(&args[2])?, parse_fd(&args[3])?))
+        } else {
+            None
+        };
+        if sock_fd == mem_fd {
             bail!("helper fds must be distinct");
         }
-        Ok((sock_fd, mem_fd, dir_fd))
+        if let Some((dir_fd, file_fd)) = cleanup_fds
+            && (dir_fd == sock_fd
+                || dir_fd == mem_fd
+                || file_fd == sock_fd
+                || file_fd == mem_fd
+                || file_fd == dir_fd)
+        {
+            bail!("helper fds must be distinct");
+        }
+        Ok((sock_fd, mem_fd, cleanup_fds))
     })();
-    let (sock_fd, mem_fd, dir_fd) = match parsed {
+    let (sock_fd, mem_fd, cleanup_fds) = match parsed {
         Ok(fds) => fds,
         Err(_) => return 2,
     };
@@ -566,19 +650,22 @@ pub(crate) fn run_helper_cli(args: &[String]) -> i32 {
     // neither close unrelated descriptors nor violate OwnedFd's validity precondition.
     if check_fd_type(sock_fd, libc::S_IFSOCK, "socket").is_err()
         || check_fd_type(mem_fd, libc::S_IFREG, "memfd").is_err()
-        || dir_fd.is_some_and(|d| check_fd_type(d, libc::S_IFDIR, "temp dir").is_err())
+        || cleanup_fds.is_some_and(|(d, f)| {
+            check_fd_type(d, libc::S_IFDIR, "temp dir").is_err()
+                || check_fd_type(f, libc::S_IFREG, "temp file").is_err()
+        })
     {
         return 2;
     }
     // SAFETY: fds were validated open with the expected types above and passed with FD_CLOEXEC cleared.
-    let (sock, mem, dir) = unsafe {
+    let (sock, mem, cleanup) = unsafe {
         (
             OwnedFd::from_raw_fd(sock_fd),
             OwnedFd::from_raw_fd(mem_fd),
-            dir_fd.map(|d| OwnedFd::from_raw_fd(d)),
+            cleanup_fds.map(|(d, f)| (OwnedFd::from_raw_fd(d), OwnedFd::from_raw_fd(f))),
         )
     };
-    match run_helper_session(sock, mem, dir) {
+    match run_helper_session(sock, mem, cleanup) {
         Ok(()) => 0,
         Err(_) => 1,
     }
@@ -595,31 +682,59 @@ fn check_fd_type(fd: RawFd, expected_kind: u32, label: &str) -> Result<()> {
     Ok(())
 }
 
-/// Deletes `<dir_fd>/<basename>` only if it is still a regular file (never a symlink) with the exact `(dev, ino)`.
-pub(crate) fn unlink_if_matches(dir_fd: RawFd, target: &CleanupTarget) -> bool {
-    if target.validate().is_err() {
+/// Checks that `cleanup.file_fd` still refers to the original regular file matching `cleanup.target`
+/// and that `<dir_fd>/<basename>` is still a regular file (never a symlink) with that exact inode.
+/// Because `file_fd` stays open, Linux cannot free and reuse the original `(dev, ino)` for a replacement.
+pub(crate) fn matches_pinned_target(cleanup: &PinnedCleanup) -> bool {
+    if cleanup.target.validate().is_err() {
         return false;
     }
-    let Ok(c_name) = CString::new(target.basename.as_str()) else {
+    let Ok(c_name) = CString::new(cleanup.target.basename.as_str()) else {
         return false;
     };
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    let stat_rc = unsafe { libc::fstatat(dir_fd, c_name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
+    let mut pinned: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(cleanup.file_fd.as_raw_fd(), &mut pinned) } != 0 {
+        return false;
+    }
+    if (pinned.st_mode & libc::S_IFMT) != libc::S_IFREG {
+        return false;
+    }
+    if pinned.st_dev != cleanup.target.dev || pinned.st_ino != cleanup.target.ino {
+        return false;
+    }
+    let mut current: libc::stat = unsafe { std::mem::zeroed() };
+    let stat_rc = unsafe {
+        libc::fstatat(
+            cleanup.dir_fd.as_raw_fd(),
+            c_name.as_ptr(),
+            &mut current,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
     if stat_rc != 0 {
         return false;
     }
-    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+    if (current.st_mode & libc::S_IFMT) != libc::S_IFREG {
         return false;
     }
-    if st.st_dev != target.dev || st.st_ino != target.ino {
+    current.st_dev == pinned.st_dev && current.st_ino == pinned.st_ino
+}
+
+/// Deletes `<dir_fd>/<basename>` only if `file_fd` still pins the original regular file and the
+/// directory entry still refers to that exact inode (never a symlink or a replacement file).
+pub(crate) fn unlink_if_matches(cleanup: &PinnedCleanup) -> bool {
+    if !matches_pinned_target(cleanup) {
         return false;
     }
-    unsafe { libc::unlinkat(dir_fd, c_name.as_ptr(), 0) == 0 }
+    let Ok(c_name) = CString::new(cleanup.target.basename.as_str()) else {
+        return false;
+    };
+    unsafe { libc::unlinkat(cleanup.dir_fd.as_raw_fd(), c_name.as_ptr(), 0) == 0 }
 }
 
 fn spawn_watchdog(
     sock_fd: RawFd,
-    cleanup: Arc<Option<(OwnedFd, CleanupTarget)>>,
+    cleanup: Arc<Option<PinnedCleanup>>,
     disarmed: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
@@ -647,9 +762,9 @@ fn spawn_watchdog(
                     continue;
                 }
                 if !disarmed.load(Ordering::Acquire)
-                    && let Some((dir_fd, target)) = cleanup.as_ref()
+                    && let Some(pinned) = cleanup.as_ref()
                 {
-                    let _ = unlink_if_matches(dir_fd.as_raw_fd(), target);
+                    let _ = unlink_if_matches(pinned);
                 }
                 // Exit immediately even if the encode thread is blocked inside a userspace GPU driver call.
                 unsafe { libc::_exit(1) };
@@ -761,11 +876,16 @@ fn send_error(sock: &DeadlineSocket, msg: &str) {
     }
 }
 
-fn run_helper_session(sock_fd: OwnedFd, mem_fd: OwnedFd, dir_fd: Option<OwnedFd>) -> Result<()> {
+fn run_helper_session(
+    sock_fd: OwnedFd,
+    mem_fd: OwnedFd,
+    cleanup_fds: Option<(OwnedFd, OwnedFd)>,
+) -> Result<()> {
     check_fd_type(sock_fd.as_raw_fd(), libc::S_IFSOCK, "socket")?;
     check_fd_type(mem_fd.as_raw_fd(), libc::S_IFREG, "memfd")?;
-    if let Some(d) = &dir_fd {
+    if let Some((d, f)) = &cleanup_fds {
         check_fd_type(d.as_raw_fd(), libc::S_IFDIR, "temp dir")?;
+        check_fd_type(f.as_raw_fd(), libc::S_IFREG, "temp file")?;
     }
 
     let sock = DeadlineSocket::new(sock_fd)?;
@@ -781,14 +901,20 @@ fn run_helper_session(sock_fd: OwnedFd, mem_fd: OwnedFd, dir_fd: Option<OwnedFd>
             return Err(err);
         }
     };
-    let cleanup = match (req.cleanup.clone(), dir_fd) {
-        (Some(target), Some(dir)) => Some((dir, target)),
+    let cleanup = match (req.cleanup.clone(), cleanup_fds) {
+        (Some(target), Some((dir, file))) => match PinnedCleanup::from_inherited(dir, file, target) {
+            Ok(pinned) => Some(pinned),
+            Err(err) => {
+                send_error(&sock, &format!("{err:#}"));
+                return Err(err);
+            }
+        },
         (Some(_), None) => {
-            send_error(&sock, "cleanup target requested without temp dir fd");
-            bail!("cleanup target requested without temp dir fd");
+            send_error(&sock, "cleanup target requested without temp dir and file fds");
+            bail!("cleanup target requested without temp dir and file fds");
         }
-        (None, maybe_dir) => {
-            drop(maybe_dir);
+        (None, maybe_cleanup) => {
+            drop(maybe_cleanup);
             None
         }
     };
@@ -873,12 +999,13 @@ fn run_helper_session(sock_fd: OwnedFd, mem_fd: OwnedFd, dir_fd: Option<OwnedFd>
     done.store(true, Ordering::Release);
     let _ = watchdog.join();
     // Deterministically run armed cleanup even when socket EOF wins the race against the watchdog.
-    // `unlink_if_matches` re-checks (S_ISREG, st_dev, st_ino) with AT_SYMLINK_NOFOLLOW, and DisarmCleanup
+    // `unlink_if_matches` re-checks `file_fd` and `<dir_fd>/<basename>` (S_ISREG, st_dev, st_ino) with
+    // AT_SYMLINK_NOFOLLOW while `file_fd` keeps the original inode pinned, and DisarmCleanup
     // (sent only after fs::rename) sets `disarmed = true`, preserving post-rename safety.
     if !disarmed.load(Ordering::Acquire)
-        && let Some((dir_fd, target)) = cleanup.as_ref()
+        && let Some(pinned) = cleanup.as_ref()
     {
-        let _ = unlink_if_matches(dir_fd.as_raw_fd(), target);
+        let _ = unlink_if_matches(pinned);
     }
     result
 }
@@ -941,12 +1068,16 @@ pub(crate) mod test_support {
     fn run_fault_child(mode: &str, args: &[String]) -> i32 {
         let sock_fd: RawFd = args[0].parse().unwrap();
         let mem_fd: RawFd = args[1].parse().unwrap();
-        let dir_fd: Option<RawFd> = args.get(2).map(|s| s.parse().unwrap());
-        let (sock, mem, dir) = unsafe {
+        let cleanup_fds: Option<(RawFd, RawFd)> = if args.len() >= 4 {
+            Some((args[2].parse().unwrap(), args[3].parse().unwrap()))
+        } else {
+            None
+        };
+        let (sock, mem, cleanup_owned) = unsafe {
             (
                 OwnedFd::from_raw_fd(sock_fd),
                 OwnedFd::from_raw_fd(mem_fd),
-                dir_fd.map(|d| OwnedFd::from_raw_fd(d)),
+                cleanup_fds.map(|(d, f)| (OwnedFd::from_raw_fd(d), OwnedFd::from_raw_fd(f))),
             )
         };
         let sock = DeadlineSocket::new(sock).unwrap();
@@ -955,7 +1086,12 @@ pub(crate) mod test_support {
             return 2;
         };
         let layout = req.validate().unwrap();
-        let cleanup = Arc::new(req.cleanup.clone().zip(dir).map(|(t, d)| (d, t)));
+        let cleanup = Arc::new(
+            req.cleanup
+                .clone()
+                .zip(cleanup_owned)
+                .map(|(t, (d, f))| PinnedCleanup::from_inherited(d, f, t).unwrap()),
+        );
         let _ring = HelperRing::from_owned_fd(mem, layout).unwrap();
         let disarmed = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicBool::new(false));
@@ -1046,9 +1182,9 @@ pub(crate) mod test_support {
         done.store(true, Ordering::Release);
         let _ = wd.join();
         if !disarmed.load(Ordering::Acquire)
-            && let Some((dir_fd, target)) = cleanup.as_ref()
+            && let Some(pinned) = cleanup.as_ref()
         {
-            let _ = unlink_if_matches(dir_fd.as_raw_fd(), target);
+            let _ = unlink_if_matches(pinned);
         }
         code
     }
@@ -1070,27 +1206,109 @@ mod tests {
         let dir = sharex_test_support::temp_dir("gpu-unlink-guard");
         let temp = temp_output_path(&dir.join("clip.mp4"));
         fs::write(&temp, b"one").unwrap();
-        let (target, dir_fd) = open_cleanup_target(&temp).unwrap();
+        let pinned = PinnedCleanup::open(&temp).unwrap();
 
         // Replace with a symlink: must NOT be deleted.
         let victim = dir.join("victim.mp4");
         fs::write(&victim, b"keep").unwrap();
         fs::remove_file(&temp).unwrap();
         std::os::unix::fs::symlink(&victim, &temp).unwrap();
-        assert!(!unlink_if_matches(dir_fd.as_raw_fd(), &target));
+        assert!(!unlink_if_matches(&pinned));
         assert!(temp.symlink_metadata().is_ok());
         assert!(victim.exists());
 
-        // Replace with a different regular file (new inode): must NOT be deleted.
-        fs::remove_file(&temp).unwrap();
-        fs::write(&temp, b"two").unwrap();
-        assert!(!unlink_if_matches(dir_fd.as_raw_fd(), &target));
+        // Replace with a different regular file: pinned O_PATH fd prevents inode reuse,
+        // so the replacement must NOT be deleted even after many unlink/recreate cycles.
+        for i in 0..16u32 {
+            fs::remove_file(&temp).unwrap();
+            fs::write(&temp, format!("replacement-{i}")).unwrap();
+            assert!(!unlink_if_matches(&pinned), "cycle {i}: replacement file must not be deleted");
+            assert_eq!(fs::read_to_string(&temp).unwrap(), format!("replacement-{i}"));
+        }
+
+        // Mismatched target metadata against the pinned fd must also be refused.
+        let wrong = PinnedCleanup {
+            dir_fd: pinned.dir_fd.try_clone().unwrap(),
+            file_fd: pinned.file_fd.try_clone().unwrap(),
+            target: CleanupTarget {
+                basename: pinned.target.basename.clone(),
+                dev: pinned.target.dev,
+                ino: pinned.target.ino.wrapping_add(1),
+            },
+        };
+        assert!(!unlink_if_matches(&wrong));
         assert!(temp.exists());
 
-        // Matching file IS deleted.
-        let (target2, dir_fd2) = open_cleanup_target(&temp).unwrap();
-        assert!(unlink_if_matches(dir_fd2.as_raw_fd(), &target2));
+        // Matching pin on the replacement file IS deleted.
+        let pinned2 = PinnedCleanup::open(&temp).unwrap();
+        assert!(unlink_if_matches(&pinned2));
         assert!(!temp.exists());
+    }
+
+    #[test]
+    fn helper_pins_temp_inode_across_replacement_on_parent_disconnect() {
+        let dir = sharex_test_support::temp_dir("gpu-helper-pin-replace");
+        let exe = std::env::current_exe().unwrap();
+        let status = Command::new(exe)
+            .args(["--exact", "sys::linux::gpu_helper::tests::parent_death_child_entry", "--nocapture"])
+            .env("SHAREX_TEST_PARENT_DEATH_PHASE", "replace_temp")
+            .env("SHAREX_TEST_PARENT_DEATH_DIR", &dir)
+            .status()
+            .unwrap();
+        assert!(!status.success(), "parent child must die from SIGKILL");
+
+        let helper_pid: u32 = fs::read_to_string(dir.join("helper.pid")).unwrap().trim().parse().unwrap();
+        let temp_path = std::path::PathBuf::from(fs::read_to_string(dir.join("temp.path")).unwrap());
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let alive = match fs::read_to_string(format!("/proc/{helper_pid}/stat")) {
+                Ok(stat) => !stat.contains(") Z "),
+                Err(_) => false,
+            };
+            if !alive {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let alive = match fs::read_to_string(format!("/proc/{helper_pid}/stat")) {
+            Ok(stat) => !stat.contains(") Z "),
+            Err(_) => false,
+        };
+        assert!(!alive, "helper pid {helper_pid} still alive after parent SIGKILL");
+        assert_eq!(
+            fs::read(&temp_path).unwrap(),
+            b"replacement-file",
+            "helper cleanup must not delete replacement file even after original inode is unlinked"
+        );
+        assert!(!dir.join("final.mp4").exists());
+    }
+
+    #[test]
+    fn helper_disconnect_without_replacement_cleans_pinned_temp() {
+        let dir = sharex_test_support::temp_dir("gpu-helper-pin-clean");
+        let exe = std::env::current_exe().unwrap();
+        let status = Command::new(exe)
+            .args(["--exact", "sys::linux::gpu_helper::tests::parent_death_child_entry", "--nocapture"])
+            .env("SHAREX_TEST_PARENT_DEATH_PHASE", "idle_clean")
+            .env("SHAREX_TEST_PARENT_DEATH_DIR", &dir)
+            .status()
+            .unwrap();
+        assert!(!status.success(), "parent child must die from SIGKILL");
+
+        let helper_pid: u32 = fs::read_to_string(dir.join("helper.pid")).unwrap().trim().parse().unwrap();
+        let temp_path = std::path::PathBuf::from(fs::read_to_string(dir.join("temp.path")).unwrap());
+        assert_parent_death_cleaned(helper_pid, &temp_path, "idle_clean");
+    }
+
+    #[test]
+    fn pinned_cleanup_refuses_symlink_on_open() {
+        let dir = sharex_test_support::temp_dir("gpu-pin-open-symlink");
+        let victim = dir.join("victim.mp4");
+        let temp = temp_output_path(&dir.join("clip.mp4"));
+        fs::write(&victim, b"keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &temp).unwrap();
+        assert!(PinnedCleanup::open(&temp).is_err());
     }
 
     fn vaapi_settings() -> Mp4Settings {
@@ -1280,7 +1498,7 @@ mod tests {
         fs::write(dir.join("temp.path"), temp_path.to_string_lossy().as_bytes()).unwrap();
 
         // Advance to the phase being tested.
-        if phase != "idle_real" {
+        if phase != "idle_real" && phase != "idle_clean" && phase != "replace_temp" {
             let _ = h.encode_slot(0, 0).unwrap();
         }
         if phase == "post_flush" || phase == "post_rename" {
@@ -1288,6 +1506,10 @@ mod tests {
         }
         if phase == "post_rename" {
             fs::rename(&temp_path, &final_path).unwrap();
+        }
+        if phase == "replace_temp" {
+            fs::remove_file(&temp_path).unwrap();
+            fs::write(&temp_path, b"replacement-file").unwrap();
         }
         // Simulate abrupt parent death (SIGKILL) before DisarmCleanup is sent.
         std::mem::forget(h);
@@ -1345,6 +1567,35 @@ mod tests {
         let rc = run_helper_cli(&[pipe_fds[0].to_string(), pipe_fds[1].to_string()]);
         assert_eq!(rc, 2);
         // Descriptors must still be open because OwnedFd was never constructed for them.
+        assert!(unsafe { libc::fcntl(pipe_fds[0], libc::F_GETFD) } >= 0);
+        assert!(unsafe { libc::fcntl(pipe_fds[1], libc::F_GETFD) } >= 0);
+        // 3-fd form (missing pinned file_fd) must also be rejected with exit code 2.
+        let rc3 = run_helper_cli(&[
+            pipe_fds[0].to_string(),
+            pipe_fds[1].to_string(),
+            pipe_fds[0].to_string(),
+        ]);
+        assert_eq!(rc3, 2);
+        // Duplicate/invalid cleanup fds in 4-fd form must be rejected before ownership.
+        let rc4_dup = run_helper_cli(&[
+            pipe_fds[0].to_string(),
+            pipe_fds[1].to_string(),
+            pipe_fds[0].to_string(),
+            pipe_fds[1].to_string(),
+        ]);
+        assert_eq!(rc4_dup, 2);
+        let (sock_a, _sock_b) = socket_pair().unwrap();
+        let dir = sharex_test_support::temp_dir("gpu-cli-bad-file-fd");
+        let dir_file = fs::File::open(&dir).unwrap();
+        let tmp_file = fs::File::create(dir.join("mem.bin")).unwrap();
+        // Passing a directory fd where the pinned regular file fd is expected must return 2.
+        let rc4_bad_file = run_helper_cli(&[
+            sock_a.as_raw_fd().to_string(),
+            tmp_file.as_raw_fd().to_string(),
+            dir_file.as_raw_fd().to_string(),
+            pipe_fds[0].to_string(),
+        ]);
+        assert_eq!(rc4_bad_file, 2);
         assert!(unsafe { libc::fcntl(pipe_fds[0], libc::F_GETFD) } >= 0);
         assert!(unsafe { libc::fcntl(pipe_fds[1], libc::F_GETFD) } >= 0);
         unsafe {
