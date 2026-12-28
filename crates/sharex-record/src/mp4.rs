@@ -601,6 +601,7 @@ impl Mp4Writer {
     }
 
     /// True when the encoder has queue space without blocking, or has already stopped/failed so the caller can observe it.
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn can_accept(&self) -> bool {
         if self.failure.is_some() {
             return true;
@@ -1037,7 +1038,7 @@ mod tests {
         let expected = [
             (0.0, colours[0].1),
             (21.0 / 30.0, colours[1].1),
-            (30.0 / 30.0, colours[2].1),
+            (1.0, colours[2].1),
             (36.0 / 30.0, colours[3].1),
             (44.0 / 30.0, colours[3].1),
         ];
@@ -1303,8 +1304,9 @@ mod tests {
         let w = 320u32;
         let h = 180u32;
         let fps = 60u32;
+        let t0 = RecordingClock::now_ns();
         let clock = Arc::new(RecordingClock::new());
-        clock.start(0);
+        clock.start(t0);
         let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
 
         let s = Mp4Settings {
@@ -1318,21 +1320,33 @@ mod tests {
         };
         let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), Some((Arc::clone(&mixer), Arc::clone(&clock)))).unwrap();
         let frame = [0, 128, 255, 255].repeat((w * h) as usize);
-        let timestamps_ms = [0i64, 500, 1_000, 1_500, 2_000, 2_500, 2_999];
-        // Feed audio progressively alongside the real wall-clock recording so the mixer ring (2 s)
-        // must be drained during the 3.0 s encode rather than overflowing before start.
+        let timestamps_ms = [0i64, 500, 1_000, 1_500, 2_000, 2_400];
+        // Run across 2.4 s on the real monotonic clock so the mixer's 2.0 s ring must be drained continuously.
         let mut next_audio_ms = 0i64;
         for &ms in &timestamps_ms {
-            while next_audio_ms <= ms {
-                tone(&mixer, next_audio_ms);
-                next_audio_ms += 10;
+            while clock.elapsed_ns() < ms * 1_000_000 {
+                let target_ms = (clock.elapsed_ns() / 1_000_000) + 10;
+                while next_audio_ms <= target_ms {
+                    let first = next_audio_ms * 48;
+                    let samples: Vec<f32> = (0..480)
+                        .flat_map(|i| [((first + i) as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 0.5; 2])
+                        .collect();
+                    mixer.write(AudioMixer::SOURCE_SYSTEM, t0 + next_audio_ms * 1_000_000, 480, &samples, 1.0, false);
+                    next_audio_ms += 10;
+                }
+                std::thread::sleep(Duration::from_millis(5));
             }
             assert!(mp4.write_bgra(&frame, ms * 1_000_000).unwrap());
-            if ms < 2_999 {
-                std::thread::sleep(Duration::from_millis(50));
-            }
         }
-        clock.stop_at(3_000_000_000);
+        clock.stop_at(t0 + 2_400_000_000);
+        while next_audio_ms <= 2_400 {
+            let first = next_audio_ms * 48;
+            let samples: Vec<f32> = (0..480)
+                .flat_map(|i| [((first + i) as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 0.5; 2])
+                .collect();
+            mixer.write(AudioMixer::SOURCE_SYSTEM, t0 + next_audio_ms * 1_000_000, 480, &samples, 1.0, false);
+            next_audio_ms += 10;
+        }
         let stop_start = std::time::Instant::now();
         mp4.finish(false).unwrap();
         let stop_elapsed = stop_start.elapsed();
@@ -1354,24 +1368,21 @@ mod tests {
                 times.push((f.timestamp() - vs.start) as f64 * vs.time_base.as_f64());
             }
         }
-        // One encoded frame per distinct submission, at the exact elapsed timestamps (not 180 duplicates).
+        // One encoded frame per distinct submission, at the exact elapsed timestamps (not 144 duplicates).
         assert_eq!(times.len(), timestamps_ms.len(), "decoded frames: {times:?}");
         for (got, want_ms) in times.iter().zip(timestamps_ms) {
             let want = (frames_due(want_ms * 1_000_000, fps) - 1) as f64 / fps as f64;
             assert!((got - want).abs() < 0.002, "got {got}s, want {want}s");
         }
 
-        // Verify audio decoded cleanly over the encoded span (wait: wall-clock `sound.follow()` only
-        // reads up to real elapsed time, while `Sound::finish` drains to `heard.min(pictures)`).
+        // Audio stayed continuous across all 2.4 s (past the 2.0 s mixer ring capacity).
         let mut reader = sharex_media::sound::SoundReader::open(&path, 48_000, Some(1)).unwrap();
         let mut heard = Vec::new();
         while reader.read(&mut heard).unwrap() {}
-        assert!(!heard.is_empty(), "expected encoded audio");
-        let check_end = heard.len().min(48_000 * 3);
-        let head = &heard[4_800.min(check_end)..check_end.min(12_000)];
-        if head.len() >= 1_000 {
-            let loud = (head.iter().map(|s| s * s).sum::<f32>() / head.len() as f32).sqrt();
-            assert!((loud - 0.5).abs() < 0.03, "audio loudness dropped: {loud}");
+        assert!((heard.len() as f64 / 48_000.0 - 2.4).abs() < 0.08, "audio len: {}", heard.len());
+        for part in [4_800..60_000, 96_000..110_000] {
+            let loud = (heard[part.clone()].iter().map(|s| s * s).sum::<f32>() / part.len() as f32).sqrt();
+            assert!((loud - 0.5).abs() < 0.03, "{part:?}: audio loudness dropped: {loud}");
         }
     }
 
