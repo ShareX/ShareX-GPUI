@@ -93,7 +93,9 @@ pub struct ApplicationConfig {
 
     // Advanced
     pub binary_units: bool,
-    pub show_most_recent_task_first: bool,
+    /// Whether the main window lists the newest task first (not in ShareX, whose `ShowMostRecentTaskFirst` does nothing and
+    /// is off in every file it saved).
+    pub show_newest_task_first: bool,
     pub workflows_only_show_edited: bool,
     pub tray_auto_expand_capture_menu: bool,
     /// ShareX leaves it `null` until it is set (no initializer in `ApplicationConfig.cs`).
@@ -208,7 +210,7 @@ impl Default for ApplicationConfig {
             recent_tasks_show_in_tray_menu: true,
             recent_tasks_tray_menu_most_recent_first: false,
             binary_units: false,
-            show_most_recent_task_first: false,
+            show_newest_task_first: true,
             workflows_only_show_edited: false,
             tray_auto_expand_capture_menu: false,
             browser_path: Some(String::new()),

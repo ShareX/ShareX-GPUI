@@ -182,7 +182,7 @@ impl ClickCommand {
     pub(super) fn run(self, cx: &mut App) {
         match self {
             ClickCommand::ShowImages(path) => {
-                let tasks = AppState::get(cx).tasks.iter().rev().filter_map(|t| t.file_path.clone());
+                let tasks = super::task_bar::listed_indices(cx).into_iter().filter_map(|index| AppState::get(cx).tasks[index].file_path.clone());
                 let (images, index) = viewer_images(tasks, &path, Path::is_file);
                 crate::image_viewer::show_files(images, index, cx);
             }
@@ -195,7 +195,7 @@ impl ClickCommand {
     }
 }
 
-/// `ShowImagesInViewer`: the tasks' image files that exist, newest first as the view lists them, and where `path` is
+/// `ShowImagesInViewer`: the tasks' image files that exist, in the order the view lists them, and where `path` is
 /// among them (the first when it is not).
 pub(super) fn viewer_images(files: impl Iterator<Item = PathBuf>, path: &Path, exists: impl Fn(&Path) -> bool) -> (Vec<PathBuf>, usize) {
     let images: Vec<PathBuf> = files.filter(|p| !p.as_os_str().is_empty() && exists(p) && is_image_file(p)).collect();
@@ -333,7 +333,7 @@ struct Thumbnails {
 pub(super) struct ThumbnailView {
     images: Thumbnails,
     hover: Option<Hover>,
-    scroll: gpui::UniformListScrollHandle,
+    pub(super) scroll: gpui::UniformListScrollHandle,
     /// The view's width, measured on the last frame.
     width: Option<f32>,
     columns: usize,
@@ -700,7 +700,7 @@ impl MainWindow {
         let shown = self.shown_indices(cx);
         range
             .map(|row| {
-                // Only the tasks of the rows on screen, newest first.
+                // Only the tasks of the rows on screen.
                 let tasks = &AppState::get(cx).tasks;
                 let cards: Vec<TaskItem> = shown.iter().skip(row * columns).take(columns).map(|&index| tasks[index].clone()).collect();
                 let mut line = div().flex();

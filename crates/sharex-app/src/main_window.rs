@@ -1245,6 +1245,8 @@ impl Render for MainWindow {
         self.sync_tasks(window, cx);
         let task_bar = self.task_bar(window, cx);
         let content = self.task_area(window, cx);
+        // After the thumbnail view has set how many cards fit in a row.
+        self.follow_new_task(cx);
         let task_area_menu = self.task_area_menu.clone();
         // The drag ended (dropped, or left the window): GPUI clears it and redraws.
         if self.dragged_files.is_some() && !cx.has_active_drag() {
