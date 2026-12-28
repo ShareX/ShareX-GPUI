@@ -9,6 +9,7 @@
 mod audio;
 mod camera;
 mod encoder;
+mod gpu_ring;
 mod pixel;
 mod portal_tokens;
 mod wayland_portal;

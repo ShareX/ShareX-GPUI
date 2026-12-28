@@ -9,6 +9,8 @@ mod camera_overlay;
 pub mod clock;
 pub mod ffmpeg;
 pub mod gif_writer;
+#[cfg(any(target_os = "linux", test))]
+mod gpu_protocol;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 mod mp4;
 pub mod sound;
