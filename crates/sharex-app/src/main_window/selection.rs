@@ -195,8 +195,7 @@ pub(super) fn own_file_drag(window: &Window) -> bool {
 }
 
 impl MainWindow {
-    /// The ids of the tasks the views show, in display order: the most recent first, as `AddTask` inserts each new
-    /// task at the top.
+    /// The ids of the tasks the views show, in display order.
     pub(super) fn ordered_ids(&self, cx: &gpui::App) -> Vec<u64> {
         let tasks = &AppState::get(cx).tasks;
         self.shown_indices(cx).into_iter().map(|index| tasks[index].id).collect()
