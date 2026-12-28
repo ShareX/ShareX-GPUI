@@ -522,8 +522,9 @@ impl Render for ColorPicker {
         // [`palette_tip_on`]); a recent one is a `Button` with the colour's hex (Regular).
         let palette_on = palette_tip_on(self.kind.in_button_flyout());
         let swatch = |id: SharedString, c: Rgba8, selected: bool, tip: Option<SharedString>, on: crate::tooltip::TipOn| {
-            let swatch = div()
-                .id(id)
+            let name = tip.clone().unwrap_or_else(|| format_hex(c).into());
+            let swatch = crate::a11y::ControlA11y::radio_button(name, selected)
+                .apply(div().id(id))
                 .size(px(SWATCH))
                 .flex_none()
                 .rounded(px(4.0))

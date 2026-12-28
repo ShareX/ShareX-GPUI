@@ -824,8 +824,16 @@ impl Render for ColorPickerView {
                     .border_color(hsla(FRAME))
                     .child(div().w(px(70.0)).h(px(34.0)).bg(to_hsla(color)))
                     .child(
-                        div()
-                            .id("pe-picker-current")
+                        sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id("pe-picker-current"), tr(s::ColorPickerDialog_RestoreCurrentTip)), {
+                            let view = cx.entity().downgrade();
+                            move |_, cx| {
+                                let _ = view.update(cx, |v, cx| {
+                                    v.apply_pending_hex();
+                                    v.picker.borrow_mut().set_color(current);
+                                    v.refresh_all(cx);
+                                });
+                            }
+                        })
                             .w(px(70.0))
                             .h(px(34.0))
                             .bg(to_hsla(current))
@@ -849,8 +857,16 @@ impl Render for ColorPickerView {
                 .tip_styled(tr(s::ColorPickerDialog_NotWebColorTip), crate::window::tooltip_style())
                 .child(icon(sharex_icons::photo_editor::WEB_COLOR, 16.0, c::TEXT))
                 .child(
-                    div()
-                        .id("pe-picker-web-swatch")
+                    sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id("pe-picker-web-swatch"), tr(s::ColorPickerDialog_NotWebColorTip)), {
+                        let view = cx.entity().downgrade();
+                        move |_, cx| {
+                            let _ = view.update(cx, |v, cx| {
+                                v.apply_pending_hex();
+                                v.picker.borrow_mut().from_rgb(web.r as f32, web.g as f32, web.b as f32);
+                                v.refresh_all(cx);
+                            });
+                        }
+                    })
                         .size(px(14.0))
                         .scaled_border(1.0)
                         .border_color(hsla(Rgba8::rgb(0x808080)))
