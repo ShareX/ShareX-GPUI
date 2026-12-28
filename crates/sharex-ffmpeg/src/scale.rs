@@ -30,21 +30,7 @@ impl Scaler {
         let key = (source.format(), source.width(), source.height(), format, width, height, source.color_space(), source.color_range());
         // SAFETY: every size and format is the frames' own, and FFmpeg gives null for a conversion it can't do.
         unsafe {
-            if self.key != Some(key) {
-                self.free();
-                self.context = sys::sws_getContext(
-                    key.1 as i32, key.2 as i32, key.0, key.4 as i32, key.5 as i32, key.3, BILINEAR, ptr::null_mut(), ptr::null_mut(), ptr::null(),
-                );
-                if self.context.is_null() {
-                    return Err(Error::new("FFmpeg can't convert this picture format"));
-                }
-                // The matrix and range of the source, which swscale would take for BT.601 limited. A converted picture
-                // keeps the source's matrix; an RGB one has no matrix.
-                let matrix = sys::sws_getCoefficients(coefficients(source.color_space(), source.height()));
-                let full = |f: &Frame| i32::from(f.color_range() == sys::AVCOL_RANGE_JPEG);
-                sys::sws_setColorspaceDetails(self.context, matrix, full(source), matrix, full(source), 0, 1 << 16, 1 << 16);
-                self.key = Some(key);
-            }
+            self.ensure_context(key)?;
             sys::av_frame_copy_props(out.as_ptr(), source.as_ptr());
             let (s, d) = (&*source.as_ptr(), &*out.as_ptr());
             check(
@@ -53,6 +39,60 @@ impl Scaler {
             )?;
         }
         Ok(out)
+    }
+
+    /// Converts tightly packed BGRA bytes (BT.709, limited range) directly into `format` without an intermediate copy.
+    pub fn convert_bgra_bytes(
+        &mut self,
+        bgra: &[u8],
+        src_width: u32,
+        src_height: u32,
+        format: sys::AVPixelFormat,
+        width: u32,
+        height: u32,
+    ) -> Result<Frame> {
+        let stride = src_width.checked_mul(4).and_then(|r| i32::try_from(r).ok()).ok_or_else(|| Error::new("picture stride overflow"))?;
+        let needed = (stride as usize).checked_mul(src_height as usize).ok_or_else(|| Error::new("picture size overflow"))?;
+        if bgra.len() < needed {
+            return Err(Error::new("the picture is smaller than the video"));
+        }
+        let mut out = Frame::video(format, width, height)?;
+        out.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
+        let key = (sys::AV_PIX_FMT_BGRA, src_width, src_height, format, width, height, sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
+        let src_data: [*const u8; 4] = [bgra.as_ptr(), ptr::null(), ptr::null(), ptr::null()];
+        let src_linesize: [i32; 4] = [stride, 0, 0, 0];
+        // SAFETY: `bgra` holds at least `stride * src_height` readable bytes; `sws_scale` only reads `src_data`.
+        unsafe {
+            self.ensure_context(key)?;
+            let d = &*out.as_ptr();
+            check(
+                "converting a picture",
+                sys::sws_scale(self.context, src_data.as_ptr(), src_linesize.as_ptr(), 0, src_height as i32, d.data.as_ptr(), d.linesize.as_ptr()),
+            )?;
+        }
+        Ok(out)
+    }
+
+    unsafe fn ensure_context(&mut self, key: Key) -> Result<()> {
+        if self.key == Some(key) {
+            return Ok(());
+        }
+        unsafe {
+            self.free();
+            self.context = sys::sws_getContext(
+                key.1 as i32, key.2 as i32, key.0, key.4 as i32, key.5 as i32, key.3, BILINEAR, ptr::null_mut(), ptr::null_mut(), ptr::null(),
+            );
+            if self.context.is_null() {
+                return Err(Error::new("FFmpeg can't convert this picture format"));
+            }
+            // The matrix and range of the source, which swscale would take for BT.601 limited. A converted picture
+            // keeps the source's matrix; an RGB one has no matrix.
+            let matrix = sys::sws_getCoefficients(coefficients(key.6, key.2));
+            let full = i32::from(key.7 == sys::AVCOL_RANGE_JPEG);
+            sys::sws_setColorspaceDetails(self.context, matrix, full, matrix, full, 0, 1 << 16, 1 << 16);
+            self.key = Some(key);
+        }
+        Ok(())
     }
 
     fn free(&mut self) {
