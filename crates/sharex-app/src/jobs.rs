@@ -1030,7 +1030,10 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
     let hdr = task.capture().hdr_screenshot_color_correction;
     let show_cursor = task.capture().show_cursor;
     let rc = task.capture().region_capture_options;
-    let monitors = sharex_capture::monitors().unwrap_or_default();
+    let (monitors, no_monitors) = match sharex_capture::monitors() {
+        Ok(monitors) => (monitors, anyhow::anyhow!("no monitors")),
+        Err(e) => (Vec::new(), e),
+    };
     let all = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b));
     let screen = if rc.active_monitor_mode {
         let pointer = sharex_capture::cursor_position().unwrap_or((0, 0));
@@ -1039,7 +1042,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
         all
     };
     let Some(screen) = screen else {
-        log::error!("transparent region capture failed: no monitors");
+        capture_failed(&no_monitors, &task, cx);
         if restore_main_window {
             crate::main_window::restore_after_capture(true, cx);
         }
