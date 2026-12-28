@@ -11,9 +11,9 @@ use gpui::{
 use sharex_core::enums::{
     CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use sharex_core::enums::FFmpegPreset;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 use sharex_core::enums::ScreenRecordVideoEncoder;
 use sharex_core::settings::{HotkeyId, TaskSettings, TaskSettingsCapture};
 use sharex_icons::app as i;
@@ -54,9 +54,9 @@ pub(super) enum DeviceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OpenCombo {
     Device(DeviceKind),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     VideoEncoder,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     EncoderPreset,
 }
 
@@ -181,16 +181,16 @@ pub(super) fn build_device_choices(
     DeviceChoices { items, selected_index }
 }
 
-/// One entry in the built-in video encoder combo box (Linux).
-#[cfg(any(target_os = "linux", test))]
+/// One entry in the built-in video encoder combo box (Linux and Windows).
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct EncoderChoice {
     pub encoder: ScreenRecordVideoEncoder,
     pub label: String,
 }
 
-/// Resolved entries and selected index for the built-in video encoder combo box (Linux).
-#[cfg(any(target_os = "linux", test))]
+/// Resolved entries and selected index for the built-in video encoder combo box (Linux and Windows).
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct EncoderChoices {
     pub items: Vec<EncoderChoice>,
@@ -199,7 +199,7 @@ pub(super) struct EncoderChoices {
 
 /// Builds the ordered built-in video encoder options without ever offering hardware encoders
 /// (Steps 4-5) and without wiping a saved explicit selection while loading or when unavailable.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn build_encoder_choices(
     availability: Option<Result<(bool, bool), &str>>,
     saved: ScreenRecordVideoEncoder,
@@ -260,7 +260,7 @@ pub(super) fn build_encoder_choices(
 }
 
 /// Settings snapshot an encoder probe ran against so any edit invalidates stale feedback.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ProbeKey {
     encoder: ScreenRecordVideoEncoder,
@@ -273,7 +273,7 @@ struct ProbeKey {
     fps: i32,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl ProbeKey {
     fn from_capture(c: &TaskSettingsCapture) -> Self {
         Self {
@@ -289,8 +289,8 @@ impl ProbeKey {
     }
 }
 
-/// Status of the background built-in encoder probe in Screen recorder settings (Linux).
-#[cfg(target_os = "linux")]
+/// Status of the background built-in encoder probe in Screen recorder settings (Linux and Windows).
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum EncoderProbeState {
     Idle,
@@ -314,13 +314,13 @@ pub(super) struct ScreenRecorderEnablement {
     pub two_pass_encoding: bool,
     pub ask_confirmation_on_abort: bool,
     pub ffmpeg_options: bool,
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub video_encoder: bool,
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub automatic_encoder_controls: bool,
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub explicit_encoder_controls: bool,
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub test_encoder: bool,
 }
 
@@ -328,7 +328,7 @@ impl ScreenRecorderEnablement {
     pub(super) fn from_settings(capture_override: bool, capture: &TaskSettingsCapture) -> Self {
         let native = capture_override && capture.screen_record_use_native;
         let ffmpeg = capture_override && !capture.screen_record_use_native;
-        #[cfg(any(target_os = "linux", test))]
+        #[cfg(any(target_os = "linux", target_os = "windows", test))]
         let explicit = capture.screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic;
         Self {
             native_toggle: capture_override,
@@ -343,13 +343,13 @@ impl ScreenRecorderEnablement {
             two_pass_encoding: ffmpeg,
             ask_confirmation_on_abort: capture_override,
             ffmpeg_options: ffmpeg,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(any(target_os = "linux", target_os = "windows", test))]
             video_encoder: native,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(any(target_os = "linux", target_os = "windows", test))]
             automatic_encoder_controls: native && !explicit,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(any(target_os = "linux", target_os = "windows", test))]
             explicit_encoder_controls: native && explicit,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(any(target_os = "linux", target_os = "windows", test))]
             test_encoder: native,
         }
     }
@@ -361,13 +361,13 @@ pub(super) struct ScreenRecorderUiState {
     microphones: Option<Result<Vec<(String, String)>, String>>,
     cameras: Option<Result<Vec<(String, String)>, String>>,
     open_combo: Option<OpenCombo>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     encoder_availability: Option<Result<(bool, bool), String>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     loading_encoders: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     encoder_probe: EncoderProbeState,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     probe_request_id: u64,
 }
 
@@ -378,18 +378,18 @@ impl ScreenRecorderUiState {
             microphones: None,
             cameras: None,
             open_combo: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             encoder_availability: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             loading_encoders: false,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             encoder_probe: EncoderProbeState::Idle,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             probe_request_id: 0,
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn clear_encoder_probe(&mut self) {
         self.probe_request_id = self.probe_request_id.wrapping_add(1);
         self.encoder_probe = EncoderProbeState::Idle;
@@ -820,7 +820,7 @@ pub(super) fn recording_card_search_terms(highlighter_available: bool) -> Vec<Sh
     terms
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn probe_dimensions(window: &Window, cx: &App) -> (u32, u32) {
     let display = window.display(cx).or_else(|| cx.primary_display());
     let Some(display) = display else {
@@ -837,7 +837,7 @@ fn probe_dimensions(window: &Window, cx: &App) -> (u32, u32) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn clear_probe(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     ui.update(cx, |u, cx| {
         u.screen_recorder.clear_encoder_probe();
@@ -845,7 +845,7 @@ fn clear_probe(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     });
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     let should_load = ui.update(cx, |u, _| {
         if u.screen_recorder.encoder_availability.is_some() || u.screen_recorder.loading_encoders {
@@ -877,7 +877,7 @@ fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     .detach();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn start_encoder_probe(
     t: Target,
     ui: &Entity<TaskSettingsUiState>,
@@ -922,7 +922,7 @@ fn start_encoder_probe(
     .detach();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[allow(clippy::too_many_arguments)]
 fn screen_recorder_combo_element(
     ui: &Entity<TaskSettingsUiState>,
@@ -1059,7 +1059,7 @@ fn screen_recorder_combo_element(
         .into_any_element()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     let ui = ui.clone();
     Row::Custom(Rc::new(move |window, cx| {
@@ -1143,7 +1143,7 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     ])
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     let ui = ui.clone();
     Row::Custom(Rc::new(move |window, cx| {
@@ -1187,7 +1187,7 @@ fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn test_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     let ui = ui.clone();
     Row::Custom(Rc::new(move |_, cx| {
@@ -1291,7 +1291,7 @@ impl Pages {
             device_combo_row(t, ui, DeviceKind::Microphone, |e| e.microphone_device),
         ];
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         native_rows.extend([
             video_encoder_row(t, ui),
             capture_check(
@@ -1341,7 +1341,7 @@ impl Pages {
             test_encoder_row(t, ui),
         ]);
 
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         native_rows.extend([
             capture_check(
                 t,
@@ -1375,7 +1375,7 @@ impl Pages {
             s(m::TaskSettingsWindow_NativeRecorderMicrophoneDevice),
             s(m::TaskSettingsWindow_NativeRecorderBitrate),
         ];
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         native_search.extend([
             s(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
             s(m::TaskSettingsWindow_NativeRecorderEncoderPreset),
@@ -1845,13 +1845,13 @@ mod tests {
                 two_pass_encoding: false,
                 ask_confirmation_on_abort: false,
                 ffmpeg_options: false,
-                #[cfg(any(target_os = "linux", test))]
+                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 video_encoder: false,
-                #[cfg(any(target_os = "linux", test))]
+                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 automatic_encoder_controls: false,
-                #[cfg(any(target_os = "linux", test))]
+                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 explicit_encoder_controls: false,
-                #[cfg(any(target_os = "linux", test))]
+                #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 test_encoder: false,
             }
         );

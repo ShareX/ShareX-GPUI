@@ -1,4 +1,4 @@
-//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
+//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help or with a chosen x264 or x265 encoder: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
 //! [`Mp4Settings`] says what it is written with, decided before capture starts. [`VideoChoice::Automatic`] takes the first
 //! H.264 encoder that works, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,
@@ -7,9 +7,7 @@
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
-use sharex_core::enums::FFmpegPreset;
-#[cfg(any(target_os = "linux", test))]
-use sharex_core::enums::ScreenRecordVideoEncoder;
+use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
 use std::fs;
@@ -73,10 +71,8 @@ pub enum VideoChoice {
     /// The first H.264 encoder that works, at a bit rate.
     Automatic { bitrate: u32, require_hardware: bool },
     /// `libx264` and nothing else, at a constant quality (0 is lossless, 51 the worst).
-    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     X264 { preset: FFmpegPreset, crf: u8 },
     /// `libx265` and nothing else, as [`Self::X264`].
-    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     X265 { preset: FFmpegPreset, crf: u8 },
 }
 
@@ -199,25 +195,9 @@ pub struct Mp4Settings {
 }
 
 impl Mp4Settings {
-    /// What a recording with `options` is written with, in pictures of `width` by `height`.
-    /// Always uses [`VideoChoice::Automatic`] (Windows stays on Automatic until Step 3).
-    #[cfg_attr(all(not(target_os = "windows"), not(test)), allow(dead_code))]
+    /// What a recording with `options` is written with, in pictures of `width` by `height`,
+    /// honoring explicit `x264` / `x265` choices and keeping `Automatic` unchanged.
     pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Self {
-        Self {
-            width,
-            height,
-            fps: options.frames_per_second.max(1),
-            video: VideoChoice::Automatic { bitrate: options.video_bitrate, require_hardware: options.require_hardware_encoder },
-            container: Container::Mp4,
-            sound_codec: SoundCodec::Aac,
-            audio_bitrate: options.audio_bitrate,
-        }
-    }
-
-    /// What a recording with `options` is written with on Linux, honoring explicit `x264` / `x265`
-    /// choices while keeping [`VideoChoice::Automatic`] identical to [`Self::from_options`].
-    #[cfg(any(target_os = "linux", test))]
-    pub fn with_encoder_choice(options: &RecordingOptions, width: u32, height: u32) -> Self {
         let crf = options.video_crf.min(51);
         let video = match options.video_encoder {
             ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic {
@@ -246,7 +226,6 @@ impl Mp4Settings {
 }
 
 /// Which explicit built-in software encoders are compiled into the loaded FFmpeg libraries.
-#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltinEncoderAvailability {
     pub x264: bool,
@@ -255,7 +234,6 @@ pub struct BuiltinEncoderAvailability {
 
 /// Queries the loaded FFmpeg libraries for explicit built-in encoders without opening a device.
 /// May load FFmpeg libraries on first call, so callers should run it off the UI thread.
-#[cfg(any(target_os = "linux", test))]
 pub fn available_builtin_encoders() -> Result<BuiltinEncoderAvailability> {
     sharex_ffmpeg::init()?;
     Ok(BuiltinEncoderAvailability {
@@ -264,10 +242,9 @@ pub fn available_builtin_encoders() -> Result<BuiltinEncoderAvailability> {
     })
 }
 
-/// Probes the configured built-in encoder in a temporary MP4 file with real dimensions, frame
-/// rate, container, and audio settings. Always removes the temporary folder before returning.
-#[cfg(any(target_os = "linux", test))]
-fn probe_encoder(
+/// Probes the configured FFmpeg built-in encoder in a temporary MP4 file with real dimensions,
+/// frame rate, container, and audio settings. Always removes the temporary folder before returning.
+pub(crate) fn probe_ffmpeg_encoder(
     options: &RecordingOptions,
     width: u32,
     height: u32,
@@ -281,7 +258,7 @@ fn probe_encoder(
     let temp_path = temp_output_path(&final_path);
     let w = crate::even_size(width);
     let h = crate::even_size(height);
-    let settings = Mp4Settings::with_encoder_choice(options, w, h);
+    let settings = Mp4Settings::from_options(options, w, h);
     let sound = if options.has_audio() {
         let clock = Arc::new(RecordingClock::new());
         clock.start(0);
@@ -299,15 +276,22 @@ fn probe_encoder(
     Ok(info)
 }
 
-/// Runs [`probe_encoder`] using the Linux render nodes on the current machine.
+/// Probes the configured built-in encoder for the current platform without opening a capture device.
 /// Call off the UI thread.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn probe_builtin_encoder(
     options: &RecordingOptions,
     width: u32,
     height: u32,
 ) -> Result<VideoEncoderInfo> {
-    probe_encoder(options, width, height, &crate::sys::discover_render_devices())
+    #[cfg(target_os = "linux")]
+    {
+        probe_ffmpeg_encoder(options, width, height, &crate::sys::discover_render_devices())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::sys::windows::probe_builtin_encoder(options, width, height)
+    }
 }
 
 /// An open video encoder with what a picture goes through before it.
@@ -481,6 +465,8 @@ pub struct Mp4Writer {
     spare: Receiver<Frame>,
     aborted: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<()>>>,
+    /// Remembered failure from the encoder thread so later calls report the same reason.
+    failure: Option<String>,
     temp_path: PathBuf,
     final_path: PathBuf,
 }
@@ -523,6 +509,7 @@ impl Mp4Writer {
             spare,
             aborted: Arc::clone(&aborted),
             thread: None,
+            failure: None,
             temp_path,
             final_path,
         };
@@ -554,6 +541,9 @@ impl Mp4Writer {
     /// Shows the tightly packed picture from the frame that is due at `relative_ns`, after those that were missed. False
     /// when that one is already there.
     pub fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
+        if let Some(msg) = &self.failure {
+            bail!("{msg}");
+        }
         let due = frames_due(relative_ns, self.fps);
         if self.written >= due {
             return Ok(false);
@@ -582,9 +572,17 @@ impl Mp4Writer {
 
     fn join(&mut self) -> Result<()> {
         drop(self.pictures.take());
-        let Some(thread) = self.thread.take() else { return Ok(()) };
-        let ended = thread.join().unwrap_or_else(|_| Err(anyhow!("the encoder's thread panicked")));
-        ended.with_context(|| format!("MP4 encoder ({})", self.info.name))
+        if let Some(thread) = self.thread.take() {
+            let ended = thread.join().unwrap_or_else(|_| Err(anyhow!("the encoder's thread panicked")));
+            if let Err(err) = ended.with_context(|| format!("MP4 encoder ({})", self.info.name)) {
+                self.failure = Some(format!("{err:#}"));
+                return Err(err);
+            }
+        }
+        if let Some(msg) = &self.failure {
+            bail!("{msg}");
+        }
+        Ok(())
     }
 }
 
@@ -946,7 +944,7 @@ mod tests {
     }
 
     #[test]
-    fn with_encoder_choice_maps_automatic_x264_and_x265_options() {
+    fn from_options_maps_automatic_x264_and_x265_options() {
         let auto_opts = RecordingOptions {
             frames_per_second: 60,
             video_bitrate: 8_000_000,
@@ -958,8 +956,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            Mp4Settings::with_encoder_choice(&auto_opts, 1280, 720),
-            Mp4Settings::from_options(&auto_opts, 1280, 720)
+            Mp4Settings::from_options(&auto_opts, 1280, 720).video,
+            VideoChoice::Automatic {
+                bitrate: 8_000_000,
+                require_hardware: true,
+            }
         );
 
         let x264_opts = RecordingOptions {
@@ -969,7 +970,7 @@ mod tests {
             ..auto_opts.clone()
         };
         assert_eq!(
-            Mp4Settings::with_encoder_choice(&x264_opts, 1280, 720).video,
+            Mp4Settings::from_options(&x264_opts, 1280, 720).video,
             VideoChoice::X264 { preset: FFmpegPreset::faster, crf: 21 }
         );
 
@@ -980,7 +981,7 @@ mod tests {
             ..auto_opts
         };
         assert_eq!(
-            Mp4Settings::with_encoder_choice(&x265_opts, 1280, 720).video,
+            Mp4Settings::from_options(&x265_opts, 1280, 720).video,
             VideoChoice::X265 { preset: FFmpegPreset::medium, crf: 51 }
         );
     }
@@ -1024,7 +1025,7 @@ mod tests {
                     capture_system_audio: audio,
                     ..base.clone()
                 };
-                let info = probe_encoder(&opts, 321, 181, &[]).unwrap();
+                let info = probe_ffmpeg_encoder(&opts, 321, 181, &[]).unwrap();
                 assert!(info.name.contains(want_codec), "{encoder:?}: {}", info.name);
             }
         }
@@ -1044,5 +1045,69 @@ mod tests {
         mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap();
         assert!(mp4.finish(false).is_err());
         assert!(!temp.exists(), "stray temp file left behind: {}", temp.display());
+    }
+
+    #[test]
+    fn an_encoder_thread_failure_mid_recording_fails_finish_and_removes_temp() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-thread-fails");
+        let final_path = dir.join("out.mp4");
+        let temp_path = temp_output_path(&final_path);
+        fs::write(&temp_path, b"partial").unwrap();
+
+        let (pictures, waiting) = sync_channel::<(Frame, u64)>(WAITING);
+        let (_done, spare) = channel();
+        let (accepted_tx, accepted_rx) = channel();
+        let thread = std::thread::spawn(move || {
+            let (_frame, _copies) = waiting.recv().unwrap();
+            let _ = accepted_tx.send(());
+            bail!("simulated encoder failure");
+        });
+
+        let mut mp4 = Mp4Writer {
+            info: Mp4EncoderKind::SoftwareX264.info(),
+            size: SIZE,
+            fps: 30,
+            written: 0,
+            pictures: Some(pictures),
+            spare,
+            aborted: Arc::new(AtomicBool::new(false)),
+            thread: Some(thread),
+            failure: None,
+            temp_path: temp_path.clone(),
+            final_path: final_path.clone(),
+        };
+
+        assert!(mp4.write_bgra(&plain([1, 2, 3, 255]), 0).unwrap());
+        accepted_rx.recv().unwrap();
+
+        let mut step = 1i64;
+        let first_err = loop {
+            match mp4.write_bgra(&plain([4, 5, 6, 255]), step * 100_000_000) {
+                Ok(_) => {
+                    step += 1;
+                    assert!(step < 200, "encoder thread did not exit");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(err) => break err,
+            }
+        };
+        let reason = format!("{first_err:#}");
+        assert!(reason.contains("simulated encoder failure"), "{reason}");
+
+        let later_err = mp4
+            .write_bgra(&plain([7, 8, 9, 255]), (step + 1) * 100_000_000)
+            .expect_err("later write_bgra must still report the encoder error");
+        assert_eq!(format!("{later_err:#}"), reason);
+
+        let finish_err = mp4
+            .finish(false)
+            .expect_err("finish must return the encoder error instead of renaming");
+        assert_eq!(format!("{finish_err:#}"), reason);
+        assert!(!temp_path.exists(), "temp file must be removed: {}", temp_path.display());
+        assert!(!final_path.exists(), "final file must not be created: {}", final_path.display());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 }

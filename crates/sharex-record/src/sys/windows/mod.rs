@@ -12,6 +12,7 @@ mod recorder;
 
 pub use devices::exclude_window_from_capture;
 pub(crate) use capture::desktop_screens;
+pub(crate) use encoder::probe_builtin_encoder;
 pub(crate) use devices::{
     default_microphone, default_system_audio_device, list_cameras, list_microphones, list_system_audio_devices,
 };
