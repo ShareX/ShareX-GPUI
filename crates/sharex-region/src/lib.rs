@@ -2015,15 +2015,16 @@ const TOOLBAR_BUTTON_SIZE_STEP: i32 = 4;
 const TOOLBAR_BUTTON_SIZE_MIN: u32 = 16;
 const TOOLBAR_BUTTON_SIZE_MAX: u32 = 96;
 
-/// Starts Region Capture on every monitor. `done` receives the result after the windows close.
-pub fn start(screenshot: Screenshot, options: RegionOptions, editor_options: EditorOptions, cx: &mut App, done: impl FnOnce(RegionResult, &RegionOptions, &mut App) + 'static) -> anyhow::Result<()> {
+/// Starts Region Capture on every monitor. `done` receives the result after the windows close, a cancelled one when they
+/// could not open.
+pub fn start(screenshot: Screenshot, options: RegionOptions, editor_options: EditorOptions, cx: &mut App, done: impl FnOnce(RegionResult, &RegionOptions, &mut App) + 'static) {
     start_with(screenshot, options, editor_options, false, cx, done)
 }
 
 /// The classic ruler over the frozen screen (`ClassicRulerWindow`, the ShareX 21 ruler), with Region Capture's
 /// options: draw, move or resize a rectangle, or click a window, to measure it. Ctrl+C copies the measurement, a right
 /// click on the rectangle removes it, and a right click elsewhere or Escape closes the ruler.
-pub fn classic_ruler(screenshot: Screenshot, options: RegionOptions, cx: &mut App) -> anyhow::Result<()> {
+pub fn classic_ruler(screenshot: Screenshot, options: RegionOptions, cx: &mut App) {
     let options = RegionOptions {
         quick_capture: false,
         multi_region_mode: false,
@@ -2080,7 +2081,7 @@ fn start_with(
     ruler: bool,
     cx: &mut App,
     done: impl FnOnce(RegionResult, &RegionOptions, &mut App) + 'static,
-) -> anyhow::Result<()> {
+) {
     // The pointer as the capture read it (Hyprland), else as the platform tells it now; read once.
     let pointer = screenshot.pointer();
     let Screenshot { image, bgra, origin, mut monitors, windows, .. } = screenshot;
@@ -2304,7 +2305,6 @@ fn start_with(
         });
     })
     .detach();
-    Ok(())
 }
 
 /// `RegionCaptureTasks.ApplyRegionMask` for an image of `bounds` (desktop pixels): keeps only the pixels inside
@@ -2566,8 +2566,7 @@ mod window_click_tests {
                     RegionResult::Captured { rect, window, window_handle, .. } => Some((rect, window.map(|w| w.title), window_handle)),
                     RegionResult::Cancelled => None,
                 });
-            })
-            .unwrap();
+            });
         });
         cx.run_until_parked();
         let overlay = cx.update(|cx| cx.windows()[0].downcast::<RegionCapture>().unwrap());

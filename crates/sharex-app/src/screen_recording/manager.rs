@@ -695,14 +695,13 @@ fn start_recording(
             options.enable_annotations = false;
             let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
             let editor_options = task.image_editor_options();
-            let task_for_cb = task.clone();
-            let res = sharex_region::start(
+            sharex_region::start(
                 screenshot,
                 options,
                 editor_options,
                 cx,
                 move |result, opts, cx| {
-                    crate::jobs::save_region_options(&task_for_cb, opts, cx);
+                    crate::jobs::save_region_options(&task, opts, cx);
                     match result {
                         sharex_region::RegionResult::Captured { rect, window, .. } => {
                             // `TaskMetadata.UpdateInfo(selection.WindowInfo)`: the window's title and its process's
@@ -719,7 +718,7 @@ fn start_recording(
                             continue_after_selection(
                                 output,
                                 start_method,
-                                task_for_cb,
+                                task,
                                 pr,
                                 None,
                                 meta,
@@ -732,10 +731,6 @@ fn start_recording(
                     }
                 },
             );
-            if let Err(e) = res {
-                crate::jobs::capture_failed(&e, &task, cx);
-                set_phase(ActivePhase::Idle, cx);
-            }
         }
         ScreenRecordStartMethod::ActiveWindow => {
             let Some((window, client)) = sharex_capture::active_window() else {
