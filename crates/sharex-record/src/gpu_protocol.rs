@@ -4,6 +4,7 @@
 //! and message definitions.
 
 use anyhow::{Context, Result, bail};
+#[cfg(test)]
 use std::io::{Read, Write};
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -70,16 +71,16 @@ impl RingLayout {
 
 /// Validates geometry and computes checked shared-memory ring sizes.
 pub fn validate_geometry(width: u32, height: u32, fps: u32, slot_count: u32) -> Result<RingLayout> {
-    if width < 2 || width > MAX_DIM || width % 2 != 0 {
+    if !(2..=MAX_DIM).contains(&width) || !width.is_multiple_of(2) {
         bail!("invalid video width {width} (must be even and in 2..={MAX_DIM})");
     }
-    if height < 2 || height > MAX_DIM || height % 2 != 0 {
+    if !(2..=MAX_DIM).contains(&height) || !height.is_multiple_of(2) {
         bail!("invalid video height {height} (must be even and in 2..={MAX_DIM})");
     }
-    if fps < 1 || fps > MAX_FPS {
+    if !(1..=MAX_FPS).contains(&fps) {
         bail!("invalid fps {fps} (must be in 1..={MAX_FPS})");
     }
-    if slot_count < 1 || slot_count > MAX_SLOTS {
+    if !(1..=MAX_SLOTS).contains(&slot_count) {
         bail!("invalid slot_count {slot_count} (must be in 1..={MAX_SLOTS})");
     }
     let row_bytes = (width as usize)
@@ -655,6 +656,7 @@ impl HelperMsg {
 }
 
 /// Writes one `u32` little-endian length-prefixed frame.
+#[cfg(test)]
 pub fn write_frame<W: Write>(writer: &mut W, payload: &[u8]) -> Result<()> {
     if payload.is_empty() || payload.len() > MAX_CONTROL_BYTES {
         bail!("wire frame length {} out of bounds", payload.len());
@@ -666,6 +668,7 @@ pub fn write_frame<W: Write>(writer: &mut W, payload: &[u8]) -> Result<()> {
 }
 
 /// Reads one `u32` little-endian length-prefixed frame with strict upper-bound checking before allocation.
+#[cfg(test)]
 pub fn read_frame<R: Read>(reader: &mut R) -> Result<Vec<u8>> {
     let mut len_buf = [0u8; 4];
     reader.read_exact(&mut len_buf).context("reading frame length")?;

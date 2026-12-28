@@ -6,6 +6,8 @@ use memmap2::{Mmap, MmapMut};
 use std::ffi::CString;
 use std::fs::File;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Creates a private `AF_UNIX` `SOCK_STREAM | SOCK_CLOEXEC` socket pair.
@@ -104,6 +106,7 @@ impl HelperRing {
 /// Unix stream socket wrapper enforcing strict total-message `poll()` deadlines on every read and write.
 pub(crate) struct DeadlineSocket {
     fd: OwnedFd,
+    abort: Option<Arc<AtomicBool>>,
 }
 
 impl DeadlineSocket {
@@ -115,15 +118,28 @@ impl DeadlineSocket {
         if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
             bail!("fcntl(F_SETFL, O_NONBLOCK) failed: {}", std::io::Error::last_os_error());
         }
-        Ok(Self { fd })
+        Ok(Self { fd, abort: None })
+    }
+
+    pub(crate) fn set_abort_flag(&mut self, abort: Arc<AtomicBool>) {
+        self.abort = Some(abort);
     }
 
     pub(crate) fn as_raw_fd(&self) -> RawFd {
         self.fd.as_raw_fd()
     }
 
+    fn is_aborted(&self) -> bool {
+        self.abort
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }
+
     fn wait_ready(&self, events: i16, deadline: Instant, op: &str) -> Result<()> {
         loop {
+            if self.is_aborted() {
+                bail!("GPU encoder helper aborted while {op}");
+            }
             let now = Instant::now();
             if now >= deadline {
                 bail!("GPU encoder helper timed out while {op}");
@@ -132,12 +148,17 @@ impl DeadlineSocket {
                 .duration_since(now)
                 .as_millis()
                 .clamp(1, i32::MAX as u128) as i32;
+            let poll_ms = if self.abort.is_some() {
+                remaining_ms.min(25)
+            } else {
+                remaining_ms
+            };
             let mut pfd = libc::pollfd {
                 fd: self.fd.as_raw_fd(),
                 events,
                 revents: 0,
             };
-            let rc = unsafe { libc::poll(&mut pfd, 1, remaining_ms) };
+            let rc = unsafe { libc::poll(&mut pfd, 1, poll_ms) };
             if rc < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.raw_os_error() == Some(libc::EINTR) {
@@ -146,7 +167,13 @@ impl DeadlineSocket {
                 bail!("poll failed while {op}: {err}");
             }
             if rc == 0 {
-                bail!("GPU encoder helper timed out while {op}");
+                if self.is_aborted() {
+                    bail!("GPU encoder helper aborted while {op}");
+                }
+                if Instant::now() >= deadline {
+                    bail!("GPU encoder helper timed out while {op}");
+                }
+                continue;
             }
             if pfd.revents & libc::POLLNVAL != 0 {
                 bail!("GPU encoder helper socket invalid while {op}");
