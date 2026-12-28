@@ -114,7 +114,7 @@ pub(crate) const INTEL: u32 = 0x8086;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(crate) fn has_adapter_of(vendor: u32) -> bool {
     #[cfg(target_os = "windows")]
-    return windows::has_adapter_of(vendor);
+    return windows::adapter_vendors().contains(&vendor);
     #[cfg(not(target_os = "windows"))]
     {
         vendor == NVIDIA && std::path::Path::new("/dev/nvidiactl").exists()

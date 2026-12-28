@@ -5,7 +5,7 @@ use super::audio::WasapiCapture;
 use super::camera::{CameraCapture, CameraOverlay};
 use super::capture::{GraphicsCapture, get_capture_targets};
 use super::devices::{ComGuard, MfGuard, SteadyTimers};
-use super::encoder::{FrameBridge, MediaFoundationWriter, VideoTexturePool};
+use super::encoder::{MediaFoundationWriter, RecordingWriter, VideoTexturePool, open_writer};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice};
 use super::layout::ns_to_hns;
 use crate::audio_mixer::AudioPump;
@@ -367,21 +367,16 @@ fn run_worker(
 
         let graphics = GraphicsDevice::new(targets[0].monitor)?;
 
-        // Without video support, or when an encoder of FFmpeg's is chosen, an MP4 is encoded from main memory, as a GIF is.
-        let on_adapter = super::layout::uses_media_foundation_path(
-            options.is_gif(),
-            options.video_encoder,
-            graphics.has_video(),
-        );
-        let mut writer = if !on_adapter {
-            None
-        } else {
-            let w = MediaFoundationWriter::create(&graphics, &options, width, height)?;
-            if let Some(note) = &w.adjustment_note {
-                callbacks.emit_diagnostic(note.clone());
-            }
-            Some(w)
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&shared.clock)));
+        // Media Foundation gets its pictures on the graphics card. FFmpeg's get them from main memory, as a GIF does.
+        let (mut writer, mut bridge) = match open_writer(&graphics, &options, width, height, &shared.clock, &mixer)? {
+            RecordingWriter::MediaFoundation(writer) => (Some(writer), None),
+            RecordingWriter::Bridge(bridge) => (None, Some(bridge)),
         };
+        if let Some(note) = writer.as_ref().and_then(|w| w.adjustment_note.as_ref()) {
+            callbacks.emit_diagnostic(note.clone());
+        }
+        let on_adapter = writer.is_some();
 
         let fps = writer
             .as_ref()
@@ -392,12 +387,6 @@ fn run_worker(
 
         let mut processor =
             GpuVideoProcessor::new(&graphics, width, height, fps, on_adapter, out_w, out_h)?;
-        let mixer = Arc::new(AudioMixer::new(Arc::clone(&shared.clock)));
-        let mut bridge = if on_adapter {
-            None
-        } else {
-            Some(FrameBridge::new(&graphics, &options, width, height, Arc::clone(&shared.clock), Arc::clone(&mixer))?)
-        };
 
         let encoder_info = writer
             .as_ref()
@@ -895,10 +884,9 @@ mod tests {
     #[test]
     #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
     fn records_with_every_graphics_card_encoder() {
-        use sharex_core::enums::ScreenRecordVideoEncoder;
-
+        
         let usable = crate::usable_builtin_encoders().unwrap();
-        for encoder in usable.into_iter().filter(|e| *e != ScreenRecordVideoEncoder::Automatic && !e.has_constant_quality()) {
+        for encoder in usable.into_iter().filter(|e| !e.has_constant_quality()) {
             let dir = sharex_test_support::temp_dir("record-graphics-card");
             let path = dir.join("a.mp4");
             let options = RecordingOptions {
@@ -924,7 +912,7 @@ mod tests {
         }
     }
 
-    /// Windows encoder probe tests Media Foundation for Automatic (when video support exists)
+    /// Windows encoder probe tests the graphics card for Automatic, Media Foundation when it is chosen,
     /// and FFmpeg for explicit x264 / x265, leaving no probe temp directories behind.
     #[test]
     #[ignore = "probes Media Foundation and FFmpeg encoders: needs a desktop and a graphics card"]
@@ -956,7 +944,7 @@ mod tests {
                 if not_ffmpeg_sw {
                     assert!(
                         !info.name.contains("libx264") && !info.name.contains("libopenh264"),
-                        "{encoder:?} should probe Media Foundation when adapter has video support, got: {}",
+                        "{encoder:?} should probe the graphics card, got: {}",
                         info.name
                     );
                 } else if encoder == ScreenRecordVideoEncoder::FFmpegX264 {

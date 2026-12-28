@@ -536,8 +536,9 @@ fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4Enco
         return Err(failure);
     }
     let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
-    let names = ["h264_nvenc", "h264_v4l2m2m", "libx264", "libopenh264"];
-    let available: Vec<&str> = names.into_iter().filter(|name| Encoder::exists(name)).collect();
+    // On Windows the graphics cards have had their turn when this is reached.
+    let names: &[&str] = if cfg!(windows) { &["libx264", "libopenh264"] } else { &["h264_nvenc", "h264_v4l2m2m", "libx264", "libopenh264"] };
+    let available: Vec<&str> = names.iter().copied().filter(|name| Encoder::exists(name)).collect();
     let mut failures = Vec::new();
     for kind in build_encoder_candidates(&available, require_hardware) {
         match try_encoder(&kind, s) {

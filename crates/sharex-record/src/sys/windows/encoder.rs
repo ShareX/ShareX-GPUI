@@ -1,10 +1,10 @@
 //! Media Foundation zero-copy GPU H.264/HEVC + AAC MP4 writer, tracked NV12 texture pool, and GIF staging bridge.
 
 use super::devices::{ComGuard, MfGuard, create_attributes, create_device_manager, mf_get_string};
-use super::graphics::{GpuVideoProcessor, GraphicsDevice, nv12_pool_bind_flags};
+use super::graphics::{GpuVideoProcessor, GraphicsDevice, adapter_vendors, nv12_pool_bind_flags};
 use super::layout::{
     EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
-    encoder_takes_size, ns_to_hns, pack_mf_ratio, uses_media_foundation_path,
+    WriterChances, WriterStep, encoder_takes_size, first_that_opens, ns_to_hns, pack_mf_ratio, writer_steps,
 };
 use crate::mp4::{Mp4Settings, Mp4Writer, probe_ffmpeg_encoder, temp_output_path};
 use crate::{AudioMixer, GifWriter, RecordingClock, RecordingOptions, VideoEncoderInfo};
@@ -653,12 +653,51 @@ fn configure_low_latency(transform: &IMFTransform) {
     }
 }
 
-/// Probes the configured built-in encoder on Windows without opening a capture device.
-///
-/// When Media Foundation was chosen, or `Automatic` would use it (the graphics adapter has video support), probes
-/// Media Foundation in a temporary MP4 file with real dimensions, frame rate, one GPU frame, and
-/// silent audio if sound is enabled. Otherwise probes FFmpeg (`Mp4Writer`). Always removes its
-/// temporary folder before returning.
+/// What writes a recording's file.
+pub(crate) enum RecordingWriter {
+    MediaFoundation(MediaFoundationWriter),
+    /// A GIF, or an MP4 of FFmpeg's.
+    Bridge(FrameBridge),
+}
+
+/// What to try for `options`, in order.
+fn steps_for(graphics: &GraphicsDevice, options: &RecordingOptions, width: u32, height: u32) -> Vec<WriterStep> {
+    let chances = WriterChances { vendor: graphics.vendor(), vendors: &adapter_vendors(), has_video: graphics.has_video() };
+    writer_steps(options.is_gif(), options.video_encoder, options.require_hardware_encoder, (width, height), chances)
+}
+
+/// The options that make a writer do what `step` says.
+fn options_for(options: &RecordingOptions, step: WriterStep) -> RecordingOptions {
+    let mut options = options.clone();
+    match step {
+        WriterStep::MediaFoundation { require_hardware } => options.require_hardware_encoder = require_hardware,
+        WriterStep::FFmpeg(encoder) => options.video_encoder = encoder,
+        WriterStep::Processor => options.require_hardware_encoder = false,
+    }
+    options
+}
+
+/// Opens the first writer that works for `options`.
+pub(crate) fn open_writer(
+    graphics: &GraphicsDevice,
+    options: &RecordingOptions,
+    width: u32,
+    height: u32,
+    clock: &Arc<RecordingClock>,
+    mixer: &Arc<AudioMixer>,
+) -> Result<RecordingWriter> {
+    first_that_opens(&steps_for(graphics, options, width, height), |step| {
+        let options = options_for(options, step);
+        Ok(match step {
+            WriterStep::MediaFoundation { .. } => RecordingWriter::MediaFoundation(MediaFoundationWriter::create(graphics, &options, width, height)?),
+            _ => RecordingWriter::Bridge(FrameBridge::new(graphics, &options, width, height, Arc::clone(clock), Arc::clone(mixer))?),
+        })
+    })
+}
+
+/// Probes the configured built-in encoder on Windows without opening a capture device: what a recording would try, in the
+/// same order, each in a temporary MP4 file with real dimensions, frame rate and one frame, and silent audio if sound is
+/// enabled. Always removes its temporary folders before returning.
 pub(crate) fn probe_builtin_encoder(
     options: &RecordingOptions,
     width: u32,
@@ -666,16 +705,16 @@ pub(crate) fn probe_builtin_encoder(
 ) -> Result<VideoEncoderInfo> {
     let w = crate::even_size(width);
     let h = crate::even_size(height);
-    if options.video_encoder == ScreenRecordVideoEncoder::Automatic || options.video_encoder.is_media_foundation() {
-        let _com = ComGuard::init_mta(true)?;
-        let _mf = MfGuard::startup()?;
-        let monitor = super::capture::probe_monitor_handle(options.target);
-        let graphics = GraphicsDevice::new(monitor)?;
-        if uses_media_foundation_path(options.is_gif(), options.video_encoder, graphics.has_video()) {
-            return probe_media_foundation(&graphics, options, w, h);
+    let _com = ComGuard::init_mta(true)?;
+    let _mf = MfGuard::startup()?;
+    let graphics = GraphicsDevice::new(super::capture::probe_monitor_handle(options.target))?;
+    first_that_opens(&steps_for(&graphics, options, w, h), |step| {
+        let options = options_for(options, step);
+        match step {
+            WriterStep::MediaFoundation { .. } => probe_media_foundation(&graphics, &options, w, h),
+            _ => probe_ffmpeg_encoder(&options, w, h, &[]),
         }
-    }
-    probe_ffmpeg_encoder(options, w, h, &[])
+    })
 }
 
 fn probe_media_foundation(

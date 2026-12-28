@@ -134,6 +134,12 @@ impl GraphicsDevice {
         })
     }
 
+    /// The PCI number of the adapter's maker, or 0 when Windows doesn't say.
+    pub(crate) fn vendor(&self) -> u32 {
+        let adapter = self.device.cast::<IDXGIDevice>().and_then(|device| unsafe { device.GetAdapter() });
+        adapter.and_then(|adapter| unsafe { adapter.GetDesc() }).map_or(0, |desc| desc.VendorId)
+    }
+
     /// Whether the adapter can convert pictures for a video encoder, which Media Foundation's recording needs.
     pub(crate) fn has_video(&self) -> bool {
         self.device.cast::<ID3D11VideoDevice>().is_ok()
@@ -256,14 +262,14 @@ pub(crate) fn video_output_view(
     Ok(view.expect("a created view is returned"))
 }
 
-/// Whether Windows has a graphics adapter of the maker with this PCI number.
-pub(crate) fn has_adapter_of(vendor: u32) -> bool {
+/// The PCI numbers of the makers of Windows' graphics adapters.
+pub(crate) fn adapter_vendors() -> Vec<u32> {
     // SAFETY: plain DXGI calls; the enumeration ends with an error.
     unsafe {
         let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
-            return false;
+            return Vec::new();
         };
-        (0..).map_while(|i| factory.EnumAdapters1(i).ok()).any(|adapter| adapter.GetDesc1().is_ok_and(|d| d.VendorId == vendor))
+        (0..).map_while(|i| factory.EnumAdapters1(i).ok()).filter_map(|adapter| Some(adapter.GetDesc1().ok()?.VendorId)).collect()
     }
 }
 
