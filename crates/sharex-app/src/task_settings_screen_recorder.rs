@@ -8,7 +8,11 @@ use gpui::{
     div, prelude::FluentBuilder, px, App, Entity, InteractiveElement,
     IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
 };
-use sharex_core::enums::{CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape};
+use sharex_core::enums::{
+    CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape,
+};
+#[cfg(any(target_os = "linux", test))]
+use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 use sharex_core::settings::{HotkeyId, TaskSettings, TaskSettingsCapture};
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr, Key};
@@ -43,6 +47,15 @@ pub(super) enum DeviceKind {
     SystemAudio,
     Microphone,
     Camera,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenCombo {
+    Device(DeviceKind),
+    #[cfg(target_os = "linux")]
+    VideoEncoder,
+    #[cfg(target_os = "linux")]
+    EncoderPreset,
 }
 
 impl DeviceKind {
@@ -166,6 +179,124 @@ pub(super) fn build_device_choices(
     DeviceChoices { items, selected_index }
 }
 
+/// One entry in the built-in video encoder combo box (Linux).
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct EncoderChoice {
+    pub encoder: ScreenRecordVideoEncoder,
+    pub label: String,
+}
+
+/// Resolved entries and selected index for the built-in video encoder combo box (Linux).
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct EncoderChoices {
+    pub items: Vec<EncoderChoice>,
+    pub selected_index: usize,
+}
+
+/// Builds the ordered built-in video encoder options without ever offering hardware encoders
+/// (Steps 4-5) and without wiping a saved explicit selection while loading or when unavailable.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn build_encoder_choices(
+    availability: Option<Result<(bool, bool), &str>>,
+    saved: ScreenRecordVideoEncoder,
+    automatic_label: &str,
+    x264_label: &str,
+    x265_label: &str,
+    unavailable_template: &str,
+) -> EncoderChoices {
+    let unavailable = |label: &str| unavailable_template.replace("{0}", label);
+    let mut items = vec![EncoderChoice {
+        encoder: ScreenRecordVideoEncoder::Automatic,
+        label: automatic_label.to_string(),
+    }];
+
+    let (has_x264, has_x265) = match availability {
+        Some(Ok((x264, x265))) => (x264, x265),
+        None | Some(Err(_)) => (false, false),
+    };
+
+    if has_x264 {
+        items.push(EncoderChoice {
+            encoder: ScreenRecordVideoEncoder::X264,
+            label: x264_label.to_string(),
+        });
+    } else if saved == ScreenRecordVideoEncoder::X264 {
+        items.push(EncoderChoice {
+            encoder: ScreenRecordVideoEncoder::X264,
+            label: match availability {
+                Some(Ok(_)) => unavailable(x264_label),
+                None | Some(Err(_)) => x264_label.to_string(),
+            },
+        });
+    }
+
+    if has_x265 {
+        items.push(EncoderChoice {
+            encoder: ScreenRecordVideoEncoder::X265,
+            label: x265_label.to_string(),
+        });
+    } else if saved == ScreenRecordVideoEncoder::X265 {
+        items.push(EncoderChoice {
+            encoder: ScreenRecordVideoEncoder::X265,
+            label: match availability {
+                Some(Ok(_)) => unavailable(x265_label),
+                None | Some(Err(_)) => x265_label.to_string(),
+            },
+        });
+    }
+
+    let selected_index = items
+        .iter()
+        .position(|item| item.encoder == saved)
+        .unwrap_or(0);
+    EncoderChoices {
+        items,
+        selected_index,
+    }
+}
+
+/// Settings snapshot an encoder probe ran against so any edit invalidates stale feedback.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProbeKey {
+    encoder: ScreenRecordVideoEncoder,
+    preset: FFmpegPreset,
+    crf: i32,
+    bitrate: i32,
+    require_hardware: bool,
+    system_audio: bool,
+    microphone: bool,
+    fps: i32,
+}
+
+#[cfg(target_os = "linux")]
+impl ProbeKey {
+    fn from_capture(c: &TaskSettingsCapture) -> Self {
+        Self {
+            encoder: c.screen_record_video_encoder,
+            preset: c.screen_record_video_preset,
+            crf: c.screen_record_video_crf.clamp(0, 51),
+            bitrate: c.screen_record_video_bitrate,
+            require_hardware: c.screen_record_require_hardware_encoder,
+            system_audio: c.screen_record_system_audio,
+            microphone: c.screen_record_microphone,
+            fps: c.screen_record_fps,
+        }
+    }
+}
+
+/// Status of the background built-in encoder probe in Screen recorder settings (Linux).
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum EncoderProbeState {
+    Idle,
+    Running(ProbeKey),
+    Passed { key: ProbeKey, encoder_name: String },
+    Failed { key: ProbeKey, message: String },
+}
+
 /// Effective enablement state of every control group on the Screen recorder page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ScreenRecorderEnablement {
@@ -181,12 +312,22 @@ pub(super) struct ScreenRecorderEnablement {
     pub two_pass_encoding: bool,
     pub ask_confirmation_on_abort: bool,
     pub ffmpeg_options: bool,
+    #[cfg(any(target_os = "linux", test))]
+    pub video_encoder: bool,
+    #[cfg(any(target_os = "linux", test))]
+    pub automatic_encoder_controls: bool,
+    #[cfg(any(target_os = "linux", test))]
+    pub explicit_encoder_controls: bool,
+    #[cfg(any(target_os = "linux", test))]
+    pub test_encoder: bool,
 }
 
 impl ScreenRecorderEnablement {
     pub(super) fn from_settings(capture_override: bool, capture: &TaskSettingsCapture) -> Self {
         let native = capture_override && capture.screen_record_use_native;
         let ffmpeg = capture_override && !capture.screen_record_use_native;
+        #[cfg(any(target_os = "linux", test))]
+        let explicit = capture.screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic;
         Self {
             native_toggle: capture_override,
             native_controls: native,
@@ -200,6 +341,14 @@ impl ScreenRecorderEnablement {
             two_pass_encoding: ffmpeg,
             ask_confirmation_on_abort: capture_override,
             ffmpeg_options: ffmpeg,
+            #[cfg(any(target_os = "linux", test))]
+            video_encoder: native,
+            #[cfg(any(target_os = "linux", test))]
+            automatic_encoder_controls: native && !explicit,
+            #[cfg(any(target_os = "linux", test))]
+            explicit_encoder_controls: native && explicit,
+            #[cfg(any(target_os = "linux", test))]
+            test_encoder: native,
         }
     }
 }
@@ -209,7 +358,15 @@ pub(super) struct ScreenRecorderUiState {
     system_audio_devices: Option<Result<Vec<(String, String)>, String>>,
     microphones: Option<Result<Vec<(String, String)>, String>>,
     cameras: Option<Result<Vec<(String, String)>, String>>,
-    open_combo: Option<DeviceKind>,
+    open_combo: Option<OpenCombo>,
+    #[cfg(target_os = "linux")]
+    encoder_availability: Option<Result<(bool, bool), String>>,
+    #[cfg(target_os = "linux")]
+    loading_encoders: bool,
+    #[cfg(target_os = "linux")]
+    encoder_probe: EncoderProbeState,
+    #[cfg(target_os = "linux")]
+    probe_request_id: u64,
 }
 
 impl ScreenRecorderUiState {
@@ -219,7 +376,21 @@ impl ScreenRecorderUiState {
             microphones: None,
             cameras: None,
             open_combo: None,
+            #[cfg(target_os = "linux")]
+            encoder_availability: None,
+            #[cfg(target_os = "linux")]
+            loading_encoders: false,
+            #[cfg(target_os = "linux")]
+            encoder_probe: EncoderProbeState::Idle,
+            #[cfg(target_os = "linux")]
+            probe_request_id: 0,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn clear_encoder_probe(&mut self) {
+        self.probe_request_id = self.probe_request_id.wrapping_add(1);
+        self.encoder_probe = EncoderProbeState::Idle;
     }
 
     pub(super) fn close_combo(&mut self) {
@@ -415,7 +586,7 @@ fn device_combo_row(
         let saved_id = kind.saved_id(&t.capture(cx)).to_string();
 
         let (choices, is_open) = ui.update(cx, |u, _| {
-            if !is_enabled && u.screen_recorder.open_combo == Some(kind) {
+            if !is_enabled && u.screen_recorder.open_combo == Some(OpenCombo::Device(kind)) {
                 u.screen_recorder.open_combo = None;
             }
             let available = u.screen_recorder.devices(kind);
@@ -426,7 +597,7 @@ fn device_combo_row(
                 tr(kind.unavailable_label_key()),
                 kind.empty_label_key().map(tr),
             );
-            let is_open = is_enabled && u.screen_recorder.open_combo == Some(kind);
+            let is_open = is_enabled && u.screen_recorder.open_combo == Some(OpenCombo::Device(kind));
             (choices, is_open)
         });
 
@@ -445,8 +616,8 @@ fn device_combo_row(
             ui_open.update(cx, |u, cx| {
                 if open {
                     u.screen_recorder.refresh(kind);
-                    u.screen_recorder.open_combo = Some(kind);
-                } else if u.screen_recorder.open_combo == Some(kind) {
+                    u.screen_recorder.open_combo = Some(OpenCombo::Device(kind));
+                } else if u.screen_recorder.open_combo == Some(OpenCombo::Device(kind)) {
                     u.screen_recorder.open_combo = None;
                 }
                 cx.notify();
@@ -463,7 +634,7 @@ fn device_combo_row(
                 });
             }
             ui_select.update(cx, |u, cx| {
-                if u.screen_recorder.open_combo == Some(kind) {
+                if u.screen_recorder.open_combo == Some(OpenCombo::Device(kind)) {
                     u.screen_recorder.open_combo = None;
                 }
                 cx.notify();
@@ -502,11 +673,11 @@ fn device_combo_row(
                     return;
                 }
                 ui_click.update(cx, |u, cx| {
-                    if u.screen_recorder.open_combo == Some(kind) {
+                    if u.screen_recorder.open_combo == Some(OpenCombo::Device(kind)) {
                         u.screen_recorder.open_combo = None;
                     } else {
                         u.screen_recorder.refresh(kind);
-                        u.screen_recorder.open_combo = Some(kind);
+                        u.screen_recorder.open_combo = Some(OpenCombo::Device(kind));
                     }
                     cx.notify();
                 });
@@ -534,7 +705,7 @@ fn device_combo_row(
                 .on_mouse_down_out(move |e, _, cx| {
                     sharex_ui::dismiss::closed_by_press(dismiss_key.clone(), e.position);
                     ui_out.update(cx, |u, cx| {
-                        if u.screen_recorder.open_combo == Some(kind) {
+                        if u.screen_recorder.open_combo == Some(OpenCombo::Device(kind)) {
                             u.screen_recorder.open_combo = None;
                             cx.notify();
                         }
@@ -647,6 +818,439 @@ pub(super) fn recording_card_search_terms(highlighter_available: bool) -> Vec<Sh
     terms
 }
 
+#[cfg(target_os = "linux")]
+fn probe_dimensions(window: &Window, cx: &App) -> (u32, u32) {
+    let display = window.display(cx).or_else(|| cx.primary_display());
+    let Some(display) = display else {
+        return (1280, 720);
+    };
+    let bounds = display.bounds();
+    let scale = window.scale_factor();
+    let w = (f32::from(bounds.size.width) * scale).round() as i32;
+    let h = (f32::from(bounds.size.height) * scale).round() as i32;
+    if w >= 2 && h >= 2 {
+        ((w as u32) & !1, (h as u32) & !1)
+    } else {
+        (1280, 720)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn clear_probe(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
+    ui.update(cx, |u, cx| {
+        u.screen_recorder.clear_encoder_probe();
+        cx.notify();
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
+    let should_load = ui.update(cx, |u, _| {
+        if u.screen_recorder.encoder_availability.is_some() || u.screen_recorder.loading_encoders {
+            false
+        } else {
+            u.screen_recorder.loading_encoders = true;
+            true
+        }
+    });
+    if !should_load {
+        return;
+    }
+    let ui = ui.clone();
+    cx.spawn(async move |cx| {
+        let result = sharex_ui::large_stack::spawn("sr-encoder-list", || {
+            sharex_record::available_builtin_encoders()
+                .map(|a| (a.x264, a.x265))
+                .map_err(|e| format!("{e:#}"))
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        ui.update(cx, |u, cx| {
+            u.screen_recorder.encoder_availability = Some(result);
+            u.screen_recorder.loading_encoders = false;
+            cx.notify();
+        });
+        cx.refresh();
+    })
+    .detach();
+}
+
+#[cfg(target_os = "linux")]
+fn start_encoder_probe(
+    t: Target,
+    ui: &Entity<TaskSettingsUiState>,
+    window: &Window,
+    cx: &mut App,
+) {
+    let capture = t.capture(cx);
+    let key = ProbeKey::from_capture(&capture);
+    let (width, height) = probe_dimensions(window, cx);
+    let options = sharex_record::RecordingOptions::from_task_settings(
+        &capture,
+        "probe.mp4",
+        sharex_record::RecordingTarget::Region(sharex_record::PixelRect::new(0, 0, width, height)),
+    );
+    let request_id = ui.update(cx, |u, cx| {
+        u.screen_recorder.probe_request_id = u.screen_recorder.probe_request_id.wrapping_add(1);
+        u.screen_recorder.encoder_probe = EncoderProbeState::Running(key);
+        cx.notify();
+        u.screen_recorder.probe_request_id
+    });
+    let ui = ui.clone();
+    cx.spawn(async move |cx| {
+        let result = sharex_ui::large_stack::spawn("sr-encoder-probe", move || {
+            sharex_record::probe_builtin_encoder(&options, width, height)
+                .map(|info| info.name)
+                .map_err(|e| format!("{e:#}"))
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        ui.update(cx, |u, cx| {
+            if u.screen_recorder.probe_request_id != request_id {
+                return;
+            }
+            u.screen_recorder.encoder_probe = match result {
+                Ok(encoder_name) => EncoderProbeState::Passed { key, encoder_name },
+                Err(message) => EncoderProbeState::Failed { key, message },
+            };
+            cx.notify();
+        });
+        cx.refresh();
+    })
+    .detach();
+}
+
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+fn screen_recorder_combo_element(
+    ui: &Entity<TaskSettingsUiState>,
+    combo_id: OpenCombo,
+    key: &'static str,
+    label: &'static str,
+    labels: Vec<SharedString>,
+    selected: usize,
+    is_enabled: bool,
+    on_open: impl Fn(&mut ScreenRecorderUiState, &mut App) + 'static,
+    on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyElement {
+    let theme = Theme::get(cx).clone();
+    let p = theme.palette.clone();
+    let d = theme.density;
+    let is_open = ui.update(cx, |u, _| {
+        if !is_enabled && u.screen_recorder.open_combo == Some(combo_id) {
+            u.screen_recorder.open_combo = None;
+        }
+        is_enabled && u.screen_recorder.open_combo == Some(combo_id)
+    });
+    let current_text = labels.get(selected).cloned().unwrap_or_default();
+    let dismiss_key = key.to_string();
+    let on_open = Rc::new(on_open);
+    let on_select = Rc::new(on_select);
+
+    let ui_open = ui.clone();
+    let on_open_keys = on_open.clone();
+    let set_open = move |open: bool, _: &mut Window, cx: &mut App| {
+        ui_open.update(cx, |u, cx| {
+            if open {
+                on_open_keys(&mut u.screen_recorder, cx);
+                u.screen_recorder.open_combo = Some(combo_id);
+            } else if u.screen_recorder.open_combo == Some(combo_id) {
+                u.screen_recorder.open_combo = None;
+            }
+            cx.notify();
+        });
+        cx.refresh_windows();
+    };
+
+    let ui_select = ui.clone();
+    let select = Rc::new(move |idx: usize, w: &mut Window, cx: &mut App| {
+        on_select(idx, w, cx);
+        ui_select.update(cx, |u, cx| {
+            if u.screen_recorder.open_combo == Some(combo_id) {
+                u.screen_recorder.open_combo = None;
+            }
+            cx.notify();
+        });
+        crate::main_window::refresh(cx);
+        cx.refresh_windows();
+    });
+
+    let nav = combo::state(SharedString::from(format!("{key}-box")), window, cx);
+    let keys = ComboKeys::new(is_open, labels.clone(), Some(selected), set_open, {
+        let select = select.clone();
+        move |idx, w, cx| select(idx, w, cx)
+    })
+    .enabled(is_enabled);
+
+    let ui_click = ui.clone();
+    let dismiss_click = dismiss_key.clone();
+    let trigger = fluent_combo_box_with(
+        SharedString::from(format!("{key}-box")),
+        None,
+        current_text,
+        250.0,
+        is_enabled,
+        is_open,
+        &p,
+    )
+    .map(|el| sharex_ui::a11y::name(el, label))
+    .h(px(d.settings_control_min_height))
+    .pl(px(d.settings_control_padding.left - combo_border()))
+    .pr(px(d.settings_control_padding.right - combo_border()))
+    .when(is_enabled, |el| {
+        el.on_click(move |e, _, cx| {
+            if sharex_ui::dismiss::just_closed(&dismiss_click, e) {
+                return;
+            }
+            ui_click.update(cx, |u, cx| {
+                if u.screen_recorder.open_combo == Some(combo_id) {
+                    u.screen_recorder.open_combo = None;
+                } else {
+                    on_open(&mut u.screen_recorder, cx);
+                    u.screen_recorder.open_combo = Some(combo_id);
+                }
+                cx.notify();
+            });
+            cx.refresh_windows();
+        })
+    });
+
+    let mut wrapper = div()
+        .relative()
+        .child(combo::keyboard(trigger, &nav, keys, &p, window, cx));
+
+    if is_open {
+        let ui_out = ui.clone();
+        let list = combo_list(
+            SharedString::from(format!("{key}-list")),
+            labels,
+            selected,
+            250.0,
+            nav.read(cx).list(),
+            &p,
+            move |idx, w, cx| select(idx, w, cx),
+        );
+        let popup = sharex_ui::combo::shrinkable(div())
+            .id(SharedString::from(format!("{key}-popup")))
+            .on_mouse_down_out(move |e, _, cx| {
+                sharex_ui::dismiss::closed_by_press(dismiss_key.clone(), e.position);
+                ui_out.update(cx, |u, cx| {
+                    if u.screen_recorder.open_combo == Some(combo_id) {
+                        u.screen_recorder.open_combo = None;
+                        cx.notify();
+                    }
+                });
+                cx.refresh_windows();
+            })
+            .child(list);
+        wrapper = sharex_ui::combo::with_drop_down(wrapper, popup, 2);
+    }
+
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(sharex_ui::settings::row_label(210.0, hsla(p.text)).child(label))
+        .child(wrapper)
+        .into_any_element()
+}
+
+#[cfg(target_os = "linux")]
+fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
+    let ui = ui.clone();
+    Row::Custom(Rc::new(move |window, cx| {
+        start_encoder_list_load(&ui, cx);
+        let is_enabled = enablement(t, cx).video_encoder;
+        let saved = t.capture(cx).screen_record_video_encoder;
+        let availability = ui.read(cx).screen_recorder.encoder_availability.as_ref().map(|r| {
+            r.as_ref()
+                .map(|&(x264, x265)| (x264, x265))
+                .map_err(|e| e.as_str())
+        });
+        let built = build_encoder_choices(
+            availability,
+            saved,
+            tr(m::TaskSettingsWindow_NativeRecorderEncoderAutomatic),
+            tr(m::TaskSettingsWindow_NativeRecorderEncoderX264),
+            tr(m::TaskSettingsWindow_NativeRecorderEncoderX265),
+            tr(m::TaskSettingsWindow_NativeRecorderEncoderUnavailable),
+        );
+        let labels: Vec<SharedString> = built
+            .items
+            .iter()
+            .map(|c| SharedString::from(c.label.clone()))
+            .collect();
+        let encoders: Rc<Vec<ScreenRecordVideoEncoder>> =
+            Rc::new(built.items.into_iter().map(|c| c.encoder).collect());
+        let selected = built.selected_index;
+        let ui_set = ui.clone();
+        let combo_el = screen_recorder_combo_element(
+            &ui,
+            OpenCombo::VideoEncoder,
+            "sr-video-encoder",
+            tr(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
+            labels,
+            selected,
+            is_enabled,
+            |_, _| {},
+            move |idx, _, cx| {
+                if let Some(&encoder) = encoders.get(idx) {
+                    t.update(cx, |task, defaults| {
+                        update_capture(task, defaults, |c| {
+                            c.screen_record_video_encoder = encoder;
+                        });
+                    });
+                    clear_probe(&ui_set, cx);
+                }
+            },
+            window,
+            cx,
+        );
+        let list_err = ui
+            .read(cx)
+            .screen_recorder
+            .encoder_availability
+            .as_ref()
+            .and_then(|r| r.as_ref().err().cloned());
+        if let Some(err) = list_err {
+            let p = Theme::get(cx).palette.clone();
+            let msg = tr(m::TaskSettingsWindow_NativeRecorderEncoderListFailed).replace("{0}", &err);
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(combo_el)
+                .child(
+                    div()
+                        .pl(px(218.0))
+                        .text_xs()
+                        .text_color(hsla(p.status_error))
+                        .child(sharex_ui::line_text::wrapping(msg)),
+                )
+                .into_any_element();
+        }
+        combo_el
+    }))
+    .search_text([
+        s(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
+        s(m::TaskSettingsWindow_NativeRecorderEncoderAutomatic),
+        s(m::TaskSettingsWindow_NativeRecorderEncoderX264),
+        s(m::TaskSettingsWindow_NativeRecorderEncoderX265),
+    ])
+}
+
+#[cfg(target_os = "linux")]
+fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
+    let ui = ui.clone();
+    Row::Custom(Rc::new(move |window, cx| {
+        let is_enabled = enablement(t, cx).explicit_encoder_controls;
+        let saved = t.capture(cx).screen_record_video_preset;
+        let labels: Vec<SharedString> = FFmpegPreset::ALL
+            .iter()
+            .map(|&preset| SharedString::from(crate::ffmpeg_options_window::x264_preset_label(preset)))
+            .collect();
+        let selected = FFmpegPreset::ALL
+            .iter()
+            .position(|&p| p == saved)
+            .unwrap_or(FFmpegPreset::veryfast.index());
+        let ui_set = ui.clone();
+        screen_recorder_combo_element(
+            &ui,
+            OpenCombo::EncoderPreset,
+            "sr-encoder-preset",
+            tr(m::TaskSettingsWindow_NativeRecorderEncoderPreset),
+            labels,
+            selected,
+            is_enabled,
+            |_, _| {},
+            move |idx, _, cx| {
+                if let Some(&preset) = FFmpegPreset::ALL.get(idx) {
+                    t.update(cx, |task, defaults| {
+                        update_capture(task, defaults, |c| {
+                            c.screen_record_video_preset = preset;
+                        });
+                    });
+                    clear_probe(&ui_set, cx);
+                }
+            },
+            window,
+            cx,
+        )
+    }))
+    .search_text([s(m::TaskSettingsWindow_NativeRecorderEncoderPreset)])
+    .visible_when(move |cx| {
+        t.capture(cx).screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn test_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
+    let ui = ui.clone();
+    Row::Custom(Rc::new(move |_, cx| {
+        let theme = Theme::get(cx).clone();
+        let p = theme.palette.clone();
+        let pad = theme.density.settings_button_padding;
+        let current_key = ProbeKey::from_capture(&t.capture(cx));
+        let probe = ui.read(cx).screen_recorder.encoder_probe.clone();
+        let is_running = matches!(probe, EncoderProbeState::Running(k) if k == current_key);
+        let is_enabled = enablement(t, cx).test_encoder && !is_running;
+        let ui_click = ui.clone();
+        let btn = compact_button(
+            "sr-test-encoder",
+            tr(m::TaskSettingsWindow_NativeRecorderTestEncoder),
+            is_enabled,
+            &p,
+            move |window, cx| start_encoder_probe(t, &ui_click, window, cx),
+        )
+        .h(px(theme.density.settings_control_min_height))
+        .pl(px(pad.left))
+        .pt(px(pad.top))
+        .pr(px(pad.right))
+        .pb(px(pad.bottom));
+
+        let status = match probe {
+            EncoderProbeState::Idle => None,
+            EncoderProbeState::Running(k) if k == current_key => Some((
+                tr(m::TaskSettingsWindow_NativeRecorderTestingEncoder).to_string(),
+                p.text_secondary,
+            )),
+            EncoderProbeState::Passed { key, encoder_name } if key == current_key => Some((
+                tr(m::TaskSettingsWindow_NativeRecorderEncoderTestPassed).replace("{0}", &encoder_name),
+                p.status_success,
+            )),
+            EncoderProbeState::Failed { key, message } if key == current_key => Some((
+                tr(m::TaskSettingsWindow_NativeRecorderEncoderTestFailed).replace("{0}", &message),
+                p.status_error,
+            )),
+            EncoderProbeState::Running(_)
+            | EncoderProbeState::Passed { .. }
+            | EncoderProbeState::Failed { .. } => None,
+        };
+
+        div()
+            .my(px(4.0))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .child(btn)
+            .when_some(status, |el, (msg, color)| {
+                el.child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .text_xs()
+                        .text_color(hsla(color))
+                        .child(sharex_ui::line_text::wrapping(msg)),
+                )
+            })
+            .into_any_element()
+    }))
+    .search_text([s(m::TaskSettingsWindow_NativeRecorderTestEncoder)])
+}
+
 /// `BindDisabledTip(control, native, FFmpegRecorderOnly)`: why the FFmpeg recorder's controls are off while the
 /// built-in recorder is on.
 fn ffmpeg_only_tip(t: Target, cx: &App) -> Option<SharedString> {
@@ -659,63 +1263,126 @@ impl Pages {
         let t = self.t;
 
         // 1. Native recorder card
-        let native_card = Card::new(
-            s(m::TaskSettingsWindow_NativeRecorder),
-            vec![
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_NativeRecorderEnabled,
-                    |c| c.screen_record_use_native,
-                    |c, v| c.screen_record_use_native = v,
-                    |e| e.native_toggle,
-                ),
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_NativeRecorderSystemAudio,
-                    |c| c.screen_record_system_audio,
-                    |c, v| c.screen_record_system_audio = v,
-                    |e| e.native_controls,
-                ),
-                device_combo_row(t, ui, DeviceKind::SystemAudio, |e| e.system_audio_device),
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_NativeRecorderMicrophone,
-                    |c| c.screen_record_microphone,
-                    |c, v| c.screen_record_microphone = v,
-                    |e| e.native_controls,
-                ),
-                device_combo_row(t, ui, DeviceKind::Microphone, |e| e.microphone_device),
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_NativeRecorderHardware,
-                    |c| c.screen_record_require_hardware_encoder,
-                    |c, v| c.screen_record_require_hardware_encoder = v,
-                    |e| e.native_controls,
-                ),
-                capture_number_row(
-                    t,
-                    ui,
-                    m::TaskSettingsWindow_NativeRecorderBitrate,
-                    "sr-video-bitrate",
-                    |_| NumberSpec::int_step(100.0, 200000.0, 100.0).width(160.0),
-                    |c| c.screen_record_video_bitrate as f64,
-                    |c, v| c.screen_record_video_bitrate = v.trunc().clamp(100.0, 200000.0) as i32,
-                    |e| e.native_controls,
-                ),
-                capture_check(
-                    t,
-                    m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
-                    |c| c.screen_record_hdr_tone_mapping,
-                    |c, v| c.screen_record_hdr_tone_mapping = v,
-                    |e| e.native_controls,
-                ),
-            ],
-        )
-        .search_terms(vec![
+        let mut native_rows = vec![
+            capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderEnabled,
+                |c| c.screen_record_use_native,
+                |c, v| c.screen_record_use_native = v,
+                |e| e.native_toggle,
+            ),
+            capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderSystemAudio,
+                |c| c.screen_record_system_audio,
+                |c, v| c.screen_record_system_audio = v,
+                |e| e.native_controls,
+            ),
+            device_combo_row(t, ui, DeviceKind::SystemAudio, |e| e.system_audio_device),
+            capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderMicrophone,
+                |c| c.screen_record_microphone,
+                |c, v| c.screen_record_microphone = v,
+                |e| e.native_controls,
+            ),
+            device_combo_row(t, ui, DeviceKind::Microphone, |e| e.microphone_device),
+        ];
+
+        #[cfg(target_os = "linux")]
+        native_rows.extend([
+            video_encoder_row(t, ui),
+            capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderHardware,
+                |c| c.screen_record_require_hardware_encoder,
+                |c, v| c.screen_record_require_hardware_encoder = v,
+                |e| e.automatic_encoder_controls,
+            )
+            .visible_when(move |cx| {
+                t.capture(cx).screen_record_video_encoder == ScreenRecordVideoEncoder::Automatic
+            }),
+            capture_number_row(
+                t,
+                ui,
+                m::TaskSettingsWindow_NativeRecorderBitrate,
+                "sr-video-bitrate",
+                |_| NumberSpec::int_step(100.0, 200000.0, 100.0).width(160.0),
+                |c| c.screen_record_video_bitrate as f64,
+                |c, v| c.screen_record_video_bitrate = v.trunc().clamp(100.0, 200000.0) as i32,
+                |e| e.automatic_encoder_controls,
+            )
+            .visible_when(move |cx| {
+                t.capture(cx).screen_record_video_encoder == ScreenRecordVideoEncoder::Automatic
+            }),
+            encoder_preset_row(t, ui),
+            capture_number_row(
+                t,
+                ui,
+                m::TaskSettingsWindow_NativeRecorderEncoderCRF,
+                "sr-encoder-crf",
+                |_| NumberSpec::int(0.0, 51.0).width(120.0),
+                |c| c.screen_record_video_crf as f64,
+                |c, v| c.screen_record_video_crf = v.trunc().clamp(0.0, 51.0) as i32,
+                |e| e.explicit_encoder_controls,
+            )
+            .tooltip(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
+            .visible_when(move |cx| {
+                t.capture(cx).screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic
+            }),
+            Row::hint(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint)).visible_when(
+                move |cx| {
+                    t.capture(cx).screen_record_video_encoder
+                        != ScreenRecordVideoEncoder::Automatic
+                },
+            ),
+            test_encoder_row(t, ui),
+        ]);
+
+        #[cfg(not(target_os = "linux"))]
+        native_rows.extend([
+            capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderHardware,
+                |c| c.screen_record_require_hardware_encoder,
+                |c, v| c.screen_record_require_hardware_encoder = v,
+                |e| e.native_controls,
+            ),
+            capture_number_row(
+                t,
+                ui,
+                m::TaskSettingsWindow_NativeRecorderBitrate,
+                "sr-video-bitrate",
+                |_| NumberSpec::int_step(100.0, 200000.0, 100.0).width(160.0),
+                |c| c.screen_record_video_bitrate as f64,
+                |c, v| c.screen_record_video_bitrate = v.trunc().clamp(100.0, 200000.0) as i32,
+                |e| e.native_controls,
+            ),
+        ]);
+
+        native_rows.push(capture_check(
+            t,
+            m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
+            |c| c.screen_record_hdr_tone_mapping,
+            |c, v| c.screen_record_hdr_tone_mapping = v,
+            |e| e.native_controls,
+        ));
+
+        let mut native_search = vec![
             s(m::TaskSettingsWindow_NativeRecorderSystemAudioDevice),
             s(m::TaskSettingsWindow_NativeRecorderMicrophoneDevice),
             s(m::TaskSettingsWindow_NativeRecorderBitrate),
+        ];
+        #[cfg(target_os = "linux")]
+        native_search.extend([
+            s(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
+            s(m::TaskSettingsWindow_NativeRecorderEncoderPreset),
+            s(m::TaskSettingsWindow_NativeRecorderEncoderCRF),
+            s(m::TaskSettingsWindow_NativeRecorderTestEncoder),
         ]);
+
+        let native_card = Card::new(s(m::TaskSettingsWindow_NativeRecorder), native_rows)
+            .search_terms(native_search);
 
         // 2. Camera card
         let resolution_options: Vec<SharedString> = CAMERA_RESOLUTIONS
@@ -1176,8 +1843,109 @@ mod tests {
                 two_pass_encoding: false,
                 ask_confirmation_on_abort: false,
                 ffmpeg_options: false,
+                #[cfg(any(target_os = "linux", test))]
+                video_encoder: false,
+                #[cfg(any(target_os = "linux", test))]
+                automatic_encoder_controls: false,
+                #[cfg(any(target_os = "linux", test))]
+                explicit_encoder_controls: false,
+                #[cfg(any(target_os = "linux", test))]
+                test_encoder: false,
             }
         );
+    }
+
+    #[test]
+    fn encoder_choices_never_offer_hardware_and_preserve_saved_selection() {
+        let both = build_encoder_choices(
+            Some(Ok((true, true))),
+            ScreenRecordVideoEncoder::Automatic,
+            "Automatic",
+            "H.264 (x264)",
+            "H.265 (x265)",
+            "{0} (unavailable)",
+        );
+        assert_eq!(
+            both.items,
+            vec![
+                EncoderChoice { encoder: ScreenRecordVideoEncoder::Automatic, label: "Automatic".into() },
+                EncoderChoice { encoder: ScreenRecordVideoEncoder::X264, label: "H.264 (x264)".into() },
+                EncoderChoice { encoder: ScreenRecordVideoEncoder::X265, label: "H.265 (x265)".into() },
+            ]
+        );
+        assert_eq!(both.selected_index, 0);
+
+        // Missing x265 is omitted unless it is the saved choice, in which case it stays marked unavailable.
+        let x264_only = build_encoder_choices(
+            Some(Ok((true, false))),
+            ScreenRecordVideoEncoder::Automatic,
+            "Automatic",
+            "H.264 (x264)",
+            "H.265 (x265)",
+            "{0} (unavailable)",
+        );
+        assert_eq!(x264_only.items.len(), 2);
+
+        let saved_missing = build_encoder_choices(
+            Some(Ok((true, false))),
+            ScreenRecordVideoEncoder::X265,
+            "Automatic",
+            "H.264 (x264)",
+            "H.265 (x265)",
+            "{0} (unavailable)",
+        );
+        assert_eq!(saved_missing.selected_index, 2);
+        assert_eq!(saved_missing.items[2].label, "H.265 (x265) (unavailable)");
+
+        // While loading or after load failure, keep Automatic plus any saved explicit encoder.
+        let loading = build_encoder_choices(
+            None,
+            ScreenRecordVideoEncoder::X264,
+            "Automatic",
+            "H.264 (x264)",
+            "H.265 (x265)",
+            "{0} (unavailable)",
+        );
+        assert_eq!(loading.items.len(), 2);
+        assert_eq!(loading.items[1].encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(loading.items[1].label, "H.264 (x264)");
+        assert_eq!(loading.selected_index, 1);
+
+        let failed = build_encoder_choices(
+            Some(Err("ffmpeg missing")),
+            ScreenRecordVideoEncoder::X265,
+            "Automatic",
+            "H.264 (x264)",
+            "H.265 (x265)",
+            "{0} (unavailable)",
+        );
+        assert_eq!(failed.items.len(), 2);
+        assert_eq!(failed.items[1].encoder, ScreenRecordVideoEncoder::X265);
+        assert_eq!(failed.selected_index, 1);
+    }
+
+    #[test]
+    fn enablement_toggles_automatic_vs_explicit_encoder_controls() {
+        let mut capture = TaskSettingsCapture::default();
+        let auto = ScreenRecorderEnablement::from_settings(true, &capture);
+        assert!(auto.video_encoder);
+        assert!(auto.automatic_encoder_controls);
+        assert!(!auto.explicit_encoder_controls);
+        assert!(auto.test_encoder);
+
+        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;
+        let x264 = ScreenRecorderEnablement::from_settings(true, &capture);
+        assert!(x264.video_encoder);
+        assert!(!x264.automatic_encoder_controls);
+        assert!(x264.explicit_encoder_controls);
+        assert!(x264.test_encoder);
+
+        capture.screen_record_use_native = false;
+        let ffmpeg = ScreenRecorderEnablement::from_settings(true, &capture);
+        assert!(!ffmpeg.video_encoder);
+        assert!(!ffmpeg.automatic_encoder_controls);
+        assert!(!ffmpeg.explicit_encoder_controls);
+        assert!(!ffmpeg.test_encoder);
     }
 
     #[test]
