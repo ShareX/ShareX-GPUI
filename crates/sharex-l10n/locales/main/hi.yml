@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "संपादित करें..."
   TaskSettingsWindow_Effects: "प्रभाव"
   TaskSettingsWindow_EnableAction: "क्रिया सक्षम करें"
-  TaskSettingsWindow_EncodingAndCapture: "एन्कोडिंग और कैप्चर"
+  TaskSettingsWindow_Encoding: "एन्कोडिंग"
   TaskSettingsWindow_ExamplePng: "उदाहरण: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "एक्सटेंशन फ़िल्टर (उदाहरण: jpg png mp4)"
   TaskSettingsWindow_Extensions: "एक्सटेंशन:"

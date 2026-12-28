@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "编辑..."
   TaskSettingsWindow_Effects: "效果"
   TaskSettingsWindow_EnableAction: "启用操作"
-  TaskSettingsWindow_EncodingAndCapture: "编码和捕获"
+  TaskSettingsWindow_Encoding: "编码"
   TaskSettingsWindow_ExamplePng: "示例：*.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "扩展名筛选器（例如：jpg png mp4）"
   TaskSettingsWindow_Extensions: "扩展名："

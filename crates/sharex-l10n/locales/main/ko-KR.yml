@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "편집..."
   TaskSettingsWindow_Effects: "효과"
   TaskSettingsWindow_EnableAction: "동작 활성화"
-  TaskSettingsWindow_EncodingAndCapture: "인코딩 및 캡처"
+  TaskSettingsWindow_Encoding: "인코딩"
   TaskSettingsWindow_ExamplePng: "예: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "확장자 필터(예: jpg png mp4)"
   TaskSettingsWindow_Extensions: "확장자:"

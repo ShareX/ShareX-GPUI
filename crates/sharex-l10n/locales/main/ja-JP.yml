@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "編集..."
   TaskSettingsWindow_Effects: "効果"
   TaskSettingsWindow_EnableAction: "アクションを有効化"
-  TaskSettingsWindow_EncodingAndCapture: "エンコードとキャプチャ"
+  TaskSettingsWindow_Encoding: "エンコード"
   TaskSettingsWindow_ExamplePng: "例: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "拡張子フィルター (例: jpg png mp4)"
   TaskSettingsWindow_Extensions: "拡張子:"
