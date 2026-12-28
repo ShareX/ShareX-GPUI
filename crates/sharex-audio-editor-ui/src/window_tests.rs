@@ -272,6 +272,14 @@ fn tracks_are_named_muted_and_scaled(cx: &mut TestAppContext) {
     let before = view.update(cx, |v, _| v.timeline.height);
     cx.simulate_keystrokes("alt-down");
     assert!(view.update(cx, |v, _| v.timeline.height) < before);
+    // The title bar's close button leaves the keyboard in the box: the name is kept, and asked about.
+    view.update_in(cx, |v, window, cx| {
+        v.history.mark_saved();
+        v.rename_track(track, window, cx);
+        v.renaming.as_ref().unwrap().state.clone().update(cx, |s, cx| s.set_value("closing", window, cx));
+        assert!(!v.may_close(window, cx));
+        assert_eq!(v.project().track(track).unwrap().name, "closing");
+    });
 }
 
 #[gpui::test]
