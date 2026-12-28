@@ -280,15 +280,19 @@ fn compatibility_layers(root: HKEY) -> Option<String> {
 /// The registry's key for the Windows version.
 const VERSION_KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
-/// `GetOperatingSystemProductName`: the registry's product name, as it stands there.
+/// `GetOperatingSystemProductName`: the registry's product name, with Windows 11's right (the C# log calls it Windows 10).
 pub fn os_product_name() -> String {
-    registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "ProductName").unwrap_or_else(|| "Microsoft Windows NT".into())
+    let name = registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "ProductName").unwrap_or_else(|| "Microsoft Windows NT".into());
+    dd::windows_edition(&name, &build_number())
+}
+
+fn build_number() -> String {
+    registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "CurrentBuild").unwrap_or_default()
 }
 
 /// `AppendWindows`.
 fn windows_version() -> WindowsVersion {
-    let product = os_product_name();
-    let build = registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "CurrentBuild").unwrap_or_default();
+    let build = build_number();
     let version = registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "DisplayVersion")
         .or_else(|| registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "ReleaseId"))
         .unwrap_or_else(|| "Unknown".into());
@@ -296,7 +300,7 @@ fn windows_version() -> WindowsVersion {
         Some(ubr) => format!("{build}.{ubr}"),
         None => build.clone(),
     };
-    WindowsVersion { edition: dd::windows_edition(&product, &build), version, build: full_build, os_architecture: os_architecture() }
+    WindowsVersion { edition: os_product_name(), version, build: full_build, os_architecture: os_architecture() }
 }
 
 /// `RuntimeInformation.OSArchitecture`: the machine Windows runs on, also under emulation.
