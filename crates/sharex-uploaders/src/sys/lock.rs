@@ -121,7 +121,7 @@ impl FileLock {
         let mut reservation = Reservation { canonical: &canonical, armed: true };
         let file = open(&lock_file)?;
         // The lock of the operating system: another process holds it until it has written the file.
-        platform::lock(&file)?;
+        lock(&file)?;
         reservation.armed = false;
         drop(reservation);
         let held = Held { path: lock_file, canonical };
@@ -144,7 +144,7 @@ impl Drop for FileLock {
         }
         HELD.with(|state| state.borrow_mut().retain(|h| !h.is(&self.held.path, &self.held.canonical)));
         if let Some(file) = self.file.take() {
-            platform::unlock(&file);
+            let _ = file.unlock();
             drop(file);
         }
         let mut process = PROCESS.lock().unwrap_or_else(|e| e.into_inner());
@@ -188,108 +188,14 @@ fn canonical_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-#[cfg(unix)]
-mod platform {
-    //! `flock`, which Linux and macOS have.
-
-    use std::fs::File;
-    use std::io;
-    use std::os::fd::AsRawFd as _;
-
-    /// `LOCK_EX` of `<sys/file.h>`: the lock is exclusive.
-    const LOCK_EX: i32 = 2;
-    /// `LOCK_UN` of `<sys/file.h>`: the lock is dropped.
-    const LOCK_UN: i32 = 8;
-
-    unsafe extern "C" {
-        fn flock(fd: i32, operation: i32) -> i32;
-    }
-
-    pub fn lock(file: &File) -> io::Result<()> {
-        // An advisory lock: the other ShareX takes the same one. Retry on EINTR.
-        loop {
-            if unsafe { flock(file.as_raw_fd(), LOCK_EX) } == 0 {
-                return Ok(());
-            }
-            let err = io::Error::last_os_error();
-            if err.kind() != io::ErrorKind::Interrupted {
-                return Err(err);
-            }
+/// Waits until the operating system gives the lock of `file`: an advisory lock, which the other ShareX takes too.
+fn lock(file: &File) -> io::Result<()> {
+    loop {
+        match file.lock() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            done => return done,
         }
     }
-
-    pub fn unlock(file: &File) {
-        unsafe {
-            flock(file.as_raw_fd(), LOCK_UN);
-        }
-    }
-}
-
-#[cfg(windows)]
-mod platform {
-    //! `LockFileEx`, which Windows has.
-
-    use std::ffi::c_void;
-    use std::fs::File;
-    use std::io;
-    use std::os::windows::io::AsRawHandle as _;
-
-    /// `LOCKFILE_EXCLUSIVE_LOCK` of `<windows.h>`.
-    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x0000_0002;
-
-    #[repr(C)]
-    struct Overlapped {
-        internal: usize,
-        internal_high: usize,
-        offset: u32,
-        offset_high: u32,
-        event: *mut c_void,
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn LockFileEx(
-            file: *mut c_void,
-            flags: u32,
-            reserved: u32,
-            bytes_low: u32,
-            bytes_high: u32,
-            overlapped: *mut Overlapped,
-        ) -> i32;
-        fn UnlockFileEx(file: *mut c_void, reserved: u32, bytes_low: u32, bytes_high: u32, overlapped: *mut Overlapped) -> i32;
-    }
-
-    pub fn lock(file: &File) -> io::Result<()> {
-        let mut overlapped: Overlapped = unsafe { std::mem::zeroed() };
-        // The whole file is locked, from its first byte to its last.
-        let ok = unsafe { LockFileEx(file.as_raw_handle(), LOCKFILE_EXCLUSIVE_LOCK, 0, u32::MAX, u32::MAX, &mut overlapped) };
-        if ok != 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
-    }
-
-    pub fn unlock(file: &File) {
-        let mut overlapped: Overlapped = unsafe { std::mem::zeroed() };
-        unsafe {
-            UnlockFileEx(file.as_raw_handle(), 0, u32::MAX, u32::MAX, &mut overlapped);
-        }
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-mod platform {
-    //! A platform without a file lock: the settings are written without one.
-
-    use std::fs::File;
-    use std::io;
-
-    pub fn lock(_file: &File) -> io::Result<()> {
-        Ok(())
-    }
-
-    pub fn unlock(_file: &File) {}
 }
 
 #[cfg(test)]
