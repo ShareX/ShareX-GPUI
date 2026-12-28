@@ -238,15 +238,15 @@ pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static
         ScreenRecordVideoEncoder::Automatic => m::TaskSettingsWindow_NativeRecorderEncoderAutomatic,
         ScreenRecordVideoEncoder::MediaFoundationH264 => m::TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264,
         ScreenRecordVideoEncoder::MediaFoundationH265 => m::TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265,
-        ScreenRecordVideoEncoder::NvencH264 => m::TaskSettingsWindow_NativeRecorderEncoderNvencH264,
-        ScreenRecordVideoEncoder::NvencH265 => m::TaskSettingsWindow_NativeRecorderEncoderNvencH265,
-        ScreenRecordVideoEncoder::AmfH264 => m::TaskSettingsWindow_NativeRecorderEncoderAmfH264,
-        ScreenRecordVideoEncoder::AmfH265 => m::TaskSettingsWindow_NativeRecorderEncoderAmfH265,
-        ScreenRecordVideoEncoder::QuickSyncH264 => m::TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264,
-        ScreenRecordVideoEncoder::QuickSyncH265 => m::TaskSettingsWindow_NativeRecorderEncoderQuickSyncH265,
-        ScreenRecordVideoEncoder::VaapiH264 => m::TaskSettingsWindow_NativeRecorderEncoderVaapiH264,
-        ScreenRecordVideoEncoder::X264 => m::TaskSettingsWindow_NativeRecorderEncoderX264,
-        ScreenRecordVideoEncoder::X265 => m::TaskSettingsWindow_NativeRecorderEncoderX265,
+        ScreenRecordVideoEncoder::FFmpegNvencH264 => m::TaskSettingsWindow_NativeRecorderEncoderNvencH264,
+        ScreenRecordVideoEncoder::FFmpegNvencH265 => m::TaskSettingsWindow_NativeRecorderEncoderNvencH265,
+        ScreenRecordVideoEncoder::FFmpegAmfH264 => m::TaskSettingsWindow_NativeRecorderEncoderAmfH264,
+        ScreenRecordVideoEncoder::FFmpegAmfH265 => m::TaskSettingsWindow_NativeRecorderEncoderAmfH265,
+        ScreenRecordVideoEncoder::FFmpegQuickSyncH264 => m::TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264,
+        ScreenRecordVideoEncoder::FFmpegQuickSyncH265 => m::TaskSettingsWindow_NativeRecorderEncoderQuickSyncH265,
+        ScreenRecordVideoEncoder::FFmpegVaapiH264 => m::TaskSettingsWindow_NativeRecorderEncoderVaapiH264,
+        ScreenRecordVideoEncoder::FFmpegX264 => m::TaskSettingsWindow_NativeRecorderEncoderX264,
+        ScreenRecordVideoEncoder::FFmpegX265 => m::TaskSettingsWindow_NativeRecorderEncoderX265,
     })
 }
 
@@ -1853,32 +1853,32 @@ mod tests {
 
     #[test]
     fn encoder_choices_mark_what_is_missing_and_preserve_the_saved_one() {
-        use ScreenRecordVideoEncoder::{Automatic, X264, X265};
+        use ScreenRecordVideoEncoder::{Automatic, FFmpegX264, FFmpegX265};
         let labels = |choices: &EncoderChoices| choices.items.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
         let build = |offered: &[ScreenRecordVideoEncoder], usable: Option<&[ScreenRecordVideoEncoder]>, saved| {
             build_encoder_choices(offered, usable, saved, ScreenRecordVideoEncoder::name, "{0} (unavailable)")
         };
-        let all = [Automatic, X264, X265];
+        let all = [Automatic, FFmpegX264, FFmpegX265];
 
         let both = build(&all, Some(&all), Automatic);
-        assert_eq!(labels(&both), ["Automatic", "X264", "X265"]);
+        assert_eq!(labels(&both), ["Automatic", "FFmpegX264", "FFmpegX265"]);
         assert_eq!(both.selected_index, 0);
 
         // A missing one keeps its place, whether it is the saved one or not.
-        for saved in [Automatic, X265] {
-            let missing = build(&all, Some(&[Automatic, X264]), saved);
-            assert_eq!(labels(&missing), ["Automatic", "X264", "X265 (unavailable)"]);
+        for saved in [Automatic, FFmpegX265] {
+            let missing = build(&all, Some(&[Automatic, FFmpegX264]), saved);
+            assert_eq!(labels(&missing), ["Automatic", "FFmpegX264", "FFmpegX265 (unavailable)"]);
             assert_eq!(missing.items[missing.selected_index].encoder, saved);
         }
 
         // Nothing is marked while it isn't known, as while loading or after a failure.
-        let loading = build(&all, None, X265);
-        assert_eq!(labels(&loading), ["Automatic", "X264", "X265"]);
+        let loading = build(&all, None, FFmpegX265);
+        assert_eq!(labels(&loading), ["Automatic", "FFmpegX264", "FFmpegX265"]);
         assert_eq!(loading.selected_index, 2);
 
         // One saved on another system.
-        let foreign = build(&[Automatic, X264], None, X265);
-        assert_eq!(labels(&foreign), ["Automatic", "X264", "X265 (unavailable)"]);
+        let foreign = build(&[Automatic, FFmpegX264], None, FFmpegX265);
+        assert_eq!(labels(&foreign), ["Automatic", "FFmpegX264", "FFmpegX265 (unavailable)"]);
         assert_eq!(foreign.selected_index, 2);
     }
 
@@ -1886,7 +1886,7 @@ mod tests {
     fn every_video_encoder_has_a_name_of_its_own() {
         let names: std::collections::HashSet<_> = ScreenRecordVideoEncoder::ALL.iter().map(|&e| video_encoder_label(e)).collect();
         assert_eq!(names.len(), ScreenRecordVideoEncoder::ALL.len());
-        assert_eq!(video_encoder_label(ScreenRecordVideoEncoder::X264), "FFmpeg: H.264 (x264, CPU)");
+        assert_eq!(video_encoder_label(ScreenRecordVideoEncoder::FFmpegX264), "FFmpeg: H.264 (x264, CPU)");
     }
 
     #[test]
@@ -1906,10 +1906,10 @@ mod tests {
         }
 
         // Nothing but the graphics card can encode with it.
-        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::NvencH264;
+        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegNvencH264;
         assert_eq!(controls(&capture), (false, true, false));
 
-        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;
+        capture.screen_record_video_encoder = ScreenRecordVideoEncoder::FFmpegX264;
         assert_eq!(controls(&capture), (false, false, true));
 
         capture.screen_record_use_native = false;

@@ -283,21 +283,21 @@ impl Mp4Settings {
                 bitrate: options.video_bitrate,
                 require_hardware: options.require_hardware_encoder,
             },
-            ScreenRecordVideoEncoder::X264 => VideoChoice::X264 {
+            ScreenRecordVideoEncoder::FFmpegX264 => VideoChoice::X264 {
                 preset: options.video_preset,
                 crf,
             },
-            ScreenRecordVideoEncoder::X265 => VideoChoice::X265 {
+            ScreenRecordVideoEncoder::FFmpegX265 => VideoChoice::X265 {
                 preset: options.video_preset,
                 crf,
             },
-            ScreenRecordVideoEncoder::NvencH264 => graphics_card(GraphicsCardEncoder::NvencH264),
-            ScreenRecordVideoEncoder::NvencH265 => graphics_card(GraphicsCardEncoder::NvencH265),
-            ScreenRecordVideoEncoder::AmfH264 => graphics_card(GraphicsCardEncoder::AmfH264),
-            ScreenRecordVideoEncoder::AmfH265 => graphics_card(GraphicsCardEncoder::AmfH265),
-            ScreenRecordVideoEncoder::QuickSyncH264 => graphics_card(GraphicsCardEncoder::QuickSyncH264),
-            ScreenRecordVideoEncoder::QuickSyncH265 => graphics_card(GraphicsCardEncoder::QuickSyncH265),
-            ScreenRecordVideoEncoder::VaapiH264 => graphics_card(GraphicsCardEncoder::VaapiH264),
+            ScreenRecordVideoEncoder::FFmpegNvencH264 => graphics_card(GraphicsCardEncoder::NvencH264),
+            ScreenRecordVideoEncoder::FFmpegNvencH265 => graphics_card(GraphicsCardEncoder::NvencH265),
+            ScreenRecordVideoEncoder::FFmpegAmfH264 => graphics_card(GraphicsCardEncoder::AmfH264),
+            ScreenRecordVideoEncoder::FFmpegAmfH265 => graphics_card(GraphicsCardEncoder::AmfH265),
+            ScreenRecordVideoEncoder::FFmpegQuickSyncH264 => graphics_card(GraphicsCardEncoder::QuickSyncH264),
+            ScreenRecordVideoEncoder::FFmpegQuickSyncH265 => graphics_card(GraphicsCardEncoder::QuickSyncH265),
+            ScreenRecordVideoEncoder::FFmpegVaapiH264 => graphics_card(GraphicsCardEncoder::VaapiH264),
             ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
                 bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
             }
@@ -321,20 +321,20 @@ pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::MediaFoundationH264,
     #[cfg(target_os = "windows")]
     ScreenRecordVideoEncoder::MediaFoundationH265,
-    ScreenRecordVideoEncoder::NvencH264,
-    ScreenRecordVideoEncoder::NvencH265,
+    ScreenRecordVideoEncoder::FFmpegNvencH264,
+    ScreenRecordVideoEncoder::FFmpegNvencH265,
     #[cfg(target_os = "windows")]
-    ScreenRecordVideoEncoder::AmfH264,
+    ScreenRecordVideoEncoder::FFmpegAmfH264,
     #[cfg(target_os = "windows")]
-    ScreenRecordVideoEncoder::AmfH265,
+    ScreenRecordVideoEncoder::FFmpegAmfH265,
     #[cfg(target_os = "windows")]
-    ScreenRecordVideoEncoder::QuickSyncH264,
+    ScreenRecordVideoEncoder::FFmpegQuickSyncH264,
     #[cfg(target_os = "windows")]
-    ScreenRecordVideoEncoder::QuickSyncH265,
+    ScreenRecordVideoEncoder::FFmpegQuickSyncH265,
     #[cfg(target_os = "linux")]
-    ScreenRecordVideoEncoder::VaapiH264,
-    ScreenRecordVideoEncoder::X264,
-    ScreenRecordVideoEncoder::X265,
+    ScreenRecordVideoEncoder::FFmpegVaapiH264,
+    ScreenRecordVideoEncoder::FFmpegX264,
+    ScreenRecordVideoEncoder::FFmpegX265,
 ];
 
 /// Those of [`BUILTIN_ENCODERS`] this computer has, without opening any of them: a listed one can still refuse to record.
@@ -353,20 +353,20 @@ fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
             #[cfg(not(target_os = "windows"))]
             false
         }
-        ScreenRecordVideoEncoder::NvencH264 => crate::sys::has_adapter_of(crate::sys::NVIDIA) && Encoder::exists("h264_nvenc"),
-        ScreenRecordVideoEncoder::NvencH265 => crate::sys::has_adapter_of(crate::sys::NVIDIA) && Encoder::exists("hevc_nvenc"),
-        ScreenRecordVideoEncoder::AmfH264 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("h264_amf"),
-        ScreenRecordVideoEncoder::AmfH265 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("hevc_amf"),
-        ScreenRecordVideoEncoder::QuickSyncH264 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("h264_qsv"),
-        ScreenRecordVideoEncoder::QuickSyncH265 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("hevc_qsv"),
-        ScreenRecordVideoEncoder::VaapiH264 => {
+        ScreenRecordVideoEncoder::FFmpegNvencH264 => crate::sys::has_adapter_of(crate::sys::NVIDIA) && Encoder::exists("h264_nvenc"),
+        ScreenRecordVideoEncoder::FFmpegNvencH265 => crate::sys::has_adapter_of(crate::sys::NVIDIA) && Encoder::exists("hevc_nvenc"),
+        ScreenRecordVideoEncoder::FFmpegAmfH264 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("h264_amf"),
+        ScreenRecordVideoEncoder::FFmpegAmfH265 => crate::sys::has_adapter_of(crate::sys::AMD) && Encoder::exists("hevc_amf"),
+        ScreenRecordVideoEncoder::FFmpegQuickSyncH264 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("h264_qsv"),
+        ScreenRecordVideoEncoder::FFmpegQuickSyncH265 => crate::sys::has_adapter_of(crate::sys::INTEL) && Encoder::exists("hevc_qsv"),
+        ScreenRecordVideoEncoder::FFmpegVaapiH264 => {
             #[cfg(target_os = "linux")]
             return crate::sys::has_va_api_device() && Encoder::exists("h264_vaapi");
             #[cfg(not(target_os = "linux"))]
             false
         }
-        ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
-        ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
+        ScreenRecordVideoEncoder::FFmpegX264 => Encoder::exists("libx264"),
+        ScreenRecordVideoEncoder::FFmpegX265 => Encoder::exists("libx265"),
     }
 }
 
@@ -1898,7 +1898,7 @@ mod tests {
         );
 
         let x264_opts = RecordingOptions {
-            video_encoder: ScreenRecordVideoEncoder::X264,
+            video_encoder: ScreenRecordVideoEncoder::FFmpegX264,
             video_preset: FFmpegPreset::faster,
             video_crf: 21,
             ..auto_opts.clone()
@@ -1909,7 +1909,7 @@ mod tests {
         );
 
         let x265_opts = RecordingOptions {
-            video_encoder: ScreenRecordVideoEncoder::X265,
+            video_encoder: ScreenRecordVideoEncoder::FFmpegX265,
             video_preset: FFmpegPreset::medium,
             video_crf: 99,
             ..auto_opts.clone()
@@ -1920,7 +1920,7 @@ mod tests {
         );
 
         // The graphics card's have the bit rate, and no constant quality.
-        let nvenc = RecordingOptions { video_encoder: ScreenRecordVideoEncoder::NvencH264, ..x265_opts.clone() };
+        let nvenc = RecordingOptions { video_encoder: ScreenRecordVideoEncoder::FFmpegNvencH264, ..x265_opts.clone() };
         let video = Mp4Settings::from_options(&nvenc, 1280, 720).unwrap().video;
         assert_eq!(video, VideoChoice::GraphicsCard { encoder: GraphicsCardEncoder::NvencH264, bitrate: 8_000_000 });
         assert_eq!(video.chosen(), Some(Mp4EncoderKind::Nvenc));
@@ -1942,8 +1942,8 @@ mod tests {
         }
         let usable = usable_builtin_encoders().unwrap();
         assert_eq!(usable[0], ScreenRecordVideoEncoder::Automatic);
-        assert_eq!(usable.contains(&ScreenRecordVideoEncoder::X264), Encoder::exists("libx264"));
-        assert_eq!(usable.contains(&ScreenRecordVideoEncoder::X265), Encoder::exists("libx265"));
+        assert_eq!(usable.contains(&ScreenRecordVideoEncoder::FFmpegX264), Encoder::exists("libx264"));
+        assert_eq!(usable.contains(&ScreenRecordVideoEncoder::FFmpegX265), Encoder::exists("libx265"));
 
         let base = RecordingOptions {
             output_path: PathBuf::from("probe.mp4"),
@@ -1958,8 +1958,8 @@ mod tests {
         for (encoder, want_codec) in [
             // The graphics card's, on a computer that has one.
             (ScreenRecordVideoEncoder::Automatic, "H.264"),
-            (ScreenRecordVideoEncoder::X264, "libx264"),
-            (ScreenRecordVideoEncoder::X265, "libx265"),
+            (ScreenRecordVideoEncoder::FFmpegX264, "libx264"),
+            (ScreenRecordVideoEncoder::FFmpegX265, "libx265"),
         ] {
             if !usable.contains(&encoder) {
                 continue;

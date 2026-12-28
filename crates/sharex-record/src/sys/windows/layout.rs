@@ -847,10 +847,10 @@ mod tests {
         }
 
         // Explicit x264 / x265 always use FrameBridge + Mp4Writer.
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, true));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, false));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X265, true));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X265, false));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX264, true));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX264, false));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX265, true));
+        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::FFmpegX265, false));
 
         // GIF always uses the bridge regardless of the saved encoder choice.
         for &encoder in ScreenRecordVideoEncoder::ALL {

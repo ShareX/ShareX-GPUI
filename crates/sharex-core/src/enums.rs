@@ -342,28 +342,29 @@ named_enum! {
 }
 
 named_enum! {
-    /// Video encoder choice for the built-in MP4 screen recorder. New ones go at the end, as a number in the settings is
-    /// an index; the list the user sees has its own order.
+    /// Video encoder choice for the built-in MP4 screen recorder, each named after what encodes, as the same encoder may be
+    /// reached in more than one way. New ones go at the end, as a number in the settings is an index; the list the user sees
+    /// has its own order.
     pub enum ScreenRecordVideoEncoder {
         Automatic,
-        X264,
-        X265,
+        FFmpegX264,
+        FFmpegX265,
         MediaFoundationH264,
         MediaFoundationH265,
-        NvencH264,
-        NvencH265,
-        AmfH264,
-        AmfH265,
-        QuickSyncH264,
-        QuickSyncH265,
-        VaapiH264,
+        FFmpegNvencH264,
+        FFmpegNvencH265,
+        FFmpegAmfH264,
+        FFmpegAmfH265,
+        FFmpegQuickSyncH264,
+        FFmpegQuickSyncH265,
+        FFmpegVaapiH264,
     }
 }
 
 impl ScreenRecordVideoEncoder {
     /// Whether it is set with a preset and a constant rate factor. The others have a bit rate.
     pub const fn has_constant_quality(self) -> bool {
-        matches!(self, Self::X264 | Self::X265)
+        matches!(self, Self::FFmpegX264 | Self::FFmpegX265)
     }
 
     /// Whether it can end up on the graphics card or on the processor, so that the former can be required.

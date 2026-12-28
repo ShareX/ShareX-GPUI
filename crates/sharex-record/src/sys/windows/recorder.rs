@@ -865,8 +865,8 @@ mod tests {
         use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 
         for (video_encoder, want_codec, min_frames) in [
-            (ScreenRecordVideoEncoder::X264, "libx264", 15),
-            (ScreenRecordVideoEncoder::X265, "libx265", 5),
+            (ScreenRecordVideoEncoder::FFmpegX264, "libx264", 15),
+            (ScreenRecordVideoEncoder::FFmpegX265, "libx265", 5),
         ] {
             let dir = sharex_test_support::temp_dir("record-builtin-choice");
             let path = dir.join(format!("{want_codec}.mp4"));
@@ -935,8 +935,8 @@ mod tests {
             (ScreenRecordVideoEncoder::Automatic, true),
             (ScreenRecordVideoEncoder::MediaFoundationH264, true),
             (ScreenRecordVideoEncoder::MediaFoundationH265, true),
-            (ScreenRecordVideoEncoder::X264, false),
-            (ScreenRecordVideoEncoder::X265, false),
+            (ScreenRecordVideoEncoder::FFmpegX264, false),
+            (ScreenRecordVideoEncoder::FFmpegX265, false),
         ] {
             for audio in [false, true] {
                 let options = RecordingOptions {
@@ -959,7 +959,7 @@ mod tests {
                         "{encoder:?} should probe Media Foundation when adapter has video support, got: {}",
                         info.name
                     );
-                } else if encoder == ScreenRecordVideoEncoder::X264 {
+                } else if encoder == ScreenRecordVideoEncoder::FFmpegX264 {
                     assert!(info.name.contains("libx264"), "got {}", info.name);
                 } else {
                     assert!(info.name.contains("libx265"), "got {}", info.name);
