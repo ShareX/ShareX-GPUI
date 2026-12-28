@@ -21,13 +21,7 @@ fn assert_named(page: &str, window: &mut VisualTestContext) {
         window.draw(cx).clear(cx);
         window.debug_a11y_tree_json().expect("the window has a tree")
     });
-    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-    const CONTROLS: [&str; 13] =
-        ["Button", "CheckBox", "RadioButton", "Switch", "TextInput", "MultilineTextInput", "PasswordInput", "SpinButton", "Slider", "ComboBox", "ListBoxOption", "TreeItem", "MenuItem"];
-    for node in tree["nodes"].as_object().unwrap().values() {
-        let (role, name) = (node["aria"]["role"].as_str().unwrap_or_default(), node["aria"]["label"].as_str().unwrap_or_default());
-        assert!(!CONTROLS.contains(&role) || !name.trim().is_empty(), "a {role} without a name on page {page:?}: {} at {}", node["element_id"], node["source_location"]);
-    }
+    assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0], "page {page:?}");
 }
 
 fn check(show: fn(&mut App), closes: bool, cx: &mut TestAppContext) {

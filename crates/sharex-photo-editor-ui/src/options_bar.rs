@@ -73,6 +73,8 @@ pub(crate) struct OptionsBar {
     sliders: HashMap<&'static str, (controls::SliderState, gpui::FocusHandle)>,
     combo_widths: HashMap<&'static str, Rc<Cell<f32>>>,
     popup: Option<Popup>,
+    /// The text label built last, while the options are.
+    last_label: String,
     scrub: Option<Scrub>,
     /// The colour button the right button went down on, whose release opens its menu.
     color_press: Option<&'static str>,
@@ -422,13 +424,18 @@ impl PhotoEditorWindow {
     /// The elements of one option.
     fn option_elements(&mut self, option: ToolOption, window: &mut Window, cx: &mut Context<Self>, out: &mut Vec<AnyElement>) {
         match option {
-            ToolOption::Label { text, tooltip: tip } => out.push(label(text, tip).into_any_element()),
+            ToolOption::Label { text, tooltip: tip } => {
+                self.options.last_label.clone_from(&text);
+                out.push(label(text, tip).into_any_element());
+            }
             ToolOption::Separator => out.push(controls::vsep().into_any_element()),
             ToolOption::Number { id, label: caption, min, max, value, format, suffix, increment, width, tooltip: tip, enabled } => {
                 if !caption.is_empty() {
                     out.push(self.scrub_label(id, caption.clone(), tip.clone(), min, max, increment, value, cx));
                 }
-                out.push(self.number_field(id, caption, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
+                // With neither a caption nor a tooltip (a shape's stroke width), it is named after the label before it.
+                let name = if caption.is_empty() && tip.is_none() { self.options.last_label.trim_end_matches(':').to_owned() } else { caption };
+                out.push(self.number_field(id, name, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
             }
             ToolOption::Combo { id, label: caption, items, selected, width, tooltip: tip } => {
                 if let Some(caption) = caption.clone() {

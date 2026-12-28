@@ -213,3 +213,12 @@ fn another_video_starts_over(cx: &mut TestAppContext) {
         assert!(end > width * 0.9 && end < width, "all of it shows: {end} of {width}");
     });
 }
+
+#[gpui::test]
+fn every_control_has_a_name(cx: &mut TestAppContext) {
+    let (_, cx) = trimmer(cx);
+    cx.simulate_accessibility_activation();
+    draw(cx);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0]);
+}

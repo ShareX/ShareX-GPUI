@@ -2800,6 +2800,32 @@ mod tests {
         }
     }
 
+    #[gpui::test]
+    fn every_control_has_a_name(cx: &mut gpui::TestAppContext) {
+        use EditorTool as T;
+        let (view, cx) = editor(false, cx);
+        cx.simulate_resize(gpui::size(px(1600.0), px(1000.0)));
+        cx.simulate_accessibility_activation();
+        let tools = [
+            T::Select, T::Rectangle, T::Ellipse, T::Line, T::Arrow, T::Freehand, T::Text, T::SpeechBalloon, T::Step, T::Image, T::Clone, T::Emoji, T::Cursor, T::Highlight, T::SmartEraser,
+            T::Blur, T::Pixelate, T::Magnify, T::Spotlight, T::Crop, T::CutOut,
+        ];
+        let mut unnamed = std::collections::BTreeMap::new();
+        for tool in tools {
+            view.update(cx, |v, cx| {
+                v.editor.set_tool(tool);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            draw_frame(cx);
+            let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+            for control in sharex_test_support::unnamed_controls(&tree) {
+                unnamed.entry(control).or_insert(tool);
+            }
+        }
+        assert!(unnamed.is_empty(), "each with the first tool that shows it: {unnamed:#?}");
+    }
+
     fn draw_frame(cx: &mut VisualTestContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
