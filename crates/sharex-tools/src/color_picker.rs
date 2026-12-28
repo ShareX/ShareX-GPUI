@@ -67,11 +67,6 @@ pub fn regions(width: f64) -> ((f64, f64), (f64, f64)) {
     ((0.0, box_width), (box_width + GAP, SLIDER_WIDTH))
 }
 
-/// `GetPixelColor`: the box's or the slider's color at `x`, `y` (0..1 across and down), for the selected color.
-pub fn pixel_color(style: DrawStyle, slider: bool, x: f64, y: f64, selected: [u8; 4]) -> [u8; 3] {
-    pixel_color_hsb(style, slider, x, y, selected, Hsb::from_rgba(selected))
-}
-
 /// `CreateBitmap`: the box or the slider as opaque RGBA pixels, `width` x `height`.
 pub fn render(style: DrawStyle, slider: bool, width: u32, height: u32, selected: [u8; 4]) -> Vec<u8> {
     let (w, h) = (width.max(1), height.max(1));
@@ -81,14 +76,16 @@ pub fn render(style: DrawStyle, slider: bool, width: u32, height: u32, selected:
         let ny = f64::from(py) / f64::from((h - 1).max(1));
         for px in 0..w {
             let nx = f64::from(px) / f64::from((w - 1).max(1));
-            let c = pixel_color_hsb(style, slider, nx, ny, selected, hsb);
+            let c = pixel_color(style, slider, nx, ny, selected, hsb);
             out.extend_from_slice(&[c[0], c[1], c[2], 255]);
         }
     }
     out
 }
 
-fn pixel_color_hsb(style: DrawStyle, slider: bool, x: f64, y: f64, selected: [u8; 4], hsb: Hsb) -> [u8; 3] {
+/// `GetPixelColor`: the box's or the slider's color at `x`, `y` (0..1 across and down), for the selected color, which is
+/// `hsb` too.
+fn pixel_color(style: DrawStyle, slider: bool, x: f64, y: f64, selected: [u8; 4], hsb: Hsb) -> [u8; 3] {
     let [r, g, b, _] = selected;
     let c = match (slider, style) {
         (true, DrawStyle::Hue) => from_hsv(1.0 - y, 1.0, 1.0, 255),
@@ -119,7 +116,7 @@ pub fn color_at(style: DrawStyle, slider: bool, point: (f64, f64), size: (f64, f
         // The slider shows the hues at their fullest, but a pick keeps the selected color's saturation and brightness.
         return from_hsv(1.0 - y, hsb.saturation, hsb.brightness, selected[3]);
     }
-    let [r, g, b] = pixel_color_hsb(style, slider, x, y, selected, hsb);
+    let [r, g, b] = pixel_color(style, slider, x, y, selected, hsb);
     [r, g, b, selected[3]]
 }
 
@@ -227,7 +224,7 @@ mod tests {
                     let i = ((y * 5 + x) * 4) as usize;
                     [px[i], px[i + 1], px[i + 2]]
                 };
-                assert_eq!(at(3, 2), pixel_color(style, slider, 3.0 / 4.0, 2.0 / 3.0, sel), "{style:?} {slider}");
+                assert_eq!(at(3, 2), pixel_color(style, slider, 3.0 / 4.0, 2.0 / 3.0, sel, Hsb::from_rgba(sel)), "{style:?} {slider}");
             }
         }
     }
