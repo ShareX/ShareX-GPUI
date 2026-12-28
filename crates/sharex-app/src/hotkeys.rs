@@ -219,6 +219,14 @@ fn to_hotkey(info: &HotkeyInfo) -> Option<HotKey> {
     Some(HotKey::new((!mods.is_empty()).then_some(mods), code(info.hotkey.key_code())?))
 }
 
+/// The id a press of `info` has, once registered.
+fn hotkey_id(info: &HotkeyInfo) -> Option<u32> {
+    if !info.is_valid() {
+        return None;
+    }
+    to_hotkey(info).map(|h| h.id()).or_else(|| crate::sys::RawHotkeys::id(info.hotkey.key_code(), modifiers(info)))
+}
+
 fn modifiers(info: &HotkeyInfo) -> Modifiers {
     let mut mods = Modifiers::empty();
     if info.hotkey.control() {
@@ -553,9 +561,7 @@ pub fn set_disabled(disabled: bool, cx: &mut App) {
 pub fn is_registered(index: usize, info: &HotkeyInfo, cx: &App) -> bool {
     match cx.try_global::<Hotkeys>() {
         Some(state) => match &state.backend {
-            BackendState::GlobalHotkey { registered, .. } => {
-                to_hotkey(info).is_some_and(|h| registered.get(&h.id()) == Some(&index))
-            }
+            BackendState::GlobalHotkey { registered, .. } => hotkey_id(info).is_some_and(|id| registered.get(&id) == Some(&index)),
             BackendState::Portal { by_id, registered, .. } => portal_holds(by_id, registered, index),
             BackendState::TriggerOnly => false,
         },
@@ -768,6 +774,17 @@ mod tests {
         let expected = print_screen(std::env::consts::OS);
         assert_eq!(to_hotkey(&ctrl_print), Some(HotKey::new(Some(Modifiers::CONTROL), expected)));
         assert_eq!(code(124), Some(Code::F13));
+    }
+
+    /// `Oem8`, a key without a name, registers by its code on Windows: its hotkey is found by the id it got there.
+    #[test]
+    fn a_hotkey_on_a_key_without_a_name_has_an_id_on_windows() {
+        let named = HotkeyInfo::new(InputKey(InputKey::CONTROL | InputKey::PRINT_SCREEN));
+        assert_eq!(hotkey_id(&named), to_hotkey(&named).map(|h| h.id()));
+        let unnamed = HotkeyInfo::new(InputKey(InputKey::CONTROL | 223));
+        assert_eq!(to_hotkey(&unnamed), None);
+        assert_eq!(hotkey_id(&unnamed).is_some(), cfg!(windows));
+        assert_eq!(hotkey_id(&HotkeyInfo::default()), None);
     }
 
     #[test]

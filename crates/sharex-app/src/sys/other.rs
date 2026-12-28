@@ -16,6 +16,10 @@ impl RawHotkeys {
         Self
     }
 
+    pub fn id(_key: i32, _modifiers: global_hotkey::hotkey::Modifiers) -> Option<u32> {
+        None
+    }
+
     pub fn register(&mut self, _key: i32, _modifiers: global_hotkey::hotkey::Modifiers) -> Result<u32, crate::hotkeys::HotkeyFailureReason> {
         Err(crate::hotkeys::HotkeyFailureReason::UnsupportedKey)
     }
