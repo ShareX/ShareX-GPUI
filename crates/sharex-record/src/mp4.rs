@@ -10,11 +10,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -301,8 +301,15 @@ struct Pictures {
     upload: Option<Upload>,
     format: sys::AVPixelFormat,
     size: (u32, u32),
-    /// Pictures encoded, which is also the time of the next one.
+    /// Encoders that preserve sparse presentation timestamps encode a gap once instead of repeating identical frames.
+    vfr_pts: bool,
+    /// Timeline frame count covered so far (also the next frame index when not skipping duplicates).
     written: i64,
+}
+
+/// `libx264` and `libx265` pass frame PTS straight through to packets, so gaps can be represented with timestamps.
+fn supports_vfr_pts(kind: &Mp4EncoderKind) -> bool {
+    matches!(kind, Mp4EncoderKind::SoftwareX264 | Mp4EncoderKind::SoftwareX265)
 }
 
 impl Pictures {
@@ -325,21 +332,30 @@ impl Pictures {
         } else {
             Encoder::video(kind.codec(), output, &settings)?
         };
-        Ok(Self { encoder, scaler: Scaler::default(), upload, format: kind.format(), size: (s.width, s.height), written: 0 })
+        Ok(Self {
+            encoder,
+            scaler: Scaler::default(),
+            upload,
+            format: kind.format(),
+            size: (s.width, s.height),
+            vfr_pts: supports_vfr_pts(kind),
+            written: 0,
+        })
     }
 
-    /// Encodes a BGRA picture `copies` times: each lasts exactly one frame's time, so without the copies a late one makes
-    /// the video shorter than the sound.
-    fn write(&mut self, bgra: &Frame, copies: u64, output: &mut Output, stream: usize) -> Result<()> {
+    /// Converts a BGRA picture to the encoder's input format (and uploads it to the GPU when needed).
+    fn prepare(&mut self, bgra: &Frame) -> Result<Frame> {
         let mut picture = self.scaler.convert(bgra, self.format, self.size.0, self.size.1)?;
         if let Some(upload) = &mut self.upload {
             picture = upload.put(&picture)?;
         }
-        for _ in 0..copies {
-            picture.renew(self.written, None);
-            self.encoder.encode(Some(&picture), output, stream)?;
-            self.written += 1;
-        }
+        Ok(picture)
+    }
+
+    /// Encodes one converted picture at timeline frame index `pts`.
+    fn encode_frame(&mut self, picture: &mut Frame, pts: i64, output: &mut Output, stream: usize) -> Result<()> {
+        picture.renew(pts, None);
+        self.encoder.encode(Some(picture), output, stream)?;
         Ok(())
     }
 }
@@ -374,7 +390,9 @@ fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings) -> Result<()> {
     output.begin(&[])?;
     let mut black = bgra_frame(s.width, s.height)?;
     black.plane_mut(0, s.height as usize).context("no room for the picture")?.fill(0);
-    pictures.write(&black, 1, &mut output, stream)?;
+    let mut picture = pictures.prepare(&black)?;
+    pictures.encode_frame(&mut picture, 0, &mut output, stream)?;
+    pictures.written = 1;
     pictures.encoder.encode(None, &mut output, stream)?;
     Ok(output.finish()?)
 }
@@ -449,21 +467,51 @@ fn frames_due(relative_ns: i64, fps: u32) -> u64 {
     (relative_ns.max(0) as u128 * u128::from(fps) / 1_000_000_000) as u64 + 1
 }
 
-/// Pictures that wait for the encoder. When it can't keep up, the recording waits for it.
-const WAITING: usize = 3;
+/// Maximum number of pictures waiting behind the one currently being encoded.
+const WAITING: usize = 1;
+
+struct PendingPicture {
+    frame: Frame,
+    /// First timeline frame index covered by this picture.
+    start_frame: u64,
+    /// Exclusive timeline frame index covered by this picture (`due`).
+    end_frame: u64,
+}
+
+struct PictureQueue {
+    pending: VecDeque<PendingPicture>,
+    closed: bool,
+    aborted: bool,
+}
+
+impl PictureQueue {
+    fn new() -> Arc<(Mutex<Self>, Condvar)> {
+        Arc::new((
+            Mutex::new(Self {
+                pending: VecDeque::with_capacity(WAITING),
+                closed: false,
+                aborted: false,
+            }),
+            Condvar::new(),
+        ))
+    }
+}
+
+fn is_aborted(queue: &(Mutex<PictureQueue>, Condvar)) -> bool {
+    queue.0.lock().unwrap_or_else(|e| e.into_inner()).aborted
+}
 
 /// An MP4 being recorded. It takes its place when it is whole; until then there is only a temporary file.
 pub struct Mp4Writer {
     info: VideoEncoderInfo,
     size: (u32, u32),
     fps: u32,
-    /// Frames given to the encoder.
+    /// Timeline frames handed to the encoder.
     written: u64,
-    /// Pictures with how often each is shown. The encoder ends the file when this is gone.
-    pictures: Option<SyncSender<(Frame, u64)>>,
+    /// Bounded handoff queue shared with the encoder thread.
+    queue: Arc<(Mutex<PictureQueue>, Condvar)>,
     /// Pictures the encoder is done with, to be used again.
     spare: Receiver<Frame>,
-    aborted: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<()>>>,
     /// Remembered failure from the encoder thread so later calls report the same reason.
     failure: Option<String>,
@@ -497,17 +545,15 @@ impl Mp4Writer {
         };
         // The temporary file goes when this does. It is made before the output, so that a failed start closes the file first:
         // Windows removes no file that is open.
-        let (pictures, waiting) = sync_channel::<(Frame, u64)>(WAITING);
+        let queue = PictureQueue::new();
         let (done, spare) = channel();
-        let aborted = Arc::new(AtomicBool::new(false));
         let mut this = Self {
             info: kind.info(),
             size: (s.width, s.height),
             fps: s.fps.max(1),
             written: 0,
-            pictures: Some(pictures),
+            queue: Arc::clone(&queue),
             spare,
-            aborted: Arc::clone(&aborted),
             thread: None,
             failure: None,
             temp_path,
@@ -529,7 +575,17 @@ impl Mp4Writer {
         };
         output.begin(header_options)?;
         let fps = this.fps;
-        let encode = move || encode(video, stream, sound, output, fps, &waiting, &done, &aborted);
+        let encode = move || {
+            let res = encode(video, stream, sound, output, fps, &queue, &done);
+            let (lock, cv) = &*queue;
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+            q.closed = true;
+            if res.is_err() {
+                q.aborted = true;
+            }
+            cv.notify_all();
+            res
+        };
         this.thread = Some(std::thread::Builder::new().name("sharex-mp4-encoder".into()).stack_size(8 << 20).spawn(encode).context("spawning the MP4 encoder thread")?);
         Ok(this)
     }
@@ -538,30 +594,88 @@ impl Mp4Writer {
         self.info.clone()
     }
 
-    /// Shows the tightly packed picture from the frame that is due at `relative_ns`, after those that were missed. False
-    /// when that one is already there.
+    /// True when the encoder has queue space without blocking, or has already stopped/failed so the caller can observe it.
+    pub(crate) fn can_accept(&self) -> bool {
+        if self.failure.is_some() {
+            return true;
+        }
+        let q = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+        q.closed || q.aborted || q.pending.len() < WAITING
+    }
+
+    /// Shows the tightly packed picture from the frame that is due at `relative_ns`, waiting if the queue is full.
+    /// False when that frame is already covered.
     pub fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
+        self.submit_bgra(bgra, relative_ns, true)
+    }
+
+    /// Non-blocking variant of [`Self::write_bgra`] for real-time capture loops. Returns `Ok(false)` when the frame
+    /// is already covered or the encoder already has a frame queued, so Stop/Abort stays responsive under overload.
+    pub fn try_write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
+        self.submit_bgra(bgra, relative_ns, false)
+    }
+
+    fn submit_bgra(&mut self, bgra: &[u8], relative_ns: i64, wait: bool) -> Result<bool> {
         if let Some(msg) = &self.failure {
             bail!("{msg}");
         }
         let due = frames_due(relative_ns, self.fps);
         if self.written >= due {
+            let ended = {
+                let q = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+                q.closed || q.aborted
+            };
+            if ended {
+                return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
+            }
             return Ok(false);
+        }
+        {
+            let (lock, cv) = &*self.queue;
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while q.pending.len() >= WAITING && !q.closed && !q.aborted {
+                if !wait {
+                    return Ok(false);
+                }
+                q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
+            }
+            if q.closed || q.aborted {
+                drop(q);
+                return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
+            }
         }
         let mut frame = self.spare.try_recv().or_else(|_| bgra_frame(self.size.0, self.size.1))?;
         fill(&mut frame, bgra)?;
-        let sent = self.pictures.as_ref().is_some_and(|p| p.send((frame, due - self.written)).is_ok());
-        if !sent {
-            // Its thread ended early: say why.
+        let (lock, cv) = &*self.queue;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if q.closed || q.aborted {
+            drop(q);
             return Err(self.join().err().unwrap_or_else(|| anyhow!("the MP4 encoder has ended")));
         }
+        q.pending.push_back(PendingPicture {
+            frame,
+            start_frame: self.written,
+            end_frame: due,
+        });
         self.written = due;
+        cv.notify_all();
         Ok(true)
+    }
+
+    fn signal_close(&self, aborted: bool) {
+        let (lock, cv) = &*self.queue;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        q.closed = true;
+        q.aborted |= aborted;
+        if aborted {
+            q.pending.clear();
+        }
+        cv.notify_all();
     }
 
     /// Ends the file and puts it in its place, or removes it when the recording was `aborted`.
     pub fn finish(mut self, aborted: bool) -> Result<()> {
-        self.aborted.store(aborted, Ordering::Release);
+        self.signal_close(aborted);
         self.join()?;
         if aborted {
             bail!("Recording aborted.");
@@ -571,7 +685,7 @@ impl Mp4Writer {
     }
 
     fn join(&mut self) -> Result<()> {
-        drop(self.pictures.take());
+        self.signal_close(false);
         if let Some(thread) = self.thread.take() {
             let ended = thread.join().unwrap_or_else(|_| Err(anyhow!("the encoder's thread panicked")));
             if let Err(err) = ended.with_context(|| format!("MP4 encoder ({})", self.info.name)) {
@@ -589,38 +703,77 @@ impl Mp4Writer {
 impl Drop for Mp4Writer {
     fn drop(&mut self) {
         // After `finish` the thread has ended, and a whole file is in its place.
-        self.aborted.store(true, Ordering::Release);
+        self.signal_close(true);
         let _ = self.join();
         let _ = fs::remove_file(&self.temp_path);
     }
 }
 
 /// The encoder's thread: takes pictures until there are no more, and the sound along with them.
-#[allow(clippy::too_many_arguments)]
+/// Checks abort and drains audio after every single encoded frame so slow encoders neither stall
+/// abort nor overflow the mixer's ring buffer.
 fn encode(
     mut video: Pictures,
     stream: usize,
     mut sound: Option<Sound>,
     mut output: Output,
     fps: u32,
-    pictures: &Receiver<(Frame, u64)>,
+    queue: &(Mutex<PictureQueue>, Condvar),
     done: &Sender<Frame>,
-    aborted: &AtomicBool,
 ) -> Result<()> {
     loop {
-        match pictures.recv_timeout(Duration::from_millis(10)) {
-            Ok((frame, copies)) => {
-                video.write(&frame, copies, &mut output, stream)?;
-                let _ = done.send(frame);
+        let item = {
+            let (lock, cv) = queue;
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if q.aborted {
+                return Ok(());
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
-        if let Some(sound) = &mut sound {
+            if q.pending.is_empty() && !q.closed {
+                let (guard, _) = cv.wait_timeout(q, Duration::from_millis(10)).unwrap_or_else(|e| e.into_inner());
+                q = guard;
+            }
+            if q.aborted {
+                return Ok(());
+            }
+            match q.pending.pop_front() {
+                Some(item) => {
+                    cv.notify_all();
+                    Some(item)
+                }
+                None if q.closed => break,
+                None => None,
+            }
+        };
+        if let Some(item) = item {
+            let mut picture = video.prepare(&item.frame)?;
+            let _ = done.send(item.frame);
+            if video.vfr_pts {
+                if is_aborted(queue) {
+                    return Ok(());
+                }
+                let pts = item.end_frame.saturating_sub(1) as i64;
+                video.encode_frame(&mut picture, pts, &mut output, stream)?;
+                video.written = item.end_frame as i64;
+                if let Some(sound) = &mut sound {
+                    sound.follow(&mut output)?;
+                }
+            } else {
+                for pts in item.start_frame..item.end_frame {
+                    if is_aborted(queue) {
+                        return Ok(());
+                    }
+                    video.encode_frame(&mut picture, pts as i64, &mut output, stream)?;
+                    video.written = (pts + 1) as i64;
+                    if let Some(sound) = &mut sound {
+                        sound.follow(&mut output)?;
+                    }
+                }
+            }
+        } else if let Some(sound) = &mut sound {
             sound.follow(&mut output)?;
         }
     }
-    if aborted.load(Ordering::Acquire) {
+    if is_aborted(queue) {
         return Ok(());
     }
     video.encoder.encode(None, &mut output, stream)?;
@@ -864,12 +1017,16 @@ mod tests {
         mp4.finish(false).unwrap();
 
         let shown = pictures(&path, codec);
-        assert_eq!(shown.len(), 45);
-        for (n, (time, rgb)) in shown.iter().enumerate() {
-            assert!((time - n as f64 / 30.0).abs() < 0.001, "{n}: {time}");
-            // A late picture is shown for the frames that were missed before it too.
-            let ends = [1, 22, 31, 45];
-            let wanted = colours[ends.iter().position(|&end| n < end).unwrap()].1;
+        assert_eq!(shown.len(), 5);
+        let expected = [
+            (0.0, colours[0].1),
+            (21.0 / 30.0, colours[1].1),
+            (30.0 / 30.0, colours[2].1),
+            (36.0 / 30.0, colours[3].1),
+            (44.0 / 30.0, colours[3].1),
+        ];
+        for (n, ((time, rgb), (want_time, wanted))) in shown.iter().zip(expected).enumerate() {
+            assert!((time - want_time).abs() < 0.001, "{n}: {time} != {want_time}");
             assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 6), "{n}: {rgb:?}, not {wanted:?}");
         }
         assert_tone(&path);
@@ -1057,11 +1214,21 @@ mod tests {
         let temp_path = temp_output_path(&final_path);
         fs::write(&temp_path, b"partial").unwrap();
 
-        let (pictures, waiting) = sync_channel::<(Frame, u64)>(WAITING);
+        let queue = PictureQueue::new();
+        let worker_queue = Arc::clone(&queue);
         let (_done, spare) = channel();
         let (accepted_tx, accepted_rx) = channel();
         let thread = std::thread::spawn(move || {
-            let (_frame, _copies) = waiting.recv().unwrap();
+            let (lock, cv) = &*worker_queue;
+            let mut q = lock.lock().unwrap();
+            while q.pending.is_empty() && !q.closed {
+                q = cv.wait(q).unwrap();
+            }
+            let _item = q.pending.pop_front().unwrap();
+            q.closed = true;
+            q.aborted = true;
+            cv.notify_all();
+            drop(q);
             let _ = accepted_tx.send(());
             bail!("simulated encoder failure");
         });
@@ -1071,9 +1238,8 @@ mod tests {
             size: SIZE,
             fps: 30,
             written: 0,
-            pictures: Some(pictures),
+            queue,
             spare,
-            aborted: Arc::new(AtomicBool::new(false)),
             thread: Some(thread),
             failure: None,
             temp_path: temp_path.clone(),
@@ -1108,6 +1274,140 @@ mod tests {
         assert_eq!(format!("{finish_err:#}"), reason);
         assert!(!temp_path.exists(), "temp file must be removed: {}", temp_path.display());
         assert!(!final_path.exists(), "final file must not be created: {}", final_path.display());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn sustained_overload_keeps_timestamps_audio_and_fast_stop() {
+        if !available() || !Encoder::exists("libx265") {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-overload");
+        let path = dir.join("overload.mp4");
+        let w = 320u32;
+        let h = 180u32;
+        let fps = 60u32;
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+
+        let s = Mp4Settings {
+            width: w,
+            height: h,
+            fps,
+            video: VideoChoice::X265 { preset: FFmpegPreset::ultrafast, crf: 28 },
+            container: Container::Mp4,
+            sound_codec: SoundCodec::Aac,
+            audio_bitrate: 192_000,
+        };
+        let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), Some((Arc::clone(&mixer), Arc::clone(&clock)))).unwrap();
+        let frame = [0, 128, 255, 255].repeat((w * h) as usize);
+        let timestamps_ms = [0i64, 500, 1_000, 1_500, 2_000, 2_500, 2_999];
+        // Feed audio progressively alongside the real wall-clock recording so the mixer ring (2 s)
+        // must be drained during the 3.0 s encode rather than overflowing before start.
+        let mut next_audio_ms = 0i64;
+        for &ms in &timestamps_ms {
+            while next_audio_ms <= ms {
+                tone(&mixer, next_audio_ms);
+                next_audio_ms += 10;
+            }
+            assert!(mp4.write_bgra(&frame, ms * 1_000_000).unwrap());
+            if ms < 2_999 {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        clock.stop_at(3_000_000_000);
+        let stop_start = std::time::Instant::now();
+        mp4.finish(false).unwrap();
+        let stop_elapsed = stop_start.elapsed();
+        assert!(stop_elapsed < Duration::from_secs(2), "stop took too long: {stop_elapsed:?}");
+
+        let mut file = Input::open(&path).unwrap();
+        let vs = file.best(Kind::Video).unwrap().clone();
+        let mut decoder = Decoder::open(&file, vs.index, DecodeOptions::default()).unwrap();
+        let mut packet = Packet::new().unwrap();
+        let mut times = Vec::new();
+        let mut more = true;
+        while more {
+            more = file.read(&mut packet).unwrap();
+            if more && packet.stream() != vs.index {
+                continue;
+            }
+            decoder.send(more.then_some(&packet)).unwrap();
+            while let Some(f) = decoder.receive().unwrap() {
+                times.push((f.timestamp() - vs.start) as f64 * vs.time_base.as_f64());
+            }
+        }
+        // One encoded frame per distinct submission, at the exact elapsed timestamps (not 180 duplicates).
+        assert_eq!(times.len(), timestamps_ms.len(), "decoded frames: {times:?}");
+        for (got, want_ms) in times.iter().zip(timestamps_ms) {
+            let want = (frames_due(want_ms * 1_000_000, fps) - 1) as f64 / fps as f64;
+            assert!((got - want).abs() < 0.002, "got {got}s, want {want}s");
+        }
+
+        // Verify audio decoded cleanly over the encoded span (wait: wall-clock `sound.follow()` only
+        // reads up to real elapsed time, while `Sound::finish` drains to `heard.min(pictures)`).
+        let mut reader = sharex_media::sound::SoundReader::open(&path, 48_000, Some(1)).unwrap();
+        let mut heard = Vec::new();
+        while reader.read(&mut heard).unwrap() {}
+        assert!(!heard.is_empty(), "expected encoded audio");
+        let check_end = heard.len().min(48_000 * 3);
+        let head = &heard[4_800.min(check_end)..check_end.min(12_000)];
+        if head.len() >= 1_000 {
+            let loud = (head.iter().map(|s| s * s).sum::<f32>() / head.len() as f32).sqrt();
+            assert!((loud - 0.5).abs() < 0.03, "audio loudness dropped: {loud}");
+        }
+    }
+
+    #[test]
+    fn try_write_bgra_does_not_block_when_queue_is_full_and_abort_is_fast() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-try-write-abort");
+        let path = dir.join("abort.mp4");
+        let queue = PictureQueue::new();
+        let worker_queue = Arc::clone(&queue);
+        let (started_tx, started_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        let (_done, spare) = channel();
+        let thread = std::thread::spawn(move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+            let (lock, cv) = &*worker_queue;
+            let mut q = lock.lock().unwrap();
+            q.closed = true;
+            q.aborted = true;
+            cv.notify_all();
+            Ok(())
+        });
+        let mut mp4 = Mp4Writer {
+            info: Mp4EncoderKind::SoftwareX264.info(),
+            size: SIZE,
+            fps: 60,
+            written: 0,
+            queue,
+            spare,
+            thread: Some(thread),
+            failure: None,
+            temp_path: temp_output_path(&path),
+            final_path: path.clone(),
+        };
+        started_rx.recv().unwrap();
+        // First frame fills the single-entry queue.
+        assert!(mp4.try_write_bgra(&plain([1, 2, 3, 255]), 0).unwrap());
+        assert!(!mp4.can_accept());
+        // Subsequent frame returns Ok(false) immediately without blocking even with a huge time jump.
+        let t0 = std::time::Instant::now();
+        assert!(!mp4.try_write_bgra(&plain([4, 5, 6, 255]), 10_000_000_000).unwrap());
+        assert!(t0.elapsed() < Duration::from_millis(100));
+        // Aborting clears the queued item immediately.
+        mp4.signal_close(true);
+        assert!(mp4.queue.0.lock().unwrap().pending.is_empty());
+        let _ = release_tx.send(());
+        let abort_start = std::time::Instant::now();
+        assert!(mp4.finish(true).is_err());
+        assert!(abort_start.elapsed() < Duration::from_millis(500));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 }

@@ -60,7 +60,7 @@ impl LinuxEncoderSink {
             Self::Gif { writer, .. } => {
                 writer.try_write_bgra(bgra, (width as usize) * 4, relative_ns)
             }
-            Self::Mp4(mp4) => mp4.write_bgra(bgra, relative_ns),
+            Self::Mp4(mp4) => mp4.try_write_bgra(bgra, relative_ns),
         }
     }
 

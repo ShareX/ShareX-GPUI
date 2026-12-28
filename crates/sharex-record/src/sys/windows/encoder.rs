@@ -733,6 +733,13 @@ impl FrameBridge {
         }
     }
 
+    pub(crate) fn can_accept(&self) -> bool {
+        match &self.writer {
+            Some(FrameWriter::Mp4(mp4)) => mp4.can_accept(),
+            _ => true,
+        }
+    }
+
     pub(crate) fn try_write_texture(
         &mut self,
         graphics: &GraphicsDevice,
@@ -770,7 +777,7 @@ impl FrameBridge {
                         }
                         packed.as_slice()
                     };
-                    mp4.write_bgra(data, shown_ns)
+                    mp4.try_write_bgra(data, shown_ns)
                 }
             }
         })();

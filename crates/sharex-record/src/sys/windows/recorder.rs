@@ -641,12 +641,12 @@ fn run_worker(
                             }
                         }
 
-                        if let Some(bridge) = &mut bridge {
-                            let bgra_tex = processor.get_bgra_frame(camera_overlay.as_ref())?;
-                            if !bridge.try_write_texture(&graphics, &bgra_tex, ts_ns)? {
-                                dropped += 1;
-                                next_frame += 1;
-                                continue;
+                        let accepted = if let Some(bridge) = &mut bridge {
+                            if !bridge.can_accept() {
+                                false
+                            } else {
+                                let bgra_tex = processor.get_bgra_frame(camera_overlay.as_ref())?;
+                                bridge.try_write_texture(&graphics, &bgra_tex, ts_ns)?
                             }
                         } else if let (Some(pool), Some(slot_idx), Some(mf_writer)) =
                             (&textures, rented_slot, &writer)
@@ -666,13 +666,21 @@ fn run_worker(
                                 ns_to_hns(end_ns - ts_ns),
                                 discontinuity,
                             )?;
-                        }
+                            true
+                        } else {
+                            false
+                        };
 
-                        written += 1;
-                        duration_ns = end_ns;
-                        discontinuity = false;
-                        if let Some(tx) = start_tx.take() {
-                            let _ = tx.send(Ok(()));
+                        if accepted {
+                            written += 1;
+                            duration_ns = end_ns;
+                            discontinuity = false;
+                            if let Some(tx) = start_tx.take() {
+                                let _ = tx.send(Ok(()));
+                            }
+                        } else {
+                            dropped += 1;
+                            discontinuity = true;
                         }
                     } else {
                         dropped += 1;
