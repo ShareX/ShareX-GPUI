@@ -4,7 +4,7 @@ use super::devices::{ComGuard, MfGuard, create_attributes, create_device_manager
 use super::graphics::{GpuVideoProcessor, GraphicsDevice, adapter_vendors, nv12_pool_bind_flags};
 use super::layout::{
     EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
-    WriterChances, WriterStep, encoder_takes_size, first_that_opens, ns_to_hns, pack_mf_ratio, writer_steps,
+    WriterChances, WriterStep, encoder_takes_size, first_that_opens, pack_mf_ratio, writer_steps,
 };
 use super::camera::CameraOverlay;
 use crate::mp4::{Mp4Settings, Mp4Writer, temp_output_path};
@@ -702,90 +702,6 @@ pub(crate) fn open_writer(
             _ => RecordingWriter::Bridge(FrameBridge::new(graphics, &options, width, height, Arc::clone(clock), Arc::clone(mixer))?),
         })
     })
-}
-
-/// Probes the configured built-in encoder on Windows without opening a capture device: what a recording would try, in the
-/// same order, each in a temporary MP4 file with real dimensions, frame rate and one frame, and silent audio if sound is
-/// enabled. Always removes its temporary folders before returning.
-pub(crate) fn probe_builtin_encoder(
-    options: &RecordingOptions,
-    width: u32,
-    height: u32,
-) -> Result<VideoEncoderInfo> {
-    let w = crate::even_size(width);
-    let h = crate::even_size(height);
-    let _com = ComGuard::init_mta(true)?;
-    let _mf = MfGuard::startup()?;
-    let graphics = GraphicsDevice::new(super::capture::probe_monitor_handle(options.target))?;
-    first_that_opens(&steps_for(&graphics, options, w, h), |step| {
-        let options = options_for(options, step);
-        match step {
-            WriterStep::MediaFoundation { require_hardware } => probe_media_foundation(&graphics, &options, w, h, require_hardware),
-            _ => probe_bridge(&graphics, &options, w, h),
-        }
-    })
-}
-
-/// A temporary folder, and `options` with a file in it.
-fn probe_folder(options: &RecordingOptions) -> Result<(tempfile::TempDir, RecordingOptions)> {
-    let dir = tempfile::Builder::new()
-        .prefix("sharex-encoder-probe-")
-        .tempdir()
-        .context("creating temporary folder for encoder probe")?;
-    let options = RecordingOptions { output_path: dir.path().join("probe.mp4"), ..options.clone() };
-    Ok((dir, options))
-}
-
-fn probe_bridge(graphics: &GraphicsDevice, options: &RecordingOptions, width: u32, height: u32) -> Result<VideoEncoderInfo> {
-    let (_dir, options) = probe_folder(options)?;
-    let clock = Arc::new(RecordingClock::new());
-    clock.start(0);
-    let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
-    clock.stop_at(50_000_000);
-    let mut bridge = FrameBridge::new(graphics, &options, width, height, clock, mixer)?;
-    let mut processor = GpuVideoProcessor::new(graphics, width, height, options.frames_per_second.max(1), bridge.is_on_card(), width, height)?;
-    bridge.write_frame(graphics, &mut processor, 0, None, 0)?;
-    let info = bridge.encoder_info();
-    bridge.finish(0, |_| {}, || false)?;
-    Ok(info)
-}
-
-fn probe_media_foundation(
-    graphics: &GraphicsDevice,
-    options: &RecordingOptions,
-    width: u32,
-    height: u32,
-    require_hardware: bool,
-) -> Result<VideoEncoderInfo> {
-    // Declared before the writer so the sink closes its file handle before the temp folder drops.
-    let (_dir, probe_opts) = probe_folder(options)?;
-    let mut writer = MediaFoundationWriter::create(graphics, &probe_opts, width, height, require_hardware)?;
-    let info = writer.encoder.clone();
-    let mut processor = GpuVideoProcessor::new(
-        graphics,
-        width,
-        height,
-        writer.frames_per_second,
-        true,
-        writer.width,
-        writer.height,
-    )?;
-    let pool = VideoTexturePool::new(graphics, &processor, writer.encoder_bind_flags)?;
-    let slot = pool.try_rent().context("no video texture available for probe")?;
-    if let Err(err) = processor.convert(pool.view(slot), 0, None) {
-        pool.return_slot(slot);
-        return Err(err);
-    }
-    let sample = pool.create_sample(slot)?;
-    let frame_dur_hns = ns_to_hns(1_000_000_000 / writer.frames_per_second.max(1) as i64);
-    writer.write_video(&sample, 0, frame_dur_hns, true)?;
-    if probe_opts.has_audio() {
-        // 20 ms of 48 kHz stereo silence to exercise the AAC stream without opening any device.
-        let silence = vec![0i16; 960 * 2];
-        writer.write_audio(&silence, 0)?;
-    }
-    writer.finish()?;
-    Ok(info)
 }
 
 /// Writes what isn't Media Foundation's: a GIF, or an MP4 with an encoder of FFmpeg's.
