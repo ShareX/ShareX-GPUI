@@ -442,6 +442,15 @@ impl Row {
         }
     }
 
+    /// The text of a check box row.
+    fn check_label(&self) -> Option<SharedString> {
+        match self {
+            Row::Check { label, .. } => Some(label.clone()),
+            Row::Visible { row, .. } | Row::Searched { row, .. } | Row::Tip { row, .. } => row.check_label(),
+            _ => None,
+        }
+    }
+
     fn label(&self) -> Option<&str> {
         match self {
             Row::Check { label, .. } | Row::Number { label, .. } | Row::Size { label, .. } | Row::LabeledCustom { label, .. } => Some(label),
@@ -646,6 +655,9 @@ pub struct SettingsView {
     inputs: HashMap<String, (Entity<InputState>, Subscription)>,
     /// The states of the `Row::TextArea` boxes, by row key.
     text_areas: HashMap<String, (Entity<TextareaState>, Subscription)>,
+    /// The name screen readers read for a text box without a label while the rows are built: the check box right above
+    /// it, which turns it on, else its card's title.
+    unlabelled: SharedString,
     /// The stored value each `Row::TextButtons` box last showed, by row key.
     synced: HashMap<String, String>,
     /// The value of each `Row::Number` box, by row key.
@@ -793,6 +805,7 @@ impl SettingsView {
             color_buttons: Rc::default(),
             inputs: HashMap::new(),
             text_areas: HashMap::new(),
+            unlabelled: SharedString::default(),
             synced: HashMap::new(),
             numbers: HashMap::new(),
             focus: crate::focus::initial_focus(window, cx),
@@ -1223,7 +1236,7 @@ impl SettingsView {
                 // A disabled box takes no input and no pointer, so neither its menu nor its variables open, and Tab
                 // passes it by.
                 crate::focus::skip_input(&state, !enabled, cx);
-                let input = crate::text_menu::input(disabled_text(crate::a11y::text_input(frame_input(&state), row.control_name()), enabled, &p), &state);
+                let input = crate::text_menu::input(disabled_text(crate::a11y::text_input(frame_input(&state), if label.is_some() { row.control_name() } else { self.unlabelled.clone() }), enabled, &p), &state);
                 let input = match code_menu {
                     Some(entries) => input.code_menu(entries.clone()),
                     None => input,
@@ -1312,7 +1325,7 @@ impl SettingsView {
                 }
                 // A disabled box takes no input and no pointer, and Tab passes it by, as a disabled button does.
                 crate::focus::skip_input(&state, !enabled, cx);
-                let input = crate::text_menu::input(disabled_text(frame_input(&state), enabled, &p), &state);
+                let input = crate::text_menu::input(disabled_text(crate::a11y::text_input(frame_input(&state), self.unlabelled.clone()), enabled, &p), &state);
                 let mut row = div().flex().items_center().gap(px(*spacing)).child(takes_no_pointer(settings_text_box_for(&state.focus_handle(cx), enabled, &p, &d), enabled).min_w(px(300.0)).flex_1().when_some(*height, |b, h| b.h(px(h))).child(input).child(reveal_input(&state, cx)));
                 for (i, (label, action)) in buttons.iter().enumerate() {
                     let action = action.clone();
@@ -2048,6 +2061,7 @@ impl Render for SettingsView {
                     let size = d.settings_section_title_font_size;
                     children.push(section_title(t.clone(), &p).mt(px(crate::layout_round::round(self.section_title_top, window.scale_factor()))).text_size(px(size)).line_height(px(crate::layout_round::round_up(size * theme.line_height, window.scale_factor()))).into_any_element());
                 }
+                self.unlabelled = card.title.clone().unwrap_or_default();
                 for (ri, row) in card.rows.iter().enumerate() {
                     let key = format!("{}-{ci}-{ri}", page.id);
                     if !row.is_visible(cx) {
@@ -2059,6 +2073,7 @@ impl Render for SettingsView {
                         continue;
                     }
                     children.push(self.row(key, row, card.label_width, window, cx).into_any_element());
+                    self.unlabelled = row.check_label().unwrap_or_else(|| card.title.clone().unwrap_or_default());
                 }
                 // A spacing between device pixels (the Tray actions card's 6 at 125%): Avalonia's `StackPanel` rounds
                 // each child's start, not each gap, so the gaps come from the rows' measured heights (#1123).

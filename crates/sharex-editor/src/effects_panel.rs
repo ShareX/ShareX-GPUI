@@ -833,8 +833,7 @@ impl EditorView {
                 (ParamKind::Number { increment, .. }, Value::Number(v)) => {
                     let input = session.inputs.get(i).and_then(|x| x.as_ref()).map(|(s, _)| s.clone());
                     let step = |delta: f64, id: &'static str, icon: &'static str| {
-                        div()
-                            .id((id, i))
+                        sharex_ui::a11y::button(div().id((id, i)), sharex_ui::form::spin_button_name(delta > 0.0))
                             .w(px(34.0))
                             .h_full()
                             .border_l_1()
@@ -852,7 +851,7 @@ impl EditorView {
                         .h(px(40.0))
                         .pr(px(0.0))
                         .font_weight(gpui::FontWeight::NORMAL)
-                        .children(input.map(|state| div().flex_1().child(sharex_ui::text_menu::input(Input::new(&state).appearance(false).px_0().text_center(), &state))))
+                        .children(input.map(|state| div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state), label).appearance(false).px_0().text_center(), &state))))
                         .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(step(increment, "effect-up", sharex_icons::app::CHEVRON_UP)).child(step(-increment, "effect-down", sharex_icons::app::CHEVRON_DOWN)));
                     under_label(label, field)
                 }
@@ -863,7 +862,7 @@ impl EditorView {
                         Some(state) => sharex_ui::form::text_box_frame_for(&gpui::Focusable::focus_handle(state, cx), true, p),
                         None => sharex_ui::form::text_box_frame(true, p),
                     };
-                    let field = frame.h(px(40.0)).flex_1().children(input.map(|state| sharex_ui::text_menu::input(Input::new(&state).appearance(false).px_0(), &state)));
+                    let field = frame.h(px(40.0)).flex_1().children(input.map(|state| sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state), label).appearance(false).px_0(), &state)));
                     let mut line = div().flex().items_center().child(field);
                     if matches!(param.kind, ParamKind::FilePath { .. }) {
                         line = line.child(

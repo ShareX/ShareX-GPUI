@@ -881,7 +881,7 @@ impl PhotoEditorWindow {
                     // The font's own line spacing (Segoe UI 12: 15.96, 16 apart on the reference at 100%), where GPUI
                     // Kit's text area spaces lines 20 apart.
                     .child(div().flex_none().w_full().child(sharex_ui::text_area::wrap_room(&state, sharex_ui::text_menu::textarea(
-                        gpui::component::Sizable::with_size(gpui::component::input::Textarea::new(&state).appearance(false), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(sharex_ui::Theme::get(cx).line_height)),
+                        gpui::component::Sizable::with_size(gpui::component::input::Textarea::new(&state).appearance(false).aria_label(tr(s::LayerNames_Text)), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(sharex_ui::Theme::get(cx).line_height)),
                         &state,
                     ), cx)))
                     .child(room()),

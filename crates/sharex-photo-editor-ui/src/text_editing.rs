@@ -510,7 +510,7 @@ impl PhotoEditorWindow {
         let area_width = area_span(width, place.width.is_none());
         let (left, top, bottom) = area_margins(border1, border2);
         let area = sharex_ui::text_menu::textarea(
-            gpui::component::Sizable::with_size(Textarea::new(&input).appearance(false), gpui::component::Size::XSmall)
+            gpui::component::Sizable::with_size(Textarea::new(&input).appearance(false).aria_label(sharex_l10n::tr(sharex_l10n::photo_editor::LayerNames_Text)), gpui::component::Size::XSmall)
                 .w(px(area_width))
                 .ml(px(left))
                 .mt(px(top))

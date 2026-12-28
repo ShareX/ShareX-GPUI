@@ -14,6 +14,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Every control of the window has a name, or a screen reader only says what kind of control it is. `page` says which
+/// page of the window is shown.
+fn assert_named(page: &str, window: &mut VisualTestContext) {
+    let tree = window.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.debug_a11y_tree_json().expect("the window has a tree")
+    });
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    const CONTROLS: [&str; 13] =
+        ["Button", "CheckBox", "RadioButton", "Switch", "TextInput", "MultilineTextInput", "PasswordInput", "SpinButton", "Slider", "ComboBox", "ListBoxOption", "TreeItem", "MenuItem"];
+    for node in tree["nodes"].as_object().unwrap().values() {
+        let (role, name) = (node["aria"]["role"].as_str().unwrap_or_default(), node["aria"]["label"].as_str().unwrap_or_default());
+        assert!(!CONTROLS.contains(&role) || !name.trim().is_empty(), "a {role} without a name on page {page:?}: {} at {}", node["element_id"], node["source_location"]);
+    }
+}
+
 fn check(show: fn(&mut App), closes: bool, cx: &mut TestAppContext) {
     // Some windows load on threads of their own.
     cx.executor().allow_parking();
@@ -36,6 +52,11 @@ fn check(show: fn(&mut App), closes: bool, cx: &mut TestAppContext) {
     let windows = cx.windows();
     assert_eq!(windows.len(), 1);
     let mut window = VisualTestContext::from_window(windows[0], cx);
+    // As with a screen reader running.
+    window.simulate_accessibility_activation();
+    window.simulate_resize(size(px(1400.0), px(2400.0)));
+    window.run_until_parked();
+    assert_named("", &mut window);
     // Each at another scale of the display, too.
     for (w, h, scale) in [(900.0, 700.0, 1.0), (200.0, 120.0, 1.25), (2600.0, 1500.0, 1.5)] {
         window.simulate_scale_factor_change(scale);
@@ -60,6 +81,9 @@ fn check(show: fn(&mut App), closes: bool, cx: &mut TestAppContext) {
         let ids = settings.update(&mut window, |v, _, cx| v.page_ids(cx)).unwrap();
         for id in ids {
             settings.update(&mut window, |v, _, cx| v.select(id, cx)).unwrap();
+            window.simulate_resize(size(px(1400.0), px(2400.0)));
+            window.run_until_parked();
+            assert_named(id, &mut window);
             for (w, h) in [(900.0, 700.0), (300.0, 200.0)] {
                 window.simulate_resize(size(px(w), px(h)));
                 window.run_until_parked();
