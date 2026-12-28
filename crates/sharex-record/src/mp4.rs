@@ -662,6 +662,8 @@ pub struct Mp4Writer {
     /// Helper returned by the encoder thread after `output.finish()`, kept alive until `fs::rename` completes.
     #[cfg(target_os = "linux")]
     helper: Option<crate::sys::linux::gpu_helper::GpuEncoderHelper>,
+    #[cfg(all(test, target_os = "linux"))]
+    helper_pid: Option<u32>,
     /// Remembered failure from the encoder thread so later calls report the same reason.
     failure: Option<String>,
     temp_path: PathBuf,
@@ -757,6 +759,8 @@ impl Mp4Writer {
             thread: None,
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path,
             final_path,
@@ -778,6 +782,10 @@ impl Mp4Writer {
                 }
                 .map_err(StartError::HelperStart)?;
                 helper.set_abort_flag(Arc::clone(&abort_flag));
+                #[cfg(test)]
+                {
+                    this.helper_pid = helper.pid();
+                }
                 let stream = output.add_encoded_video(helper.params()).map_err(|e| StartError::Fatal(e.into()))?;
                 let (slot_tx, slot_rx) = channel();
                 for slot in 0..crate::sys::linux::gpu_helper::RECORD_RING_SLOTS {
@@ -964,14 +972,7 @@ impl Mp4Writer {
         let target_end = (!aborted && self.explicit && duration_ns > 0)
             .then(|| frames_due(duration_ns - 1, self.fps));
         self.signal_close_with(aborted, target_end);
-        if let Err(err) = self.join() {
-            let _ = fs::remove_file(&self.temp_path);
-            #[cfg(target_os = "linux")]
-            if let Some(mut helper) = self.helper.take() {
-                helper.kill_and_reap();
-            }
-            return Err(err);
-        }
+        let joined = self.join();
         if aborted {
             let _ = fs::remove_file(&self.temp_path);
             #[cfg(target_os = "linux")]
@@ -979,6 +980,14 @@ impl Mp4Writer {
                 helper.abort_and_reap();
             }
             bail!("Recording aborted.");
+        }
+        if let Err(err) = joined {
+            let _ = fs::remove_file(&self.temp_path);
+            #[cfg(target_os = "linux")]
+            if let Some(mut helper) = self.helper.take() {
+                helper.kill_and_reap();
+            }
+            return Err(err);
         }
         match fs::rename(&self.temp_path, &self.final_path) {
             Ok(()) => {
@@ -1745,6 +1754,8 @@ mod tests {
             thread: Some(thread),
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path: temp_path.clone(),
             final_path: final_path.clone(),
@@ -1907,6 +1918,8 @@ mod tests {
             thread: Some(thread),
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path: temp_output_path(&path),
             final_path: path.clone(),
@@ -2125,6 +2138,145 @@ mod tests {
         assert!(!abort_path.exists());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mp4_writer_helper_kill_hang_and_inflight_abort_clean_up() {
+        use crate::sys::linux::gpu_helper::{HelperTimeouts, test_support::test_helper_command};
+
+        if !available() {
+            return;
+        }
+        let kind = Mp4EncoderKind::Vaapi {
+            render_device: PathBuf::from("/dev/dri/renderD128"),
+        };
+        let wait_gone = |pid: u32| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                let alive = match fs::read_to_string(format!("/proc/{pid}/stat")) {
+                    Ok(stat) => !stat.contains(") Z "),
+                    Err(_) => false,
+                };
+                if !alive {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("helper pid {pid} still alive after cleanup");
+        };
+        let short = HelperTimeouts {
+            open: Duration::from_millis(300),
+            encode: Duration::from_millis(300),
+            flush: Duration::from_millis(300),
+            abort: Duration::from_millis(200),
+            disarm: Duration::from_millis(200),
+        };
+        let dir = sharex_test_support::temp_dir("mp4-writer-helper-faults");
+
+        // 1. Mid-recording SIGKILL of helper leaves clear error, removes temp, leaves no final/orphan.
+        let kill_final = dir.join("kill.mp4");
+        let kill_temp = temp_output_path(&kill_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            kill_temp.clone(),
+            kill_final.clone(),
+            None,
+            Some((test_helper_command("normal"), HelperTimeouts::default())),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([0, 0, 220, 255]), 0).unwrap());
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGKILL) }, 0);
+        let _ = mp4.write_bgra(&plain([0, 200, 0, 255]), 100_000_000);
+        let err = mp4.finish(false).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("helper failed"), "{msg}");
+        assert!(!kill_temp.exists(), "temp file must be deleted after helper SIGKILL");
+        assert!(!kill_final.exists(), "final file must not exist after helper SIGKILL");
+        wait_gone(pid);
+
+        // 2. Hang on encode times out boundedly, cleans temp, reaps helper.
+        let he_final = dir.join("hang-encode.mp4");
+        let he_temp = temp_output_path(&he_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            he_temp.clone(),
+            he_final.clone(),
+            None,
+            Some((test_helper_command("hang_encode"), short)),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        let t0 = std::time::Instant::now();
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("timed out"), "{err:#}");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert!(!he_temp.exists());
+        assert!(!he_final.exists());
+        wait_gone(pid);
+
+        // 3. Hang on flush times out boundedly, cleans temp, reaps helper.
+        let hf_final = dir.join("hang-flush.mp4");
+        let hf_temp = temp_output_path(&hf_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            hf_temp.clone(),
+            hf_final.clone(),
+            None,
+            Some((test_helper_command("hang_flush"), short)),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        let t0 = std::time::Instant::now();
+        let err = mp4.finish(false).unwrap_err();
+        assert!(format!("{err:#}").contains("timed out"), "{err:#}");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert!(!hf_temp.exists());
+        assert!(!hf_final.exists());
+        wait_gone(pid);
+
+        // 4. Explicit abort during an in-flight hung helper wait must preserve "Recording aborted."
+        //    instead of leaking "GPU encoder helper aborted while ...".
+        let long = HelperTimeouts {
+            open: Duration::from_secs(2),
+            encode: Duration::from_secs(10),
+            flush: Duration::from_secs(10),
+            abort: Duration::from_millis(200),
+            disarm: Duration::from_millis(200),
+        };
+        let ab_final = dir.join("inflight-abort.mp4");
+        let ab_temp = temp_output_path(&ab_final);
+        let mut mp4 = Mp4Writer::start_with_inner(
+            &kind,
+            settings(),
+            ab_temp.clone(),
+            ab_final.clone(),
+            None,
+            Some((test_helper_command("hang_encode"), long)),
+        )
+        .map_err(StartError::into_error)
+        .unwrap();
+        let pid = mp4.helper_pid.expect("helper pid recorded");
+        assert!(mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap());
+        // Let the encoder thread dequeue the frame and block inside helper encode_slot.
+        std::thread::sleep(Duration::from_millis(60));
+        let t0 = std::time::Instant::now();
+        let err = mp4.finish_with_duration(0, true).unwrap_err();
+        assert_eq!(format!("{err:#}"), "Recording aborted.", "abort must not leak helper wait error");
+        assert!(t0.elapsed() < Duration::from_secs(1), "in-flight abort took {:?}", t0.elapsed());
+        assert!(!ab_temp.exists());
+        assert!(!ab_final.exists());
+        wait_gone(pid);
+    }
+
     #[test]
     fn automatic_resolving_to_x264_preserves_queue_backpressure_and_cfr_timing() {
         if !available() {
@@ -2158,6 +2310,8 @@ mod tests {
             thread: Some(thread),
             #[cfg(target_os = "linux")]
             helper: None,
+            #[cfg(all(test, target_os = "linux"))]
+            helper_pid: None,
             failure: None,
             temp_path: temp_output_path(&path),
             final_path: path.clone(),
