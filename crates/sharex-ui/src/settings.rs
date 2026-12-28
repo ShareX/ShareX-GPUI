@@ -2226,7 +2226,7 @@ pub fn open_settings_window(
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(width), px(SETTINGS_MIN_HEIGHT))),
-        app_id: Some("ShareX".into()),
+        app_id: crate::window_icon::app_id(),
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {

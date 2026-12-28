@@ -828,7 +828,7 @@ fn open_window(release: Release, opener: Opener, cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         focus: activate,
         ..Default::default()
     };

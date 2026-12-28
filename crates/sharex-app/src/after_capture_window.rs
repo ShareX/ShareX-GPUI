@@ -545,7 +545,7 @@ pub fn show(
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     // `TaskHelpers.GetFileName(taskSettings, null, metadata)`: the name pattern, without an extension.
@@ -609,7 +609,7 @@ fn open_file(
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let file_name = file_stem(&file_path);

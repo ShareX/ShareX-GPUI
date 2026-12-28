@@ -211,7 +211,7 @@ pub fn pin(image: impl Into<Arc<RgbaImage>>, location: Option<(i32, i32)>, task:
         // A popup, except on Linux, where it is a normal window the window manager moves and focuses (#1166, #1167).
         kind: sharex_ui::native::frameless_kind(),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let title = SharedString::from(tr(t::PinToScreenWindow_Pinned_image));
@@ -827,7 +827,7 @@ pub fn show_startup(task: TaskSettings, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {

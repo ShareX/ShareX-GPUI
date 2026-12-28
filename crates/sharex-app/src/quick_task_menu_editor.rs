@@ -127,7 +127,7 @@ pub fn open(cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(sharex_ui::window_place::centered(None, size(px(760.0), px(640.0)), cx))),
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(620.0), px(500.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {

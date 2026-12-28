@@ -523,7 +523,7 @@ fn open(cx: &mut App) {
         // a popup is override-redirect, which the window manager doesn't stack, so it stayed above every window and
         // above its own editor whatever Stay on top said (#1413).
         kind: sharex_ui::native::frameless_kind(),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -776,7 +776,7 @@ impl ActionsToolbarWindow {
             is_resizable: false,
             is_minimizable: false,
             window_background: gpui::WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
+            app_id: sharex_ui::window_icon::app_id(),
             ..Default::default()
         };
         // Showing from now on, so a close before the window has opened takes it away again.

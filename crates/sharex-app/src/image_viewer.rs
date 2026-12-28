@@ -192,7 +192,7 @@ fn open_window(opening: Opening, screen: Screen, owner: Option<AnyWindowHandle>,
         titlebar: None,
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {

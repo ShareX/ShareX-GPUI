@@ -389,7 +389,7 @@ pub fn ask(info: Info, task: TaskSettings, cx: &mut App) -> async_channel::Recei
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let for_window = reply.clone();

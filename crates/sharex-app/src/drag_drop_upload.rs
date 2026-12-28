@@ -152,7 +152,7 @@ pub fn show(task: Option<TaskSettings>, cx: &mut App) {
         is_minimizable: false,
         kind: WindowKind::PopUp,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
 

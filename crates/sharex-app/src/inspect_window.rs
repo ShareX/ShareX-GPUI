@@ -109,7 +109,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(800.0), px(540.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -1183,7 +1183,7 @@ fn pick_point(
             is_minimizable: false,
             display_id: display.map(|d| d.id()),
             window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
+            app_id: sharex_ui::window_icon::app_id(),
             ..Default::default()
         };
         let s = state.clone();

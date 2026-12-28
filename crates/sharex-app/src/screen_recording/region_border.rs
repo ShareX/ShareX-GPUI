@@ -305,7 +305,7 @@ impl RegionOutlineWindow {
                 is_resizable: false,
                 is_minimizable: false,
                 window_background: WindowBackgroundAppearance::Transparent,
-                app_id: Some("ShareX".into()),
+                app_id: sharex_ui::window_icon::app_id(),
                 ..Default::default()
             };
             let title_layer = title.clone();
@@ -359,7 +359,7 @@ impl RegionOutlineWindow {
             is_resizable: false,
             is_minimizable: false,
             window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
+            app_id: sharex_ui::window_icon::app_id(),
             ..Default::default()
         };
         cx.open_window(options, move |window, cx| {

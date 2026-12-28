@@ -458,7 +458,7 @@ fn open_over(owner: &mut Window, title: String, width: f32, body: Spec, on_close
         titlebar: Some(TitlebarOptions { title: Some(caption.clone()), appears_transparent: false, traffic_light_position: None }),
         // `CanResize = false` for a dialog sized to its content.
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let pending: Rc<RefCell<Option<OnClosed>>> = Rc::new(RefCell::new(Some(on_closed)));

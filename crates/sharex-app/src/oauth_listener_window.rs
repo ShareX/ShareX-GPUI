@@ -62,7 +62,7 @@ pub fn open(cancelled: Arc<AtomicBool>, on_cancel: impl Fn(&mut App) + 'static, 
         // `MinWidth="420"`; `CanResize="False"`.
         window_min_size: Some(gpui::size(px(420.0), px(100.0))),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let on_cancel: Rc<dyn Fn(&mut App)> = Rc::new(on_cancel);

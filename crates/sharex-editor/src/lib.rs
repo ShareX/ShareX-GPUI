@@ -74,7 +74,7 @@ fn editor_window_options(options: &EditorOptions, screen: Option<TargetScreen>, 
         titlebar: Some(TitlebarOptions { title: None, appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(window_state::MIN_SIZE.0), px(window_state::MIN_SIZE.1))),
         display_id,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     (window_options, state)
@@ -180,7 +180,7 @@ pub fn open_toolbar_customization(
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(sharex_l10n::tr(sharex_l10n::image_editor::ToolbarCustomizationDialogView_CustomizeToolbar).to_string().into()), appears_transparent: false, traffic_light_position: None }),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let on_save = std::rc::Rc::new(on_save);

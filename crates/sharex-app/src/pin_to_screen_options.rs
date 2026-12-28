@@ -176,7 +176,7 @@ pub fn show(
         // manager would tile it otherwise (#1184). The pin has the keyboard: its gear was just clicked.
         kind: sharex_ui::native::owned_dialog_kind(),
         display_id: display,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let on_save: OnSave = Rc::new(on_save);
