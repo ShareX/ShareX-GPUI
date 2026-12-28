@@ -233,7 +233,7 @@ pub(super) enum OpenCommand {
 }
 
 impl OpenCommand {
-    fn run(self, cx: &mut gpui::App) {
+    pub(super) fn run(self, cx: &mut gpui::App) {
         match self {
             OpenCommand::Url(url) => sharex_core::shell::open_url(&url),
             OpenCommand::File(path) => crate::tasks::open_file(&path, cx),

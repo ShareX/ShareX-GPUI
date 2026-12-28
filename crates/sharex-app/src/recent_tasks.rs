@@ -155,7 +155,7 @@ fn history_task(id: u64, task: &RecentTask) -> TaskItem {
     let file_path = (!task.file_path.is_empty()).then(|| PathBuf::from(&task.file_path));
     let kind = if file_path.as_deref().is_some_and(sharex_core::files::is_image_file) { sharex_uploaders::DataKind::Image } else { sharex_uploaders::DataKind::File };
     let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
-    let ended = chrono::DateTime::parse_from_rfc3339(&task.time).map(|t| t.with_timezone(&chrono::Local)).unwrap_or_else(|_| chrono::Local::now());
+    let ended = time_in(&task.time, &chrono::Local).and_then(|t| t.and_local_timezone(chrono::Local).earliest()).unwrap_or_else(chrono::Local::now);
     TaskItem {
         id,
         file_name: task.file_name(),

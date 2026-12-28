@@ -213,7 +213,10 @@ pub fn open_path(path: &Path) {
         return;
     }
     #[cfg(target_os = "windows")]
-    let result = spawn(Command::new(explorer_path(&windows_folder())).arg(path));
+    let result = {
+        use std::os::windows::process::CommandExt;
+        spawn(Command::new(explorer_path(&windows_folder())).raw_arg(open_argument(path)))
+    };
     #[cfg(target_os = "macos")]
     let result = spawn(Command::new("open").arg(path));
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -242,6 +245,12 @@ pub fn show_in_explorer(path: &Path) {
     }
 }
 
+/// The path Explorer opens, in quotes: like the one in [`select_argument`], it is one value only in them (`shot,1.png`).
+#[cfg(windows)]
+fn open_argument(path: &Path) -> String {
+    format!("\"{}\"", path.display())
+}
+
 /// Explorer's `/select,"<path>"` (`FileHelpers.OpenFolderWithFile`), passed as it is: Explorer splits its switches at
 /// commas, so a path is only one value in quotes, and the quoting `Command` does (only for a path with a space) left a
 /// name with a comma (`shot,1.png`) unselected. A Windows path cannot hold a `"`.
@@ -259,6 +268,7 @@ mod tests {
     fn the_file_to_select_is_one_quoted_value() {
         assert_eq!(select_argument(Path::new(r"C:\Shots\shot,1.png")), r#"/select,"C:\Shots\shot,1.png""#);
         assert_eq!(select_argument(Path::new(r"C:\My shots\a.png")), r#"/select,"C:\My shots\a.png""#);
+        assert_eq!(open_argument(Path::new(r"C:\Shots\shot,1.png")), r#""C:\Shots\shot,1.png""#);
     }
 
     #[cfg(windows)]

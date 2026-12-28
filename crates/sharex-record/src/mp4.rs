@@ -572,7 +572,7 @@ fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4Enco
     }
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
     if require_hardware {
-        bail!("No working hardware H.264 encoder is available ({detail}). Disable \"Require hardware video encoder\" to allow software H.264 encoding.");
+        bail!("No working hardware H.264 encoder is available ({detail}). Disable \"Require hardware video encoding\" to allow software H.264 encoding.");
     }
     bail!("No working H.264 encoder is available ({detail}).")
 }

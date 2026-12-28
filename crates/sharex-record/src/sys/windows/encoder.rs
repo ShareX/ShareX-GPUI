@@ -238,7 +238,7 @@ impl std::fmt::Display for NoHardwareEncoder {
         write!(
             f,
             "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
-             Disable RequireHardwareEncoder to allow Windows software encoding.",
+             Disable \"Require hardware video encoding\" to allow Windows software encoding.",
             self.0
         )
     }

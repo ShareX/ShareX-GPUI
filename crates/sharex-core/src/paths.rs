@@ -814,10 +814,11 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// `PersonalPathManager.Initialize` with the system's values in `env`.
 fn detect_in(args: &[String], env: &DetectEnv) -> PersonalPathStartup {
+    // A switch only: a file named `sandbox` to upload, or the task of `-task portable`, is not one.
     let has = |names: &[&str]| {
         args.iter().any(|a| {
-            let a = a.trim_start_matches(['-', '/']);
-            names.iter().any(|n| a.eq_ignore_ascii_case(n))
+            let name = a.trim_start_matches(['-', '/']);
+            name.len() < a.len() && names.iter().any(|n| name.eq_ignore_ascii_case(n))
         })
     };
     let default = &env.default_personal_folder;
@@ -1957,6 +1958,16 @@ mod tests {
         assert!(!layout.documents.exists());
         // No migration either.
         assert!(layout.previous_config().is_file());
+    }
+
+    #[test]
+    fn a_file_or_task_named_like_a_folder_switch_is_not_one() {
+        let layout = Layout::new("detect-names");
+        for args in [&["sandbox"][..], &["portable"], &["-task", "p"]] {
+            let startup = layout.detect(args, &no_policy);
+            assert!(!startup.paths.sandbox && !startup.paths.portable, "{args:?}");
+        }
+        assert!(layout.detect(&["/Portable"], &no_policy).paths.portable);
     }
 
     #[test]

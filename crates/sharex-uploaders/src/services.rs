@@ -388,6 +388,14 @@ impl LocalhostAccount {
         }
     }
 
+    /// The home path with the account's port after its host, unless it names one. C# puts the port after the whole path.
+    fn with_port(&self, home: &str) -> String {
+        let (host, rest) = home.split_at(home.find('/').unwrap_or(home.len()));
+        // The colons inside the brackets of an IPv6 address are not a port's.
+        let named = host.rsplit(']').next().is_some_and(|after| after.contains(':'));
+        if named || matches!(self.port, 0 | 80) { home.to_string() } else { format!("{host}:{}{rest}", self.port) }
+    }
+
     /// `GetLocalhostPath`.
     pub fn local_path(&self, file_name: &str) -> Option<std::path::PathBuf> {
         (!self.root().is_empty()).then(|| Path::new(&expand_folder(self.root())).join(self.sub_folder()).join(file_name))
@@ -413,11 +421,8 @@ impl LocalhostAccount {
         let (mut path, protocol) = if home.is_empty() {
             (local_file_path(&expand_folder(self.root())), "file://")
         } else {
-            (home, self.remote_protocol())
+            (self.with_port(&home), self.remote_protocol())
         };
-        if self.port != 80 && self.port != 0 {
-            path = format!("{path}:{}", self.port);
-        }
         if auto_add {
             path = url::combine(&path, &sub);
         }
@@ -773,6 +778,12 @@ mod tests {
         // Typed encoded already, and with a port.
         assert_eq!(account("cdn.example.com:8080/a%20b", "").uri("x.png"), "http://cdn.example.com:8080/a%20b/x.png");
         assert_eq!(account("example.com", "100%25").uri("x.png"), "http://example.com/100%2525/x.png");
+        // The account's own port goes to the host, which may name another one, and not into the link of a file.
+        let on_port = |home: &str| LocalhostAccount { port: 8080, ..account(home, "") }.uri("x.png");
+        assert_eq!(on_port("example.com/shots"), "http://example.com:8080/shots/x.png");
+        assert_eq!(on_port("[::1]"), "http://[::1]:8080/x.png");
+        assert_eq!(on_port("example.com:81/shots"), "http://example.com:81/shots/x.png");
+        assert!(!on_port("").contains("8080"));
     }
 
     #[test]

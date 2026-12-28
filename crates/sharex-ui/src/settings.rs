@@ -81,9 +81,9 @@ pub enum Row {
     /// A row with the text it shows that the settings search can't read from it ([`Row::search_text`]).
     Searched { texts: Vec<SharedString>, row: Box<Row> },
     /// A row with a tooltip on its label and control (`Row(label, editor, tooltip)`: `ToolTip.SetTip` on both).
-    /// `when`: the tooltip shows only while it's true ([`Row::tooltip_when`]). `enabled`: whether a row built on render
-    /// is enabled, which the row can't say itself ([`Row::tooltip_while_enabled`]).
-    Tip { text: SharedString, when: Option<Get<bool>>, enabled: Option<Get<bool>>, row: Box<Row> },
+    /// `enabled`: whether a row built on render is enabled, which the row can't say itself
+    /// ([`Row::tooltip_while_enabled`]).
+    Tip { text: SharedString, enabled: Option<Get<bool>>, row: Box<Row> },
     /// Anything else, built on render.
     Custom(Build),
     /// A label with anything built on render in the control column (`Row(label, control)` with a control the
@@ -343,19 +343,13 @@ impl Row {
 
     /// Shows `text` as the row's tooltip ([`Row::Tip`]).
     pub fn tooltip(self, text: impl Into<SharedString>) -> Self {
-        Row::Tip { text: text.into(), when: None, enabled: None, row: Box::new(self) }
+        Row::Tip { text: text.into(), enabled: None, row: Box::new(self) }
     }
 
     /// [`Row::tooltip`] for a row built on render ([`Row::Custom`]) that is enabled only while `enabled` is true: no
     /// tooltip while it is off, but the text stays its help text.
     pub fn tooltip_while_enabled(self, text: impl Into<SharedString>, enabled: impl Fn(&App) -> bool + 'static) -> Self {
-        Row::Tip { text: text.into(), when: None, enabled: Some(Rc::new(enabled)), row: Box::new(self) }
-    }
-
-    /// [`Row::tooltip`] only while `when` is true (a `ToolTip.Tip` bound to a setting, null otherwise), whether the row
-    /// is enabled or not: `BindDisabledTip` (`ToolTip.ShowOnDisabled`) uses it to say why a control is off.
-    pub fn tooltip_when(self, text: impl Into<SharedString>, when: impl Fn(&App) -> bool + 'static) -> Self {
-        Row::Tip { text: text.into(), when: Some(Rc::new(when)), enabled: None, row: Box::new(self) }
+        Row::Tip { text: text.into(), enabled: Some(Rc::new(enabled)), row: Box::new(self) }
     }
 
     /// Whether the row's control is enabled now ([`Row::enabled_when`]). Rows built on render count as enabled.
@@ -1481,19 +1475,15 @@ impl SettingsView {
                 line.into_any_element()
             }
             Row::Visible { row, .. } | Row::Searched { row, .. } => self.row(key, row, label_width, window, cx),
-            this_row @ Row::Tip { text, when, row, .. } => {
-                // A bound tip is there only while its condition holds, and then on a disabled row too
-                // (`BindDisabledTip`). Otherwise a disabled row shows none (`ToolTip.ShowOnDisabled` is off: a hotkey
-                // that inherits a section disables its card) but keeps the text as its help text.
-                let set = when.as_ref().is_none_or(|when| when(cx));
-                let shown = set && (when.is_some() || this_row.is_enabled(cx));
+            this_row @ Row::Tip { text, row, .. } => {
+                // A disabled row shows no tip (`ToolTip.ShowOnDisabled` is off: a hotkey that inherits a section disables
+                // its card) but keeps the text as its help text.
+                let shown = this_row.is_enabled(cx);
                 // A row with a label puts the tip on the label's text and on its control ([`labeled_row`]), as C# sets
                 // it on both, so the gap between them and the rest of the label's column show none.
                 let id = SharedString::from(format!("{key}-tip"));
                 let tip = Rc::new(RowTip { key: id.clone(), text: text.clone(), shown, taken: std::cell::Cell::new(false) });
-                let control = with_row_tip(tip.clone(), || {
-                    if set { crate::a11y::with_help(text.clone(), || self.row(key, row, label_width, window, cx)) } else { self.row(key, row, label_width, window, cx) }
-                });
+                let control = with_row_tip(tip.clone(), || crate::a11y::with_help(text.clone(), || self.row(key, row, label_width, window, cx)));
                 if tip.taken.get() {
                     return control;
                 }

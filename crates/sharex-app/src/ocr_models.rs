@@ -46,11 +46,6 @@ impl Downloads {
     pub fn is_empty(&self) -> bool {
         self.models.is_empty()
     }
-
-    /// Forgets the downloads that failed.
-    pub fn clear_failures(&mut self) {
-        self.models.retain(|_, download| matches!(download, Download::Running { .. }));
-    }
 }
 
 /// Stops the model's download. Nothing of it is kept.

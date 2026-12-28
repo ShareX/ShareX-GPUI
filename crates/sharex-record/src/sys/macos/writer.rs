@@ -114,7 +114,7 @@ pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
     if require_hardware && status == 0 && sw_name.is_some() {
         bail!(
             "No hardware-accelerated VideoToolbox H.264 encoder is available, and \
-             RequireHardwareEncoder is enabled."
+             \"Require hardware video encoding\" is enabled."
         );
     }
 

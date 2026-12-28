@@ -986,6 +986,7 @@ fn launch_recording_window_and_runner(
             Ok(w) => w,
             Err(e) => {
                 log::error!("opening ScreenRecordWindow failed: {e:#}");
+                task_helpers::path_settled(&final_path);
                 set_phase(ActivePhase::Idle, cx);
                 sharex_ui::message_box::show_error(format!("{e:#}"), "ShareX".into(), |_| {}, cx);
                 return;

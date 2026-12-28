@@ -29,7 +29,9 @@ use sharex_ui::dismiss::Kind as DismissKind;
 use sharex_ui::flyout::{dismiss_layer, FlyoutMenu};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::tool_grid::ToolGrid;
+use sharex_ui::{hsla, icon, Theme};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The open navigation flyout: a menu, or the Tools grid.
 enum NavFlyout {
@@ -45,8 +47,6 @@ impl NavFlyout {
         }
     }
 }
-use sharex_ui::{hsla, icon, Theme};
-use std::sync::Arc;
 
 const TITLE_BAR_HEIGHT: f32 = 38.0;
 const WINDOW_WIDTH: f32 = 900.0;

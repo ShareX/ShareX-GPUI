@@ -64,7 +64,7 @@ struct Peaks {
     levels: Vec<Vec<Bin>>,
     /// Samples that don't fill a bin yet.
     waiting: Vec<f32>,
-    /// Whether both channels have always been the same.
+    /// Whether the two channels were ever different.
     differs: bool,
 }
 
