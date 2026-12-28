@@ -1166,6 +1166,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderNvencH265: "FFmpeg: H.265 (NVIDIA NVENC)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH264: "FFmpeg: H.264 (AMD AMF)"
   TaskSettingsWindow_NativeRecorderEncoderAmfH265: "FFmpeg: H.265 (AMD AMF)"
+  TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264: "FFmpeg: H.264 (Intel Quick Sync)"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Ustawienie wstępne:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Test kodera nie powiódł się: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Koder zapisał klatkę testową: {0} (prędkość nie została zmierzona)"

@@ -242,6 +242,7 @@ pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static
         ScreenRecordVideoEncoder::NvencH265 => m::TaskSettingsWindow_NativeRecorderEncoderNvencH265,
         ScreenRecordVideoEncoder::AmfH264 => m::TaskSettingsWindow_NativeRecorderEncoderAmfH264,
         ScreenRecordVideoEncoder::AmfH265 => m::TaskSettingsWindow_NativeRecorderEncoderAmfH265,
+        ScreenRecordVideoEncoder::QuickSyncH264 => m::TaskSettingsWindow_NativeRecorderEncoderQuickSyncH264,
         ScreenRecordVideoEncoder::X264 => m::TaskSettingsWindow_NativeRecorderEncoderX264,
         ScreenRecordVideoEncoder::X265 => m::TaskSettingsWindow_NativeRecorderEncoderX265,
     })

@@ -105,6 +105,9 @@ pub(crate) const NVIDIA: u32 = 0x10DE;
 /// AMD's number as a maker of PCI devices.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(crate) const AMD: u32 = 0x1002;
+/// Intel's number as a maker of PCI devices.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) const INTEL: u32 = 0x8086;
 
 /// Whether this computer has a graphics adapter of `vendor` whose encoder FFmpeg can use, without loading its driver.
 /// Outside Windows that is only NVIDIA's own driver.
