@@ -752,6 +752,7 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     // It writes a file, which `-sandbox` must not.
     if !paths.sandbox {
         sharex_capture::prepare_capture();
+        sys::startup::refresh();
     }
     if let Some(scale) = gpui_x11_scale {
         log::info!("X11: GPUI's scale is {scale}; windows placed from the monitors use it");

@@ -128,6 +128,19 @@ pub fn state() -> Result<StartupState, String> {
     }
 }
 
+/// Brings a startup entry that an earlier version wrote up to date.
+pub fn refresh() {
+    #[cfg(target_os = "macos")]
+    {
+        let (Some(folder), Ok(target)) = (launchd::folder(), StartupTarget::current()) else { return };
+        match launchd::refresh_in(&folder, &target) {
+            Ok(true) => log::info!("the launch agent of an earlier version was brought up to date"),
+            Ok(false) => {}
+            Err(e) => log::warn!("cannot bring the launch agent up to date: {e}"),
+        }
+    }
+}
+
 /// `StartupManager.State = Enabled or Disabled` (set).
 pub fn set(enable: bool) -> Result<(), String> {
     let target = StartupTarget::current().map_err(|e| e.to_string())?;
