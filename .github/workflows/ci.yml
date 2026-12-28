@@ -92,6 +92,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # Xvfb and xsetroot are for tests that need an X server, which are skipped without one.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -99,7 +100,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
             libxcb1-dev libxrandr-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-            libvulkan1
+            libvulkan1 xvfb x11-xserver-utils
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
 
