@@ -1328,13 +1328,15 @@ impl Pages {
             ),
         ]);
 
-        native_rows.push(capture_check(
-            t,
-            m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
-            |c| c.screen_record_hdr_tone_mapping,
-            |c, v| c.screen_record_hdr_tone_mapping = v,
-            |e| e.controls,
-        ));
+        if sharex_record::CAN_TONE_MAP_HDR {
+            native_rows.push(capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
+                |c| c.screen_record_hdr_tone_mapping,
+                |c, v| c.screen_record_hdr_tone_mapping = v,
+                |e| e.controls,
+            ));
+        }
 
         let mut native_search = vec![
             s(m::TaskSettingsWindow_NativeRecorderSystemAudioDevice),

@@ -16,6 +16,7 @@ pub mod sys;
 pub use audio_mixer::AudioMixer;
 pub use clock::RecordingClock;
 pub use gif_writer::GifWriter;
+pub use sys::CAN_TONE_MAP_HDR;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use mp4::{BUILTIN_ENCODERS, probe_builtin_encoder, usable_builtin_encoders};
 
