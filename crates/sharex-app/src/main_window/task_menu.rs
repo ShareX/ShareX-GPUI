@@ -858,15 +858,9 @@ impl MainWindow {
                 }
             }
             Command::TryOpen => {
-                // `TryOpen`: the shortened URL, else the URL, else the file.
-                if let Some((t, s)) = first {
-                    if s.shortened_url {
-                        sharex_core::shell::open_url(t.shortened_url.as_deref().unwrap_or_default());
-                    } else if s.url {
-                        sharex_core::shell::open_url(t.url.as_deref().unwrap_or_default());
-                    } else if s.file_path_valid {
-                        sharex_core::shell::open_path(&file(t));
-                    }
+                // `TryOpen`: the shortened URL, else the URL, else the file, as a double-click on its row does.
+                if let Some(open) = first.and_then(|(t, _)| super::task_list::try_open_command(t)) {
+                    open.run(cx);
                 }
             }
             Command::Copy(what) => self.copy(what, tasks, &statuses, cx),

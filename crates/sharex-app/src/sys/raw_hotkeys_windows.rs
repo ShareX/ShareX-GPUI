@@ -27,26 +27,25 @@ impl RawHotkeys {
         Self { window: std::ptr::null_mut(), ids: Vec::new() }
     }
 
-    /// Registers `key` with `modifiers` and gives the id its presses have.
-    pub fn register(&mut self, key: i32, modifiers: Modifiers) -> Result<u32, HotkeyFailureReason> {
-        // Ctrl+Break, and what else is a key of a keyboard: before those are the mouse's buttons.
+    /// The id the presses of `key` with `modifiers` have; `None` for what isn't a key of a keyboard.
+    pub fn id(key: i32, modifiers: Modifiers) -> Option<u32> {
+        // Ctrl+Break, and what else is a key: before those are the mouse's buttons.
         if key != 0x03 && !(0x08..0xFF).contains(&key) {
-            return Err(HotkeyFailureReason::UnsupportedKey);
-        }
-        let mut flags = 0;
-        for (modifier, flag) in [(Modifiers::ALT, MOD_ALT), (Modifiers::CONTROL, MOD_CONTROL), (Modifiers::SHIFT, MOD_SHIFT), (Modifiers::META, MOD_WIN)] {
-            if modifiers.contains(modifier) {
-                flags |= flag;
-            }
+            return None;
         }
         // Apart from the ids of `global-hotkey`, which are its modifiers and key and never have this bit.
-        let id = 0x4000_0000 | flags << 8 | key as u32;
+        Some(0x4000_0000 | flags(modifiers) << 8 | key as u32)
+    }
+
+    /// Registers `key` with `modifiers` and gives the id its presses have.
+    pub fn register(&mut self, key: i32, modifiers: Modifiers) -> Result<u32, HotkeyFailureReason> {
+        let id = Self::id(key, modifiers).ok_or(HotkeyFailureReason::UnsupportedKey)?;
         if self.ids.contains(&id) {
             return Err(HotkeyFailureReason::AlreadyInUse);
         }
         self.make_window()?;
         // SAFETY: the window is this thread's own.
-        if unsafe { RegisterHotKey(self.window, id as i32, flags | MOD_NOREPEAT, key as u32) } == 0 {
+        if unsafe { RegisterHotKey(self.window, id as i32, flags(modifiers) | MOD_NOREPEAT, key as u32) } == 0 {
             // SAFETY: no call has come between.
             let code = unsafe { GetLastError() };
             let taken = code == ERROR_HOTKEY_ALREADY_REGISTERED;
@@ -78,6 +77,14 @@ impl RawHotkeys {
         }
         Ok(())
     }
+}
+
+/// The `MOD_` flags of `RegisterHotKey`.
+fn flags(modifiers: Modifiers) -> u32 {
+    [(Modifiers::ALT, MOD_ALT), (Modifiers::CONTROL, MOD_CONTROL), (Modifiers::SHIFT, MOD_SHIFT), (Modifiers::META, MOD_WIN)]
+        .into_iter()
+        .filter(|(modifier, _)| modifiers.contains(*modifier))
+        .fold(0, |flags, (_, flag)| flags | flag)
 }
 
 impl Drop for RawHotkeys {

@@ -85,7 +85,7 @@ impl GraphicsDevice {
         Self::on(adapter_base, driver_type)
     }
 
-    fn on(adapter: Option<IDXGIAdapter>, driver_type: D3D_DRIVER_TYPE) -> Result<Self> {
+    pub(super) fn on(adapter: Option<IDXGIAdapter>, driver_type: D3D_DRIVER_TYPE) -> Result<Self> {
         let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
@@ -262,15 +262,21 @@ pub(crate) fn video_output_view(
     Ok(view.expect("a created view is returned"))
 }
 
-/// The PCI numbers of the makers of Windows' graphics adapters.
-pub(crate) fn adapter_vendors() -> Vec<u32> {
+/// Windows' graphics adapters.
+pub(super) fn adapters() -> Vec<IDXGIAdapter1> {
     // SAFETY: plain DXGI calls; the enumeration ends with an error.
     unsafe {
         let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
             return Vec::new();
         };
-        (0..).map_while(|i| factory.EnumAdapters1(i).ok()).filter_map(|adapter| Some(adapter.GetDesc1().ok()?.VendorId)).collect()
+        (0..).map_while(|i| factory.EnumAdapters1(i).ok()).collect()
     }
+}
+
+/// The PCI numbers of the makers of Windows' graphics adapters.
+pub(crate) fn adapter_vendors() -> Vec<u32> {
+    // SAFETY: a plain DXGI call.
+    adapters().iter().filter_map(|adapter| Some(unsafe { adapter.GetDesc1() }.ok()?.VendorId)).collect()
 }
 
 /// The adapter and output that scan out `monitor`, or none when DXGI lists no output for it.

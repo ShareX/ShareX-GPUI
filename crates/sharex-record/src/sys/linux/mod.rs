@@ -432,13 +432,15 @@ impl RecorderBackend for LinuxNativeRecorder {
                 let mut scratch_bgra = Vec::new();
                 let mut video_frames: u64 = 0;
                 let mut dropped_video_frames: u64 = 0;
+                let fixed_duration_ns = crate::clock::duration_ns(options.duration);
+                let mut last_frame_ns: i64 = 0;
                 let mut next_tick = Instant::now();
                 let mut loop_error: Option<anyhow::Error> = None;
 
                 while !stop_requested.load(Ordering::Acquire)
                     && !abort_requested.load(Ordering::Acquire)
                 {
-                    if options.duration > Duration::ZERO && clock.elapsed() >= options.duration {
+                    if fixed_duration_ns > 0 && clock.elapsed_ns() >= fixed_duration_ns {
                         break;
                     }
                     if paused.load(Ordering::Acquire) {
@@ -469,6 +471,7 @@ impl RecorderBackend for LinuxNativeRecorder {
                     let cam_shape = options.camera_shape;
                     let cam_pct = options.camera_width_percent;
                     let cam_margin = options.camera_margin;
+                    let mut past_duration = false;
                     let outcome = pipeline.sink.write_capture_with(
                         out_w,
                         out_h,
@@ -490,6 +493,12 @@ impl RecorderBackend for LinuxNativeRecorder {
                                 || abort_requested.load(Ordering::Acquire)
                                 || paused.load(Ordering::Acquire)
                             {
+                                return Ok(false);
+                            }
+                            let captured_ns = clock.elapsed_ns();
+                            // Capturing it can take until after the end.
+                            if video_frames > 0 && fixed_duration_ns > 0 && captured_ns >= fixed_duration_ns {
+                                past_duration = true;
                                 return Ok(false);
                             }
                             if let Some(cam) = camera
@@ -522,7 +531,11 @@ impl RecorderBackend for LinuxNativeRecorder {
                         },
                     );
                     match outcome {
-                        Ok(Some(true)) => video_frames += 1,
+                        Ok(Some(true)) => {
+                            video_frames += 1;
+                            last_frame_ns = rel_ns;
+                        }
+                        Ok(Some(false)) if past_duration => break,
                         Ok(Some(false)) => dropped_video_frames += 1,
                         Ok(None) => {
                             if stop_requested.load(Ordering::Acquire)
@@ -553,7 +566,11 @@ impl RecorderBackend for LinuxNativeRecorder {
                 }
                 drop(pipeline.camera.take());
 
-                let final_duration_ns = clock.elapsed_ns().max(0);
+                let mut final_duration_ns = clock.elapsed_ns().max(0);
+                if fixed_duration_ns > 0 {
+                    // The loop sees the end of the time a little late.
+                    final_duration_ns = final_duration_ns.min(fixed_duration_ns).max(last_frame_ns + 1);
+                }
                 let final_duration = Duration::from_nanos(final_duration_ns as u64);
                 let encoder = pipeline.sink.info();
                 let audio_discontinuities = pipeline

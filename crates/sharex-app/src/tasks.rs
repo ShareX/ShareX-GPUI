@@ -647,9 +647,9 @@ fn after_image_saved(
             }
             let delete_path = dialog_settled(&mut item, chosen, saved_path);
             cx.update(|cx| {
-                // Cleared from the main window while the dialog was open: the task was stopped and removed
-                // (`TaskManager.Remove`), so it neither comes back nor uploads.
-                if AppState::get(cx).tasks.iter().any(|t| t.id == item.id) {
+                // Stopped, or cleared from the main window (`TaskManager.Remove`), while the dialog was open: the task
+                // neither comes back nor uploads.
+                if crate::upload::still_wanted(item.id, cx) {
                     finish_capture_task(item, encoded, delete_path, metadata, task, explicit_target, cx);
                 }
             });

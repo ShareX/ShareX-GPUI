@@ -63,6 +63,28 @@ struct PortalFrameBuffer {
     spare: Option<PortalFrame>,
 }
 
+impl PortalFrameBuffer {
+    /// Takes only the recycled spare (or allocates an empty buffer), leaving `latest` intact until copy succeeds.
+    fn take_copy_buffer(&mut self) -> PortalFrame {
+        self.spare.take().unwrap_or_else(PortalFrame::empty)
+    }
+
+    /// Publishes `frame` as `latest` on success (recycling the previous `latest`), or returns it to `spare` on failure.
+    fn finish_copy(&mut self, frame: PortalFrame, ok: bool) -> bool {
+        if ok {
+            if let Some(prev) = self.latest.replace(frame) {
+                self.spare = Some(prev);
+            }
+            true
+        } else {
+            if self.spare.is_none() {
+                self.spare = Some(frame);
+            }
+            false
+        }
+    }
+}
+
 struct SharedPortalFrame {
     frames: Mutex<PortalFrameBuffer>,
     cond: Condvar,
@@ -675,12 +697,12 @@ fn run_pipewire_video_loop(
                 (size.width as usize) * frame_fmt.bytes_per_pixel()
             };
 
-            // Recycle an owned frame buffer without holding the lock across mmap or memcpy.
+            // Recycle only a spare buffer without holding the lock across mmap or memcpy; keep `latest` intact on failure.
             let mut frame = shared_proc
                 .frames
                 .lock()
                 .ok()
-                .and_then(|mut guard| guard.spare.take().or_else(|| guard.latest.take()))
+                .map(|mut guard| guard.take_copy_buffer())
                 .unwrap_or_else(PortalFrame::empty);
 
             let ok = if let Some(slice) = data0.data() {
@@ -724,12 +746,9 @@ fn run_pipewire_video_loop(
                     frame.height = size.height;
                     frame.stride = stride;
                     frame.format = frame_fmt;
-                    if let Some(prev) = guard.latest.replace(frame) {
-                        guard.spare = Some(prev);
-                    }
+                }
+                if guard.finish_copy(frame, ok) {
                     shared_proc.cond.notify_all();
-                } else {
-                    guard.spare = Some(frame);
                 }
             }
         })
@@ -875,5 +894,36 @@ mod tests {
         assert!(!is_portal_cancel(&ashpd::Error::Response(ResponseError::Other)));
         assert!(!is_portal_cancel(&ashpd::Error::Portal(PortalError::Failed("bad token".into()))));
         assert!(!is_portal_cancel(&ashpd::Error::NoResponse));
+    }
+
+    #[test]
+    fn failed_copy_preserves_latest_portal_frame() {
+        let mut buf = PortalFrameBuffer {
+            latest: Some(PortalFrame {
+                width: 64,
+                height: 36,
+                stride: 256,
+                format: FrameFormat::Bgra8,
+                data: vec![42; 16],
+            }),
+            spare: None,
+        };
+
+        let failed = buf.take_copy_buffer();
+        assert!(failed.data.is_empty());
+        assert_eq!(buf.latest.as_ref().unwrap().data, vec![42; 16]);
+        assert!(!buf.finish_copy(failed, false));
+        assert_eq!(buf.latest.as_ref().unwrap().width, 64);
+        assert_eq!(buf.latest.as_ref().unwrap().data, vec![42; 16]);
+        assert!(buf.spare.is_some());
+
+        let mut next = buf.take_copy_buffer();
+        next.width = 128;
+        next.height = 72;
+        next.data = vec![99; 16];
+        assert!(buf.finish_copy(next, true));
+        assert_eq!(buf.latest.as_ref().unwrap().width, 128);
+        assert_eq!(buf.latest.as_ref().unwrap().data, vec![99; 16]);
+        assert_eq!(buf.spare.as_ref().unwrap().data, vec![42; 16]);
     }
 }

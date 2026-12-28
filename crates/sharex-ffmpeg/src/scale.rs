@@ -31,8 +31,10 @@ impl Scaler {
         Ok(out)
     }
 
-    /// Converts `source` into an already-allocated writable `out` frame, keeping its time and properties.
+    /// Converts `source` into an already-allocated `out` frame, ensuring it is writable first, keeping its time and
+    /// properties.
     pub fn convert_into(&mut self, source: &Frame, out: &mut Frame) -> Result<()> {
+        out.make_writable()?;
         let (format, width, height) = (out.format(), out.width(), out.height());
         let key = (source.format(), source.width(), source.height(), format, width, height, source.color_space(), source.color_range());
         // SAFETY: every size and format is the frames' own, and FFmpeg gives null for a conversion it can't do.

@@ -1069,7 +1069,7 @@ main:
   TaskSettingsWindow_EditWithEllipsis: "Редагувати..."
   TaskSettingsWindow_Effects: "Ефекти"
   TaskSettingsWindow_EnableAction: "Увімкнути дію"
-  TaskSettingsWindow_EncodingAndCapture: "Кодування та захоплення"
+  TaskSettingsWindow_Encoding: "Кодування"
   TaskSettingsWindow_ExamplePng: "Приклад: *.png"
   TaskSettingsWindow_ExtensionFilterExampleJpgPngMp4: "Фільтр розширень (приклад: jpg png mp4)"
   TaskSettingsWindow_Extensions: "Розширення:"

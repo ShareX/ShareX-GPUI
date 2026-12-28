@@ -2491,6 +2491,11 @@ crate::load::functions! {
     fn av_buffer_ref(buf: *const AVBufferRef) -> *mut AVBufferRef;
     fn av_buffer_unref(buf: *mut *mut AVBufferRef);
     fn av_hwdevice_ctx_create(device_ctx: *mut *mut AVBufferRef, type_: AVHWDeviceType, device: *const c_char, opts: *mut AVDictionary, flags: c_int) -> c_int;
+    fn av_hwdevice_ctx_alloc(type_: AVHWDeviceType) -> *mut AVBufferRef;
+    fn av_hwdevice_ctx_init(ref_: *mut AVBufferRef) -> c_int;
+    fn av_hwframe_ctx_alloc(device_ctx: *mut AVBufferRef) -> *mut AVBufferRef;
+    fn av_hwframe_ctx_init(ref_: *mut AVBufferRef) -> c_int;
+    fn av_hwframe_get_buffer(hwframe_ctx: *mut AVBufferRef, frame: *mut AVFrame, flags: c_int) -> c_int;
     fn av_hwframe_transfer_data(dst: *mut AVFrame, src: *const AVFrame, flags: c_int) -> c_int;
     fn av_display_rotation_get(matrix: *const i32) -> f64;
     fn av_pix_fmt_desc_get(pix_fmt: AVPixelFormat) -> *const AVPixFmtDescriptor;

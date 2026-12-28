@@ -9,8 +9,7 @@ pub fn restrict_dll_search_path() {}
 /// Starts the program of the slot and waits for it.
 ///
 /// The path of the program is absolute, so that the program of the slot is the one that runs and not another
-/// program of the same name in the PATH. The folder of the slot is the folder of the child, so that the program
-/// finds its own libraries next to it and not somewhere else.
+/// program of the same name in the PATH. The child starts in `folder`, and finds its own libraries next to its program.
 ///
 /// The launcher waits for the program instead of replacing itself with it, because it has to know whether the
 /// program started well: a program that ended well makes its slot the active one.
