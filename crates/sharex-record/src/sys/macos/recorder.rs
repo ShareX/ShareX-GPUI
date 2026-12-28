@@ -799,6 +799,9 @@ fn run_recording_loop(
             bail!("No video frames were accepted by the encoder.");
         }
 
+        if let Some(mp4) = session.mp4_writer.as_mut() {
+            mp4.mark_video_finished();
+        }
         flush_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, duration_ns, FINAL_AUDIO_DRAIN_TIMEOUT)?;
 
         if let Some(mut mp4) = session.mp4_writer.take() {

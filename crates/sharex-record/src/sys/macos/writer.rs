@@ -138,6 +138,7 @@ pub struct AvAssetWriterEncoder {
     pcm_format_desc: Option<CFRetained<CMAudioFormatDescription>>,
     encoder_info: VideoEncoderInfo,
     session_started: bool,
+    video_finished: bool,
     finished: bool,
 }
 
@@ -235,6 +236,7 @@ impl AvAssetWriterEncoder {
             pcm_format_desc,
             encoder_info,
             session_started: false,
+            video_finished: false,
             finished: false,
         })
     }
@@ -393,15 +395,24 @@ impl AvAssetWriterEncoder {
         Ok(true)
     }
 
+    /// Marks the video input finished before the final audio drain so `AVAssetWriter` does not hold
+    /// audio backpressured while waiting for further video frames to interleave.
+    pub fn mark_video_finished(&mut self) {
+        if !self.video_finished && !self.finished {
+            self.video_finished = true;
+            unsafe { self.video_input.markAsFinished() };
+        }
+    }
+
     /// Finalizes the MP4 container and flushes the moov atom cleanly. The video ends at `duration_ns`: without it,
     /// AVFoundation ends it at the last frame's own timestamp, so that frame isn't shown.
     pub fn finish(&mut self, duration_ns: i64) -> Result<()> {
         if self.finished {
             return Ok(());
         }
+        self.mark_video_finished();
         self.finished = true;
         unsafe {
-            self.video_input.markAsFinished();
             if let Some(audio_input) = &self.audio_input {
                 audio_input.markAsFinished();
             }
