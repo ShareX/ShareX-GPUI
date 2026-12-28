@@ -579,6 +579,11 @@ impl RemoteStorageBrowserWindow {
 
     /// `OnFileListKeyDown`: Enter opens a folder, Delete deletes.
     fn on_list_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // As the main window's list; the C# window's menu needs the mouse.
+        if sharex_ui::keys::opens_menu(&e.keystroke) {
+            self.open_menu(sharex_ui::list_item::menu_place(&self.list_scroll, self.model.selected, self.model.items.len()), cx);
+            return cx.stop_propagation();
+        }
         match sharex_ui::keys::key_name(&e.keystroke) {
             "enter" => {
                 if let Some(item) = self.model.selected_item().cloned().filter(|i| i.is_folder) {

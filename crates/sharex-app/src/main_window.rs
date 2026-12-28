@@ -1105,7 +1105,7 @@ impl MainWindow {
         if k.modifiers.control || k.modifiers.alt || k.modifiers.platform || self.task_area_menu.is_some() || crate::message_box::blocks(window.window_handle(), cx) {
             return;
         }
-        if task_menu::is_menu_key(&k.key, k.modifiers.shift) {
+        if sharex_ui::keys::opens_menu(k) {
             // Handled, so Windows doesn't also start its menu mode for F10.
             self.open_menu_from_key(window, cx);
             cx.stop_propagation();
