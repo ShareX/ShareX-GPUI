@@ -12,6 +12,10 @@ pub type TextImage = (Arc<RenderImage>, u32, u32);
 
 type Key = (String, u32, Rgba8, bool, u32);
 
+/// How many images are kept before the cache starts again: the rulers show some dozens of numbers at once, and others as
+/// the canvas moves and zooms.
+const MAX_IMAGES: usize = 1024;
+
 /// `text` in Segoe UI at `size` and `color`, turned a quarter to the left when `rotated`, at the display's `scale`;
 /// cached per text, size, colour, direction and scale.
 pub fn text_image(text: &str, size: f32, color: Rgba8, rotated: bool, scale: f32) -> Option<TextImage> {
@@ -20,6 +24,9 @@ pub fn text_image(text: &str, size: f32, color: Rgba8, rotated: bool, scale: f32
     let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
     if let Some(hit) = cache.get(&key) {
         return hit.clone();
+    }
+    if cache.len() >= MAX_IMAGES {
+        cache.clear();
     }
     let made = draw(text, size, color, rotated, scale);
     cache.insert(key, made.clone());
