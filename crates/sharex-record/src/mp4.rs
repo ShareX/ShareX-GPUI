@@ -465,6 +465,8 @@ pub struct Mp4Writer {
     spare: Receiver<Frame>,
     aborted: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<()>>>,
+    /// Remembered failure from the encoder thread so later calls report the same reason.
+    failure: Option<String>,
     temp_path: PathBuf,
     final_path: PathBuf,
 }
@@ -507,6 +509,7 @@ impl Mp4Writer {
             spare,
             aborted: Arc::clone(&aborted),
             thread: None,
+            failure: None,
             temp_path,
             final_path,
         };
@@ -538,6 +541,9 @@ impl Mp4Writer {
     /// Shows the tightly packed picture from the frame that is due at `relative_ns`, after those that were missed. False
     /// when that one is already there.
     pub fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
+        if let Some(msg) = &self.failure {
+            bail!("{msg}");
+        }
         let due = frames_due(relative_ns, self.fps);
         if self.written >= due {
             return Ok(false);
@@ -566,9 +572,17 @@ impl Mp4Writer {
 
     fn join(&mut self) -> Result<()> {
         drop(self.pictures.take());
-        let Some(thread) = self.thread.take() else { return Ok(()) };
-        let ended = thread.join().unwrap_or_else(|_| Err(anyhow!("the encoder's thread panicked")));
-        ended.with_context(|| format!("MP4 encoder ({})", self.info.name))
+        if let Some(thread) = self.thread.take() {
+            let ended = thread.join().unwrap_or_else(|_| Err(anyhow!("the encoder's thread panicked")));
+            if let Err(err) = ended.with_context(|| format!("MP4 encoder ({})", self.info.name)) {
+                self.failure = Some(format!("{err:#}"));
+                return Err(err);
+            }
+        }
+        if let Some(msg) = &self.failure {
+            bail!("{msg}");
+        }
+        Ok(())
     }
 }
 
@@ -1030,5 +1044,69 @@ mod tests {
         mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap();
         assert!(mp4.finish(false).is_err());
         assert!(!temp.exists(), "stray temp file left behind: {}", temp.display());
+    }
+
+    #[test]
+    fn an_encoder_thread_failure_mid_recording_fails_finish_and_removes_temp() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-thread-fails");
+        let final_path = dir.join("out.mp4");
+        let temp_path = temp_output_path(&final_path);
+        fs::write(&temp_path, b"partial").unwrap();
+
+        let (pictures, waiting) = sync_channel::<(Frame, u64)>(WAITING);
+        let (_done, spare) = channel();
+        let (accepted_tx, accepted_rx) = channel();
+        let thread = std::thread::spawn(move || {
+            let (_frame, _copies) = waiting.recv().unwrap();
+            let _ = accepted_tx.send(());
+            bail!("simulated encoder failure");
+        });
+
+        let mut mp4 = Mp4Writer {
+            info: Mp4EncoderKind::SoftwareX264.info(),
+            size: SIZE,
+            fps: 30,
+            written: 0,
+            pictures: Some(pictures),
+            spare,
+            aborted: Arc::new(AtomicBool::new(false)),
+            thread: Some(thread),
+            failure: None,
+            temp_path: temp_path.clone(),
+            final_path: final_path.clone(),
+        };
+
+        assert!(mp4.write_bgra(&plain([1, 2, 3, 255]), 0).unwrap());
+        accepted_rx.recv().unwrap();
+
+        let mut step = 1i64;
+        let first_err = loop {
+            match mp4.write_bgra(&plain([4, 5, 6, 255]), step * 100_000_000) {
+                Ok(_) => {
+                    step += 1;
+                    assert!(step < 200, "encoder thread did not exit");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(err) => break err,
+            }
+        };
+        let reason = format!("{first_err:#}");
+        assert!(reason.contains("simulated encoder failure"), "{reason}");
+
+        let later_err = mp4
+            .write_bgra(&plain([7, 8, 9, 255]), (step + 1) * 100_000_000)
+            .expect_err("later write_bgra must still report the encoder error");
+        assert_eq!(format!("{later_err:#}"), reason);
+
+        let finish_err = mp4
+            .finish(false)
+            .expect_err("finish must return the encoder error instead of renaming");
+        assert_eq!(format!("{finish_err:#}"), reason);
+        assert!(!temp_path.exists(), "temp file must be removed: {}", temp_path.display());
+        assert!(!final_path.exists(), "final file must not be created: {}", final_path.display());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 }
