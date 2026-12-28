@@ -748,6 +748,35 @@ impl FFmpegOptions {
     }
 }
 
+const DEFAULT_SCREEN_RECORD_VIDEO_ENCODER: ScreenRecordVideoEncoder =
+    ScreenRecordVideoEncoder::Automatic;
+const DEFAULT_SCREEN_RECORD_VIDEO_PRESET: FFmpegPreset = FFmpegPreset::veryfast;
+const DEFAULT_SCREEN_RECORD_VIDEO_CRF: i32 = 28;
+
+fn default_screen_record_video_encoder() -> ScreenRecordVideoEncoder {
+    DEFAULT_SCREEN_RECORD_VIDEO_ENCODER
+}
+
+fn is_default_screen_record_video_encoder(v: &ScreenRecordVideoEncoder) -> bool {
+    *v == DEFAULT_SCREEN_RECORD_VIDEO_ENCODER
+}
+
+fn default_screen_record_video_preset() -> FFmpegPreset {
+    DEFAULT_SCREEN_RECORD_VIDEO_PRESET
+}
+
+fn is_default_screen_record_video_preset(v: &FFmpegPreset) -> bool {
+    *v == DEFAULT_SCREEN_RECORD_VIDEO_PRESET
+}
+
+fn default_screen_record_video_crf() -> i32 {
+    DEFAULT_SCREEN_RECORD_VIDEO_CRF
+}
+
+fn is_default_screen_record_video_crf(v: &i32) -> bool {
+    *v == DEFAULT_SCREEN_RECORD_VIDEO_CRF
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct TaskSettingsCapture {
@@ -788,9 +817,21 @@ pub struct TaskSettingsCapture {
     pub screen_record_camera_margin: i32,
     pub screen_record_require_hardware_encoder: bool,
     pub screen_record_video_bitrate: i32,
+    #[serde(
+        default = "default_screen_record_video_encoder",
+        skip_serializing_if = "is_default_screen_record_video_encoder"
+    )]
     pub screen_record_video_encoder: ScreenRecordVideoEncoder,
+    #[serde(
+        default = "default_screen_record_video_preset",
+        skip_serializing_if = "is_default_screen_record_video_preset"
+    )]
     pub screen_record_video_preset: FFmpegPreset,
-    #[serde(rename = "ScreenRecordVideoCRF")]
+    #[serde(
+        rename = "ScreenRecordVideoCRF",
+        default = "default_screen_record_video_crf",
+        skip_serializing_if = "is_default_screen_record_video_crf"
+    )]
     pub screen_record_video_crf: i32,
     #[serde(rename = "ScreenRecordHDRToneMapping")]
     pub screen_record_hdr_tone_mapping: bool,
@@ -851,9 +892,9 @@ impl Default for TaskSettingsCapture {
             screen_record_camera_margin: 20,
             screen_record_require_hardware_encoder: true,
             screen_record_video_bitrate: 10000,
-            screen_record_video_encoder: ScreenRecordVideoEncoder::Automatic,
-            screen_record_video_preset: FFmpegPreset::veryfast,
-            screen_record_video_crf: 28,
+            screen_record_video_encoder: DEFAULT_SCREEN_RECORD_VIDEO_ENCODER,
+            screen_record_video_preset: DEFAULT_SCREEN_RECORD_VIDEO_PRESET,
+            screen_record_video_crf: DEFAULT_SCREEN_RECORD_VIDEO_CRF,
             screen_record_hdr_tone_mapping: false,
             screen_record_fps: 30,
             gif_fps: 15,
@@ -2299,9 +2340,10 @@ mod image_capture_tools_tests {
 
         let val = serde_json::to_value(&cap).unwrap();
         assert_eq!(val["ScreenRecordCameraFPS"], 30);
-        assert_eq!(val["ScreenRecordVideoEncoder"], "Automatic");
-        assert_eq!(val["ScreenRecordVideoPreset"], "veryfast");
-        assert_eq!(val["ScreenRecordVideoCRF"], 28);
+        // Rust-only built-in encoder settings stay omitted at defaults so C# configs round-trip cleanly.
+        assert!(val.get("ScreenRecordVideoEncoder").is_none());
+        assert!(val.get("ScreenRecordVideoPreset").is_none());
+        assert!(val.get("ScreenRecordVideoCRF").is_none());
         assert_eq!(val["ScreenRecordHDRToneMapping"], false);
         assert_eq!(val["FFmpegOptions"]["OverrideCLIPath"], false);
         assert_eq!(val["FFmpegOptions"]["CLIPath"], "");
@@ -2389,6 +2431,21 @@ mod image_capture_tools_tests {
         assert_eq!(legacy.ffmpeg_options.x264_preset, FFmpegPreset::slow);
         assert_eq!(legacy.ffmpeg_options.x264_crf, 20);
         assert_eq!(legacy.ffmpeg_options.x264_bitrate, 4500);
+
+        // Changing only the encoder omits defaulted preset/CRF and reloads them back at their defaults.
+        let encoder_only = TaskSettingsCapture {
+            screen_record_video_encoder: ScreenRecordVideoEncoder::X264,
+            ..TaskSettingsCapture::default()
+        };
+        let encoder_only_json = serde_json::to_value(&encoder_only).unwrap();
+        assert_eq!(encoder_only_json["ScreenRecordVideoEncoder"], "X264");
+        assert!(encoder_only_json.get("ScreenRecordVideoPreset").is_none());
+        assert!(encoder_only_json.get("ScreenRecordVideoCRF").is_none());
+        let encoder_only_reloaded: TaskSettingsCapture =
+            serde_json::from_value(encoder_only_json).unwrap();
+        assert_eq!(encoder_only_reloaded.screen_record_video_encoder, ScreenRecordVideoEncoder::X264);
+        assert_eq!(encoder_only_reloaded.screen_record_video_preset, FFmpegPreset::veryfast);
+        assert_eq!(encoder_only_reloaded.screen_record_video_crf, 28);
 
         // Saving custom built-in encoder settings leaves FFmpegOptions intact and keeps bitrates separate.
         let mut custom = legacy;
