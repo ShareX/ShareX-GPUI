@@ -493,8 +493,7 @@ impl ToolbarCustomizationDialog {
         };
         let drag = self.drag_slot(slot, Some(index));
         let slot_c = slot.clone();
-        div()
-            .id(("toolbar-slot", index))
+        sharex_ui::a11y::button(div().id(("toolbar-slot", index)), tip.clone())
             .group(group)
             .flex_none()
             .w(px(shrunk(width, scale)))
@@ -547,8 +546,7 @@ impl ToolbarCustomizationDialog {
         let add = drag.clone();
         let slot_c = slot.clone();
         let tip: SharedString = name.clone().into();
-        div()
-            .id(("palette-slot", index))
+        sharex_ui::a11y::button(div().id(("palette-slot", index)), tip.clone())
             .w(px(84.0))
             .h(px(72.0))
             .p(px(4.0))

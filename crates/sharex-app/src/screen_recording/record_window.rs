@@ -1092,8 +1092,7 @@ impl ScreenRecordWindow {
         let hover = hsla(p.control_background_hover);
         let fg = if enabled { p.text } else { p.text_disabled };
         let icon_color = if enabled { p.accent_icon } else { p.text_disabled };
-        div()
-            .id(id)
+        sharex_ui::a11y::button(div().id(id), label)
             .w(px(width))
             .min_w(px(width))
             .h(px(40.0))
@@ -1245,8 +1244,7 @@ impl Render for ScreenRecordWindow {
                         .child(tr(sc::ScreenRecordWindow_Abort_this_recording)),
                 )
                 .child(
-                    div()
-                        .id("sr-win-cancel-abort")
+                    sharex_ui::a11y::button(div().id("sr-win-cancel-abort"), tr(sc::ScreenRecordWindow_Cancel))
                         .w(px(ACTION_BUTTON_WIDTH))
                         .h(px(40.0))
                         .bg(hsla(p.control_background))
@@ -1263,8 +1261,7 @@ impl Render for ScreenRecordWindow {
                         })),
                 )
                 .child(
-                    div()
-                        .id("sr-win-confirm-abort")
+                    sharex_ui::a11y::button(div().id("sr-win-confirm-abort"), tr(sc::ScreenRecordWindow_Abort))
                         .w(px(ACTION_BUTTON_WIDTH))
                         .h(px(40.0))
                         .rounded_r(px(7.0))

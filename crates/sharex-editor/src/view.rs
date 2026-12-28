@@ -1865,8 +1865,7 @@ impl EditorView {
             let entity = cx.entity();
             let hover = hsla(p.control_background_disabled);
             let item = |id: gpui::ElementId, text: String| {
-                div()
-                    .id(id)
+                sharex_ui::a11y::button(div().id(id), text.clone())
                     .h(px(32.0))
                     .min_w(px(60.0))
                     .px(px(10.0))
@@ -2392,8 +2391,7 @@ impl EditorView {
         let hover = hsla(p.control_background_hover);
         out.push(
             // `Button.crop-confirm-button`: the standard button on the popup background.
-            div()
-                .id("crop-confirm")
+            sharex_ui::a11y::button(div().id("crop-confirm"), tr(s::EditorView_Crop))
                 .occlude()
                 .rounded(px(4.0))
                 .border_1()
@@ -2476,8 +2474,7 @@ fn task_buttons(continue_workflow: bool, compact: bool, cx: &mut Context<EditorV
         .ml(sized(4.0, 2.0))
         .mr(sized(10.0, 4.0))
         .child(
-            div()
-                .id("task-cancel")
+            sharex_ui::a11y::button(div().id("task-cancel"), tr(s::EditorView_CancelEsc))
                 .absolute()
                 .right_0()
                 .top_0()
@@ -2499,8 +2496,7 @@ fn task_buttons(continue_workflow: bool, compact: bool, cx: &mut Context<EditorV
                 .on_click(cx.listener(|v, _, window, cx| v.request_close(window, cx))),
         )
         .child(
-            div()
-                .id("task-continue")
+            sharex_ui::a11y::button(div().id("task-continue"), tr(continue_tip))
                 .absolute()
                 .left_0()
                 .bottom(sized(-8.0, -2.0))

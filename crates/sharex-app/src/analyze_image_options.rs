@@ -350,8 +350,7 @@ impl OptionsDialog {
             .pr_0()
             .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&input), label), &input)))
             .child(
-                div()
-                    .id("analyze-model-drop")
+                sharex_ui::a11y::button(div().id("analyze-model-drop"), label)
                     .w(px(30.0))
                     .h_full()
                     .flex()

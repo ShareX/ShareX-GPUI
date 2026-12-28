@@ -752,8 +752,7 @@ impl EditorView {
                         )
                         .into_any_element()
                 }
-                (ParamKind::Toggle { .. }, Value::Bool(on)) => div()
-                    .id(("effect-toggle", i))
+                (ParamKind::Toggle { .. }, Value::Bool(on)) => sharex_ui::a11y::ControlA11y::button(label).toggled(on).apply(div().id(("effect-toggle", i)))
                     .mb(px(10.0))
                     .h(px(32.0))
                     .flex()

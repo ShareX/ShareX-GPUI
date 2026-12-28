@@ -737,7 +737,7 @@ pub(crate) fn options_row<H: ToolbarHost>(host: &H, indicator: bool, window: &mu
             let mut list = div().flex().flex_col();
             for (i, option) in [TextAlignment::Left, TextAlignment::Center, TextAlignment::Right].into_iter().enumerate() {
                 list = list.child(
-                    picker_row(("align-option", i), 132.0, option == align, &p)
+                    picker_row(("align-option", i), alignment_name(option), 132.0, option == align, &p)
                         .child(div().mr(px(8.0)).child(icon(alignment_icon(option), 16.0, p.text)))
                         .child(div().text_size(px(14.0)).text_color(hsla(p.text)).child(alignment_name(option)))
                         .on_click(cx.listener(move |host: &mut H, _, window, cx| change_text_style(host, |s| s.alignment = option, window, cx))),
@@ -787,7 +787,7 @@ pub(crate) fn options_row<H: ToolbarHost>(host: &H, indicator: bool, window: &mu
             for (i, t) in CursorType::ALL.into_iter().enumerate() {
                 let name = crate::cursors::display_name(t);
                 list = list.child(
-                    picker_button(("cursor-type-option", i), 136.0, 32.0, t == current, &p)
+                    picker_button(("cursor-type-option", i), name, 136.0, 32.0, t == current, &p)
                         .min_w(px(136.0))
                         .flex_none()
                         .w_full()
@@ -873,7 +873,7 @@ pub(crate) fn options_row<H: ToolbarHost>(host: &H, indicator: bool, window: &mu
             let mut list = div().flex().flex_col();
             for (i, t) in StepType::ALL.into_iter().enumerate() {
                 list = list.child(
-                    picker_button(("step-type-option", i), 118.0, 32.0, t == current, &p)
+                    picker_button(("step-type-option", i), t.preview_text(), 118.0, 32.0, t == current, &p)
                         .px(px(8.0))
                         .flex()
                         .items_center()
@@ -908,7 +908,7 @@ pub(crate) fn options_row<H: ToolbarHost>(host: &H, indicator: bool, window: &mu
             let mut list = div().flex().flex_col();
             for n in 1..=10 {
                 list = list.child(
-                    picker_button(("step-start-option", n as usize), 50.0, 32.0, n == current, &p)
+                    picker_button(("step-start-option", n as usize), n.to_string(), 50.0, 32.0, n == current, &p)
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1219,7 +1219,7 @@ fn width_dropdown<H: ToolbarHost>(width: i32, open: bool, viewport: Viewport, p:
         let mut grid = div().flex().flex_wrap().w(px(5.0 * 32.0));
         for w in [2, 4, 6, 8, 10, 12, 14, 16, 18, 20] {
             grid = grid.child(
-                picker_button(("width-option", w as usize), 32.0, 32.0, w == width, p)
+                picker_button(("width-option", w as usize), format!("{w} px"), 32.0, 32.0, w == width, p)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1241,24 +1241,25 @@ fn width_dropdown<H: ToolbarHost>(width: i32, open: bool, viewport: Viewport, p:
 }
 
 /// `Button.picker-button`: transparent, `Control.Background.Disabled` while hovered, accent when active.
-fn picker_option(id: impl Into<gpui::ElementId>, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+/// Screen readers read `name` and whether it is the chosen one.
+fn picker_option(id: impl Into<gpui::ElementId>, name: impl Into<SharedString>, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
     let hover = hsla(p.control_background_disabled);
-    div()
-        .id(id)
+    sharex_ui::a11y::ControlA11y::radio_button(name, active)
+        .apply(div().id(id))
         .rounded(px(4.0))
         .when(active, |d| d.bg(sharex_ui::accent_gradient(p)))
         .when(!active, move |d| d.hover(move |s| s.bg(hover)))
 }
 
 /// A [`picker_option`] of a fixed size.
-fn picker_button(id: impl Into<gpui::ElementId>, w: f32, h: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
-    picker_option(id, active, p).w(px(w)).h(px(h))
+fn picker_button(id: impl Into<gpui::ElementId>, name: impl Into<SharedString>, w: f32, h: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+    picker_option(id, name, active, p).w(px(w)).h(px(h))
 }
 
 /// A row of a list picker ([`picker_option`] with `MinWidth`, `Height="32"`, `Padding="8,0"`): rows stretch to the
 /// widest one.
-fn picker_row(id: impl Into<gpui::ElementId>, min_width: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
-    picker_option(id, active, p).min_w(px(min_width)).h(px(32.0)).px(px(8.0)).flex().items_center()
+fn picker_row(id: impl Into<gpui::ElementId>, name: impl Into<SharedString>, min_width: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+    picker_option(id, name, active, p).min_w(px(min_width)).h(px(32.0)).px(px(8.0)).flex().items_center()
 }
 
 /// The arrow style preview (`ArrowStylePreviewGeometryConverter`): a 36 x 14 arrow from (2, 7) to (34, 7), stroked
@@ -1308,7 +1309,7 @@ fn border_style_dropdown<H: ToolbarHost>(style: BorderStyle, open: bool, viewpor
         let mut list = div().flex().flex_col();
         for (i, option) in BorderStyle::ALL.into_iter().enumerate() {
             list = list.child(
-                picker_row(("border-style-option", i), 132.0, option == style, p)
+                picker_row(("border-style-option", i), border_style_name(option), 132.0, option == style, p)
                     .tooltip(tooltip(border_style_name(option).to_string()))
                     .child(div().flex_1().text_size(px(14.0)).text_color(hsla(p.text)).child(border_style_name(option)))
                     .child(div().ml(px(16.0)).child(vector(dash_svg(option, p.text), 36.0, 14.0)))
@@ -1361,7 +1362,7 @@ fn corner_radius_dropdown<H: ToolbarHost>(radius: i32, open: bool, viewport: Vie
         let mut grid = div().flex().flex_wrap().w(px(5.0 * 36.0));
         for r in [0, 2, 4, 6, 8, 10, 15, 20, 25, 30] {
             grid = grid.child(
-                picker_button(("corner-option", r as usize), 36.0, 36.0, r == radius, p)
+                picker_button(("corner-option", r as usize), format!("{r} px"), 36.0, 36.0, r == radius, p)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1416,7 +1417,7 @@ fn arrow_style_dropdown<H: ToolbarHost>(style: ArrowStyle, open: bool, viewport:
         // `BuildAvailableArrowStyles` order.
         for (i, option) in [ArrowStyle::Classic, ArrowStyle::Double, ArrowStyle::Modern, ArrowStyle::Basic, ArrowStyle::Line].into_iter().enumerate() {
             list = list.child(
-                picker_row(("arrow-style-option", i), 122.0, option == style, p)
+                picker_row(("arrow-style-option", i), arrow_style_name(option), 122.0, option == style, p)
                     .tooltip(tooltip(arrow_style_name(option).to_string()))
                     .child(div().flex_1().text_size(px(14.0)).text_color(hsla(p.text)).child(arrow_style_name(option)))
                     .child(div().ml(px(8.0)).child(vector(arrow_svg(option, p.text), 36.0, 14.0)))

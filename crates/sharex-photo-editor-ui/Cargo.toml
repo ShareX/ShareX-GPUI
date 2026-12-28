@@ -23,6 +23,7 @@ tiny-skia.workspace = true
 sharex-render.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 sharex-test-support.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 

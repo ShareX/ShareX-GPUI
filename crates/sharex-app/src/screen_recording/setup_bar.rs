@@ -1668,8 +1668,7 @@ impl ScreenRecorderBarWindow {
         // The icon takes the toggle's own foreground: Fluent's `ToggleButtonForeground` (the base colour, white in the
         // dark theme) when unchecked. The labels keep the global `TextBlock` colour, which `fg` gives them.
         let icon_fg = if enabled && !checked { off.foreground } else { fg };
-        let base = div()
-            .id(id)
+        let base = sharex_ui::a11y::ControlA11y::button(label).toggled(checked).apply(div().id(id))
             .h(px(BUTTON_HEIGHT))
             .px(px(CONTROL_PAD_X))
             .flex()
@@ -1720,8 +1719,7 @@ impl ScreenRecorderBarWindow {
     ) -> gpui::Stateful<gpui::Div> {
         let tip = tr(m::ScreenRecorderBar_SourceOptions).replace("{0}", label);
         let hover_bg = hsla(p.control_background_hover);
-        div()
-            .id(id)
+        sharex_ui::a11y::button(div().id(id), tip.clone())
             .min_w(px(ARROW_MIN_WIDTH))
             .h(px(BUTTON_HEIGHT))
             .px(px(6.0))
@@ -2312,8 +2310,7 @@ impl Render for ScreenRecorderBarWindow {
             .child(icon(i::GRIP, 16.0, p.text_secondary));
 
         // Red Record button (#B8323F / #CA3E4B / #A02935).
-        let record_btn = div()
-            .id("sr-bar-record")
+        let record_btn = sharex_ui::a11y::button(div().id("sr-bar-record"), tr(m::ScreenRecorderBar_Record))
             .flex_none()
             .h(px(BUTTON_HEIGHT))
             .px(px(CONTROL_PAD_X))
@@ -2545,8 +2542,7 @@ impl Render for ScreenRecorderBarWindow {
 
         // Options gear button.
         let hover_bg = hsla(p.control_background_hover);
-        let options_btn = div()
-            .id("sr-bar-options")
+        let options_btn = sharex_ui::a11y::button(div().id("sr-bar-options"), tr(m::ScreenRecorderBar_Options))
             .flex_none()
             .h(px(BUTTON_HEIGHT))
             .px(px(CONTROL_PAD_X))
@@ -2571,8 +2567,7 @@ impl Render for ScreenRecorderBarWindow {
             }));
 
         // Close / Cancel button (28x28).
-        let close_btn = div()
-            .id("sr-bar-cancel")
+        let close_btn = sharex_ui::a11y::button(div().id("sr-bar-cancel"), tr(m::TaskSettingsWindow_Cancel))
             .flex_none()
             .size(px(CLOSE_SIZE))
             .mx(px(CONTROL_MARGIN))
@@ -2666,8 +2661,7 @@ impl Render for ScreenRecorderBarWindow {
             // does. The Mouse highlighter panel's height is still an estimate and the Options panel's isn't held to the
             // screen, so they keep the 380 px they scroll in.
             let max_content = if self.source_kind(panel).is_some() { Self::max_panel_content(window) } else { 380.0 };
-            let panel_close = div()
-                .id("sr-bar-close-panel")
+            let panel_close = sharex_ui::a11y::button(div().id("sr-bar-close-panel"), tr(m::ActionsToolbarWindow_Close))
                 .size(px(CLOSE_SIZE))
                 .rounded(px(4.0))
                 .flex()

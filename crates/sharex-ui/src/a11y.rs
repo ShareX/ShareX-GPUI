@@ -157,6 +157,12 @@ pub fn on_focus_request<E: StatefulInteractiveElement>(element: E, mut on_focus:
     element.on_a11y_action(AccessibleAction::Focus, move |_, window, cx| on_focus(window, cx))
 }
 
+/// Answers a screen reader's press of a control that acts as the mouse button goes down, which only `on_click` would
+/// answer otherwise.
+pub fn on_press_request<E: StatefulInteractiveElement>(element: E, mut on_press: impl FnMut(&mut Window, &mut App) + 'static) -> E {
+    element.on_a11y_action(AccessibleAction::Click, move |_, window, cx| on_press(window, cx))
+}
+
 /// The value a combo box reports: the highlighted item while its list is open, so moving the highlight is announced
 /// from the closed part that keeps the focus, and otherwise the selected item (Avalonia's `ComboBox` value), or none.
 pub fn combo_value(items: &[SharedString], selected: Option<usize>, highlight: Option<usize>, open: bool) -> Option<SharedString> {

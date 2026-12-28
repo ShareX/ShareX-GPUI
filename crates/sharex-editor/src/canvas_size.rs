@@ -275,8 +275,7 @@ impl EditorView {
         let picker_open = state.fill_picker.as_ref().map(|(picker, _)| picker.clone());
         let hover = hsla(p.control_background_hover);
         let button = |id: &'static str, label: &'static str, bg: Rgba8| {
-            div()
-                .id(id)
+            sharex_ui::a11y::button(div().id(id), label)
                 .h(px(32.0))
                 .px(px(14.0))
                 .flex()
