@@ -7,7 +7,7 @@
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
-use sharex_core::enums::FFmpegPreset;
+use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
 use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
 use std::fs;
@@ -71,11 +71,10 @@ pub enum VideoChoice {
     /// The first H.264 encoder that works, at a bit rate.
     Automatic { bitrate: u32, require_hardware: bool },
     /// `libx264` and nothing else, at a constant quality (0 is lossless, 51 the worst).
-    // No setting offers it yet (#192).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     X264 { preset: FFmpegPreset, crf: u8 },
     /// `libx265` and nothing else, as [`Self::X264`].
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     X265 { preset: FFmpegPreset, crf: u8 },
 }
 
@@ -199,6 +198,8 @@ pub struct Mp4Settings {
 
 impl Mp4Settings {
     /// What a recording with `options` is written with, in pictures of `width` by `height`.
+    /// Always uses [`VideoChoice::Automatic`] (Windows stays on Automatic until Step 3).
+    #[cfg_attr(all(not(target_os = "windows"), not(test)), allow(dead_code))]
     pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Self {
         Self {
             width,
@@ -210,6 +211,101 @@ impl Mp4Settings {
             audio_bitrate: options.audio_bitrate,
         }
     }
+
+    /// What a recording with `options` is written with on Linux, honoring explicit `x264` / `x265`
+    /// choices while keeping [`VideoChoice::Automatic`] identical to [`Self::from_options`].
+    #[cfg(any(target_os = "linux", test))]
+    pub fn with_encoder_choice(options: &RecordingOptions, width: u32, height: u32) -> Self {
+        let crf = options.video_crf.min(51);
+        let video = match options.video_encoder {
+            ScreenRecordVideoEncoder::Automatic => VideoChoice::Automatic {
+                bitrate: options.video_bitrate,
+                require_hardware: options.require_hardware_encoder,
+            },
+            ScreenRecordVideoEncoder::X264 => VideoChoice::X264 {
+                preset: options.video_preset,
+                crf,
+            },
+            ScreenRecordVideoEncoder::X265 => VideoChoice::X265 {
+                preset: options.video_preset,
+                crf,
+            },
+        };
+        Self {
+            width,
+            height,
+            fps: options.frames_per_second.max(1),
+            video,
+            container: Container::Mp4,
+            sound_codec: SoundCodec::Aac,
+            audio_bitrate: options.audio_bitrate,
+        }
+    }
+}
+
+/// Which explicit built-in software encoders are compiled into the loaded FFmpeg libraries.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuiltinEncoderAvailability {
+    pub x264: bool,
+    pub x265: bool,
+}
+
+/// Queries the loaded FFmpeg libraries for explicit built-in encoders without opening a device.
+/// May load FFmpeg libraries on first call, so callers should run it off the UI thread.
+#[cfg(any(target_os = "linux", test))]
+pub fn available_builtin_encoders() -> Result<BuiltinEncoderAvailability> {
+    sharex_ffmpeg::init()?;
+    Ok(BuiltinEncoderAvailability {
+        x264: Encoder::exists("libx264"),
+        x265: Encoder::exists("libx265"),
+    })
+}
+
+/// Probes the configured built-in encoder in a temporary MP4 file with real dimensions, frame
+/// rate, container, and audio settings. Always removes the temporary folder before returning.
+#[cfg(any(target_os = "linux", test))]
+fn probe_encoder(
+    options: &RecordingOptions,
+    width: u32,
+    height: u32,
+    render_devices: &[PathBuf],
+) -> Result<VideoEncoderInfo> {
+    let dir = tempfile::Builder::new()
+        .prefix("sharex-encoder-probe-")
+        .tempdir()
+        .context("creating temporary folder for encoder probe")?;
+    let final_path = dir.path().join("probe.mp4");
+    let temp_path = temp_output_path(&final_path);
+    let w = crate::even_size(width);
+    let h = crate::even_size(height);
+    let settings = Mp4Settings::with_encoder_choice(options, w, h);
+    let sound = if options.has_audio() {
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        clock.stop_at(50_000_000);
+        Some((mixer, clock))
+    } else {
+        None
+    };
+    let mut writer = Mp4Writer::start(settings, render_devices, temp_path, final_path, sound)?;
+    let info = writer.info();
+    let frame = vec![0u8; (w as usize) * (h as usize) * 4];
+    writer.write_bgra(&frame, 0)?;
+    writer.finish(false)?;
+    Ok(info)
+}
+
+/// Runs [`probe_encoder`] using the Linux render nodes on the current machine.
+/// Call off the UI thread.
+#[cfg(target_os = "linux")]
+pub fn probe_builtin_encoder(
+    options: &RecordingOptions,
+    width: u32,
+    height: u32,
+) -> Result<VideoEncoderInfo> {
+    probe_encoder(options, width, height, &crate::sys::discover_render_devices())
 }
 
 /// An open video encoder with what a picture goes through before it.
@@ -845,5 +941,105 @@ mod tests {
         let path = dir.join("a.mp4");
         let mut mp4 = Mp4Writer::start(settings(), &[], temp_output_path(&path), path, None).unwrap();
         assert!(mp4.write_bgra(&[0; 16], 0).is_err());
+    }
+
+    #[test]
+    fn with_encoder_choice_maps_automatic_x264_and_x265_options() {
+        let auto_opts = RecordingOptions {
+            frames_per_second: 60,
+            video_bitrate: 8_000_000,
+            audio_bitrate: 192_000,
+            require_hardware_encoder: true,
+            video_encoder: ScreenRecordVideoEncoder::Automatic,
+            video_preset: FFmpegPreset::slow,
+            video_crf: 18,
+            ..Default::default()
+        };
+        assert_eq!(
+            Mp4Settings::with_encoder_choice(&auto_opts, 1280, 720),
+            Mp4Settings::from_options(&auto_opts, 1280, 720)
+        );
+
+        let x264_opts = RecordingOptions {
+            video_encoder: ScreenRecordVideoEncoder::X264,
+            video_preset: FFmpegPreset::faster,
+            video_crf: 21,
+            ..auto_opts.clone()
+        };
+        assert_eq!(
+            Mp4Settings::with_encoder_choice(&x264_opts, 1280, 720).video,
+            VideoChoice::X264 { preset: FFmpegPreset::faster, crf: 21 }
+        );
+
+        let x265_opts = RecordingOptions {
+            video_encoder: ScreenRecordVideoEncoder::X265,
+            video_preset: FFmpegPreset::medium,
+            video_crf: 99,
+            ..auto_opts
+        };
+        assert_eq!(
+            Mp4Settings::with_encoder_choice(&x265_opts, 1280, 720).video,
+            VideoChoice::X265 { preset: FFmpegPreset::medium, crf: 51 }
+        );
+    }
+
+    #[test]
+    fn available_builtin_encoders_and_probe_clean_up_temp_files() {
+        if !available() {
+            return;
+        }
+        let avail = available_builtin_encoders().unwrap();
+        assert_eq!(avail.x264, Encoder::exists("libx264"));
+        assert_eq!(avail.x265, Encoder::exists("libx265"));
+
+        let base = RecordingOptions {
+            output_path: PathBuf::from("probe.mp4"),
+            frames_per_second: 30,
+            video_bitrate: 4_000_000,
+            audio_bitrate: 192_000,
+            require_hardware_encoder: false,
+            capture_system_audio: true,
+            capture_microphone: false,
+            ..Default::default()
+        };
+        for (encoder, want_codec) in [
+            (ScreenRecordVideoEncoder::Automatic, "libx264"),
+            (ScreenRecordVideoEncoder::X264, "libx264"),
+            (ScreenRecordVideoEncoder::X265, "libx265"),
+        ] {
+            if encoder == ScreenRecordVideoEncoder::X264 && !avail.x264 {
+                continue;
+            }
+            if encoder == ScreenRecordVideoEncoder::X265 && !avail.x265 {
+                continue;
+            }
+            for audio in [false, true] {
+                let opts = RecordingOptions {
+                    video_encoder: encoder,
+                    video_preset: FFmpegPreset::ultrafast,
+                    video_crf: 26,
+                    capture_system_audio: audio,
+                    ..base.clone()
+                };
+                let info = probe_encoder(&opts, 321, 181, &[]).unwrap();
+                assert!(info.name.contains(want_codec), "{encoder:?}: {}", info.name);
+            }
+        }
+    }
+
+    #[test]
+    fn rename_failure_on_finish_removes_the_temp_file() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-rename-fails");
+        // Make final_path an existing directory so fs::rename fails cleanly like a disk/path error.
+        let final_dir = dir.join("already-a-dir");
+        fs::create_dir(&final_dir).unwrap();
+        let temp = temp_output_path(&final_dir);
+        let mut mp4 = Mp4Writer::start(settings(), &[], temp.clone(), final_dir.clone(), None).unwrap();
+        mp4.write_bgra(&plain([10, 20, 30, 255]), 0).unwrap();
+        assert!(mp4.finish(false).is_err());
+        assert!(!temp.exists(), "stray temp file left behind: {}", temp.display());
     }
 }

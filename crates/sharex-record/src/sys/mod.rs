@@ -96,6 +96,9 @@ pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) use linux::discover_render_devices;
+
 /// The screen frames FFmpeg reads on stdin when it cannot grab the screen itself.
 pub(crate) fn open_raw_frame_source(
     options: &RecordingOptions,

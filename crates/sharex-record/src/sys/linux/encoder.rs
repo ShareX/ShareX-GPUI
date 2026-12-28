@@ -40,7 +40,7 @@ impl LinuxEncoderSink {
                 info: GifWriter::encoder_info(),
             })
         } else {
-            let settings = Mp4Settings::from_options(options, width, height);
+            let settings = Mp4Settings::with_encoder_choice(options, width, height);
             let sound = mixer.filter(|_| options.has_audio()).map(|mixer| (mixer, clock));
             Ok(Self::Mp4(Mp4Writer::start(settings, &discover_render_devices(), temp_path, options.output_path.clone(), sound)?))
         }
@@ -110,7 +110,7 @@ impl LinuxEncoderSink {
 }
 
 /// The render nodes of the graphics cards, which VA-API encoders are opened with.
-fn discover_render_devices() -> Vec<PathBuf> {
+pub(crate) fn discover_render_devices() -> Vec<PathBuf> {
     let mut devices = Vec::new();
     let Ok(entries) = fs::read_dir("/dev/dri") else {
         return devices;

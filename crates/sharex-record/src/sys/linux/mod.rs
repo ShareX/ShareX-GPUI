@@ -19,6 +19,7 @@ pub(crate) use audio::{
     default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
 };
 pub(crate) use camera::list_cameras;
+pub(crate) use encoder::discover_render_devices;
 
 use crate::ffmpeg::RawFrameSource;
 use crate::sound::SoundStreams;
