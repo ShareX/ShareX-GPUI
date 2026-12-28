@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "无法检查可用编码器：{0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "预设："
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "编码器测试失败：{0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "编码器测试通过：{0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "编码器已写入测试帧：{0}（未测量速度）"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0}（不可用）"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

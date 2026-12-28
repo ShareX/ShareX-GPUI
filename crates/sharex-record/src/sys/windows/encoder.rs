@@ -627,7 +627,7 @@ pub(crate) fn probe_builtin_encoder(
     if options.video_encoder == ScreenRecordVideoEncoder::Automatic {
         let _com = ComGuard::init_mta(true)?;
         let _mf = MfGuard::startup()?;
-        let monitor = super::capture::primary_monitor_handle();
+        let monitor = super::capture::probe_monitor_handle(options.target);
         let graphics = GraphicsDevice::new(monitor)?;
         if uses_media_foundation_path(options.is_gif(), options.video_encoder, graphics.has_video()) {
             return probe_media_foundation(&graphics, options, w, h);

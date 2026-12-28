@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Nu s-au putut verifica codificatoarele disponibile: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Presetare:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Testul codificatorului a eșuat: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Testul codificatorului a reușit: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Codificatorul a scris un cadru de test: {0} (viteza nu a fost măsurată)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (indisponibil)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

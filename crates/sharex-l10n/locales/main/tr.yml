@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Kullanılabilir kodlayıcılar denetlenemedi: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Ön ayar:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodlayıcı testi başarısız: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kodlayıcı testi başarılı: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kodlayıcı bir test karesi yazdı: {0} (hız ölçülmedi)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (kullanılamıyor)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

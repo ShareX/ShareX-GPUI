@@ -102,15 +102,17 @@ pub(crate) fn get_capture_targets(
     }
 }
 
-/// The primary monitor handle (the one at the origin), or the first enumerated monitor, for probing.
-pub(crate) fn primary_monitor_handle() -> HMONITOR {
+/// The monitor handle matching `target`'s capture adapter, or the primary monitor as fallback.
+pub(crate) fn probe_monitor_handle(target: RecordingTarget) -> HMONITOR {
+    if let RecordingTarget::Window(handle) = target {
+        let hwnd = HWND(handle as usize as *mut c_void);
+        if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+            return unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        }
+    }
     let monitors = enumerate_monitors().unwrap_or_default();
-    let chosen = monitors
-        .iter()
-        .find(|m| m.bounds.x == 0 && m.bounds.y == 0)
-        .or_else(|| monitors.first());
-    chosen
-        .map(|m| HMONITOR(m.handle as *mut c_void))
+    super::layout::select_probe_monitor(target, &monitors)
+        .map(|h| HMONITOR(h as *mut c_void))
         .unwrap_or_default()
 }
 

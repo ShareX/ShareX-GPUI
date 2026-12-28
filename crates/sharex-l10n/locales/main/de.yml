@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Verfügbare Encoder konnten nicht geprüft werden: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Voreinstellung:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Encoder-Test fehlgeschlagen: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder-Test erfolgreich: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder hat einen Testframe geschrieben: {0} (Geschwindigkeit nicht gemessen)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (nicht verfügbar)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

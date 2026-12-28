@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Không thể kiểm tra bộ mã hóa khả dụng: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Cài sẵn:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kiểm tra bộ mã hóa thất bại: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kiểm tra bộ mã hóa thành công: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Bộ mã hóa đã ghi một khung hình thử nghiệm: {0} (chưa đo tốc độ)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (không khả dụng)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

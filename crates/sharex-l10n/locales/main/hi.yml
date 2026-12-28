@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "उपलब्ध एन्कोडर की जाँच नहीं हो सकी: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "प्रीसेट:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "एन्कोडर परीक्षण विफल रहा: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "एन्कोडर परीक्षण सफल रहा: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "एन्कोडर ने एक परीक्षण फ़्रेम लिखा: {0} (गति नहीं मापी गई)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (अनुपलब्ध)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

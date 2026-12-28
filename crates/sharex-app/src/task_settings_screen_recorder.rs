@@ -878,6 +878,29 @@ fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+fn probe_target(window: &Window, cx: &App) -> (sharex_record::RecordingTarget, u32, u32) {
+    let (width, height) = probe_dimensions(window, cx);
+    #[cfg(target_os = "windows")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(raw) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(handle) = raw.as_raw()
+        {
+            return (
+                sharex_record::RecordingTarget::Window(handle.hwnd.get() as u64),
+                width,
+                height,
+            );
+        }
+    }
+    (
+        sharex_record::RecordingTarget::Region(sharex_record::PixelRect::new(0, 0, width, height)),
+        width,
+        height,
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn start_encoder_probe(
     t: Target,
     ui: &Entity<TaskSettingsUiState>,
@@ -886,12 +909,8 @@ fn start_encoder_probe(
 ) {
     let capture = t.capture(cx);
     let key = ProbeKey::from_capture(&capture);
-    let (width, height) = probe_dimensions(window, cx);
-    let options = sharex_record::RecordingOptions::from_task_settings(
-        &capture,
-        "probe.mp4",
-        sharex_record::RecordingTarget::Region(sharex_record::PixelRect::new(0, 0, width, height)),
-    );
+    let (target, width, height) = probe_target(window, cx);
+    let options = sharex_record::RecordingOptions::from_task_settings(&capture, "probe.mp4", target);
     let request_id = ui.update(cx, |u, cx| {
         u.screen_recorder.probe_request_id = u.screen_recorder.probe_request_id.wrapping_add(1);
         u.screen_recorder.encoder_probe = EncoderProbeState::Running(key);

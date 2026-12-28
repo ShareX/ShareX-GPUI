@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "לא ניתן לבדוק מקודדים זמינים: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "הגדרה קבועה מראש:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "בדיקת המקודד נכשלה: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "בדיקת המקודד עברה: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "המקודד כתב פריים בדיקה: {0} (המהירות לא נמדדה)"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (לא זמין)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"

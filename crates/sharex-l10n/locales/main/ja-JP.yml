@@ -1162,7 +1162,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "利用可能なエンコーダーを確認できませんでした: {0}"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "プリセット:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "エンコーダーのテストに失敗しました: {0}"
-  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "エンコーダーのテストに成功しました: {0}"
+  TaskSettingsWindow_NativeRecorderEncoderTestPassed: "エンコーダーでテストフレームを書き込みました: {0}（速度未計測）"
   TaskSettingsWindow_NativeRecorderEncoderUnavailable: "{0} (利用不可)"
   TaskSettingsWindow_NativeRecorderEncoderX264: "H.264 (x264)"
   TaskSettingsWindow_NativeRecorderEncoderX265: "H.265 (x265)"
