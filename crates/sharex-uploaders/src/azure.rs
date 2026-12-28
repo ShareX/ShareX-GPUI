@@ -53,12 +53,6 @@ pub fn generate_url(config: &UploadersConfig, upload_path: &str, is_request: boo
     }
 }
 
-/// Builds the settings preview URL (`AzureStorage.GetPreviewURL`).
-pub fn get_preview_url(config: &UploadersConfig) -> String {
-    let upload_path = get_upload_path(&config.azure_storage_upload_path, "example.png");
-    generate_url(config, &upload_path, false)
-}
-
 /// Signs an Azure Blob Storage `Put Blob` (`BlockBlob`) request using SharedKey (`HMAC-SHA256`),
 /// matching `AzureStorage.GenerateStringToSign` and `AzureStorage.HashRequest`.
 #[allow(clippy::too_many_arguments)]

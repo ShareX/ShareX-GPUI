@@ -27,7 +27,7 @@ fn bitly_oauth_and_v4_shorten() {
         &mut auth,
         "code-7",
         &format!("{base}/oauth/access_token"),
-        shorteners::SHAREX_CALLBACK_URL,
+        sharex_uploaders::oauth::SHAREX_CALLBACK_URL,
     ));
     assert_eq!(auth.token.as_ref().unwrap().access_token, "bitly-tok-99");
 

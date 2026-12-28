@@ -541,7 +541,7 @@ impl Pictures {
     }
 }
 
-/// A BGRA picture for [`Pictures::write`]. The encoders are told that theirs is BT.709 in the limited range, so it is
+/// A BGRA picture for [`Pictures::prepare`]. The encoders are told that theirs is BT.709 in the limited range, so it is
 /// converted to that.
 fn bgra_frame(width: u32, height: u32) -> Result<Frame> {
     let mut frame = Frame::video(sys::AV_PIX_FMT_BGRA, width, height)?;
@@ -550,6 +550,7 @@ fn bgra_frame(width: u32, height: u32) -> Result<Frame> {
 }
 
 /// Copies tightly packed BGRA into the frame.
+#[cfg(any(target_os = "windows", test))]
 fn fill(frame: &mut Frame, bgra: &[u8]) -> Result<()> {
     let (stride, row, rows) = (frame.stride(0) as usize, frame.width() as usize * 4, frame.height() as usize);
     if bgra.len() < row * rows {
@@ -866,6 +867,7 @@ impl Mp4Writer {
 
     /// Shows the tightly packed picture from the frame that is due at `relative_ns`, waiting if the queue is full.
     /// False when that frame is already covered.
+    #[cfg(any(target_os = "windows", test))]
     pub fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
         self.submit(relative_ns, true, |this| this.picture_of(bgra))
     }
@@ -911,6 +913,7 @@ impl Mp4Writer {
         }
     }
 
+    #[cfg(any(target_os = "windows", test))]
     fn picture_of(&mut self, bgra: &[u8]) -> Result<Option<Frame>> {
         let mut frame = self.take_spare_bgra()?;
         fill(&mut frame, bgra)?;
@@ -985,13 +988,14 @@ impl Mp4Writer {
     }
 
     /// Ends the file and puts it in its place, or removes it when the recording was `aborted`.
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(test)]
     pub fn finish(self, aborted: bool) -> Result<()> {
         self.finish_with_duration(0, aborted)
     }
 
     /// Ends the file at `duration_ns`, keeping any trailing gap represented on explicit VFR
     /// encoders with at most one tail frame (no unbounded re-encoding), or removes it on abort.
+    #[cfg(any(target_os = "windows", test))]
     pub fn finish_with_duration(self, duration_ns: i64, aborted: bool) -> Result<()> {
         let extend_to = if self.explicit { duration_ns } else { 0 };
         self.finish_at(extend_to, aborted)

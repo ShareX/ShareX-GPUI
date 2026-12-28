@@ -1128,7 +1128,7 @@ fn editor_run_tasks(task: TaskSettings) -> sharex_editor::ImageAction {
 
 /// The services the app gives the image editor (`AnnotateImageModern`'s `ImageEditorCallbacks`): upload through the
 /// task, pin to screen, and new from screenshot (`RegionCaptureTasks.GetRegionImageAsync`, `CaptureFullscreen`).
-/// Print opens the Print window (`TaskHelpers.PrintImage`); it prints on Windows only.
+/// Print opens the Print window (`TaskHelpers.PrintImage`); Linux has none.
 pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
     let upload_task = task.clone();
     let pin_task = task.clone();

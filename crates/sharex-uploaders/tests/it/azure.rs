@@ -75,7 +75,6 @@ fn url_and_upload_path_generation() {
         ..Default::default()
     };
     assert_eq!(azure::generate_url(&cfg, "shots%2Fexample.png", true), "https://myacct.blob.core.windows.net/media/shots%2Fexample.png");
-    assert_eq!(azure::get_preview_url(&cfg), "https://myacct.blob.core.windows.net/media/shots%2Fexample.png");
 
     // $root container omits container segment from public URL but keeps it in request URL.
     cfg.azure_storage_container = "$root".into();

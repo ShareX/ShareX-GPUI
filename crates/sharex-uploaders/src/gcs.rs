@@ -71,12 +71,6 @@ pub fn generate_url(bucket: &str, domain: &str, upload_path: &str) -> String {
     url::fix_prefix(&combined)
 }
 
-/// Builds the settings preview URL for `"example.png"` (`GoogleCloudStorage.GetPreviewURL`).
-pub fn get_preview_url(config: &UploadersConfig) -> String {
-    let upload_path = get_upload_path(config, "example.png");
-    generate_url(&config.google_cloud_storage_bucket, &config.google_cloud_storage_domain, &upload_path)
-}
-
 /// Builds the serialized JSON metadata payload for a GCS multipart upload.
 pub fn build_metadata(upload_path: &str, set_public_acl: bool) -> String {
     let metadata = GoogleCloudStorageMetadata {

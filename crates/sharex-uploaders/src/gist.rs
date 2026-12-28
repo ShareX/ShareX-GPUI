@@ -1,7 +1,7 @@
 //! GitHub Gist OAuth 2.0 text uploader (`ShareX.UploadersLib/TextUploaders/GitHubGist.cs`).
 
 use crate::config::UploadersConfig;
-use crate::http::{self, Body, Job, Method, Multipart};
+use crate::http::{self, Body, Job, Method};
 use crate::oauth::OAuth2Info;
 use crate::result::UploadResult;
 use crate::url;
@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 pub const DEFAULT_API_URL: &str = "https://api.github.com";
 pub const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";
 pub const ACCESS_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
-pub const SHAREX_CALLBACK_URL: &str = "https://getsharex.com/callback/";
 
 #[derive(Serialize)]
 struct GistUpload<'a> {
@@ -34,42 +33,6 @@ struct GistResponse {
 #[derive(Deserialize)]
 struct GistResponseFile {
     raw_url: Option<String>,
-}
-
-/// Builds GitHub's OAuth 2.0 authorization URL for the `gist` scope (`GitHubGist.GetAuthorizationURLAsync`).
-pub fn authorization_url(client_id: &str) -> String {
-    authorization_url_with(client_id, AUTHORIZE_URL, SHAREX_CALLBACK_URL)
-}
-
-pub fn authorization_url_with(client_id: &str, authorize_url: &str, redirect_uri: &str) -> String {
-    url::with_query(
-        authorize_url,
-        &[
-            ("client_id".into(), client_id.into()),
-            ("redirect_uri".into(), redirect_uri.into()),
-            ("scope".into(), "gist".into()),
-        ],
-    )
-}
-
-pub fn exchange_code_at(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str, token_url: &str) -> bool {
-    let form = Multipart::new(vec![
-        ("client_id".into(), info.client_id.clone()),
-        ("client_secret".into(), info.client_secret.clone()),
-        ("code".into(), code.into()),
-    ]);
-    let headers = vec![("Accept".to_string(), "application/json".to_string())];
-    let Some(resp) = http::request(job, errors, Method::Post, token_url, &headers, Body::Multipart(form)) else {
-        return false;
-    };
-    if !resp.is_success() {
-        return false;
-    }
-    let Some(token) = crate::oauth::oauth2::parse_token_response(&resp.text) else {
-        return false;
-    };
-    info.token = Some(token);
-    true
 }
 
 /// Uploads `text` as `file_name` to GitHub Gist (`GitHubGist.UploadTextCoreAsync`).

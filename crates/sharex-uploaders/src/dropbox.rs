@@ -2,7 +2,7 @@
 
 use crate::UploadData;
 use crate::config::UploadersConfig;
-use crate::http::{self, Body, Job, Method, Multipart};
+use crate::http::{self, Body, Job, Method};
 use crate::oauth::OAuth2Info;
 use crate::result::UploadResult;
 use crate::url;
@@ -46,32 +46,6 @@ pub struct DropboxListSharedLinksResult {
     pub links: Vec<DropboxLinkMetadata>,
     pub has_more: bool,
     pub cursor: String,
-}
-
-/// Builds Dropbox's OAuth 2.0 authorization URL (`Dropbox.GetAuthorizationURLAsync`).
-pub fn authorization_url(client_id: &str) -> String {
-    url::with_query(
-        AUTHORIZE_URL,
-        &[("response_type".into(), "code".into()), ("client_id".into(), client_id.into())],
-    )
-}
-
-pub fn exchange_code_at(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str, api_base: &str) -> bool {
-    let form = Multipart::new(vec![
-        ("client_id".into(), info.client_id.clone()),
-        ("client_secret".into(), info.client_secret.clone()),
-        ("grant_type".into(), "authorization_code".into()),
-        ("code".into(), code.into()),
-    ]);
-    let endpoint = format!("{}/oauth2/token", api_base.trim_end_matches('/'));
-    let Some(resp) = http::request(job, errors, Method::Post, &endpoint, &[], Body::Multipart(form)) else {
-        return false;
-    };
-    let Some(token) = crate::oauth::oauth2::token_from_response(&resp) else {
-        return false;
-    };
-    info.token = Some(token);
-    true
 }
 
 /// Normalizes a Dropbox folder/file path (`Dropbox.VerifyPath`).

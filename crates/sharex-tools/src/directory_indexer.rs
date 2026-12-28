@@ -772,7 +772,7 @@ fn index_json(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
 }
 
 /// Newtonsoft's line break and indentation in indented output, before a member or element
-/// (`member_sep`) and before a closing bracket (`json_close`).
+/// ([`json_member_sep`]) and before a closing bracket ([`json_close`]).
 fn json_indent(out: &mut String, level: usize) {
     for _ in 0..level {
         out.push_str("  ");

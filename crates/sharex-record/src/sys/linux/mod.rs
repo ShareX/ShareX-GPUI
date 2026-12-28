@@ -473,7 +473,6 @@ impl RecorderBackend for LinuxNativeRecorder {
                     let cam_shape = options.camera_shape;
                     let cam_pct = options.camera_width_percent;
                     let cam_margin = options.camera_margin;
-                    let mut past_duration = false;
                     let outcome = pipeline.sink.write_capture_with(
                         out_w,
                         out_h,
@@ -497,10 +496,8 @@ impl RecorderBackend for LinuxNativeRecorder {
                             {
                                 return Ok(false);
                             }
-                            let captured_ns = clock.elapsed_ns();
-                            // Capturing it can take until after the end.
-                            if video_frames > 0 && fixed_duration_ns > 0 && captured_ns >= fixed_duration_ns {
-                                past_duration = true;
+                            // Capturing it can take until after the end, which the loop then sees.
+                            if video_frames > 0 && fixed_duration_ns > 0 && clock.elapsed_ns() >= fixed_duration_ns {
                                 return Ok(false);
                             }
                             if let Some(cam) = camera
@@ -537,7 +534,6 @@ impl RecorderBackend for LinuxNativeRecorder {
                             video_frames += 1;
                             last_frame_ns = rel_ns;
                         }
-                        Ok(Some(false)) if past_duration => break,
                         Ok(Some(false)) => dropped_video_frames += 1,
                         Ok(None) => {
                             if stop_requested.load(Ordering::Acquire)
@@ -586,6 +582,10 @@ impl RecorderBackend for LinuxNativeRecorder {
                 {
                     log::warn!("the recording ended early: {err:#}");
                     callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
+                }
+                // Such as a stop before the first picture, or a stream that never gave one: a file without any is no recording.
+                if video_frames == 0 && loop_error.is_none() && !abort_requested.load(Ordering::Acquire) {
+                    loop_error = Some(anyhow::anyhow!("No video frames were accepted by the encoder."));
                 }
                 if let Some(err) = loop_error {
                     abort_requested.store(true, Ordering::Release);
