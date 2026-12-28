@@ -34,3 +34,28 @@ impl Upload {
         self.0.frames()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vaapi_upload_initializes_hw_device_before_filter_init() {
+        let device = Path::new("/dev/dri/renderD128");
+        if !device.exists() || crate::init().is_err() || !crate::load::has_va_api() {
+            return;
+        }
+        let mut frame = Frame::video(sys::AV_PIX_FMT_NV12, 320, 180).unwrap();
+        frame.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
+        let mut upload = match Upload::vaapi(device, &frame, Rational::new(1, 30)) {
+            Ok(upload) => upload,
+            Err(err) => {
+                // Verify we never hit the old EINVAL from missing hw_device_ctx in hwupload_init.
+                assert!(!format!("{err:#}").contains("Invalid argument"), "hwupload failed with EINVAL: {err:#}");
+                return;
+            }
+        };
+        let uploaded = upload.put(&frame).unwrap();
+        assert_eq!(uploaded.format(), sys::AV_PIX_FMT_VAAPI);
+    }
+}
