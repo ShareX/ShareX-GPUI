@@ -446,7 +446,7 @@ impl FormView {
     /// Text as number row `row`'s value: a finite number within its range; a whole-number row's without its fraction.
     fn parse_number(&self, row: usize, text: &str) -> Option<f64> {
         let number = self.number_at(row)?;
-        let n = text.parse::<f64>().ok().filter(|n| n.is_finite())?;
+        let n = sharex_ui::numeric::typed_number(text)?;
         if n < number.min || n > number.max {
             return None;
         }

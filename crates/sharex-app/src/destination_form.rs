@@ -463,9 +463,9 @@ pub fn collect_edits(
                     }
                 }
             }
-            (FieldKind::Number, RawInput::Text(text)) => match text.trim().parse::<f64>() {
-                Ok(n) if n.is_finite() => FieldInput::Number(n),
-                _ => return Err(sharex_l10n::tr(sharex_l10n::main::DestinationRoutesWindow_MustBeNumber).replace("{0}", &field.label)),
+            (FieldKind::Number, RawInput::Text(text)) => match sharex_ui::numeric::typed_number(text) {
+                Some(n) => FieldInput::Number(n),
+                None => return Err(sharex_l10n::tr(sharex_l10n::main::DestinationRoutesWindow_MustBeNumber).replace("{0}", &field.label)),
             },
             (FieldKind::StringList, RawInput::Lines(text)) => FieldInput::List(lines_to_list(text)),
             _ => {

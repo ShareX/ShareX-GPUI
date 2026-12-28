@@ -871,6 +871,7 @@ fn start(options: StartOptions, silent: bool, cx: &mut App) {
     bind_url_encode_ignore_emoji(cx);
     bind_rotate_by_exif_orientation(cx);
     bind_clipboard_copy_image(cx);
+    sharex_ui::numeric::set_decimal_comma(sharex_core::locale::decimal_separator() == ",");
     bind_upload_buffer_size(cx);
     bind_dev_mode_title(cx);
     // `RecentManager.InitItems`, before the main window lists its tasks.

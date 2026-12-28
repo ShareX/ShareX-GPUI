@@ -134,7 +134,7 @@ fn format_repeat(value: f64) -> String {
 
 /// A typed repeat time, in range; text that is not a number keeps the last value.
 pub(crate) fn parse_repeat(text: &str) -> Option<f64> {
-    let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let v = sharex_ui::numeric::typed_number(text)?;
     Some(v.clamp(MIN_REPEAT, MAX_REPEAT))
 }
 

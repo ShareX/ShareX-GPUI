@@ -769,7 +769,7 @@ impl PhotoEditorWindow {
             move |v, state, e: &InputEvent, window, cx| match e {
                 // `NumericUpDown`: text that is a number in the range is the value at once, a change passed on.
                 InputEvent::Change => {
-                    if let Ok(n) = state.read(cx).value().trim().parse::<f64>()
+                    if let Some(n) = sharex_ui::numeric::typed_number(&state.read(cx).value())
                         && (min..=max).contains(&n)
                         && !v.tools.busy
                         && held.replace(n) != n
