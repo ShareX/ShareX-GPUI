@@ -205,7 +205,13 @@ impl QrCodeWindow {
                     .detach();
                 };
                 match mode {
-                    Scan::Screen => scan(sharex_capture::capture_all().ok().map(|s| s.image), cx),
+                    Scan::Screen => {
+                        let image = sharex_capture::capture_all().map(|s| s.image).map_err(|e| {
+                            let task = AppState::get(cx).default_task_settings();
+                            crate::jobs::capture_failed(&e, &task, cx);
+                        });
+                        scan(image.ok(), cx);
+                    }
                     Scan::Region => {
                         let task = AppState::get(cx).default_task_settings();
                         crate::jobs::capture_region_image(&task, Box::new(scan), cx);
