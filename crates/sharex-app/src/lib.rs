@@ -104,12 +104,6 @@ pub mod settings_transfer;
 pub(crate) mod startup;
 mod startup_log;
 pub use startup_log::process_started;
-
-/// Dispatches hidden Linux GPU encoder helper mode before ShareX initializes logging, locks, or UI.
-#[cfg(target_os = "linux")]
-pub fn maybe_run_gpu_encode_helper(args: &[String]) -> Option<i32> {
-    sharex_record::maybe_run_gpu_encode_helper(args)
-}
 mod tool_preview;
 mod tool_style;
 #[cfg(test)]

@@ -17,7 +17,7 @@ pub enum LinuxEncoderSink {
         final_path: PathBuf,
         info: VideoEncoderInfo,
     },
-    Mp4(Box<Mp4Writer>),
+    Mp4(Mp4Writer),
 }
 
 impl LinuxEncoderSink {
@@ -42,7 +42,7 @@ impl LinuxEncoderSink {
         } else {
             let settings = Mp4Settings::from_options(options, width, height)?;
             let sound = mixer.filter(|_| options.has_audio()).map(|mixer| (mixer, clock));
-            Ok(Self::Mp4(Box::new(Mp4Writer::start(settings, &discover_render_devices(), temp_path, options.output_path.clone(), sound)?)))
+            Ok(Self::Mp4(Mp4Writer::start(settings, &discover_render_devices(), temp_path, options.output_path.clone(), sound)?))
         }
     }
 
