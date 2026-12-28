@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod macos_clipboard;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -153,16 +155,16 @@ pub fn open_append_owner_only(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The bytes of the image on the Wayland clipboard in a format arboard does not read ([`crate::clipboard::pick_image_mime`]
-/// picks it); `None` elsewhere, or without the data-control protocol or such an image.
+/// picks it), or of the one on the Mac's; `None` elsewhere, or without the data-control protocol or such an image.
 pub fn read_clipboard_image_bytes() -> Option<Vec<u8>> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         wayland_clipboard::read_image_bytes()
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    {
-        None
-    }
+    #[cfg(target_os = "macos")]
+    return macos_clipboard::image_bytes();
+    #[cfg(windows)]
+    None
 }
 
 /// The registry key ShareX's system options live under, in `HKEY_LOCAL_MACHINE` and `HKEY_CURRENT_USER`

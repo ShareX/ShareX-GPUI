@@ -338,9 +338,10 @@ fn load(path: &str) -> Option<Pixmap> {
     decode(path).map(|image| to_pixmap(&image))
 }
 
-/// The image file at `path`, read by its content whatever its extension says, as `SKBitmap.Decode` does.
+/// The image file at `path`, read by its content whatever its extension says, as `SKBitmap.Decode` does, upright and in
+/// sRGB as other images are.
 fn decode(path: &str) -> Option<RgbaImage> {
-    let image = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgba8();
+    let image = crate::load_image(std::path::Path::new(path)).ok()?;
     (image.width() > 0 && image.height() > 0).then_some(image)
 }
 
