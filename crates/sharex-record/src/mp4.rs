@@ -7,7 +7,9 @@
 
 use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
-use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
+use sharex_core::enums::FFmpegPreset;
+#[cfg(any(target_os = "linux", test))]
+use sharex_core::enums::ScreenRecordVideoEncoder;
 use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
 use std::fs;
