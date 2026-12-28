@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", ऑडियो कोडेक: {0}"
   VideoInfo_Summary: "फ़ाइलनाम: {0}, अवधि: {1}, बिटरेट: {2} kb/s"
   VideoInfo_Video_details: ", वीडियो कोडेक: {0}, रिज़ॉल्यूशन: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "निजी"
-  YouTubeVideoPrivacy_Public: "सार्वजनिक"
-  YouTubeVideoPrivacy_Unlisted: "असूचीबद्ध"

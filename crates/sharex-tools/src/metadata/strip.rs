@@ -364,14 +364,17 @@ fn strip_avi(path: &std::path::Path) -> io::Result<()> {
     let mut f = crate::sys::open_exclusive(path)?;
     let len = f.metadata()?.len();
     let mut ranges = Vec::new();
-    avi_info_ranges(&mut f, 12, len, &mut ranges)?;
+    avi_info_ranges(&mut f, 12, len, &mut ranges, 0)?;
     for (o, t) in ranges {
         riff_junk(&mut f, o, t)?;
     }
     f.sync_all()
 }
 
-fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u64)>) -> io::Result<()> {
+fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u64)>, depth: u32) -> io::Result<()> {
+    if depth > super::MAXIMUM_DEPTH {
+        return Err(invalid("The AVI's lists are nested too deeply."));
+    }
     let mut pos = start;
     while pos + 8 <= end {
         let h = read8(f, pos)?;
@@ -388,7 +391,7 @@ fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u6
             if &list == b"INFO" {
                 ranges.push((pos, 8 + size + (size & 1)));
             } else if &list == b"hdrl" || &list == b"odml" {
-                avi_info_ranges(f, pos + 12, chunk_end, ranges)?;
+                avi_info_ranges(f, pos + 12, chunk_end, ranges, depth + 1)?;
             }
         }
         pos = next;
@@ -404,7 +407,7 @@ fn strip_iso(path: &std::path::Path) -> io::Result<()> {
     while pos + 8 <= len {
         let Some((ty, payload, _, next)) = iso::file_box(&mut f, pos, len)? else { break };
         if ty == "moov" {
-            iso_ranges(&mut f, payload, next, "moov", &mut ranges)?;
+            iso_ranges(&mut f, payload, next, "moov", &mut ranges, 0)?;
         }
         pos = next;
     }
@@ -418,14 +421,17 @@ fn strip_iso(path: &std::path::Path) -> io::Result<()> {
 }
 
 /// Where the metadata boxes are: the offset of each, of its content, and the size of that.
-fn iso_ranges(f: &mut File, start: u64, end: u64, parent: &str, ranges: &mut Vec<(u64, u64, u64)>) -> io::Result<()> {
+fn iso_ranges(f: &mut File, start: u64, end: u64, parent: &str, ranges: &mut Vec<(u64, u64, u64)>, depth: u32) -> io::Result<()> {
+    if depth > super::MAXIMUM_DEPTH {
+        return Err(invalid("The file's boxes are nested too deeply."));
+    }
     let mut pos = start;
     while pos + 8 <= end {
         let Some((ty, payload, size, next)) = iso::file_box(f, pos, end)? else { break };
         if ty == "udta" || (ty == "meta" && (parent == "moov" || parent == "trak")) {
             ranges.push((pos, payload, size));
         } else if ty == "moov" || ty == "trak" {
-            iso_ranges(f, payload, next, &ty, ranges)?;
+            iso_ranges(f, payload, next, &ty, ranges, depth + 1)?;
         }
         pos = next;
     }

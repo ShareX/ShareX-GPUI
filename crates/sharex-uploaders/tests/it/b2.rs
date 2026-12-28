@@ -2,73 +2,22 @@
 
 use sharex_uploaders::UploadData;
 use sharex_uploaders::{Job, UploadersConfig};
-use std::io::{BufRead, BufReader, Read, Write};
+use crate::support::{Reply, serve_on};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
-
-struct MockResp {
-    status: &'static str,
-    body: String,
-}
-
-impl MockResp {
-    fn ok(body: impl Into<String>) -> Self {
-        Self { status: "200 OK", body: body.into() }
-    }
-    fn status(status: &'static str, body: impl Into<String>) -> Self {
-        Self { status, body: body.into() }
-    }
-}
-
-fn spawn_server(listener: TcpListener, responses: Vec<MockResp>) -> Arc<Mutex<Vec<String>>> {
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let store = recorded.clone();
-    std::thread::spawn(move || {
-        for resp in responses {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = Vec::new();
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap();
-                }
-                head.extend_from_slice(line.as_bytes());
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).unwrap();
-            head.extend(body);
-            store.lock().unwrap().push(String::from_utf8_lossy(&head).into_owned());
-            let raw = format!(
-                "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                resp.status,
-                resp.body.len(),
-                resp.body
-            );
-            stream.write_all(raw.as_bytes()).unwrap();
-        }
-    });
-    recorded
-}
 
 #[test]
 fn b2_master_key_lists_buckets_uploads_and_builds_download_url() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let recorded = spawn_server(
+    let recorded = serve_on(
         listener,
         vec![
-            MockResp::ok(format!(
+            Reply::ok(format!(
                 r#"{{"accountId":"acc1","apiUrl":"{base}","authorizationToken":"auth-tok","downloadUrl":"https://f002.backblazeb2.com"}}"#
             )),
-            MockResp::ok(r#"{"buckets":[{"bucketId":"bkt-99","bucketName":"my bucket"}]}"#),
-            MockResp::ok(format!(r#"{{"bucketId":"bkt-99","uploadUrl":"{base}/b2api/v1/b2_upload_file/u1","authorizationToken":"up-tok"}}"#)),
-            MockResp::ok(r#"{"fileId":"f1","fileName":"shots/hello world.png"}"#),
+            Reply::ok(r#"{"buckets":[{"bucketId":"bkt-99","bucketName":"my bucket"}]}"#),
+            Reply::ok(format!(r#"{{"bucketId":"bkt-99","uploadUrl":"{base}/b2api/v1/b2_upload_file/u1","authorizationToken":"up-tok"}}"#)),
+            Reply::ok(r#"{"fileId":"f1","fileName":"shots/hello world.png"}"#),
         ],
     );
 
@@ -112,16 +61,16 @@ fn b2_master_key_lists_buckets_uploads_and_builds_download_url() {
 fn b2_scoped_key_retries_expired_token_and_uses_custom_url() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let recorded = spawn_server(
+    let recorded = serve_on(
         listener,
         vec![
-            MockResp::ok(format!(
+            Reply::ok(format!(
                 r#"{{"accountId":"acc1","apiUrl":"{base}","authorizationToken":"auth-tok","downloadUrl":"https://f002.backblazeb2.com","allowed":{{"capabilities":["writeFiles"],"bucketId":"bkt-scoped","namePrefix":"pub/"}}}}"#
             )),
-            MockResp::ok(format!(r#"{{"bucketId":"bkt-scoped","uploadUrl":"{base}/upload1","authorizationToken":"tok1"}}"#)),
-            MockResp::status("401 Unauthorized", r#"{"status":401,"code":"expired_auth_token","message":"expired"}"#),
-            MockResp::ok(format!(r#"{{"bucketId":"bkt-scoped","uploadUrl":"{base}/upload2","authorizationToken":"tok2"}}"#)),
-            MockResp::ok(r#"{"fileId":"f2","fileName":"pub/img.png"}"#),
+            Reply::ok(format!(r#"{{"bucketId":"bkt-scoped","uploadUrl":"{base}/upload1","authorizationToken":"tok1"}}"#)),
+            Reply::new("401 Unauthorized", r#"{"status":401,"code":"expired_auth_token","message":"expired"}"#),
+            Reply::ok(format!(r#"{{"bucketId":"bkt-scoped","uploadUrl":"{base}/upload2","authorizationToken":"tok2"}}"#)),
+            Reply::ok(r#"{"fileId":"f2","fileName":"pub/img.png"}"#),
         ],
     );
 
@@ -158,9 +107,9 @@ fn b2_enforces_prefix_and_missing_credentials() {
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let _recorded = spawn_server(
+    let _recorded = serve_on(
         listener,
-        vec![MockResp::ok(format!(
+        vec![Reply::ok(format!(
             r#"{{"accountId":"acc1","apiUrl":"{base}","authorizationToken":"auth-tok","downloadUrl":"https://f002.backblazeb2.com","allowed":{{"capabilities":["writeFiles"],"bucketId":"bkt-1","namePrefix":"allowed/"}}}}"#
         ))],
     );

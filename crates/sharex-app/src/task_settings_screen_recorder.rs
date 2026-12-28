@@ -1267,13 +1267,15 @@ impl Pages {
             device_combo_row(t, ui, DeviceKind::Microphone, |e| e.microphone_device),
         ];
 
-        capture_rows.push(capture_check(
-            t,
-            m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
-            |c| c.screen_record_hdr_tone_mapping,
-            |c, v| c.screen_record_hdr_tone_mapping = v,
-            |e| e.controls,
-        ));
+        if sharex_record::CAN_TONE_MAP_HDR {
+            capture_rows.push(capture_check(
+                t,
+                m::TaskSettingsWindow_NativeRecorderHDRToneMapping,
+                |c| c.screen_record_hdr_tone_mapping,
+                |c, v| c.screen_record_hdr_tone_mapping = v,
+                |e| e.controls,
+            ));
+        }
 
         let capture_card = Card::new(s(m::TaskSettingsWindow_Capture), capture_rows).search_terms(vec![
             s(m::TaskSettingsWindow_NativeRecorderSystemAudioDevice),

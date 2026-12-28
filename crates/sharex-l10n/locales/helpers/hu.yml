@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", Audiokodek: {0}"
   VideoInfo_Summary: "Fájlnév: {0}, Időtartam: {1}, Bitráta: {2} kb/s"
   VideoInfo_Video_details: ", Videokodek: {0}, Felbontás: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Privát"
-  YouTubeVideoPrivacy_Public: "Nyilvános"
-  YouTubeVideoPrivacy_Unlisted: "Nem listázott"

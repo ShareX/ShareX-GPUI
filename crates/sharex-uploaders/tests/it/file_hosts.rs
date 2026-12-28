@@ -139,19 +139,21 @@ fn decode_chunked(mut raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Answers `count` requests, `handler` giving the reply to the nth one from the server's own address.
 fn spawn_server<F>(count: usize, handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>>>, std::thread::JoinHandle<()>)
 where
-    F: Fn(usize, &RecordedReq) -> MockResp + Send + 'static,
+    F: Fn(usize, &str) -> MockResp + Send + 'static,
 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let own = base.clone();
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let rec_clone = recorded.clone();
     let handle = std::thread::spawn(move || {
         for idx in 0..count {
             let (mut stream, _) = listener.accept().unwrap();
             let req = read_http_request(&mut stream);
-            let resp = handler(idx, &req);
+            let resp = handler(idx, &own);
             rec_clone.lock().unwrap().push(req);
             let mut raw = format!("HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n", resp.status, resp.body.len());
             for (k, v) in resp.headers {
@@ -163,7 +165,7 @@ where
             let _ = stream.flush();
         }
     });
-    (format!("http://127.0.0.1:{port}"), recorded, handle)
+    (base, recorded, handle)
 }
 
 #[test]
@@ -370,45 +372,29 @@ fn plik_upload_and_ttl_conversion() {
 
 #[test]
 fn pushbullet_file_upload_and_device_list() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let base = format!("http://127.0.0.1:{port}");
-    let base_srv = base.clone();
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let rec_clone = recorded.clone();
-    let handle = std::thread::spawn(move || {
-        for idx in 0..4 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let req = read_http_request(&mut stream);
-            let resp = match idx {
-                0 => MockResp::ok_json(json!({
-                    "file_type": "image/png",
-                    "file_name": "shot.png",
-                    "file_url": "https://dl.pushbulletusercontent.com/xyz/shot.png",
-                    "upload_url": format!("{base_srv}/s3-upload"),
-                    "data": {
-                        "awsaccesskeyid": "AKIA",
-                        "acl": "public-read",
-                        "key": "k1",
-                        "signature": "sig1",
-                        "policy": "pol1",
-                        "content-type": "image/png"
-                    }
-                })),
-                1 => MockResp::ok_text(""),
-                2 => MockResp::ok_json(json!({ "iden": "push_777" })),
-                _ => MockResp::ok_json(json!({
-                    "devices": [
-                        { "iden": "dev1", "nickname": "Pixel" },
-                        { "iden": "dev2", "nickname": "" }
-                    ]
-                })),
-            };
-            rec_clone.lock().unwrap().push(req);
-            let raw = format!("HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", resp.status, resp.body.len());
-            stream.write_all(raw.as_bytes()).unwrap();
-            stream.write_all(&resp.body).unwrap();
-        }
+    let (base, recorded, handle) = spawn_server(4, move |idx, base_srv| match idx {
+        0 => MockResp::ok_json(json!({
+            "file_type": "image/png",
+            "file_name": "shot.png",
+            "file_url": "https://dl.pushbulletusercontent.com/xyz/shot.png",
+            "upload_url": format!("{base_srv}/s3-upload"),
+            "data": {
+                "awsaccesskeyid": "AKIA",
+                "acl": "public-read",
+                "key": "k1",
+                "signature": "sig1",
+                "policy": "pol1",
+                "content-type": "image/png"
+            }
+        })),
+        1 => MockResp::ok_text(""),
+        2 => MockResp::ok_json(json!({ "iden": "push_777" })),
+        _ => MockResp::ok_json(json!({
+            "devices": [
+                { "iden": "dev1", "nickname": "Pixel" },
+                { "iden": "dev2", "nickname": "" }
+            ]
+        })),
     });
 
     let settings = PushbulletSettings {
@@ -510,37 +496,21 @@ fn mediafire_upload_signatures_key_rotation_and_polling() {
 
 #[test]
 fn sendspace_anonymous_and_user_upload() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let base = format!("http://127.0.0.1:{port}");
-    let base_srv = base.clone();
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let rec_clone = recorded.clone();
-    let handle = std::thread::spawn(move || {
-        for idx in 0..6 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let req = read_http_request(&mut stream);
-            let resp = match idx {
-                // Anonymous: uploadGetInfo -> upload
-                0 => MockResp::ok_text(format!(
-                    r#"<result method="anonymous.uploadGetInfo" status="ok"><upload url="{base_srv}/anon-up" max_file_size="300" upload_identifier="uid1" extra_info="ex1"/></result>"#
-                )),
-                1 => MockResp::ok_text(
-                    r#"<result><status>ok</status><download_url>https://www.sendspace.com/file/anon9</download_url><delete_url>https://www.sendspace.com/delete/anon9/k</delete_url></result>"#,
-                ),
-                // User: createToken -> login -> getInfo -> upload
-                2 => MockResp::ok_text(r#"<result method="auth.createToken" status="ok"><token>tok_abc</token></result>"#),
-                3 => MockResp::ok_text(r#"<result method="auth.login" status="ok"><session_key>sess_xyz</session_key></result>"#),
-                4 => MockResp::ok_text(format!(
-                    r#"<result method="upload.getInfo" status="ok"><upload url="{base_srv}/user-up" max_file_size="500" upload_identifier="uid2" extra_info="ex2"/></result>"#
-                )),
-                _ => MockResp::ok_text("upload_status=ok\nfile_id=usr42\n"),
-            };
-            rec_clone.lock().unwrap().push(req);
-            let raw = format!("HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", resp.status, resp.body.len());
-            stream.write_all(raw.as_bytes()).unwrap();
-            stream.write_all(&resp.body).unwrap();
-        }
+    let (base, recorded, handle) = spawn_server(6, move |idx, base_srv| match idx {
+        // Anonymous: uploadGetInfo -> upload
+        0 => MockResp::ok_text(format!(
+            r#"<result method="anonymous.uploadGetInfo" status="ok"><upload url="{base_srv}/anon-up" max_file_size="300" upload_identifier="uid1" extra_info="ex1"/></result>"#
+        )),
+        1 => MockResp::ok_text(
+            r#"<result><status>ok</status><download_url>https://www.sendspace.com/file/anon9</download_url><delete_url>https://www.sendspace.com/delete/anon9/k</delete_url></result>"#,
+        ),
+        // User: createToken -> login -> getInfo -> upload
+        2 => MockResp::ok_text(r#"<result method="auth.createToken" status="ok"><token>tok_abc</token></result>"#),
+        3 => MockResp::ok_text(r#"<result method="auth.login" status="ok"><session_key>sess_xyz</session_key></result>"#),
+        4 => MockResp::ok_text(format!(
+            r#"<result method="upload.getInfo" status="ok"><upload url="{base_srv}/user-up" max_file_size="500" upload_identifier="uid2" extra_info="ex2"/></result>"#
+        )),
+        _ => MockResp::ok_text("upload_status=ok\nfile_id=usr42\n"),
     });
 
     let job = Job::default();
@@ -570,48 +540,27 @@ fn mega_chunked_upload_decrypt_roundtrip_and_hashcash() {
     let completion_raw: Vec<u8> = (0u8..36).map(|i| i.wrapping_mul(7).wrapping_add(0x80)).collect(); // non-UTF-8 binary token!
     let completion_b64 = crypto::base64url_encode(&completion_raw);
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let base = format!("http://127.0.0.1:{port}");
-    let base_srv = base.clone();
     let comp_srv = completion_raw.clone();
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let rec_clone = recorded.clone();
-
-    let handle = std::thread::spawn(move || {
-        for idx in 0..6 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let req = read_http_request(&mut stream);
-            let resp = match idx {
-                // 0: root folder lookup -> respond 402 with trivial hashcash (easiness 255 => very high threshold, nonce 0 passes)
-                0 => {
-                    let token = crypto::base64url_encode(&[0x42u8; 48]);
-                    MockResp {
-                        status: 402,
-                        headers: vec![("X-Hashcash".into(), format!("1:255:1700000000:{token}"))],
-                        body: Vec::new(),
-                    }
-                }
-                // 1: retried root folder lookup with X-Hashcash
-                1 => MockResp::ok_json(json!([{ "f": [{ "h": "ROOT1", "t": 2 }] }])),
-                // 2: upload URL request
-                2 => MockResp::ok_json(json!([{ "p": format!("{base_srv}/upload-bin") }])),
-                // 3: binary chunk upload -> returns 36 raw non-UTF-8 bytes
-                3 => MockResp::ok_bytes(comp_srv.clone()),
-                // 4: create node ("p")
-                4 => MockResp::ok_json(json!([{ "f": [{ "h": "NODE9" }] }])),
-                // 5: public handle ("l")
-                _ => MockResp::ok_json(json!(["PUBHANDLE"])),
-            };
-            rec_clone.lock().unwrap().push(req);
-            let mut raw = format!("HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n", resp.status, resp.body.len());
-            for (k, v) in resp.headers {
-                raw.push_str(&format!("{k}: {v}\r\n"));
+    let (base, recorded, handle) = spawn_server(6, move |idx, base_srv| match idx {
+        // 0: root folder lookup -> respond 402 with trivial hashcash (easiness 255 => very high threshold, nonce 0 passes)
+        0 => {
+            let token = crypto::base64url_encode(&[0x42u8; 48]);
+            MockResp {
+                status: 402,
+                headers: vec![("X-Hashcash".into(), format!("1:255:1700000000:{token}"))],
+                body: Vec::new(),
             }
-            raw.push_str("\r\n");
-            stream.write_all(raw.as_bytes()).unwrap();
-            stream.write_all(&resp.body).unwrap();
         }
+        // 1: retried root folder lookup with X-Hashcash
+        1 => MockResp::ok_json(json!([{ "f": [{ "h": "ROOT1", "t": 2 }] }])),
+        // 2: upload URL request
+        2 => MockResp::ok_json(json!([{ "p": format!("{base_srv}/upload-bin") }])),
+        // 3: binary chunk upload -> returns 36 raw non-UTF-8 bytes
+        3 => MockResp::ok_bytes(comp_srv.clone()),
+        // 4: create node ("p")
+        4 => MockResp::ok_json(json!([{ "f": [{ "h": "NODE9" }] }])),
+        // 5: public handle ("l")
+        _ => MockResp::ok_json(json!(["PUBHANDLE"])),
     });
 
     let mut cfg = UploadersConfig::default();

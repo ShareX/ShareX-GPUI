@@ -361,6 +361,3 @@ helpers:
   VideoInfo_Audio_details: ", Audio codec: {0}"
   VideoInfo_Summary: "Filename: {0}, Duration: {1}, Bitrate: {2} kb/s"
   VideoInfo_Video_details: ", Video codec: {0}, Resolution: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Private"
-  YouTubeVideoPrivacy_Public: "Public"
-  YouTubeVideoPrivacy_Unlisted: "Unlisted"

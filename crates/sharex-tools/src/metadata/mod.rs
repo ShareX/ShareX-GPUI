@@ -73,6 +73,9 @@ impl MetadataFormat {
     }
 }
 
+/// How deep boxes in boxes are followed. Real files nest a few; one made to nest without end would overflow the stack.
+const MAXIMUM_DEPTH: u32 = 8;
+
 /// `MetadataFormatDetector.Detect`: from the first 32 bytes (and `.mov`).
 pub fn detect(path: impl AsRef<Path>) -> std::io::Result<MetadataFormat> {
     let path = path.as_ref();

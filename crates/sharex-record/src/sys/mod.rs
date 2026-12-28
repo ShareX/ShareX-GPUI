@@ -25,6 +25,9 @@ pub(crate) use native::{
     list_system_audio_devices, start_sound_streams,
 };
 
+/// Whether the recorder can tone-map an HDR display ([`crate::RecordingOptions::hdr_tone_mapping`], Windows and macOS).
+pub const CAN_TONE_MAP_HDR: bool = cfg!(any(target_os = "windows", target_os = "macos"));
+
 /// A system without a recording backend, and so without devices.
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod native {

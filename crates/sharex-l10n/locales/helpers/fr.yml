@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", Codec audio : {0}"
   VideoInfo_Summary: "Nom du fichier : {0}, Durée : {1}, Débit : {2} kbit/s"
   VideoInfo_Video_details: ", Codec vidéo : {0}, Résolution : {1}x{2}, FPS : {3}"
-  YouTubeVideoPrivacy_Private: "Privé"
-  YouTubeVideoPrivacy_Public: "Public"
-  YouTubeVideoPrivacy_Unlisted: "Non répertorié"

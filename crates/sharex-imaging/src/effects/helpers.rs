@@ -148,7 +148,7 @@ pub fn multiply_rgb(c: Px, factor: f32) -> Px {
     [to_byte(c[0] as f32 * f), to_byte(c[1] as f32 * f), to_byte(c[2] as f32 * f), c[3]]
 }
 
-/// `Blend`: per-channel interpolation, alpha included.
+/// `DistortionEffectHelper.Blend` and `AnalogEffectHelper.LerpColor`: per-channel interpolation, alpha included.
 pub fn blend(from: Px, to: Px, amount: f32) -> Px {
     let t = clamp01(amount);
     std::array::from_fn(|i| to_byte(lerp(from[i] as f32, to[i] as f32, t)))

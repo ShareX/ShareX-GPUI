@@ -298,20 +298,24 @@ fn format_key(key: &str) -> String {
     }
 }
 
-/// The GPUI key name of an Avalonia `Key`, for matching a keystroke.
+/// The GPUI key name of an Avalonia `Key` (by any of its names), for matching a keystroke. GPUI names the number pad's
+/// digits as the number row's.
 pub fn gpui_key(key: &str) -> String {
     let mapped = match key {
         "OemPlus" => "=",
         "OemMinus" => "-",
         "OemComma" => ",",
-        "OemPeriod" => ".",
-        "OemQuestion" => "/",
-        "OemSemicolon" => ";",
-        "OemQuotes" => "'",
-        "OemOpenBrackets" => "[",
-        "OemCloseBrackets" => "]",
-        "OemBackslash" => "\\",
-        "OemTilde" => "`",
+        "OemPeriod" | "Decimal" => ".",
+        "OemQuestion" | "Oem2" => "/",
+        "OemSemicolon" | "Oem1" => ";",
+        "OemQuotes" | "Oem7" => "'",
+        "OemOpenBrackets" | "Oem4" => "[",
+        "OemCloseBrackets" | "Oem6" => "]",
+        // C# records a US keyboard's backslash key as `OemPipe`; the default gestures say `OemBackslash`.
+        "OemBackslash" | "Oem102" | "OemPipe" | "Oem5" => "\\",
+        "OemTilde" | "Oem3" => "`",
+        "Prior" => "pageup",
+        "Next" => "pagedown",
         "Add" => "+",
         "Subtract" => "-",
         "Multiply" => "*",
@@ -327,7 +331,7 @@ pub fn gpui_key(key: &str) -> String {
     if !mapped.is_empty() {
         return mapped.to_string();
     }
-    match key.strip_prefix('D') {
+    match key.strip_prefix("NumPad").or_else(|| key.strip_prefix('D')) {
         Some(digit) if digit.len() == 1 && digit.chars().all(|c| c.is_ascii_digit()) => digit.to_string(),
         _ => key.to_ascii_lowercase(),
     }
@@ -612,6 +616,14 @@ pub fn main_menu() -> Vec<MenuNode> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_gesture_recorded_by_the_c_sharp_editor_matches_its_key() {
+        let fires = |text: &str, key: &str| matches(&parse(text).unwrap(), key, true, false, false, false);
+        for (name, key) in [("OemPipe", "\\"), ("OemBackslash", "\\"), ("NumPad5", "5"), ("D5", "5"), ("Decimal", "."), ("Decimal", "decimal"), ("Next", "pagedown"), ("Oem3", "`")] {
+            assert!(fires(&format!("Ctrl+{name}"), key), "{name}");
+        }
+    }
 
     #[test]
     fn every_menu_command_is_registered() {

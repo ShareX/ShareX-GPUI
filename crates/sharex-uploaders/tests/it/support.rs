@@ -8,53 +8,67 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-/// Serves one `(status, JSON body)` reply per connection, in order, and records each request it read.
-pub fn serve_sequence(responses: Vec<(&'static str, &'static str)>) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
+/// A reply of the test server, sent as JSON.
+pub struct Reply {
+    status: &'static str,
+    headers: Vec<(&'static str, String)>,
+    body: String,
+}
+
+impl Reply {
+    pub fn new(status: &'static str, body: impl Into<String>) -> Self {
+        Self { status, headers: Vec::new(), body: body.into() }
+    }
+
+    pub fn ok(body: impl Into<String>) -> Self {
+        Self::new("200 OK", body)
+    }
+
+    pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((name, value.into()));
+        self
+    }
+}
+
+/// Serves one reply per connection to `listener`, in order, and records each request it read.
+pub fn serve_on(listener: TcpListener, replies: Vec<Reply>) -> Arc<Mutex<Vec<String>>> {
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let rec = recorded.clone();
     thread::spawn(move || {
-        for (status, body) in responses {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = Vec::new();
-            let mut tmp = [0u8; 4096];
-            let mut content_length = None;
-            let mut header_end = None;
-            loop {
-                let n = stream.read(&mut tmp).unwrap();
-                if n == 0 {
-                    break;
-                }
-                buf.extend_from_slice(&tmp[..n]);
-                if header_end.is_none()
-                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-                {
-                    header_end = Some(pos + 4);
-                    let head = String::from_utf8_lossy(&buf[..pos]);
-                    for line in head.lines() {
-                        if let Some((k, v)) = line.split_once(':')
-                            && k.eq_ignore_ascii_case("content-length")
-                        {
-                            content_length = v.trim().parse::<usize>().ok();
-                        }
-                    }
-                }
-                if let Some(end) = header_end
-                    && buf.len() >= end + content_length.unwrap_or(0)
-                {
-                    break;
-                }
+        for reply in replies {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let Some(request) = read_request(&stream) else { return };
+            rec.lock().unwrap().push(request);
+            let mut raw = format!("HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", reply.status, reply.body.len());
+            for (name, value) in reply.headers {
+                raw.push_str(&format!("{name}: {value}\r\n"));
             }
-            rec.lock().unwrap().push(String::from_utf8_lossy(&buf).into_owned());
-            let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(reply.as_bytes());
+            raw.push_str("\r\n");
+            raw.push_str(&reply.body);
+            let _ = stream.write_all(raw.as_bytes());
         }
     });
-    (format!("http://{addr}"), recorded)
+    recorded
+}
+
+/// [`serve_on`] a port of its own: the server's address and the requests.
+pub fn serve(replies: Vec<Reply>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    (address, serve_on(listener, replies))
+}
+
+/// [`serve`] for `(status, body)` replies.
+pub fn serve_sequence(responses: Vec<(&'static str, &'static str)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    serve(responses.into_iter().map(|(status, body)| Reply::new(status, body)).collect())
+}
+
+/// Answers one request with an empty `200 OK`. With the listener, for a test to see that nothing connected.
+pub fn serve_once_watched() -> (String, Arc<Mutex<Vec<String>>>, TcpListener) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let recorded = serve_on(listener.try_clone().unwrap(), vec![Reply::ok("")]);
+    (address, recorded, listener)
 }
 
 /// Sends a plain GET to `url_str` (`http://host:port/path`) and returns the whole raw response.

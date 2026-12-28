@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: "، برنامج ترميز الصوت: {0}"
   VideoInfo_Summary: "اسم الملف: {0}، المدة: {1}، معدل البت: {2} كيلوبت/ث"
   VideoInfo_Video_details: "، برنامج ترميز الفيديو: {0}، الدقة: {1}x{2}، الإطارات/ث: {3}"
-  YouTubeVideoPrivacy_Private: "خاص"
-  YouTubeVideoPrivacy_Public: "عام"
-  YouTubeVideoPrivacy_Unlisted: "غير مدرج"

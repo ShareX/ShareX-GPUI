@@ -4,62 +4,10 @@ use sharex_uploaders::UploadData;
 use sharex_uploaders::config::{AmazonS3Settings, AmazonS3StorageClass, LambdaSettings};
 use sharex_uploaders::http::Method;
 use sharex_uploaders::{Job, s3};
+use crate::support::{Reply, serve};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
-
-struct MockResp {
-    status: &'static str,
-    headers: Vec<(&'static str, String)>,
-    body: String,
-}
-
-impl MockResp {
-    fn ok(body: impl Into<String>) -> Self {
-        Self { status: "200 OK", headers: Vec::new(), body: body.into() }
-    }
-    fn ok_etag(etag: &str) -> Self {
-        Self { status: "200 OK", headers: vec![("ETag", etag.into())], body: String::new() }
-    }
-}
-
-fn serve_sequence(responses: Vec<MockResp>) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let store = recorded.clone();
-    std::thread::spawn(move || {
-        for resp in responses {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = Vec::new();
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap();
-                }
-                head.extend_from_slice(line.as_bytes());
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).unwrap();
-            head.extend(body);
-            store.lock().unwrap().push(String::from_utf8_lossy(&head).into_owned());
-            let mut raw = format!("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n", resp.status, resp.body.len());
-            for (k, v) in resp.headers {
-                raw.push_str(&format!("{k}: {v}\r\n"));
-            }
-            raw.push_str("\r\n");
-            raw.push_str(&resp.body);
-            stream.write_all(raw.as_bytes()).unwrap();
-        }
-    });
-    (address, recorded)
-}
 
 #[test]
 fn sigv4_matches_aws_official_put_object_vector() {
@@ -125,7 +73,7 @@ fn s3_region_and_url_helpers() {
 
 #[test]
 fn s3_single_put_path_style_signed_payload() {
-    let (address, recorded) = serve_sequence(vec![MockResp::ok("")]);
+    let (address, recorded) = serve(vec![Reply::ok("")]);
     let settings = AmazonS3Settings {
         access_key_id: Some("AKID".into()),
         secret_access_key: Some("SECRET".into()),
@@ -158,11 +106,11 @@ fn s3_single_put_path_style_signed_payload() {
 /// A file is sent from disk in parts, each signed with the hash of its own bytes.
 #[test]
 fn s3_multipart_upload_streams_a_file() {
-    let (address, recorded) = serve_sequence(vec![
-        MockResp::ok("<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>"),
-        MockResp::ok_etag("\"etag-1\""),
-        MockResp::ok_etag("\"etag-2\""),
-        MockResp::ok("<CompleteMultipartUploadResult/>"),
+    let (address, recorded) = serve(vec![
+        Reply::ok("<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>"),
+        Reply::ok("").header("ETag", "\"etag-1\""),
+        Reply::ok("").header("ETag", "\"etag-2\""),
+        Reply::ok("<CompleteMultipartUploadResult/>"),
     ]);
     let settings = AmazonS3Settings {
         access_key_id: Some("AKID".into()),
@@ -196,10 +144,10 @@ fn s3_multipart_upload_streams_a_file() {
 /// Parts are sent several at a time, completed in their order, and their progress is that of the whole file.
 #[test]
 fn s3_multipart_upload_sends_parts_at_once() {
-    let mut answers = vec![MockResp::ok("<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>")];
-    answers.extend((0..5).map(|_| MockResp::ok_etag("\"etag\"")));
-    answers.push(MockResp::ok("<CompleteMultipartUploadResult/>"));
-    let (address, recorded) = serve_sequence(answers);
+    let mut answers = vec![Reply::ok("<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>")];
+    answers.extend((0..5).map(|_| Reply::ok("").header("ETag", "\"etag\"")));
+    answers.push(Reply::ok("<CompleteMultipartUploadResult/>"));
+    let (address, recorded) = serve(answers);
     let settings = AmazonS3Settings {
         access_key_id: Some("AKID".into()),
         secret_access_key: Some("SECRET".into()),
@@ -233,11 +181,11 @@ fn s3_multipart_upload_sends_parts_at_once() {
 #[test]
 fn s3_multipart_upload_and_abort_on_failure() {
     // 1. Successful 2-part multipart upload: initiate -> part 1 -> part 2 -> complete.
-    let (address, recorded) = serve_sequence(vec![
-        MockResp::ok("<InitiateMultipartUploadResult><UploadId>up-123</UploadId></InitiateMultipartUploadResult>"),
-        MockResp::ok_etag("\"etag-1\""),
-        MockResp::ok_etag("\"etag-2\""),
-        MockResp::ok("<CompleteMultipartUploadResult/>"),
+    let (address, recorded) = serve(vec![
+        Reply::ok("<InitiateMultipartUploadResult><UploadId>up-123</UploadId></InitiateMultipartUploadResult>"),
+        Reply::ok("").header("ETag", "\"etag-1\""),
+        Reply::ok("").header("ETag", "\"etag-2\""),
+        Reply::ok("<CompleteMultipartUploadResult/>"),
     ]);
     let settings = AmazonS3Settings {
         access_key_id: Some("AKID".into()),
@@ -265,10 +213,10 @@ fn s3_multipart_upload_and_abort_on_failure() {
     assert!(reqs[3].contains("<PartNumber>2</PartNumber><ETag>&quot;etag-2&quot;</ETag>"), "{}", reqs[3]);
 
     // 2. Failing part triggers DELETE abort.
-    let (addr2, rec2) = serve_sequence(vec![
-        MockResp::ok("<InitiateMultipartUploadResult><UploadId>up-fail</UploadId></InitiateMultipartUploadResult>"),
-        MockResp { status: "500 Internal Server Error", headers: Vec::new(), body: "<Error/>".into() },
-        MockResp::ok(""),
+    let (addr2, rec2) = serve(vec![
+        Reply::ok("<InitiateMultipartUploadResult><UploadId>up-fail</UploadId></InitiateMultipartUploadResult>"),
+        Reply::new("500 Internal Server Error", "<Error/>"),
+        Reply::ok(""),
     ]);
     let s2 = AmazonS3Settings { endpoint: Some(addr2), ..settings };
     let failed = s3::upload_with_part_size(&Job::default(), &s2, UploadData::from(b"abc".to_vec()), "bad.bin", 6);
@@ -284,7 +232,7 @@ fn s3_list_objects_and_delete_and_lambda_upload() {
         <CommonPrefixes><Prefix>shots%2F2026%2F</Prefix></CommonPrefixes>
         <Contents><Key>shots%2Fhello+world.png</Key><Size>42</Size><LastModified>2026-11-20T00:00:00Z</LastModified></Contents>
     </ListBucketResult>"#;
-    let (address, recorded) = serve_sequence(vec![MockResp::ok(list_xml), MockResp::ok(""), MockResp::ok(r#"{"url":"abc123.png"}"#)]);
+    let (address, recorded) = serve(vec![Reply::ok(list_xml), Reply::ok(""), Reply::ok(r#"{"url":"abc123.png"}"#)]);
     let settings = AmazonS3Settings {
         access_key_id: Some("AKID".into()),
         secret_access_key: Some("SECRET".into()),
@@ -312,7 +260,7 @@ fn s3_list_objects_and_delete_and_lambda_upload() {
 #[test]
 fn s3_tells_the_url_before_it_sends_the_file() {
     // `OnEarlyURLCopyRequested(resultURL)`: the URL is known, and told, before the request is made.
-    let (address, recorded) = serve_sequence(vec![MockResp::ok("")]);
+    let (address, recorded) = serve(vec![Reply::ok("")]);
     let settings = AmazonS3Settings {
         access_key_id: Some("AKID".into()),
         secret_access_key: Some("SECRET".into()),

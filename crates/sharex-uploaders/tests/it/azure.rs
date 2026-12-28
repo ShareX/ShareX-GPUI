@@ -4,53 +4,8 @@ use sharex_uploaders::azure;
 use sharex_uploaders::config::UploadersConfig;
 use sharex_uploaders::crypto;
 use sharex_uploaders::{Job, NoInteraction};
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
-use std::thread;
-
-fn serve_once(status: &'static str, body: &'static str) -> (String, Arc<Mutex<Vec<u8>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let rec = recorded.clone();
-    thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = Vec::new();
-        let mut tmp = [0u8; 4096];
-        let mut content_length = None;
-        let mut header_end = None;
-        loop {
-            let n = stream.read(&mut tmp).unwrap();
-            if n == 0 {
-                break;
-            }
-            buf.extend_from_slice(&tmp[..n]);
-            if header_end.is_none()
-                && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-            {
-                header_end = Some(pos + 4);
-                let head = String::from_utf8_lossy(&buf[..pos]);
-                for line in head.lines() {
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.eq_ignore_ascii_case("content-length")
-                    {
-                        content_length = v.trim().parse::<usize>().ok();
-                    }
-                }
-            }
-            if let Some(end) = header_end
-                && buf.len() >= end + content_length.unwrap_or(0)
-            {
-                break;
-            }
-        }
-        *rec.lock().unwrap() = buf;
-        let reply = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-        let _ = stream.write_all(reply.as_bytes());
-    });
-    (format!("http://{addr}"), recorded)
-}
+use crate::support::serve_sequence;
+use std::sync::Arc;
 
 #[test]
 fn shared_key_string_to_sign_and_hmac() {
@@ -147,7 +102,7 @@ fn azure_put_upload_and_error_handling() {
     let key_b64 = base64::engine::general_purpose::STANDARD.encode(raw_key);
     let unix_secs = 1_795_178_096; // Fri, 20 Nov 2026 12:34:56 GMT
 
-    let (base_url, recorded) = serve_once("201 Created", "");
+    let (base_url, recorded) = serve_sequence(vec![("201 Created", "")]);
     let cfg = UploadersConfig {
         azure_storage_account_name: "demoacct".into(),
         azure_storage_account_access_key: key_b64.clone(),
@@ -164,8 +119,7 @@ fn azure_put_upload_and_error_handling() {
     assert!(res.errors.is_empty());
     assert_eq!(res.url, "https://files.example.org/2026%2Fshot%201.png");
 
-    let raw_req = recorded.lock().unwrap();
-    let req_text = String::from_utf8_lossy(&raw_req);
+    let req_text = recorded.lock().unwrap()[0].clone();
     assert!(req_text.starts_with("PUT /uploads/2026%2Fshot%201.png HTTP/1.1\r\n"), "{req_text}");
     assert!(req_text.contains("x-ms-version: 2019-12-12\r\n"), "{req_text}");
     assert!(req_text.contains("x-ms-blob-type: BlockBlob\r\n"), "{req_text}");
@@ -183,10 +137,10 @@ fn azure_put_upload_and_error_handling() {
     )
     .unwrap();
     assert!(req_text.contains(&format!("Authorization: {}\r\n", expected.authorization)), "{req_text}");
-    assert!(raw_req.ends_with(&payload));
+    assert!(req_text.ends_with("PNG-BYTES-123"), "{req_text}");
 
     // HTTP 403 returns error and marks unsuccessful.
-    let (err_url, _) = serve_once("403 Forbidden", "<Error><Code>AuthenticationFailed</Code></Error>");
+    let (err_url, _) = serve_sequence(vec![("403 Forbidden", "<Error><Code>AuthenticationFailed</Code></Error>")]);
     let failed = azure::upload_to(&Job::default(), &cfg, UploadData::from(b"x".to_vec()), "a.png", &err_url, unix_secs);
     assert!(!failed.is_success);
     assert!(failed.is_error());
