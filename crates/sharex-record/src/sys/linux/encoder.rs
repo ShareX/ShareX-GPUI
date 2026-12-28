@@ -53,29 +53,67 @@ impl LinuxEncoderSink {
         }
     }
 
-    /// Writes one tightly-packed BGRA8888 frame at `relative_ns`.
-    /// Returns `Ok(true)` if written, `Ok(false)` if dropped due to backpressure.
-    pub fn write_bgra(&mut self, bgra: &[u8], width: u32, relative_ns: i64) -> Result<bool> {
+    /// Writes one tightly-packed BGRA8888 frame captured directly into the queued encoder buffer when
+    /// possible (avoiding an extra full-frame copy on standard MP4 resolutions).
+    /// Returns `Ok(Some(true))` if accepted, `Ok(Some(false))` if dropped/backpressured,
+    /// or `Ok(None)` if the closure reported no frame was produced.
+    pub fn write_capture_with(
+        &mut self,
+        width: u32,
+        height: u32,
+        relative_ns: i64,
+        scratch: &mut Vec<u8>,
+        fill: impl FnOnce(&mut [u8]) -> Result<bool>,
+    ) -> Result<Option<bool>> {
+        let row_bytes = (width as usize) * 4;
+        let tight_len = row_bytes * (height as usize);
         match self {
             Self::Gif { writer, .. } => {
-                writer.try_write_bgra(bgra, (width as usize) * 4, relative_ns)
+                if scratch.len() < tight_len {
+                    scratch.resize(tight_len, 0);
+                }
+                if !fill(&mut scratch[..tight_len])? {
+                    return Ok(None);
+                }
+                writer
+                    .try_write_bgra(&scratch[..tight_len], row_bytes, relative_ns)
+                    .map(Some)
             }
-            Self::Mp4(mp4) => mp4.write_capture_bgra(bgra, relative_ns),
+            Self::Mp4(mp4) => {
+                let mut called = false;
+                let mut produced = false;
+                let accepted = mp4.write_capture_bgra_with(relative_ns, |plane, stride| {
+                    called = true;
+                    if stride == row_bytes && plane.len() >= tight_len {
+                        produced = fill(&mut plane[..tight_len])?;
+                        Ok(produced)
+                    } else {
+                        if scratch.len() < tight_len {
+                            scratch.resize(tight_len, 0);
+                        }
+                        produced = fill(&mut scratch[..tight_len])?;
+                        if !produced {
+                            return Ok(false);
+                        }
+                        for (dst, src) in plane
+                            .chunks_exact_mut(stride)
+                            .zip(scratch[..tight_len].chunks_exact(row_bytes))
+                        {
+                            dst[..row_bytes].copy_from_slice(src);
+                        }
+                        Ok(true)
+                    }
+                })?;
+                if called && !produced {
+                    return Ok(None);
+                }
+                Ok(Some(accepted))
+            }
         }
-    }
-
-    /// Repeats the last frame up to the end of the recording. A GIF's last frame lasts as long as it must by itself;
-    /// explicit MP4 encoders close the trailing gap inside `finish` with at most one tail frame.
-    pub fn fill_until(&mut self, bgra: &[u8], duration_ns: i64) -> Result<()> {
-        if let Self::Mp4(mp4) = self
-            && !mp4.is_explicit()
-        {
-            mp4.write_bgra(bgra, duration_ns - 1)?;
-        }
-        Ok(())
     }
 
     /// Finalizes the output file, atomically moving it into place on success, or removes temp files on abort.
+    /// For MP4 recordings, repeats the last encoded frame inside the encoder thread through `duration_ns`.
     pub fn finish(
         self,
         duration_ns: i64,
@@ -107,7 +145,7 @@ impl LinuxEncoderSink {
                 })?;
                 Ok(())
             }
-            Self::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted.load(Ordering::Acquire)),
+            Self::Mp4(mp4) => mp4.finish_extending(duration_ns, aborted.load(Ordering::Acquire)),
         }
     }
 }

@@ -45,8 +45,48 @@ struct PortalFrame {
     data: Vec<u8>,
 }
 
+impl PortalFrame {
+    fn empty() -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            stride: 0,
+            format: FrameFormat::Bgra8,
+            data: Vec::new(),
+        }
+    }
+}
+
+struct PortalFrameBuffer {
+    latest: Option<PortalFrame>,
+    /// One recycled buffer returned by the consumer so the PipeWire callback avoids allocating per frame.
+    spare: Option<PortalFrame>,
+}
+
+impl PortalFrameBuffer {
+    /// Takes only the recycled spare (or allocates an empty buffer), leaving `latest` intact until copy succeeds.
+    fn take_copy_buffer(&mut self) -> PortalFrame {
+        self.spare.take().unwrap_or_else(PortalFrame::empty)
+    }
+
+    /// Publishes `frame` as `latest` on success (recycling the previous `latest`), or returns it to `spare` on failure.
+    fn finish_copy(&mut self, frame: PortalFrame, ok: bool) -> bool {
+        if ok {
+            if let Some(prev) = self.latest.replace(frame) {
+                self.spare = Some(prev);
+            }
+            true
+        } else {
+            if self.spare.is_none() {
+                self.spare = Some(frame);
+            }
+            false
+        }
+    }
+}
+
 struct SharedPortalFrame {
-    latest: Mutex<Option<PortalFrame>>,
+    frames: Mutex<PortalFrameBuffer>,
     cond: Condvar,
     disconnected: AtomicBool,
 }
@@ -54,6 +94,9 @@ struct SharedPortalFrame {
 /// Active Wayland portal ScreenCast + PipeWire video stream capturer.
 pub struct PortalScreenCastCapturer {
     shared: Arc<SharedPortalFrame>,
+    /// Most recently taken frame, owned by the consumer so conversion runs without holding the shared mutex
+    /// and still preserves the last frame when no new frame arrived this tick.
+    last_frame: Option<PortalFrame>,
     /// Where the streamed output is on the desktop's pixel grid, which regions are on; at the stream's own position and
     /// size when the compositor doesn't tell.
     place: PixelRect,
@@ -277,7 +320,10 @@ impl PortalScreenCastCapturer {
             .context("ScreenCast portal session thread terminated unexpectedly")??;
 
         let shared = Arc::new(SharedPortalFrame {
-            latest: Mutex::new(None),
+            frames: Mutex::new(PortalFrameBuffer {
+                latest: None,
+                spare: None,
+            }),
             cond: Condvar::new(),
             disconnected: AtomicBool::new(false),
         });
@@ -300,6 +346,7 @@ impl PortalScreenCastCapturer {
         // From here on its `Drop` ends the threads, also when the stream doesn't start.
         let mut capturer = Self {
             shared,
+            last_frame: None,
             place: PixelRect::default(),
             stream_size: info.size,
             is_window_stream,
@@ -317,14 +364,14 @@ impl PortalScreenCastCapturer {
         // portal omitted stream.size().
         if info.size.0 == 0 || info.size.1 == 0 {
             let shared = &capturer.shared;
-            let guard = shared.latest.lock().unwrap();
+            let guard = shared.frames.lock().unwrap();
             let (guard, _) = shared
                 .cond
                 .wait_timeout_while(guard, Duration::from_secs(2), |f| {
-                    f.is_none() && !shared.disconnected.load(Ordering::Acquire)
+                    f.latest.is_none() && !shared.disconnected.load(Ordering::Acquire)
                 })
                 .unwrap();
-            if let Some(frame) = guard.as_ref() {
+            if let Some(frame) = guard.latest.as_ref() {
                 capturer.stream_size = (frame.width, frame.height);
             }
         }
@@ -342,42 +389,61 @@ impl PortalScreenCastCapturer {
     }
 
     pub fn stream_dimensions(&self) -> (u32, u32) {
-        if let Ok(guard) = self.shared.latest.lock()
-            && let Some(frame) = guard.as_ref()
+        if let Ok(guard) = self.shared.frames.lock()
+            && let Some(frame) = guard.latest.as_ref()
         {
+            return (frame.width, frame.height);
+        }
+        if let Some(frame) = self.last_frame.as_ref() {
             return (frame.width, frame.height);
         }
         self.stream_size
     }
 
     /// Reads the latest PipeWire frame and crops/converts it into tightly-packed BGRA8888.
+    /// Releases the shared frame mutex before crop/scale so PipeWire callbacks are never blocked.
     pub fn capture_frame(
-        &self,
+        &mut self,
         region: PixelRect,
         dst_w: u32,
         dst_h: u32,
         dst_bgra: &mut [u8],
         wait_timeout: Duration,
     ) -> Result<bool> {
-        let mut guard = self.shared.latest.lock().unwrap();
-        if guard.is_none() && !self.shared.disconnected.load(Ordering::Acquire) {
-            let (g, _) = self
-                .shared
-                .cond
-                .wait_timeout_while(guard, wait_timeout, |f| {
-                    f.is_none() && !self.shared.disconnected.load(Ordering::Acquire)
-                })
-                .unwrap();
-            guard = g;
+        {
+            let mut guard = self.shared.frames.lock().unwrap();
+            if guard.latest.is_none()
+                && self.last_frame.is_none()
+                && !self.shared.disconnected.load(Ordering::Acquire)
+            {
+                let (g, _) = self
+                    .shared
+                    .cond
+                    .wait_timeout_while(guard, wait_timeout, |f| {
+                        f.latest.is_none() && !self.shared.disconnected.load(Ordering::Acquire)
+                    })
+                    .unwrap();
+                guard = g;
+            }
+
+            if self.shared.disconnected.load(Ordering::Acquire)
+                && guard.latest.is_none()
+                && self.last_frame.is_none()
+            {
+                bail!("PipeWire ScreenCast video stream disconnected.");
+            }
+
+            if let Some(new_frame) = guard.latest.take() {
+                if let Some(old_frame) = self.last_frame.replace(new_frame) {
+                    guard.spare = Some(old_frame);
+                }
+            }
         }
 
-        if self.shared.disconnected.load(Ordering::Acquire) && guard.is_none() {
-            bail!("PipeWire ScreenCast video stream disconnected.");
-        }
-
-        let Some(frame) = guard.as_ref() else {
+        let Some(frame) = self.last_frame.as_ref() else {
             return Ok(false);
         };
+        self.stream_size = (frame.width, frame.height);
 
         let (crop_x, crop_y) = if self.is_window_stream {
             (0, 0)
@@ -631,8 +697,16 @@ fn run_pipewire_video_loop(
                 (size.width as usize) * frame_fmt.bytes_per_pixel()
             };
 
-            let copied: Option<Vec<u8>> = if let Some(slice) = data0.data() {
-                chunk_bytes(slice, offset, chunk_size)
+            // Recycle only a spare buffer without holding the lock across mmap or memcpy; keep `latest` intact on failure.
+            let mut frame = shared_proc
+                .frames
+                .lock()
+                .ok()
+                .map(|mut guard| guard.take_copy_buffer())
+                .unwrap_or_else(PortalFrame::empty);
+
+            let ok = if let Some(slice) = data0.data() {
+                copy_chunk_into(slice, offset, chunk_size, &mut frame.data)
             } else if data_type == DataType::DmaBuf {
                 // Linear DMA-BUF mmap fallback when compositor delivers a DMA-BUF without MAP_BUFFERS.
                 let raw = data0.as_raw();
@@ -651,32 +725,31 @@ fn run_pipewire_video_loop(
                     };
                     if ptr != libc::MAP_FAILED {
                         let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), map_len) };
-                        let out = chunk_bytes(bytes, offset, chunk_size);
+                        let copied = copy_chunk_into(bytes, offset, chunk_size, &mut frame.data);
                         unsafe {
                             libc::munmap(ptr, map_len);
                         }
-                        out
+                        copied
                     } else {
-                        None
+                        false
                     }
                 } else {
-                    None
+                    false
                 }
             } else {
-                None
+                false
             };
 
-            if let Some(frame_bytes) = copied
-                && let Ok(mut guard) = shared_proc.latest.lock()
-            {
-                *guard = Some(PortalFrame {
-                    width: size.width,
-                    height: size.height,
-                    stride,
-                    format: frame_fmt,
-                    data: frame_bytes,
-                });
-                shared_proc.cond.notify_all();
+            if let Ok(mut guard) = shared_proc.frames.lock() {
+                if ok {
+                    frame.width = size.width;
+                    frame.height = size.height;
+                    frame.stride = stride;
+                    frame.format = frame_fmt;
+                }
+                if guard.finish_copy(frame, ok) {
+                    shared_proc.cond.notify_all();
+                }
             }
         })
         .register()
@@ -764,10 +837,16 @@ fn run_pipewire_video_loop(
     Ok(())
 }
 
-/// A copy of what a PipeWire chunk of `size` bytes (all there are when it says none) at `offset` holds of `bytes`.
-fn chunk_bytes(bytes: &[u8], offset: usize, size: usize) -> Option<Vec<u8>> {
+/// Copies what a PipeWire chunk of `size` bytes (all there are when it says none) at `offset` holds of `bytes`
+/// into `dst`, reusing `dst`'s allocation across frames.
+fn copy_chunk_into(bytes: &[u8], offset: usize, size: usize, dst: &mut Vec<u8>) -> bool {
     let end = if size > 0 { offset.saturating_add(size).min(bytes.len()) } else { bytes.len() };
-    (offset < end).then(|| bytes[offset..end].to_vec())
+    if offset >= end {
+        return false;
+    }
+    dst.clear();
+    dst.extend_from_slice(&bytes[offset..end]);
+    true
 }
 
 #[cfg(test)]
@@ -777,10 +856,14 @@ mod tests {
     #[test]
     fn a_chunk_is_read_within_its_buffer() {
         let bytes = [1, 2, 3, 4];
-        assert_eq!(chunk_bytes(&bytes, 1, 2), Some(vec![2, 3]));
-        assert_eq!(chunk_bytes(&bytes, 1, 9), Some(vec![2, 3, 4]));
-        assert_eq!(chunk_bytes(&bytes, 2, 0), Some(vec![3, 4]));
-        assert_eq!(chunk_bytes(&bytes, 4, 0), None);
+        let mut buf = Vec::new();
+        assert!(copy_chunk_into(&bytes, 1, 2, &mut buf));
+        assert_eq!(buf, vec![2, 3]);
+        assert!(copy_chunk_into(&bytes, 1, 9, &mut buf));
+        assert_eq!(buf, vec![2, 3, 4]);
+        assert!(copy_chunk_into(&bytes, 2, 0, &mut buf));
+        assert_eq!(buf, vec![3, 4]);
+        assert!(!copy_chunk_into(&bytes, 4, 0, &mut buf));
     }
 
     #[test]
@@ -811,5 +894,36 @@ mod tests {
         assert!(!is_portal_cancel(&ashpd::Error::Response(ResponseError::Other)));
         assert!(!is_portal_cancel(&ashpd::Error::Portal(PortalError::Failed("bad token".into()))));
         assert!(!is_portal_cancel(&ashpd::Error::NoResponse));
+    }
+
+    #[test]
+    fn failed_copy_preserves_latest_portal_frame() {
+        let mut buf = PortalFrameBuffer {
+            latest: Some(PortalFrame {
+                width: 64,
+                height: 36,
+                stride: 256,
+                format: FrameFormat::Bgra8,
+                data: vec![42; 16],
+            }),
+            spare: None,
+        };
+
+        let failed = buf.take_copy_buffer();
+        assert!(failed.data.is_empty());
+        assert_eq!(buf.latest.as_ref().unwrap().data, vec![42; 16]);
+        assert!(!buf.finish_copy(failed, false));
+        assert_eq!(buf.latest.as_ref().unwrap().width, 64);
+        assert_eq!(buf.latest.as_ref().unwrap().data, vec![42; 16]);
+        assert!(buf.spare.is_some());
+
+        let mut next = buf.take_copy_buffer();
+        next.width = 128;
+        next.height = 72;
+        next.data = vec![99; 16];
+        assert!(buf.finish_copy(next, true));
+        assert_eq!(buf.latest.as_ref().unwrap().width, 128);
+        assert_eq!(buf.latest.as_ref().unwrap().data, vec![99; 16]);
+        assert_eq!(buf.spare.as_ref().unwrap().data, vec![42; 16]);
     }
 }

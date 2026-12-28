@@ -428,9 +428,8 @@ impl RecorderBackend for LinuxNativeRecorder {
             .spawn(move || -> Result<WorkerOutcome> {
                 let fps = options.frames_per_second.max(1);
                 let frame_interval = Duration::from_nanos(1_000_000_000 / (fps as u64));
-                let mut bgra = vec![0u8; (pipeline.out_w as usize) * (pipeline.out_h as usize) * 4];
-                // The last frame that was whole: a stop can come while the next one is drawn.
-                let mut recorded = bgra.clone();
+                // Allocated lazily only for GIF or padded (odd-width) MP4 planes.
+                let mut scratch_bgra = Vec::new();
                 let mut video_frames: u64 = 0;
                 let mut dropped_video_frames: u64 = 0;
                 let fixed_duration_ns = crate::clock::duration_ns(options.duration);
@@ -463,17 +462,87 @@ impl RecorderBackend for LinuxNativeRecorder {
                     }
 
                     let region = *active_region.lock().unwrap();
-                    match pipeline.capturer.capture_frame(
-                        region,
-                        pipeline.out_w,
-                        pipeline.out_h,
-                        &mut bgra,
-                        frame_interval,
-                        &stop_requested,
-                    ) {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            continue;
+                    let rel_ns = clock.elapsed_ns();
+                    let capturer = &mut pipeline.capturer;
+                    let camera = &pipeline.camera;
+                    let out_w = pipeline.out_w;
+                    let out_h = pipeline.out_h;
+                    let cam_pos = options.camera_position;
+                    let cam_shape = options.camera_shape;
+                    let cam_pct = options.camera_width_percent;
+                    let cam_margin = options.camera_margin;
+                    let mut past_duration = false;
+                    let outcome = pipeline.sink.write_capture_with(
+                        out_w,
+                        out_h,
+                        rel_ns,
+                        &mut scratch_bgra,
+                        |dst| {
+                            let ok = capturer.capture_frame(
+                                region,
+                                out_w,
+                                out_h,
+                                dst,
+                                frame_interval,
+                                &stop_requested,
+                            )?;
+                            if !ok {
+                                return Ok(false);
+                            }
+                            if stop_requested.load(Ordering::Acquire)
+                                || abort_requested.load(Ordering::Acquire)
+                                || paused.load(Ordering::Acquire)
+                            {
+                                return Ok(false);
+                            }
+                            let captured_ns = clock.elapsed_ns();
+                            // Capturing it can take until after the end.
+                            if video_frames > 0 && fixed_duration_ns > 0 && captured_ns >= fixed_duration_ns {
+                                past_duration = true;
+                                return Ok(false);
+                            }
+                            if let Some(cam) = camera
+                                && let Some(cam_frame) = cam.latest_frame()
+                            {
+                                let rect = camera_overlay_rect(
+                                    out_w,
+                                    out_h,
+                                    cam_frame.width,
+                                    cam_frame.height,
+                                    cam_pos,
+                                    cam_shape,
+                                    cam_pct,
+                                    cam_margin,
+                                );
+                                composite_camera_bgra(
+                                    dst,
+                                    out_w,
+                                    out_h,
+                                    out_w as usize * 4,
+                                    &cam_frame.bgra,
+                                    cam_frame.width,
+                                    cam_frame.height,
+                                    cam_frame.width as usize * 4,
+                                    rect,
+                                    cam_shape,
+                                );
+                            }
+                            Ok(true)
+                        },
+                    );
+                    match outcome {
+                        Ok(Some(true)) => {
+                            video_frames += 1;
+                            last_frame_ns = rel_ns;
+                        }
+                        Ok(Some(false)) if past_duration => break,
+                        Ok(Some(false)) => dropped_video_frames += 1,
+                        Ok(None) => {
+                            if stop_requested.load(Ordering::Acquire)
+                                || abort_requested.load(Ordering::Acquire)
+                            {
+                                break;
+                            }
                         }
                         Err(err) => {
                             if stop_requested.load(Ordering::Acquire)
@@ -482,60 +551,6 @@ impl RecorderBackend for LinuxNativeRecorder {
                                 break;
                             }
                             // Such as the desktop's own Stop sharing, or a window that closed.
-                            loop_error = Some(err);
-                            break;
-                        }
-                    }
-
-                    if stop_requested.load(Ordering::Acquire)
-                        || abort_requested.load(Ordering::Acquire)
-                    {
-                        break;
-                    }
-                    if paused.load(Ordering::Acquire) {
-                        continue;
-                    }
-
-                    if let Some(cam) = &pipeline.camera
-                        && let Some(cam_frame) = cam.latest_frame()
-                    {
-                        let rect = camera_overlay_rect(
-                            pipeline.out_w,
-                            pipeline.out_h,
-                            cam_frame.width,
-                            cam_frame.height,
-                            options.camera_position,
-                            options.camera_shape,
-                            options.camera_width_percent,
-                            options.camera_margin,
-                        );
-                        composite_camera_bgra(
-                            &mut bgra,
-                            pipeline.out_w,
-                            pipeline.out_h,
-                            pipeline.out_w as usize * 4,
-                            &cam_frame.bgra,
-                            cam_frame.width,
-                            cam_frame.height,
-                            cam_frame.width as usize * 4,
-                            rect,
-                            options.camera_shape,
-                        );
-                    }
-
-                    let rel_ns = clock.elapsed_ns();
-                    // Capturing it can take until after the end.
-                    if video_frames > 0 && fixed_duration_ns > 0 && rel_ns >= fixed_duration_ns {
-                        break;
-                    }
-                    match pipeline.sink.write_bgra(&bgra, pipeline.out_w, rel_ns) {
-                        Ok(true) => {
-                            video_frames += 1;
-                            last_frame_ns = rel_ns;
-                            std::mem::swap(&mut bgra, &mut recorded);
-                        }
-                        Ok(false) => dropped_video_frames += 1,
-                        Err(err) => {
                             loop_error = Some(err);
                             break;
                         }
@@ -576,9 +591,6 @@ impl RecorderBackend for LinuxNativeRecorder {
                     return Err(err);
                 }
 
-                if video_frames > 0 && !abort_requested.load(Ordering::Acquire) {
-                    pipeline.sink.fill_until(&recorded, final_duration_ns)?;
-                }
                 pipeline
                     .sink
                     .finish(final_duration_ns, &callbacks, &abort_requested)?;
