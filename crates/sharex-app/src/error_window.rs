@@ -221,7 +221,7 @@ impl ErrorWindow {
             // The extra-small textarea pads its text 4 left and right, so 5 more makes the 9.
             .px(px(5.0))
             .py(px(7.0))
-            .text_font(crate::main_window::monospace_font())
+            .text_font(sharex_ui::fonts::monospace())
             .text_size(px(12.0))
             .text_color(hsla(p.text))
             .child(sharex_ui::text_menu::frame(true))

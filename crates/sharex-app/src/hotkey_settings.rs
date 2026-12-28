@@ -1107,7 +1107,7 @@ impl Render for HotkeySettingsWindow {
                                     .vertical_scroll_bar(&snippet_scroll, cx)
                                     .child(
                                         div()
-                                            .text_font(crate::main_window::monospace_font())
+                                            .text_font(sharex_ui::fonts::monospace())
                                             .text_size(px(12.0))
                                             .line_height(px(16.0))
                                             .font_weight(FontWeight::NORMAL)
