@@ -152,7 +152,7 @@ impl MoveTool {
         let guide = self.guide.take();
         if guide.is_none() && self.stale(host) {
             // The layers (and any floating pixels) it moved are no longer the document's; C# still records the step.
-            (self.floating, self.floating_source, self.selection_at_start) = (None, None, None);
+            (self.floating, self.floating_source, self.selection_at_start, self.before_lift) = (None, None, None, None);
             self.layers.clear();
             if self.applied != Point::default() || alt {
                 push_history(host, tr(s::RetouchTools_Move));
