@@ -1161,6 +1161,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Lavere værdier giver bedre kvalitet og større filer. 0 er tabsfri for YUV 4:2:0-input (farvedetaljer fra RGB-konvertering går stadig tabt); 51 er laveste kvalitet."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Kunne ikke kontrollere tilgængelige kodere: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Forudindstilling:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodertest mislykkedes: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Koderen skrev en testramme: {0} (hastighed ikke målt)"

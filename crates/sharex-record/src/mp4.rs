@@ -215,7 +215,7 @@ impl Mp4Settings {
                 preset: options.video_preset,
                 crf,
             },
-            ScreenRecordVideoEncoder::MediaFoundationH264 => {
+            ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
                 bail!("Media Foundation needs Windows and a graphics adapter with video support. Choose another video encoder.")
             }
         };
@@ -236,6 +236,8 @@ pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
     ScreenRecordVideoEncoder::Automatic,
     #[cfg(target_os = "windows")]
     ScreenRecordVideoEncoder::MediaFoundationH264,
+    #[cfg(target_os = "windows")]
+    ScreenRecordVideoEncoder::MediaFoundationH265,
     ScreenRecordVideoEncoder::X264,
     ScreenRecordVideoEncoder::X265,
 ];
@@ -250,7 +252,7 @@ pub fn usable_builtin_encoders() -> Result<Vec<ScreenRecordVideoEncoder>> {
 fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
     match encoder {
         ScreenRecordVideoEncoder::Automatic => true,
-        ScreenRecordVideoEncoder::MediaFoundationH264 => {
+        ScreenRecordVideoEncoder::MediaFoundationH264 | ScreenRecordVideoEncoder::MediaFoundationH265 => {
             #[cfg(target_os = "windows")]
             return crate::sys::windows::has_media_foundation_encoder(encoder);
             #[cfg(not(target_os = "windows"))]
@@ -1721,8 +1723,10 @@ mod tests {
         );
 
         // Nothing else takes the place of Windows' own.
-        let windows = RecordingOptions { video_encoder: ScreenRecordVideoEncoder::MediaFoundationH264, ..x265_opts };
-        assert!(Mp4Settings::from_options(&windows, 1280, 720).is_err());
+        for video_encoder in [ScreenRecordVideoEncoder::MediaFoundationH264, ScreenRecordVideoEncoder::MediaFoundationH265] {
+            let windows = RecordingOptions { video_encoder, ..x265_opts.clone() };
+            assert!(Mp4Settings::from_options(&windows, 1280, 720).is_err());
+        }
     }
 
     #[test]

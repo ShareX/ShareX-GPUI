@@ -190,6 +190,7 @@ impl Drop for VideoTexturePool {
 fn chosen_codec(encoder: ScreenRecordVideoEncoder) -> Option<EncoderCodec> {
     match encoder {
         ScreenRecordVideoEncoder::MediaFoundationH264 => Some(EncoderCodec::H264),
+        ScreenRecordVideoEncoder::MediaFoundationH265 => Some(EncoderCodec::Hevc),
         _ => None,
     }
 }
@@ -323,11 +324,9 @@ impl MediaFoundationWriter {
                             .downcast_ref::<windows_core::Error>()
                             .is_some_and(|we| we.code() == MF_E_INVALIDMEDIATYPE)
                     });
-                    // On HEVC attempts, any negotiation or hardware-encoder mismatch falls through to H.264.
+                    // On HEVC attempts, any negotiation or hardware-encoder mismatch falls through to the next one.
                     if attempt.codec == EncoderCodec::Hevc || is_invalid_mt {
-                        if is_invalid_mt {
-                            last_err = Some(err);
-                        }
+                        last_err = Some(err);
                         continue;
                     }
                     return Err(err);

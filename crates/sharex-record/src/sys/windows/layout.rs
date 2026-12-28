@@ -403,6 +403,9 @@ pub fn build_encoder_attempts(
     require_hardware_encoder: bool,
     chosen: Option<EncoderCodec>,
 ) -> Vec<EncoderAttempt> {
+    if chosen == Some(EncoderCodec::Hevc) {
+        return build_hevc_attempts(width, height, fps, bitrate, require_hardware_encoder);
+    }
     let mut attempts = Vec::new();
     let mut seen = HashSet::new();
     let mut add = |codec: EncoderCodec,
@@ -510,6 +513,43 @@ pub fn build_encoder_attempts(
         add(EncoderCodec::H264, w, h, fps30, baseline, false, false);
     }
 
+    attempts
+}
+
+/// The ladder of a chosen HEVC encoder: as asked for, then larger for encoders that refuse small sizes, then with less to
+/// do. Nothing in it is H.264.
+fn build_hevc_attempts(width: u32, height: u32, fps: u32, bitrate: u32, require_hardware_encoder: bool) -> Vec<EncoderAttempt> {
+    let limits = EncoderLimits::HEVC;
+    let mut attempts = Vec::new();
+    let mut add = |(width, height): (u32, u32), frames_per_second: u32, video_bitrate: u32, hardware: bool| {
+        for full_media_type in [true, false] {
+            let candidate = EncoderAttempt {
+                codec: EncoderCodec::Hevc,
+                width,
+                height,
+                frames_per_second,
+                video_bitrate,
+                full_media_type,
+                enable_hardware_transforms: hardware,
+            };
+            if !attempts.contains(&candidate) {
+                attempts.push(candidate);
+            }
+        }
+    };
+    let fitted = |rate: u32| limits.fit_size(width, height, rate, 2);
+    let padded = |rate: u32| {
+        let (w, h) = fitted(rate);
+        limits.align_and_pad(w, h, rate)
+    };
+    add(fitted(fps), fps, bitrate, true);
+    add(padded(fps), fps, bitrate, true);
+    let (slower, lower) = (fps.min(60), bitrate.min(COMPATIBILITY_BITRATE));
+    add(padded(slower), slower, lower, true);
+    if !require_hardware_encoder {
+        add(fitted(slower), slower, lower, false);
+        add(padded(slower), slower, lower, false);
+    }
     attempts
 }
 
@@ -738,6 +778,19 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_hevc_encoder_is_never_replaced_by_h264() {
+        for (width, height) in [(1920, 1080), (5120, 1440), (64, 64)] {
+            for hardware in [false, true] {
+                let attempts = build_encoder_attempts(width, height, 120, 100_000_000, hardware, Some(EncoderCodec::Hevc));
+                assert!(attempts.iter().all(|a| a.codec == EncoderCodec::Hevc));
+                assert_eq!((attempts[0].width, attempts[0].height, attempts[0].frames_per_second), (width, height, 120));
+                assert_eq!(attempts.iter().all(|a| a.enable_hardware_transforms), hardware);
+                assert!(attempts.iter().any(|a| a.width >= MIN_ENCODER_WIDTH && a.height >= MIN_ENCODER_HEIGHT));
+            }
+        }
+    }
+
+    #[test]
     fn compute_video_dest_rect_pads_or_letterboxes_even_boundaries() {
         assert_eq!(compute_video_dest_rect(1920, 1080, 1920, 1080), (0, 0, 1920, 1080));
         // Padded tiny 64x64 inside 160x128 -> centered on even coordinates.
@@ -788,8 +841,10 @@ mod tests {
         assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::Automatic, false));
 
         // So does a chosen Media Foundation encoder, which the bridge refuses.
-        assert!(uses_media_foundation_path(false, ScreenRecordVideoEncoder::MediaFoundationH264, true));
-        assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::MediaFoundationH264, false));
+        for encoder in [ScreenRecordVideoEncoder::MediaFoundationH264, ScreenRecordVideoEncoder::MediaFoundationH265] {
+            assert!(uses_media_foundation_path(false, encoder, true));
+            assert!(!uses_media_foundation_path(false, encoder, false));
+        }
 
         // Explicit x264 / x265 always use FrameBridge + Mp4Writer.
         assert!(!uses_media_foundation_path(false, ScreenRecordVideoEncoder::X264, true));

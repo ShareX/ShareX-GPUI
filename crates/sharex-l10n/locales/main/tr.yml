@@ -1161,6 +1161,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Daha düşük değerler kaliteyi artırır ve dosya boyutunu büyütür. 0, YUV 4:2:0 girişi için kayıpsızdır (RGB dönüştürmede renk ayrıntısı yine de kaybolur); 51 en düşük kalitedir."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Kullanılabilir kodlayıcılar denetlenemedi: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Ön ayar:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodlayıcı testi başarısız: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kodlayıcı bir test karesi yazdı: {0} (hız ölçülmedi)"

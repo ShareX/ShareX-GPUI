@@ -934,6 +934,7 @@ mod tests {
         for (encoder, not_ffmpeg_sw) in [
             (ScreenRecordVideoEncoder::Automatic, true),
             (ScreenRecordVideoEncoder::MediaFoundationH264, true),
+            (ScreenRecordVideoEncoder::MediaFoundationH265, true),
             (ScreenRecordVideoEncoder::X264, false),
             (ScreenRecordVideoEncoder::X265, false),
         ] {

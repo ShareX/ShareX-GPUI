@@ -1161,6 +1161,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Nilai yang lebih rendah meningkatkan kualitas dan ukuran file. 0 lossless untuk input YUV 4:2:0 (detail warna dari konversi RGB tetap berkurang); 51 adalah kualitas terendah."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Tidak dapat memeriksa encoder yang tersedia: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Prasetel:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Uji encoder gagal: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Encoder menulis frame uji: {0} (kecepatan tidak diukur)"

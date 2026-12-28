@@ -1161,6 +1161,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Lägre värden ger bättre kvalitet och större filer. 0 är förlustfri för YUV 4:2:0-indata (färgdetaljer från RGB-konvertering går fortfarande förlorade); 51 är lägsta kvalitet."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Kunde inte kontrollera tillgängliga kodare: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Förinställning:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Kodartest misslyckades: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kodaren skrev en testbildruta: {0} (hastighet inte mätt)"

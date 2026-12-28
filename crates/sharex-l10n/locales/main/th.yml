@@ -1161,6 +1161,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "ค่าที่ต่ำกว่าจะให้คุณภาพดีขึ้นและขนาดไฟล์ใหญ่ขึ้น 0 ไม่สูญเสียสำหรับอินพุต YUV 4:2:0 (รายละเอียดสีจากการแปลง RGB ยังคงลดลง) 51 คือคุณภาพต่ำสุด"
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "ไม่สามารถตรวจสอบตัวเข้ารหัสที่พร้อมใช้งานได้: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "พรีเซ็ต:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "การทดสอบตัวเข้ารหัสล้มเหลว: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "ตัวเข้ารหัสเขียนเฟรมทดสอบแล้ว: {0} (ไม่ได้วัดความเร็ว)"

@@ -1161,6 +1161,7 @@ main:
   TaskSettingsWindow_NativeRecorderEncoderCRFHint: "Nižší hodnoty zlepšují kvalitu a zvětšují soubor. 0 je bezztrátové pro vstup YUV 4:2:0 (při převodu z RGB se část barevných detailů ztratí); 51 nejnižší kvalita."
   TaskSettingsWindow_NativeRecorderEncoderListFailed: "Nepodařilo se zjistit dostupné kodéry: {0}"
   TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH264: "Media Foundation: H.264"
+  TaskSettingsWindow_NativeRecorderEncoderMediaFoundationH265: "Media Foundation: H.265"
   TaskSettingsWindow_NativeRecorderEncoderPreset: "Předvolba:"
   TaskSettingsWindow_NativeRecorderEncoderTestFailed: "Test kodéru selhal: {0}"
   TaskSettingsWindow_NativeRecorderEncoderTestPassed: "Kodér zapsal testovací snímek: {0} (rychlost neměřena)"

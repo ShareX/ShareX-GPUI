@@ -349,6 +349,7 @@ named_enum! {
         X264,
         X265,
         MediaFoundationH264,
+        MediaFoundationH265,
     }
 }
 
@@ -365,7 +366,7 @@ impl ScreenRecordVideoEncoder {
 
     /// Whether Windows' Media Foundation encodes, instead of FFmpeg.
     pub const fn is_media_foundation(self) -> bool {
-        matches!(self, Self::MediaFoundationH264)
+        matches!(self, Self::MediaFoundationH264 | Self::MediaFoundationH265)
     }
 }
 
