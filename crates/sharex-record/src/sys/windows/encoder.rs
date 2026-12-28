@@ -627,7 +627,7 @@ pub(crate) fn probe_builtin_encoder(
     if options.video_encoder == ScreenRecordVideoEncoder::Automatic {
         let _com = ComGuard::init_mta(true)?;
         let _mf = MfGuard::startup()?;
-        let monitor = super::capture::primary_monitor_handle();
+        let monitor = super::capture::probe_monitor_handle(options.target);
         let graphics = GraphicsDevice::new(monitor)?;
         if uses_media_foundation_path(options.is_gif(), options.video_encoder, graphics.has_video()) {
             return probe_media_foundation(&graphics, options, w, h);
@@ -733,6 +733,13 @@ impl FrameBridge {
         }
     }
 
+    pub(crate) fn can_accept(&self) -> bool {
+        match &self.writer {
+            Some(FrameWriter::Mp4(mp4)) => mp4.can_accept(),
+            _ => true,
+        }
+    }
+
     pub(crate) fn try_write_texture(
         &mut self,
         graphics: &GraphicsDevice,
@@ -770,7 +777,7 @@ impl FrameBridge {
                         }
                         packed.as_slice()
                     };
-                    mp4.write_bgra(data, shown_ns)
+                    mp4.write_capture_bgra(data, shown_ns)
                 }
             }
         })();
@@ -786,7 +793,7 @@ impl FrameBridge {
     ) -> Result<()> {
         match self.writer.take().context("the recording is already finished")? {
             FrameWriter::Gif(gif) => gif.finish(duration_ns, progress, aborted),
-            FrameWriter::Mp4(mp4) => mp4.finish(aborted()),
+            FrameWriter::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted()),
         }
     }
 }
