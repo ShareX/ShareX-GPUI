@@ -97,8 +97,9 @@ impl HelperRing {
         Ok(Self { _fd: fd, mmap, layout })
     }
 
+    /// Returns the read-only slice for `slot` including its trailing guard padding bytes.
     pub(crate) fn slot(&self, slot: u32) -> Result<&[u8]> {
-        let range = self.layout.slot_range(slot)?;
+        let range = self.layout.slot_padded_range(slot)?;
         Ok(&self.mmap[range])
     }
 }
@@ -280,8 +281,15 @@ mod tests {
         parent.slot_mut(1).unwrap().fill(0x55);
 
         let helper = HelperRing::from_owned_fd(dup_owned(parent.as_raw_fd()), layout).unwrap();
-        assert!(helper.slot(0).unwrap().iter().all(|&b| b == 0xAA));
-        assert!(helper.slot(1).unwrap().iter().all(|&b| b == 0x55));
+        let slot0 = helper.slot(0).unwrap();
+        assert_eq!(slot0.len(), layout.slot_bytes + crate::gpu_protocol::RING_SLOT_PADDING);
+        assert!(slot0[..layout.slot_bytes].iter().all(|&b| b == 0xAA));
+        assert!(slot0[layout.slot_bytes..].iter().all(|&b| b == 0));
+
+        let slot1 = helper.slot(1).unwrap();
+        assert_eq!(slot1.len(), layout.slot_bytes + crate::gpu_protocol::RING_SLOT_PADDING);
+        assert!(slot1[..layout.slot_bytes].iter().all(|&b| b == 0x55));
+        assert!(slot1[layout.slot_bytes..].iter().all(|&b| b == 0));
 
         let wrong_layout = validate_geometry(16, 16, 30, 3).unwrap();
         assert!(HelperRing::from_owned_fd(dup_owned(parent.as_raw_fd()), wrong_layout).is_err());

@@ -69,6 +69,7 @@ impl Default for HelperTimeouts {
 pub(crate) struct ExclusiveRing {
     base: *mut u8,
     slot_bytes: usize,
+    slot_stride: usize,
     total_bytes: usize,
     slot_count: u32,
     _ring: ParentRing,
@@ -86,6 +87,7 @@ impl ExclusiveRing {
         Self {
             base,
             slot_bytes: layout.slot_bytes,
+            slot_stride: layout.slot_stride,
             total_bytes: layout.total_bytes,
             slot_count: layout.slot_count,
             _ring: ring,
@@ -96,7 +98,7 @@ impl ExclusiveRing {
         self._ring.as_raw_fd()
     }
 
-    /// Writes tightly packed BGRA pixels into `slot`.
+    /// Writes tightly packed BGRA pixels into `slot`, leaving its trailing guard padding bytes untouched (zeroed).
     ///
     /// # Safety
     /// Caller must hold exclusive ownership of `slot`.
@@ -108,8 +110,8 @@ impl ExclusiveRing {
             bail!("the picture is smaller than the video");
         }
         let offset = (slot as usize)
-            .checked_mul(self.slot_bytes)
-            .filter(|&o| o.checked_add(self.slot_bytes).is_some_and(|e| e <= self.total_bytes))
+            .checked_mul(self.slot_stride)
+            .filter(|&o| o.checked_add(self.slot_stride).is_some_and(|e| e <= self.total_bytes))
             .context("frame slot offset overflow")?;
         // SAFETY: Caller has exclusive ownership of `slot`, and bounds were checked above.
         unsafe {
@@ -127,8 +129,8 @@ impl ExclusiveRing {
             bail!("frame slot {slot} out of range");
         }
         let offset = (slot as usize)
-            .checked_mul(self.slot_bytes)
-            .filter(|&o| o.checked_add(self.slot_bytes).is_some_and(|e| e <= self.total_bytes))
+            .checked_mul(self.slot_stride)
+            .filter(|&o| o.checked_add(self.slot_stride).is_some_and(|e| e <= self.total_bytes))
             .context("frame slot offset overflow")?;
         // SAFETY: Caller has exclusive ownership of `slot`, and bounds were checked above.
         unsafe {
@@ -684,6 +686,7 @@ impl HelperEncoder {
     }
 
     fn encode_frame(&mut self, slot_bytes: &[u8], pts: i64) -> Result<Vec<WirePacket>> {
+        const _: () = assert!(crate::gpu_protocol::RING_SLOT_PADDING >= sharex_ffmpeg::SWSCALE_INPUT_PADDING);
         let mut picture = self.scaler.convert_bgra_bytes(
             slot_bytes,
             self.width,

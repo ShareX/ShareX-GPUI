@@ -40,6 +40,11 @@ const TAG_PACKETS: u8 = 102;
 const TAG_CLEANUP_DISARMED: u8 = 103;
 const TAG_ERROR: u8 = 104;
 
+/// Trailing readable guard bytes reserved after every shared-memory frame slot so `sws_scale`
+/// can safely over-read up to 16 bytes (FFmpeg `libavutil/frame.h`) without touching adjacent
+/// frame slots or mapping past the end of the ring.
+pub const RING_SLOT_PADDING: usize = 16;
+
 /// Validated byte layout of the shared-memory BGRA frame ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RingLayout {
@@ -49,22 +54,39 @@ pub struct RingLayout {
     pub slot_count: u32,
     pub row_bytes: usize,
     pub slot_bytes: usize,
+    /// Distance in bytes between consecutive slots (`slot_bytes + RING_SLOT_PADDING`).
+    pub slot_stride: usize,
     pub total_bytes: usize,
 }
 
 impl RingLayout {
-    /// Byte range for `slot` within the mapped ring.
+    /// Byte range for the pixel payload of `slot` within the mapped ring (excluding trailing guard bytes).
     pub fn slot_range(&self, slot: u32) -> Result<std::ops::Range<usize>> {
         if slot >= self.slot_count {
             bail!("frame slot {slot} is out of range (slot_count={})", self.slot_count);
         }
         let start = (slot as usize)
-            .checked_mul(self.slot_bytes)
+            .checked_mul(self.slot_stride)
             .context("frame slot offset overflow")?;
         let end = start
             .checked_add(self.slot_bytes)
             .filter(|&e| e <= self.total_bytes)
             .context("frame slot end overflow")?;
+        Ok(start..end)
+    }
+
+    /// Byte range for `slot` including its dedicated [`RING_SLOT_PADDING`] trailing guard bytes.
+    pub fn slot_padded_range(&self, slot: u32) -> Result<std::ops::Range<usize>> {
+        if slot >= self.slot_count {
+            bail!("frame slot {slot} is out of range (slot_count={})", self.slot_count);
+        }
+        let start = (slot as usize)
+            .checked_mul(self.slot_stride)
+            .context("frame slot offset overflow")?;
+        let end = start
+            .checked_add(self.slot_stride)
+            .filter(|&e| e <= self.total_bytes)
+            .context("frame slot padded end overflow")?;
         Ok(start..end)
     }
 }
@@ -89,7 +111,10 @@ pub fn validate_geometry(width: u32, height: u32, fps: u32, slot_count: u32) -> 
     let slot_bytes = row_bytes
         .checked_mul(height as usize)
         .context("video frame size overflow")?;
-    let total_bytes = slot_bytes
+    let slot_stride = slot_bytes
+        .checked_add(RING_SLOT_PADDING)
+        .context("padded frame slot size overflow")?;
+    let total_bytes = slot_stride
         .checked_mul(slot_count as usize)
         .filter(|&n| n > 0 && n <= MAX_RING_BYTES && i64::try_from(n).is_ok())
         .with_context(|| format!("frame ring size exceeds limit ({MAX_RING_BYTES} bytes)"))?;
@@ -100,6 +125,7 @@ pub fn validate_geometry(width: u32, height: u32, fps: u32, slot_count: u32) -> 
         slot_count,
         row_bytes,
         slot_bytes,
+        slot_stride,
         total_bytes,
     })
 }
@@ -777,8 +803,16 @@ mod tests {
         assert!(validate_geometry(MAX_DIM, MAX_DIM, 60, MAX_SLOTS).is_err());
 
         let layout = validate_geometry(320, 180, 30, 2).unwrap();
-        assert_eq!(layout.slot_range(0).unwrap(), 0..320 * 180 * 4);
+        let frame_bytes = 320 * 180 * 4;
+        assert_eq!(layout.slot_bytes, frame_bytes);
+        assert_eq!(layout.slot_stride, frame_bytes + RING_SLOT_PADDING);
+        assert_eq!(layout.total_bytes, layout.slot_stride * 2);
+        assert_eq!(layout.slot_range(0).unwrap(), 0..frame_bytes);
+        assert_eq!(layout.slot_padded_range(0).unwrap(), 0..frame_bytes + RING_SLOT_PADDING);
+        assert_eq!(layout.slot_range(1).unwrap(), layout.slot_stride..layout.slot_stride + frame_bytes);
+        assert_eq!(layout.slot_padded_range(1).unwrap(), layout.slot_stride..layout.total_bytes);
         assert!(layout.slot_range(2).is_err());
+        assert!(layout.slot_padded_range(2).is_err());
 
         assert!(validate_codec("h264_vaapi").is_ok());
         assert!(validate_codec("h264_nvenc").is_ok());

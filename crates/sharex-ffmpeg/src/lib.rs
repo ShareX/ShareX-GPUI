@@ -33,7 +33,7 @@ pub use frame::{Frame, Packet};
 pub use input::{Input, Kind, Stream};
 pub use load::{init, OLDEST_MACOS};
 pub use resample::Resampler;
-pub use scale::Scaler;
+pub use scale::{SWSCALE_INPUT_PADDING, Scaler};
 pub use upload::Upload;
 
 /// `AV_NOPTS_VALUE`: no timestamp.
