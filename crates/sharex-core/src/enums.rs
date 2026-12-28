@@ -346,6 +346,18 @@ named_enum! {
     pub enum ScreenRecordVideoEncoder { Automatic, X264, X265 }
 }
 
+impl ScreenRecordVideoEncoder {
+    /// Whether it is set with a preset and a constant rate factor. The others have a bit rate.
+    pub const fn has_constant_quality(self) -> bool {
+        matches!(self, Self::X264 | Self::X265)
+    }
+
+    /// Whether it can end up on the graphics card or on the processor, so that the former can be required.
+    pub const fn can_require_hardware(self) -> bool {
+        matches!(self, Self::Automatic)
+    }
+}
+
 named_enum! {
     /// `CameraOverlayPosition` (ShareX.ScreenRecordingLib).
     pub enum CameraOverlayPosition { TopLeft, TopRight, BottomLeft, BottomRight }

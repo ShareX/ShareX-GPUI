@@ -197,66 +197,48 @@ pub(super) struct EncoderChoices {
     pub selected_index: usize,
 }
 
-/// Builds the ordered built-in video encoder options without ever offering hardware encoders
-/// (Steps 4-5) and without wiping a saved explicit selection while loading or when unavailable.
+/// Builds the entries of the built-in video encoder combo box: `offered` in its order, each with its `label`.
+///
+/// `usable` holds the ones this computer has, once that is known. The others stay in the list, marked as unavailable, so
+/// it is clear that they exist. A saved encoder that this system doesn't offer at all is added in the same way, so that
+/// opening the settings never changes it.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn build_encoder_choices(
-    availability: Option<Result<(bool, bool), &str>>,
+    offered: &[ScreenRecordVideoEncoder],
+    usable: Option<&[ScreenRecordVideoEncoder]>,
     saved: ScreenRecordVideoEncoder,
-    automatic_label: &str,
-    x264_label: &str,
-    x265_label: &str,
+    label: impl Fn(ScreenRecordVideoEncoder) -> &'static str,
     unavailable_template: &str,
 ) -> EncoderChoices {
-    let unavailable = |label: &str| unavailable_template.replace("{0}", label);
-    let mut items = vec![EncoderChoice {
-        encoder: ScreenRecordVideoEncoder::Automatic,
-        label: automatic_label.to_string(),
-    }];
-
-    let (has_x264, has_x265) = match availability {
-        Some(Ok((x264, x265))) => (x264, x265),
-        None | Some(Err(_)) => (false, false),
-    };
-
-    if has_x264 {
-        items.push(EncoderChoice {
-            encoder: ScreenRecordVideoEncoder::X264,
-            label: x264_label.to_string(),
-        });
-    } else if saved == ScreenRecordVideoEncoder::X264 {
-        items.push(EncoderChoice {
-            encoder: ScreenRecordVideoEncoder::X264,
-            label: match availability {
-                Some(Ok(_)) => unavailable(x264_label),
-                None | Some(Err(_)) => x264_label.to_string(),
-            },
-        });
-    }
-
-    if has_x265 {
-        items.push(EncoderChoice {
-            encoder: ScreenRecordVideoEncoder::X265,
-            label: x265_label.to_string(),
-        });
-    } else if saved == ScreenRecordVideoEncoder::X265 {
-        items.push(EncoderChoice {
-            encoder: ScreenRecordVideoEncoder::X265,
-            label: match availability {
-                Some(Ok(_)) => unavailable(x265_label),
-                None | Some(Err(_)) => x265_label.to_string(),
-            },
-        });
-    }
-
-    let selected_index = items
+    let foreign = (!offered.contains(&saved)).then_some(saved);
+    let items: Vec<EncoderChoice> = offered
         .iter()
-        .position(|item| item.encoder == saved)
-        .unwrap_or(0);
+        .copied()
+        .chain(foreign)
+        .map(|encoder| {
+            let missing = foreign == Some(encoder) || usable.is_some_and(|usable| !usable.contains(&encoder));
+            let label = label(encoder);
+            EncoderChoice {
+                encoder,
+                label: if missing { unavailable_template.replace("{0}", label) } else { label.to_owned() },
+            }
+        })
+        .collect();
+    let selected_index = items.iter().position(|item| item.encoder == saved).unwrap_or(0);
     EncoderChoices {
         items,
         selected_index,
     }
+}
+
+/// The name of a built-in video encoder: what encodes, the format, and the encoder.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static str {
+    tr(match encoder {
+        ScreenRecordVideoEncoder::Automatic => m::TaskSettingsWindow_NativeRecorderEncoderAutomatic,
+        ScreenRecordVideoEncoder::X264 => m::TaskSettingsWindow_NativeRecorderEncoderX264,
+        ScreenRecordVideoEncoder::X265 => m::TaskSettingsWindow_NativeRecorderEncoderX265,
+    })
 }
 
 /// Settings snapshot an encoder probe ran against so any edit invalidates stale feedback.
@@ -317,9 +299,11 @@ pub(super) struct ScreenRecorderEnablement {
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub video_encoder: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
-    pub automatic_encoder_controls: bool,
+    pub hardware_requirement: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
-    pub explicit_encoder_controls: bool,
+    pub encoder_bitrate: bool,
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
+    pub encoder_quality: bool,
     #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub test_encoder: bool,
 }
@@ -329,7 +313,7 @@ impl ScreenRecorderEnablement {
         let native = capture_override && capture.screen_record_use_native;
         let ffmpeg = capture_override && !capture.screen_record_use_native;
         #[cfg(any(target_os = "linux", target_os = "windows", test))]
-        let explicit = capture.screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic;
+        let encoder = capture.screen_record_video_encoder;
         Self {
             native_toggle: capture_override,
             native_controls: native,
@@ -346,9 +330,11 @@ impl ScreenRecorderEnablement {
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
             video_encoder: native,
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            automatic_encoder_controls: native && !explicit,
+            hardware_requirement: native && encoder.can_require_hardware(),
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
-            explicit_encoder_controls: native && explicit,
+            encoder_bitrate: native && !encoder.has_constant_quality(),
+            #[cfg(any(target_os = "linux", target_os = "windows", test))]
+            encoder_quality: native && encoder.has_constant_quality(),
             #[cfg(any(target_os = "linux", target_os = "windows", test))]
             test_encoder: native,
         }
@@ -362,7 +348,7 @@ pub(super) struct ScreenRecorderUiState {
     cameras: Option<Result<Vec<(String, String)>, String>>,
     open_combo: Option<OpenCombo>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    encoder_availability: Option<Result<(bool, bool), String>>,
+    usable_encoders: Option<Result<Vec<ScreenRecordVideoEncoder>, String>>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     loading_encoders: bool,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -379,7 +365,7 @@ impl ScreenRecorderUiState {
             cameras: None,
             open_combo: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            encoder_availability: None,
+            usable_encoders: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             loading_encoders: false,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -848,7 +834,7 @@ fn clear_probe(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     let should_load = ui.update(cx, |u, _| {
-        if u.screen_recorder.encoder_availability.is_some() || u.screen_recorder.loading_encoders {
+        if u.screen_recorder.usable_encoders.is_some() || u.screen_recorder.loading_encoders {
             false
         } else {
             u.screen_recorder.loading_encoders = true;
@@ -861,14 +847,12 @@ fn start_encoder_list_load(ui: &Entity<TaskSettingsUiState>, cx: &mut App) {
     let ui = ui.clone();
     cx.spawn(async move |cx| {
         let result = sharex_ui::large_stack::spawn("sr-encoder-list", || {
-            sharex_record::available_builtin_encoders()
-                .map(|a| (a.x264, a.x265))
-                .map_err(|e| format!("{e:#}"))
+            sharex_record::usable_builtin_encoders().map_err(|e| format!("{e:#}"))
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
         ui.update(cx, |u, cx| {
-            u.screen_recorder.encoder_availability = Some(result);
+            u.screen_recorder.usable_encoders = Some(result);
             u.screen_recorder.loading_encoders = false;
             cx.notify();
         });
@@ -1085,17 +1069,17 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
         start_encoder_list_load(&ui, cx);
         let is_enabled = enablement(t, cx).video_encoder;
         let saved = t.capture(cx).screen_record_video_encoder;
-        let availability = ui.read(cx).screen_recorder.encoder_availability.as_ref().map(|r| {
-            r.as_ref()
-                .map(|&(x264, x265)| (x264, x265))
-                .map_err(|e| e.as_str())
-        });
+        let usable = ui.read(cx).screen_recorder.usable_encoders.clone();
+        let (usable, list_err) = match usable {
+            None => (None, None),
+            Some(Ok(usable)) => (Some(usable), None),
+            Some(Err(err)) => (None, Some(err)),
+        };
         let built = build_encoder_choices(
-            availability,
+            sharex_record::BUILTIN_ENCODERS,
+            usable.as_deref(),
             saved,
-            tr(m::TaskSettingsWindow_NativeRecorderEncoderAutomatic),
-            tr(m::TaskSettingsWindow_NativeRecorderEncoderX264),
-            tr(m::TaskSettingsWindow_NativeRecorderEncoderX265),
+            video_encoder_label,
             tr(m::TaskSettingsWindow_NativeRecorderEncoderUnavailable),
         );
         let labels: Vec<SharedString> = built
@@ -1129,12 +1113,6 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
             window,
             cx,
         );
-        let list_err = ui
-            .read(cx)
-            .screen_recorder
-            .encoder_availability
-            .as_ref()
-            .and_then(|r| r.as_ref().err().cloned());
         if let Some(err) = list_err {
             let p = Theme::get(cx).palette.clone();
             let msg = tr(m::TaskSettingsWindow_NativeRecorderEncoderListFailed).replace("{0}", &err);
@@ -1154,19 +1132,17 @@ fn video_encoder_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
         }
         combo_el
     }))
-    .search_text([
-        s(m::TaskSettingsWindow_NativeRecorderVideoEncoder),
-        s(m::TaskSettingsWindow_NativeRecorderEncoderAutomatic),
-        s(m::TaskSettingsWindow_NativeRecorderEncoderX264),
-        s(m::TaskSettingsWindow_NativeRecorderEncoderX265),
-    ])
+    .search_text(
+        std::iter::once(s(m::TaskSettingsWindow_NativeRecorderVideoEncoder))
+            .chain(sharex_record::BUILTIN_ENCODERS.iter().map(|&encoder| video_encoder_label(encoder).into())),
+    )
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
     let ui = ui.clone();
     Row::Custom(Rc::new(move |window, cx| {
-        let is_enabled = enablement(t, cx).explicit_encoder_controls;
+        let is_enabled = enablement(t, cx).encoder_quality;
         let saved = t.capture(cx).screen_record_video_preset;
         let labels: Vec<SharedString> = FFmpegPreset::ALL
             .iter()
@@ -1201,9 +1177,7 @@ fn encoder_preset_row(t: Target, ui: &Entity<TaskSettingsUiState>) -> Row {
         )
     }))
     .search_text([s(m::TaskSettingsWindow_NativeRecorderEncoderPreset)])
-    .visible_when(move |cx| {
-        t.capture(cx).screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic
-    })
+    .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality())
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1318,11 +1292,9 @@ impl Pages {
                 m::TaskSettingsWindow_NativeRecorderHardware,
                 |c| c.screen_record_require_hardware_encoder,
                 |c, v| c.screen_record_require_hardware_encoder = v,
-                |e| e.automatic_encoder_controls,
+                |e| e.hardware_requirement,
             )
-            .visible_when(move |cx| {
-                t.capture(cx).screen_record_video_encoder == ScreenRecordVideoEncoder::Automatic
-            }),
+            .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.can_require_hardware()),
             capture_number_row(
                 t,
                 ui,
@@ -1331,11 +1303,9 @@ impl Pages {
                 |_| NumberSpec::int_step(100.0, 200000.0, 100.0).width(160.0),
                 |c| c.screen_record_video_bitrate as f64,
                 |c, v| c.screen_record_video_bitrate = v.trunc().clamp(100.0, 200000.0) as i32,
-                |e| e.automatic_encoder_controls,
+                |e| e.encoder_bitrate,
             )
-            .visible_when(move |cx| {
-                t.capture(cx).screen_record_video_encoder == ScreenRecordVideoEncoder::Automatic
-            }),
+            .visible_when(move |cx| !t.capture(cx).screen_record_video_encoder.has_constant_quality()),
             encoder_preset_row(t, ui),
             capture_number_row(
                 t,
@@ -1345,18 +1315,12 @@ impl Pages {
                 |_| NumberSpec::int(0.0, 51.0).width(120.0),
                 |c| c.screen_record_video_crf as f64,
                 |c, v| c.screen_record_video_crf = v.trunc().clamp(0.0, 51.0) as i32,
-                |e| e.explicit_encoder_controls,
+                |e| e.encoder_quality,
             )
             .tooltip(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
-            .visible_when(move |cx| {
-                t.capture(cx).screen_record_video_encoder != ScreenRecordVideoEncoder::Automatic
-            }),
-            Row::hint(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint)).visible_when(
-                move |cx| {
-                    t.capture(cx).screen_record_video_encoder
-                        != ScreenRecordVideoEncoder::Automatic
-                },
-            ),
+            .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
+            Row::hint(tr(m::TaskSettingsWindow_NativeRecorderEncoderCRFHint))
+                .visible_when(move |cx| t.capture(cx).screen_record_video_encoder.has_constant_quality()),
             test_encoder_row(t, ui),
         ]);
 
@@ -1867,9 +1831,11 @@ mod tests {
                 #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 video_encoder: false,
                 #[cfg(any(target_os = "linux", target_os = "windows", test))]
-                automatic_encoder_controls: false,
+                hardware_requirement: false,
                 #[cfg(any(target_os = "linux", target_os = "windows", test))]
-                explicit_encoder_controls: false,
+                encoder_bitrate: false,
+                #[cfg(any(target_os = "linux", target_os = "windows", test))]
+                encoder_quality: false,
                 #[cfg(any(target_os = "linux", target_os = "windows", test))]
                 test_encoder: false,
             }
@@ -1877,96 +1843,59 @@ mod tests {
     }
 
     #[test]
-    fn encoder_choices_never_offer_hardware_and_preserve_saved_selection() {
-        let both = build_encoder_choices(
-            Some(Ok((true, true))),
-            ScreenRecordVideoEncoder::Automatic,
-            "Automatic",
-            "H.264 (x264)",
-            "H.265 (x265)",
-            "{0} (unavailable)",
-        );
-        assert_eq!(
-            both.items,
-            vec![
-                EncoderChoice { encoder: ScreenRecordVideoEncoder::Automatic, label: "Automatic".into() },
-                EncoderChoice { encoder: ScreenRecordVideoEncoder::X264, label: "H.264 (x264)".into() },
-                EncoderChoice { encoder: ScreenRecordVideoEncoder::X265, label: "H.265 (x265)".into() },
-            ]
-        );
+    fn encoder_choices_mark_what_is_missing_and_preserve_the_saved_one() {
+        use ScreenRecordVideoEncoder::{Automatic, X264, X265};
+        let labels = |choices: &EncoderChoices| choices.items.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
+        let build = |offered: &[ScreenRecordVideoEncoder], usable: Option<&[ScreenRecordVideoEncoder]>, saved| {
+            build_encoder_choices(offered, usable, saved, ScreenRecordVideoEncoder::name, "{0} (unavailable)")
+        };
+        let all = [Automatic, X264, X265];
+
+        let both = build(&all, Some(&all), Automatic);
+        assert_eq!(labels(&both), ["Automatic", "X264", "X265"]);
         assert_eq!(both.selected_index, 0);
 
-        // Missing x265 is omitted unless it is the saved choice, in which case it stays marked unavailable.
-        let x264_only = build_encoder_choices(
-            Some(Ok((true, false))),
-            ScreenRecordVideoEncoder::Automatic,
-            "Automatic",
-            "H.264 (x264)",
-            "H.265 (x265)",
-            "{0} (unavailable)",
-        );
-        assert_eq!(x264_only.items.len(), 2);
+        // A missing one keeps its place, whether it is the saved one or not.
+        for saved in [Automatic, X265] {
+            let missing = build(&all, Some(&[Automatic, X264]), saved);
+            assert_eq!(labels(&missing), ["Automatic", "X264", "X265 (unavailable)"]);
+            assert_eq!(missing.items[missing.selected_index].encoder, saved);
+        }
 
-        let saved_missing = build_encoder_choices(
-            Some(Ok((true, false))),
-            ScreenRecordVideoEncoder::X265,
-            "Automatic",
-            "H.264 (x264)",
-            "H.265 (x265)",
-            "{0} (unavailable)",
-        );
-        assert_eq!(saved_missing.selected_index, 2);
-        assert_eq!(saved_missing.items[2].label, "H.265 (x265) (unavailable)");
+        // Nothing is marked while it isn't known, as while loading or after a failure.
+        let loading = build(&all, None, X265);
+        assert_eq!(labels(&loading), ["Automatic", "X264", "X265"]);
+        assert_eq!(loading.selected_index, 2);
 
-        // While loading or after load failure, keep Automatic plus any saved explicit encoder.
-        let loading = build_encoder_choices(
-            None,
-            ScreenRecordVideoEncoder::X264,
-            "Automatic",
-            "H.264 (x264)",
-            "H.265 (x265)",
-            "{0} (unavailable)",
-        );
-        assert_eq!(loading.items.len(), 2);
-        assert_eq!(loading.items[1].encoder, ScreenRecordVideoEncoder::X264);
-        assert_eq!(loading.items[1].label, "H.264 (x264)");
-        assert_eq!(loading.selected_index, 1);
-
-        let failed = build_encoder_choices(
-            Some(Err("ffmpeg missing")),
-            ScreenRecordVideoEncoder::X265,
-            "Automatic",
-            "H.264 (x264)",
-            "H.265 (x265)",
-            "{0} (unavailable)",
-        );
-        assert_eq!(failed.items.len(), 2);
-        assert_eq!(failed.items[1].encoder, ScreenRecordVideoEncoder::X265);
-        assert_eq!(failed.selected_index, 1);
+        // One saved on another system.
+        let foreign = build(&[Automatic, X264], None, X265);
+        assert_eq!(labels(&foreign), ["Automatic", "X264", "X265 (unavailable)"]);
+        assert_eq!(foreign.selected_index, 2);
     }
 
     #[test]
-    fn enablement_toggles_automatic_vs_explicit_encoder_controls() {
+    fn every_video_encoder_has_a_name_of_its_own() {
+        let names: std::collections::HashSet<_> = ScreenRecordVideoEncoder::ALL.iter().map(|&e| video_encoder_label(e)).collect();
+        assert_eq!(names.len(), ScreenRecordVideoEncoder::ALL.len());
+        assert_eq!(video_encoder_label(ScreenRecordVideoEncoder::X264), "FFmpeg: H.264 (x264, CPU)");
+    }
+
+    #[test]
+    fn enablement_follows_what_the_encoder_is_set_with() {
         let mut capture = TaskSettingsCapture::default();
-        let auto = ScreenRecorderEnablement::from_settings(true, &capture);
-        assert!(auto.video_encoder);
-        assert!(auto.automatic_encoder_controls);
-        assert!(!auto.explicit_encoder_controls);
-        assert!(auto.test_encoder);
+        let controls = |capture: &TaskSettingsCapture| {
+            let e = ScreenRecorderEnablement::from_settings(true, capture);
+            assert_eq!(e.video_encoder, capture.screen_record_use_native);
+            assert_eq!(e.test_encoder, capture.screen_record_use_native);
+            (e.hardware_requirement, e.encoder_bitrate, e.encoder_quality)
+        };
+        assert_eq!(controls(&capture), (true, true, false));
 
         capture.screen_record_video_encoder = ScreenRecordVideoEncoder::X264;
-        let x264 = ScreenRecorderEnablement::from_settings(true, &capture);
-        assert!(x264.video_encoder);
-        assert!(!x264.automatic_encoder_controls);
-        assert!(x264.explicit_encoder_controls);
-        assert!(x264.test_encoder);
+        assert_eq!(controls(&capture), (false, false, true));
 
         capture.screen_record_use_native = false;
-        let ffmpeg = ScreenRecorderEnablement::from_settings(true, &capture);
-        assert!(!ffmpeg.video_encoder);
-        assert!(!ffmpeg.automatic_encoder_controls);
-        assert!(!ffmpeg.explicit_encoder_controls);
-        assert!(!ffmpeg.test_encoder);
+        assert_eq!(controls(&capture), (false, false, false));
     }
 
     #[test]

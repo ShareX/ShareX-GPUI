@@ -22,7 +22,7 @@ pub use clock::RecordingClock;
 pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub use mp4::{BuiltinEncoderAvailability, available_builtin_encoders, probe_builtin_encoder};
+pub use mp4::{BUILTIN_ENCODERS, probe_builtin_encoder, usable_builtin_encoders};
 #[cfg(target_os = "linux")]
 pub use sys::maybe_run_gpu_encode_helper;
 

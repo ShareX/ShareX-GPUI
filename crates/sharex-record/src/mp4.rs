@@ -228,21 +228,26 @@ impl Mp4Settings {
     }
 }
 
-/// Which explicit built-in software encoders are compiled into the loaded FFmpeg libraries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuiltinEncoderAvailability {
-    pub x264: bool,
-    pub x265: bool,
+/// The video encoders the built-in recorder offers on this system, in the order they are shown.
+pub const BUILTIN_ENCODERS: &[ScreenRecordVideoEncoder] = &[
+    ScreenRecordVideoEncoder::Automatic,
+    ScreenRecordVideoEncoder::X264,
+    ScreenRecordVideoEncoder::X265,
+];
+
+/// Those of [`BUILTIN_ENCODERS`] this computer has, without opening any of them: a listed one can still refuse to record.
+/// May load FFmpeg's libraries on the first call, so callers should run it off the UI thread.
+pub fn usable_builtin_encoders() -> Result<Vec<ScreenRecordVideoEncoder>> {
+    sharex_ffmpeg::init()?;
+    Ok(BUILTIN_ENCODERS.iter().copied().filter(|&encoder| is_usable(encoder)).collect())
 }
 
-/// Queries the loaded FFmpeg libraries for explicit built-in encoders without opening a device.
-/// May load FFmpeg libraries on first call, so callers should run it off the UI thread.
-pub fn available_builtin_encoders() -> Result<BuiltinEncoderAvailability> {
-    sharex_ffmpeg::init()?;
-    Ok(BuiltinEncoderAvailability {
-        x264: Encoder::exists("libx264"),
-        x265: Encoder::exists("libx265"),
-    })
+fn is_usable(encoder: ScreenRecordVideoEncoder) -> bool {
+    match encoder {
+        ScreenRecordVideoEncoder::Automatic => true,
+        ScreenRecordVideoEncoder::X264 => Encoder::exists("libx264"),
+        ScreenRecordVideoEncoder::X265 => Encoder::exists("libx265"),
+    }
 }
 
 /// Probes the configured FFmpeg built-in encoder in a temporary MP4 file with real dimensions,
@@ -1706,13 +1711,14 @@ mod tests {
     }
 
     #[test]
-    fn available_builtin_encoders_and_probe_clean_up_temp_files() {
+    fn usable_builtin_encoders_and_probe_clean_up_temp_files() {
         if !available() {
             return;
         }
-        let avail = available_builtin_encoders().unwrap();
-        assert_eq!(avail.x264, Encoder::exists("libx264"));
-        assert_eq!(avail.x265, Encoder::exists("libx265"));
+        let usable = usable_builtin_encoders().unwrap();
+        assert_eq!(usable[0], ScreenRecordVideoEncoder::Automatic);
+        assert_eq!(usable.contains(&ScreenRecordVideoEncoder::X264), Encoder::exists("libx264"));
+        assert_eq!(usable.contains(&ScreenRecordVideoEncoder::X265), Encoder::exists("libx265"));
 
         let base = RecordingOptions {
             output_path: PathBuf::from("probe.mp4"),
@@ -1730,10 +1736,7 @@ mod tests {
             (ScreenRecordVideoEncoder::X264, "libx264"),
             (ScreenRecordVideoEncoder::X265, "libx265"),
         ] {
-            if encoder == ScreenRecordVideoEncoder::X264 && !avail.x264 {
-                continue;
-            }
-            if encoder == ScreenRecordVideoEncoder::X265 && !avail.x265 {
+            if !usable.contains(&encoder) {
                 continue;
             }
             for audio in [false, true] {
