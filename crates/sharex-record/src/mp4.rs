@@ -1,10 +1,13 @@
-//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help: H.264 and AAC, encoded with FFmpeg's libraries on a thread of its own.
+//! The MP4 of a native Linux recording, and of a Windows one without the graphics adapter's help: video and AAC, encoded with FFmpeg's libraries on a thread of its own.
 //!
-//! The first encoder that works is taken, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,
-//! `h264_v4l2m2m`, `libx264`, `libopenh264`. Nothing here is Linux's own, so the tests run everywhere.
+//! [`Mp4Settings`] says what it is written with, decided before capture starts. [`VideoChoice::Automatic`] takes the first
+//! H.264 encoder that works, the graphics card's before those of the processor: `h264_vaapi`, `h264_nvenc`,
+//! `h264_v4l2m2m`, `libx264`, `libopenh264`. A chosen encoder (`libx264`, `libx265`) is the only one tried. Nothing here is
+//! Linux's own, so the tests run everywhere.
 
-use crate::{AudioMixer, RecordingClock, VideoEncoderInfo};
+use crate::{AudioMixer, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, anyhow, bail};
+use sharex_core::enums::FFmpegPreset;
 use sharex_ffmpeg::{AudioSettings, Encoder, Frame, Output, Rational, Scaler, Upload, VideoSettings, sys};
 use sharex_media::sound::SoundWriter;
 use std::fs;
@@ -15,7 +18,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, s
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// Concrete H.264 video encoder rung selected for the MP4 output.
+/// The video encoder of the MP4 output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mp4EncoderKind {
     Vaapi { render_device: PathBuf },
@@ -23,6 +26,8 @@ pub enum Mp4EncoderKind {
     V4l2M2m,
     SoftwareX264,
     SoftwareOpenH264,
+    /// HEVC. Only when it was chosen.
+    SoftwareX265,
 }
 
 impl Mp4EncoderKind {
@@ -37,6 +42,7 @@ impl Mp4EncoderKind {
             Self::V4l2M2m => "h264_v4l2m2m",
             Self::SoftwareX264 => "libx264",
             Self::SoftwareOpenH264 => "libopenh264",
+            Self::SoftwareX265 => "libx265",
         }
     }
 
@@ -49,6 +55,7 @@ impl Mp4EncoderKind {
             Self::V4l2M2m => "V4L2-M2M H.264".into(),
             Self::SoftwareX264 => "Software H.264 (libx264)".into(),
             Self::SoftwareOpenH264 => "Software H.264 (libopenh264)".into(),
+            Self::SoftwareX265 => "Software H.265 (libx265)".into(),
         };
         VideoEncoderInfo {
             name,
@@ -56,6 +63,51 @@ impl Mp4EncoderKind {
             is_gpu_surface_aware: false,
         }
     }
+}
+
+/// What encodes the pictures, and at which quality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoChoice {
+    /// The first H.264 encoder that works, at a bit rate.
+    Automatic { bitrate: u32, require_hardware: bool },
+    /// `libx264` and nothing else, at a constant quality (0 is lossless, 51 the worst).
+    // No setting offers it yet (#192).
+    #[cfg_attr(not(test), allow(dead_code))]
+    X264 { preset: FFmpegPreset, crf: u8 },
+    /// `libx265` and nothing else, as [`Self::X264`].
+    #[cfg_attr(not(test), allow(dead_code))]
+    X265 { preset: FFmpegPreset, crf: u8 },
+}
+
+impl VideoChoice {
+    /// The one encoder that was chosen, or `None` to look for one that works.
+    fn chosen(&self) -> Option<Mp4EncoderKind> {
+        match self {
+            Self::Automatic { .. } => None,
+            Self::X264 { .. } => Some(Mp4EncoderKind::SoftwareX264),
+            Self::X265 { .. } => Some(Mp4EncoderKind::SoftwareX265),
+        }
+    }
+
+    /// Bits a second; 0 where the quality is constant.
+    fn bit_rate(&self) -> u32 {
+        match self {
+            Self::Automatic { bitrate, .. } => *bitrate,
+            Self::X264 { .. } | Self::X265 { .. } => 0,
+        }
+    }
+}
+
+/// The file format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Container {
+    Mp4,
+}
+
+/// The codec of the sound track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundCodec {
+    Aac,
 }
 
 /// Ordered candidate encoder ladder built from available hardware/software encoders.
@@ -93,11 +145,18 @@ pub fn build_encoder_candidates(
 
 impl Mp4EncoderKind {
     /// The encoder's own options.
-    fn options(&self, bitrate: u32) -> Vec<(&'static str, String)> {
+    fn options(&self, video: &VideoChoice) -> Vec<(&'static str, String)> {
+        let bitrate = match *video {
+            VideoChoice::Automatic { bitrate, .. } => bitrate,
+            // As the FFmpeg recorder sets them while it records.
+            VideoChoice::X264 { preset, crf } | VideoChoice::X265 { preset, crf } => {
+                return vec![("preset", preset.name().to_owned()), ("tune", "zerolatency".to_owned()), ("crf", crf.to_string())];
+            }
+        };
         let mut options = match self {
             Self::Nvenc => vec![("preset", "p4".to_owned())],
             Self::SoftwareX264 => vec![("preset", "veryfast".to_owned()), ("tune", "zerolatency".to_owned())],
-            Self::Vaapi { .. } | Self::V4l2M2m | Self::SoftwareOpenH264 => Vec::new(),
+            Self::Vaapi { .. } | Self::V4l2M2m | Self::SoftwareOpenH264 | Self::SoftwareX265 => Vec::new(),
         };
         if !matches!(self, Self::V4l2M2m | Self::SoftwareOpenH264) {
             options.extend([("maxrate", bitrate.to_string()), ("bufsize", bitrate.saturating_mul(2).to_string())]);
@@ -125,15 +184,32 @@ pub fn temp_output_path(final_path: &Path) -> PathBuf {
     dir.join(format!(".{stem}.{}.tmp.{ext}", uuid::Uuid::new_v4().simple()))
 }
 
-#[derive(Clone, Debug)]
+/// What a recording is written with. Plain values, apart from the pictures and the sound themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mp4Settings {
-    /// Even, as H.264 has the colours of four pixels in one.
+    /// Even, as H.264 and HEVC here have the colours of four pixels in one.
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    pub video_bitrate: u32,
+    pub video: VideoChoice,
+    pub container: Container,
+    pub sound_codec: SoundCodec,
     pub audio_bitrate: u32,
-    pub require_hardware: bool,
+}
+
+impl Mp4Settings {
+    /// What a recording with `options` is written with, in pictures of `width` by `height`.
+    pub fn from_options(options: &RecordingOptions, width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            fps: options.frames_per_second.max(1),
+            video: VideoChoice::Automatic { bitrate: options.video_bitrate, require_hardware: options.require_hardware_encoder },
+            container: Container::Mp4,
+            sound_codec: SoundCodec::Aac,
+            audio_bitrate: options.audio_bitrate,
+        }
+    }
 }
 
 /// An open video encoder with what a picture goes through before it.
@@ -154,9 +230,9 @@ impl Pictures {
             height: s.height,
             frame_rate: Rational::new(s.fps as i32, 1),
             format: kind.format(),
-            bit_rate: s.video_bitrate.into(),
+            bit_rate: s.video.bit_rate().into(),
             key_interval: 0,
-            options: &kind.options(s.video_bitrate),
+            options: &kind.options(&s.video),
         };
         let mut upload = None;
         let encoder = if let Mp4EncoderKind::Vaapi { render_device } = kind {
@@ -223,17 +299,23 @@ fn try_encoder(kind: &Mp4EncoderKind, s: &Mp4Settings) -> Result<()> {
 
 fn choose_encoder(s: &Mp4Settings, render_devices: &[PathBuf]) -> Result<Mp4EncoderKind> {
     sharex_ffmpeg::init()?;
+    if let Some(kind) = s.video.chosen() {
+        // No other one takes its place: the file would not be what was asked for.
+        try_encoder(&kind, s).with_context(|| format!("The chosen encoder, {}, cannot record this", kind.info().name))?;
+        return Ok(kind);
+    }
+    let require_hardware = matches!(s.video, VideoChoice::Automatic { require_hardware: true, .. });
     let names = ["h264_vaapi", "h264_nvenc", "h264_v4l2m2m", "libx264", "libopenh264"];
     let available: Vec<&str> = names.into_iter().filter(|name| Encoder::exists(name)).collect();
     let mut failures = Vec::new();
-    for kind in build_encoder_candidates(&available, render_devices, s.require_hardware) {
+    for kind in build_encoder_candidates(&available, render_devices, require_hardware) {
         match try_encoder(&kind, s) {
             Ok(()) => return Ok(kind),
             Err(e) => failures.push(format!("{}: {e:#}", kind.info().name)),
         }
     }
     let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
-    if s.require_hardware {
+    if require_hardware {
         bail!("No working hardware H.264 encoder is available ({detail}). Disable \"Require hardware video encoder\" to allow software H.264 encoding.");
     }
     bail!("No working H.264 encoder is available ({detail}).")
@@ -325,7 +407,11 @@ impl Mp4Writer {
         final_path: PathBuf,
         sound: Option<(Arc<AudioMixer>, Arc<RecordingClock>)>,
     ) -> Result<Self> {
-        let mut output = Output::create(&temp_path, "mp4")?;
+        let (format, header_options): (_, &[_]) = match s.container {
+            // The index is at the front, so the file plays while it loads.
+            Container::Mp4 => ("mp4", &[("movflags", "+faststart")]),
+        };
+        let mut output = Output::create(&temp_path, format)?;
         // From here on the temporary file goes when this does.
         let (pictures, waiting) = sync_channel::<(Frame, u64)>(WAITING);
         let (done, spare) = channel();
@@ -347,12 +433,15 @@ impl Mp4Writer {
         let sound = match sound {
             Some((mixer, clock)) => {
                 let settings = AudioSettings { sample_rate: AudioMixer::SAMPLE_RATE, bit_rate: s.audio_bitrate.into(), ..Default::default() };
-                let writer = SoundWriter::open("aac", sys::AV_SAMPLE_FMT_FLTP, settings, &mut output)?;
+                let (codec, samples) = match s.sound_codec {
+                    SoundCodec::Aac => ("aac", sys::AV_SAMPLE_FMT_FLTP),
+                };
+                let writer = SoundWriter::open(codec, samples, settings, &mut output)?;
                 Some(Sound { mixer, clock, writer, read: 0 })
             }
             None => None,
         };
-        output.begin(&[("movflags", "+faststart")])?;
+        output.begin(header_options)?;
         let fps = this.fps;
         let encode = move || encode(video, stream, sound, output, fps, &waiting, &done, &aborted);
         this.thread = Some(std::thread::Builder::new().name("sharex-mp4-encoder".into()).stack_size(8 << 20).spawn(encode).context("spawning the MP4 encoder thread")?);
@@ -505,13 +594,44 @@ mod tests {
 
     #[test]
     fn every_encoder_gets_its_own_options() {
-        let options = |kind: &Mp4EncoderKind| kind.options(1000).iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+        let automatic = VideoChoice::Automatic { bitrate: 1000, require_hardware: false };
+        let options = |kind: &Mp4EncoderKind| kind.options(&automatic).iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         let vaapi = Mp4EncoderKind::Vaapi { render_device: PathBuf::from("/dev/dri/renderD128") };
         assert_eq!(options(&vaapi), "maxrate=1000 bufsize=2000");
         assert_eq!(options(&Mp4EncoderKind::Nvenc), "preset=p4 maxrate=1000 bufsize=2000");
         assert_eq!(options(&Mp4EncoderKind::V4l2M2m), "");
         assert_eq!(options(&Mp4EncoderKind::SoftwareX264), "preset=veryfast tune=zerolatency maxrate=1000 bufsize=2000");
         assert_eq!(options(&Mp4EncoderKind::SoftwareOpenH264), "");
+    }
+
+    #[test]
+    fn a_chosen_encoder_gets_a_preset_and_a_constant_quality_instead_of_a_bit_rate() {
+        for video in [VideoChoice::X264 { preset: FFmpegPreset::slow, crf: 21 }, VideoChoice::X265 { preset: FFmpegPreset::slow, crf: 21 }] {
+            let kind = video.chosen().unwrap();
+            assert_eq!(video.bit_rate(), 0);
+            assert_eq!(kind.options(&video), [("preset", "slow".to_owned()), ("tune", "zerolatency".to_owned()), ("crf", "21".to_owned())]);
+        }
+    }
+
+    #[test]
+    fn the_recording_options_leave_the_encoder_automatic() {
+        for require_hardware_encoder in [false, true] {
+            let options = RecordingOptions { frames_per_second: 0, video_bitrate: 5_000_000, audio_bitrate: 128_000, require_hardware_encoder, ..Default::default() };
+            let s = Mp4Settings::from_options(&options, 640, 360);
+            assert_eq!(
+                s,
+                Mp4Settings {
+                    width: 640,
+                    height: 360,
+                    fps: 1,
+                    video: VideoChoice::Automatic { bitrate: 5_000_000, require_hardware: require_hardware_encoder },
+                    container: Container::Mp4,
+                    sound_codec: SoundCodec::Aac,
+                    audio_bitrate: 128_000,
+                }
+            );
+            assert_eq!(s.video.chosen(), None);
+        }
     }
 
     /// The libraries are there on every system ShareX has a pinned build for; Intel Macs have none.
@@ -523,8 +643,11 @@ mod tests {
 
     const SIZE: (u32, u32) = (322, 180);
 
+    const AUTOMATIC: VideoChoice = VideoChoice::Automatic { bitrate: 4_000_000, require_hardware: false };
+    const CHOSEN: [VideoChoice; 2] = [VideoChoice::X264 { preset: FFmpegPreset::veryfast, crf: 18 }, VideoChoice::X265 { preset: FFmpegPreset::veryfast, crf: 18 }];
+
     fn settings() -> Mp4Settings {
-        Mp4Settings { width: SIZE.0, height: SIZE.1, fps: 30, video_bitrate: 4_000_000, audio_bitrate: 192_000, require_hardware: false }
+        Mp4Settings { width: SIZE.0, height: SIZE.1, fps: 30, video: AUTOMATIC, container: Container::Mp4, sound_codec: SoundCodec::Aac, audio_bitrate: 192_000 }
     }
 
     fn plain(bgra: [u8; 4]) -> Vec<u8> {
@@ -532,10 +655,11 @@ mod tests {
     }
 
     /// The RGB of the middle of each picture, with its time in seconds.
-    fn pictures(path: &Path) -> Vec<(f64, [u8; 3])> {
+    fn pictures(path: &Path, codec: &str) -> Vec<(f64, [u8; 3])> {
         let mut file = Input::open(path).unwrap();
+        assert_eq!(file.best(Kind::Audio).unwrap().codec, "aac");
         let s = file.best(Kind::Video).unwrap().clone();
-        assert_eq!((s.codec.as_str(), s.width, s.height), ("h264", SIZE.0, SIZE.1));
+        assert_eq!((s.codec.as_str(), s.width, s.height), (codec, SIZE.0, SIZE.1));
         let mut decoder = Decoder::open(&file, s.index, DecodeOptions::default()).unwrap();
         let (mut scaler, mut packet, mut found, mut more) = (Scaler::default(), Packet::new().unwrap(), Vec::new(), true);
         while more {
@@ -555,6 +679,46 @@ mod tests {
         found
     }
 
+    /// What [`Sound`] hears: a tone for 10 ms from `ms` on the computer's clock.
+    fn tone(mixer: &AudioMixer, ms: i64) {
+        let first = ms * 48;
+        let samples: Vec<f32> = (0..480).flat_map(|i| [((first + i) as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 0.5; 2]).collect();
+        mixer.write(AudioMixer::SOURCE_SYSTEM, ms * 1_000_000, 480, &samples, 1.0, false);
+    }
+
+    /// 1.5 s that have passed, with a tone all along; `paused_at` puts a pause of 2 s there.
+    fn heard_for_a_second_and_a_half(paused_at: Option<i64>) -> (Arc<AudioMixer>, Arc<RecordingClock>) {
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut now = 0;
+        while clock.elapsed_at(now * 1_000_000) < 1_500_000_000 {
+            if paused_at == Some(now) {
+                clock.pause_at(now * 1_000_000);
+                now += 2_000;
+                clock.resume_at(now * 1_000_000);
+            }
+            tone(&mixer, now);
+            now += 10;
+        }
+        clock.stop_at(now * 1_000_000);
+        assert_eq!(clock.elapsed_ns(), 1_500_000_000);
+        (mixer, clock)
+    }
+
+    /// The sound of the file: as long as the pictures, and the tone to its end.
+    fn assert_tone(path: &Path) {
+        let mut reader = sharex_media::sound::SoundReader::open(path, 48_000, Some(1)).unwrap();
+        let mut heard = Vec::new();
+        while reader.read(&mut heard).unwrap() {}
+        assert!((heard.len() as f64 / 48_000.0 - 1.5).abs() < 0.05, "{}", heard.len());
+        for part in [4_800..60_000, 60_000..69_000] {
+            let loud = (heard[part.clone()].iter().map(|s| s * s).sum::<f32>() / part.len() as f32).sqrt();
+            // Both channels in one are as loud as two tones added up.
+            assert!((loud - 0.5).abs() < 0.02, "{part:?}: {loud}");
+        }
+    }
+
     #[test]
     fn a_recording_shows_each_picture_from_its_time_with_its_colour_and_sound() {
         if !available() {
@@ -563,23 +727,34 @@ mod tests {
         // On a computer with a graphics card its encoder is tried too.
         let kinds = [Mp4EncoderKind::Nvenc, Mp4EncoderKind::SoftwareX264];
         for kind in kinds.into_iter().filter(|kind| *kind == Mp4EncoderKind::SoftwareX264 || try_encoder(kind, &settings()).is_ok()) {
-            record(&kind);
+            record(&kind, AUTOMATIC, "h264", None);
         }
     }
 
-    fn record(kind: &Mp4EncoderKind) {
+    #[test]
+    fn a_chosen_encoder_records_its_codec_with_and_without_a_pause() {
+        if !available() {
+            return;
+        }
+        for (video, codec) in CHOSEN.into_iter().zip(["h264", "hevc"]) {
+            for paused_at in [None, Some(800)] {
+                record(&video.chosen().unwrap(), video, codec, paused_at);
+            }
+        }
+    }
+
+    fn record(kind: &Mp4EncoderKind, video: VideoChoice, codec: &str, paused_at: Option<i64>) {
         let dir = sharex_test_support::temp_dir("mp4-recording");
         let path = dir.join("ä b.mp4");
-        // 1.5 s that have passed, with a tone all along.
-        let clock = Arc::new(RecordingClock::new());
-        clock.start(0);
-        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
-        for block in 0..150i64 {
-            let samples: Vec<f32> = (0..480).flat_map(|i| [((block * 480 + i) as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 0.5; 2]).collect();
-            mixer.write(AudioMixer::SOURCE_SYSTEM, block * 10_000_000, 480, &samples, 1.0, false);
+        let (mixer, clock) = heard_for_a_second_and_a_half(paused_at);
+        let s = Mp4Settings { video, ..settings() };
+        let sound = Some((mixer, clock));
+        // A chosen encoder is found the way a recording finds it.
+        let mut mp4 = match video.chosen() {
+            Some(_) => Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), sound),
+            None => Mp4Writer::start_with(kind, s, temp_output_path(&path), path.clone(), sound),
         }
-        clock.stop_at(1_500_000_000);
-        let mut mp4 = Mp4Writer::start_with(kind, settings(), temp_output_path(&path), path.clone(), Some((mixer, clock))).unwrap();
+        .unwrap();
         assert_eq!(mp4.info(), kind.info());
         // Red, green a third of a second later than its turn, blue and white.
         let colours = [([0, 0, 220, 255], [220, 0, 0]), ([0, 200, 0, 255], [0, 200, 0]), ([210, 0, 0, 255], [0, 0, 210]), ([255; 4], [255; 3])];
@@ -591,7 +766,7 @@ mod tests {
         mp4.write_bgra(&plain(colours[3].0), 1_500_000_000 - 1).unwrap();
         mp4.finish(false).unwrap();
 
-        let shown = pictures(&path);
+        let shown = pictures(&path, codec);
         assert_eq!(shown.len(), 45);
         for (n, (time, rgb)) in shown.iter().enumerate() {
             assert!((time - n as f64 / 30.0).abs() < 0.001, "{n}: {time}");
@@ -600,13 +775,7 @@ mod tests {
             let wanted = colours[ends.iter().position(|&end| n < end).unwrap()].1;
             assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 6), "{n}: {rgb:?}, not {wanted:?}");
         }
-        let mut reader = sharex_media::sound::SoundReader::open(&path, 48_000, Some(1)).unwrap();
-        let mut heard = Vec::new();
-        while reader.read(&mut heard).unwrap() {}
-        assert!((heard.len() as f64 / 48_000.0 - 1.5).abs() < 0.05, "{}", heard.len());
-        let loud = (heard[4_800..60_000].iter().map(|s| s * s).sum::<f32>() / 55_200.0).sqrt();
-        // Both channels in one are as loud as two tones added up.
-        assert!((loud - 0.5).abs() < 0.02, "{loud}");
+        assert_tone(&path);
         // The index is at the front, so it plays while it loads.
         let bytes = fs::read(&path).unwrap();
         let at = |name: &[u8]| bytes.windows(4).position(|w| w == name).unwrap();
@@ -621,15 +790,35 @@ mod tests {
         }
         let dir = sharex_test_support::temp_dir("mp4-aborted");
         let path = dir.join("a.mp4");
-        for finish in [true, false] {
-            let mut mp4 = Mp4Writer::start(settings(), &[], temp_output_path(&path), path.clone(), None).unwrap();
-            mp4.write_bgra(&plain([1, 2, 3, 255]), 500_000_000).unwrap();
-            if finish {
-                assert!(mp4.finish(true).is_err());
-            } else {
-                drop(mp4);
+        for video in [AUTOMATIC].into_iter().chain(CHOSEN) {
+            for finish in [true, false] {
+                let s = Mp4Settings { video, ..settings() };
+                let mut mp4 = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), None).unwrap();
+                mp4.write_bgra(&plain([1, 2, 3, 255]), 500_000_000).unwrap();
+                if finish {
+                    assert!(mp4.finish(true).is_err());
+                } else {
+                    drop(mp4);
+                }
+                assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "{video:?} {finish}");
             }
-            assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "{finish}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_encoder_that_fails_is_an_error_and_no_other_takes_its_place() {
+        if !available() {
+            return;
+        }
+        let dir = sharex_test_support::temp_dir("mp4-chosen-fails");
+        let path = dir.join("a.mp4");
+        for video in CHOSEN {
+            // Neither takes an odd width with a quarter of the colours.
+            let s = Mp4Settings { width: SIZE.0 + 1, video, ..settings() };
+            let error = Mp4Writer::start(s, &[], temp_output_path(&path), path.clone(), None).err().expect("an odd width");
+            let chosen = video.chosen().unwrap().info().name;
+            assert!(format!("{error:#}").starts_with(&format!("The chosen encoder, {chosen}, cannot record this: ")), "{error:#}");
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "{video:?}");
         }
     }
 
