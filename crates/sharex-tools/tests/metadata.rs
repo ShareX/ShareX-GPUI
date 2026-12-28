@@ -126,13 +126,13 @@ fn search_matches_group_tag_or_value_ignoring_case() {
 }
 
 /// JPEG and PNG are rewritten without their metadata, as `RewriteJpeg` and `RewritePng` do: JPEG loses APP1 (EXIF,
-/// XMP), APP13 (IPTC) and comments, PNG its eXIf, text and tIME chunks. The colour profile (APP2, iCCP) and Adobe's
-/// APP14 stay, and the image stays readable with the same pixels.
+/// XMP), APP13 (IPTC) and comments, PNG its eXIf, text and tIME chunks. The colour profile (APP2, iCCP), Adobe's
+/// APP14 and a JPEG's orientation stay, and the image stays readable with the same pixels.
 #[test]
 fn stripping_a_jpeg_or_png_removes_its_metadata() {
     let dir = temp_dir("strip-images");
     for (name, gone, kept) in [
-        ("jpg", &["EXIF", "GPS", "XMP", "IPTC", "Thumbnail"][..], &["JPEG", "ICC Profile", "Adobe"][..]),
+        ("jpg", &["GPS", "XMP", "IPTC", "Thumbnail"][..], &["JPEG", "ICC Profile", "Adobe"][..]),
         ("png", &["EXIF", "GPS", "XMP", "PNG Text", "Thumbnail"][..], &["PNG", "ICC Profile"][..]),
     ] {
         let path = dir.join(format!("full.{name}"));
@@ -149,6 +149,8 @@ fn stripping_a_jpeg_or_png_removes_its_metadata() {
         for g in kept {
             assert!(after_groups.iter().any(|a| a == g), "{name}: {g} is gone: {after_groups:?}");
         }
+        let exif: Vec<_> = after.iter().filter(|e| e.group == "EXIF").map(|e| e.tag.as_str()).collect();
+        assert!(exif.iter().all(|tag| ["Byte Order", "Orientation"].contains(tag)), "{name}: {exif:?}");
         let pixels = image::open(&path).unwrap().to_rgba8();
         assert_eq!(before.dimensions(), pixels.dimensions(), "{name}");
         if name == "png" {
@@ -162,6 +164,46 @@ fn stripping_a_jpeg_or_png_removes_its_metadata() {
     // No temporary file is left behind.
     let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names.len(), 2, "{names:?}");
+}
+
+/// A phone's photo stays upright: of its EXIF only the orientation is kept, in either byte order, and one that needs no
+/// turn keeps none.
+#[test]
+fn stripping_a_jpeg_keeps_how_it_is_turned() {
+    let dir = temp_dir("strip-orientation");
+    let mut plain = Vec::new();
+    image::RgbImage::new(4, 2).write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Jpeg).unwrap();
+    // Two entries: the maker's name (four bytes, in the entry itself) and the orientation.
+    let exif = |orientation: u16, little: bool| {
+        let n16 = |v: u16| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+        let n32 = |v: u32| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+        let mut d = b"Exif\0\0".to_vec();
+        d.extend(if little { b"II*\0" } else { b"MM\0*" });
+        d.extend(n32(8));
+        d.extend(n16(2));
+        d.extend([&n16(0x010F)[..], &n16(2), &n32(4), b"ABC\0"].concat());
+        d.extend([&n16(0x0112)[..], &n16(3), &n32(1), &n16(orientation), &n16(0)].concat());
+        d.extend(n32(0));
+        d
+    };
+    for (orientation, little) in [(6, true), (6, false), (3, true), (1, true)] {
+        let segment = exif(orientation, little);
+        let marker = [&[0xFF, 0xE1][..], &(segment.len() as u16 + 2).to_be_bytes()].concat();
+        let path = write(&dir, "a.jpg", &[&plain[..2], &marker, &segment, &plain[2..]].concat());
+        assert_eq!(value(&read(&path), "EXIF", "Make"), Some("ABC"));
+        let before = read(&path);
+        metadata::strip(&path).unwrap();
+        let after = read(&path);
+        assert_eq!(value(&after, "EXIF", "Make"), None, "{orientation}");
+        let turned = value(&before, "EXIF", "Orientation").filter(|_| orientation != 1);
+        assert_eq!(value(&after, "EXIF", "Orientation"), turned, "{orientation}");
+        let tags: Vec<_> = after.iter().filter(|e| e.group == "EXIF").map(|e| e.tag.as_str()).collect();
+        assert_eq!(tags, if orientation == 1 { &[][..] } else { &["Byte Order", "Orientation"][..] });
+        assert_eq!(image::open(&path).unwrap().to_rgb8().dimensions(), (4, 2));
+        let bytes = std::fs::read(&path).unwrap();
+        metadata::strip(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "a second strip changes nothing");
+    }
 }
 
 /// A 1 x 1 GIF with two comments, the first one empty (`21 FE 00`), before the image.

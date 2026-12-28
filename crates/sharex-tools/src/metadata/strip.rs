@@ -14,7 +14,7 @@ use super::stream::Source;
 use super::asf;
 use super::iso;
 use super::matroska;
-use super::{MetadataError, MetadataFormat, ascii, be16, be32, detect, extension, file_name, le32, le64};
+use super::{MetadataError, MetadataFormat, ascii, be16, be32, detect, extension, file_name, le16, le32, le64};
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
@@ -126,8 +126,31 @@ fn unique() -> u128 {
     t ^ ((std::process::id() as u128) << 64)
 }
 
+/// The orientation an EXIF segment gives (tag 0x0112 of its first directory), when the picture has to be turned or
+/// mirrored to stand upright (2 to 8).
+fn exif_orientation(segment: &[u8]) -> Option<u8> {
+    let tiff = segment.strip_prefix(b"Exif\0\0")?;
+    let little = match tiff.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| tiff.get(at..at.checked_add(2)?).map(|b| if little { le16(b, 0) } else { be16(b, 0) });
+    let first = tiff.get(4..8).map(|b| if little { le32(b, 0) } else { be32(b, 0) })? as usize;
+    let entry = (0..usize::from(u16_at(first)?)).map(|i| first + 2 + i * 12).find(|&at| u16_at(at) == Some(0x0112))?;
+    u16_at(entry + 8).filter(|v| (2..=8).contains(v)).map(|v| v as u8)
+}
+
+/// An EXIF segment, marker and length included, that says nothing but the orientation.
+fn orientation_segment(orientation: u8) -> [u8; 36] {
+    let mut out = *b"\xFF\xE1\0\x22Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\0\0\0\0\0\0\0\0";
+    out[28] = orientation;
+    out
+}
+
 /// `RewriteJpeg`: the segments before the scan are walked; APP1 (EXIF, XMP), APP13 (IPTC) and comments are left
-/// out, and from the start of the scan the rest of the file is copied as it is.
+/// out, and from the start of the scan the rest of the file is copied as it is. The orientation stays, alone in an EXIF
+/// segment of its own: without it a phone's photo lies on its side.
 fn rewrite_jpeg(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
     let mut signature = [0u8; 2];
     if src.len() < 2 {
@@ -138,7 +161,7 @@ fn rewrite_jpeg(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
         return Err(invalid("Invalid JPEG header."));
     }
     out.put(&signature)?;
-    let mut changed = false;
+    let (mut changed, mut oriented) = (false, false);
     while let Some(m) = super::image::next_marker(src)? {
         if m == 0xD9 {
             out.put(&[0xFF, m])?;
@@ -158,7 +181,15 @@ fn rewrite_jpeg(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
             return Err(invalid("Invalid JPEG segment length."));
         }
         let len = len as u64;
-        if matches!(m, 0xE1 | 0xED | 0xFE) {
+        if m == 0xE1 {
+            let segment = src.bytes(len as usize)?;
+            let kept = exif_orientation(&segment).filter(|_| !oriented).map(orientation_segment);
+            if let Some(kept) = &kept {
+                oriented = true;
+                out.put(kept)?;
+            }
+            changed |= kept.is_none_or(|kept| kept[4..] != segment[..]);
+        } else if matches!(m, 0xED | 0xFE) {
             changed = true;
             src.skip(len);
         } else {
