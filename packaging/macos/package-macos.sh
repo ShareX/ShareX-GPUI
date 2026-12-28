@@ -163,7 +163,8 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>ShareX records audio with screen recordings when you choose a microphone.</string>
   <key>NSCameraUsageDescription</key><string>ShareX shows your camera in screen recordings when you choose a camera.</string>
-  <key>NSAppleEventsUsageDescription</key><string>ShareX reads the active window's title for file names and window capture.</string>
+  <key>NSAppleEventsUsageDescription</key><string>An action you set up in ShareX controls another app.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>ShareX uploads to servers on your network when you set one up as a destination.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
