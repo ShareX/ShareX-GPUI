@@ -2,6 +2,7 @@
 //! `Windows.Graphics.Capture` + D3D11 + WASAPI + Media Foundation H.264/HEVC/AAC + camera PiP + shared GIF.
 
 mod audio;
+mod awake;
 mod camera;
 mod capture;
 mod devices;
@@ -11,6 +12,7 @@ pub(crate) mod layout;
 mod recorder;
 
 pub use devices::exclude_window_from_capture;
+pub(crate) use awake::KeepAwake;
 pub(crate) use graphics::adapter_vendors;
 pub(crate) use encoder::has_media_foundation_encoder;
 pub(crate) use devices::{

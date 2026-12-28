@@ -21,7 +21,7 @@ use linux as native;
 use macos as native;
 
 pub(crate) use native::{
-    create_native_recorder, default_microphone, default_system_audio_device, list_cameras, list_microphones,
+    KeepAwake, create_native_recorder, default_microphone, default_system_audio_device, list_cameras, list_microphones,
     list_system_audio_devices, start_sound_streams,
 };
 
@@ -35,6 +35,14 @@ mod native {
     use crate::{AudioDevice, AudioMixer, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
     use anyhow::{Result, bail};
     use std::sync::Arc;
+
+    pub(crate) struct KeepAwake;
+
+    impl KeepAwake {
+        pub(crate) fn start(_: &str) -> Result<Self> {
+            bail!("Not supported on this platform.")
+        }
+    }
 
     pub(crate) fn create_native_recorder(_: RecordingOptions, _: RecorderCallbacks) -> Result<Box<dyn RecorderBackend>> {
         bail!("Native screen recording is not supported on this platform.")

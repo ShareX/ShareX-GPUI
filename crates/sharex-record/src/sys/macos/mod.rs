@@ -6,6 +6,8 @@ pub mod config;
 #[cfg(target_os = "macos")]
 mod audio;
 #[cfg(target_os = "macos")]
+mod awake;
+#[cfg(target_os = "macos")]
 mod camera;
 #[cfg(target_os = "macos")]
 mod devices;
@@ -28,6 +30,8 @@ pub use config::{
 pub(crate) use audio::{
     default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use awake::KeepAwake;
 #[cfg(target_os = "macos")]
 pub(crate) use camera::list_cameras;
 

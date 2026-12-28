@@ -1015,6 +1015,7 @@ fn launch_recording_window_and_runner(
         let spawned = std::thread::Builder::new()
             .name("sharex-screen-record".into())
             .spawn(move || {
+                let _awake = sharex_record::KeepAwake::start(tr(m::TaskSettingsWindow_Recording));
                 let session = RecordingSession::new(config, move |opts, cbs| {
                     let noted = opts.clone();
                     let recorder = sharex_record::create_native_recorder(opts, cbs)?;

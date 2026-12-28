@@ -7,6 +7,7 @@
 //! H.264/AAC MP4 encoding.
 
 mod audio;
+mod awake;
 mod camera;
 mod encoder;
 mod pixel;
@@ -18,6 +19,7 @@ mod x11_xshm;
 pub(crate) use audio::{
     default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
 };
+pub(crate) use awake::KeepAwake;
 pub(crate) use camera::list_cameras;
 pub(crate) use encoder::has_va_api_device;
 #[cfg(test)]
