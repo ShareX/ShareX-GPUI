@@ -225,6 +225,8 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
     // A key file is read first so a wrong path or passphrase fails before anything is sent.
     let key = match account.keypath.as_deref().filter(|k| !k.trim().is_empty()) {
         Some(path) => {
+            // `~/.ssh/id_ed25519` is how these are written everywhere.
+            let path = &sharex_core::paths::expand_folder_variables(path);
             if !Path::new(path).exists() {
                 return Err(tr(s::RemoteTransfer_Key_file_not_found).replace("{0}", path));
             }

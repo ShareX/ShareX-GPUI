@@ -402,6 +402,10 @@ fn an_account_without_credentials_or_with_a_missing_key_file_is_refused_before_c
     a.keypath = Some("/no/such/key".into());
     let t = test_connection(&Job::default(), &a, &opts(&hosts));
     assert!(!t.ok && t.message.contains("not found"), "{}", t.message);
+    // The folder variables other paths have work here too.
+    a.keypath = Some("%UserProfile%/no such key".into());
+    let t = test_connection(&Job::default(), &a, &opts(&hosts));
+    assert!(!t.ok && t.message.contains("no such key") && !t.message.contains("%UserProfile%"), "{}", t.message);
 }
 
 fn temp_file(name: &str) -> PathBuf {
