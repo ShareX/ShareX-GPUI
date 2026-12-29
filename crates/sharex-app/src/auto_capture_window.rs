@@ -256,7 +256,7 @@ impl AutoCaptureWindow {
         cx.spawn(async move |_, cx| {
             crate::sys::set_foreground(native);
             let _ = handle.update(cx, |_, window, cx| {
-                crate::platform::show_window(window, cx);
+                crate::main_window::show_on_screen(window, cx);
                 window.activate_window();
             });
         })
