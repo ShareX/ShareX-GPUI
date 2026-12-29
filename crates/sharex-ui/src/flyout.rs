@@ -123,6 +123,9 @@ pub struct FlyoutItem {
     pub icon: EntryIcon,
     pub toggle: Toggle,
     pub bold_when_checked: bool,
+    /// Checked, the item is outlined and tinted in the accent color instead of marked in the toggle column
+    /// ([`FlyoutEntry::outline_when_checked`]).
+    pub outline_when_checked: bool,
     pub enabled: bool,
     pub gesture: Option<SharedString>,
     pub badge: Option<SharedString>,
@@ -142,6 +145,11 @@ pub enum SubmenuSource {
 }
 
 impl FlyoutItem {
+    /// Whether the item shows its checked state in the toggle column.
+    fn marked(&self) -> bool {
+        self.toggle.checked() && !self.outline_when_checked
+    }
+
     /// Whether the header is a `TextBlock` with an accent run (`MainWindow.CreateMenuHeader`) instead of a string.
     fn has_accent_header(&self) -> bool {
         self.accent_text.as_ref().is_some_and(|a| !a.is_empty() && self.label.contains(a.as_ref()))
@@ -170,6 +178,7 @@ impl FlyoutEntry {
             icon: if icon.is_empty() { EntryIcon::None } else { EntryIcon::Key(icon) },
             toggle: Toggle::None,
             bold_when_checked: false,
+            outline_when_checked: false,
             enabled: true,
             gesture: None,
             badge: None,
@@ -209,6 +218,12 @@ impl FlyoutEntry {
             i.bold_when_checked = true;
             i.stays_open = true;
         })
+    }
+
+    /// A checked item has an accent border and a faint accent fill ([`checked_outline`]) instead of a mark in the toggle
+    /// column, which a menu of such items doesn't have. Not for menus in a window's own look ([`MenuLook`]).
+    pub fn outline_when_checked(self) -> Self {
+        self.map_item(|i| i.outline_when_checked = true)
     }
 
     pub fn stays_open(self) -> Self {
@@ -1188,7 +1203,7 @@ impl Render for FlyoutMenu {
         let (focus_primary, focus_secondary) = crate::focus::focus_colors(&p);
         let any_children = entries.iter().any(|e| matches!(e, FlyoutEntry::Item(i) if i.children.is_some()));
         let full = self.full;
-        let any_toggles = any_checked(&entries);
+        let any_toggles = any_marked(&entries);
         let (any_look_toggles, look_icons) = look.as_ref().map_or((false, false), |l| look_columns(&entries, l));
         let any_icons = has_icons(&entries);
         let (header_width, gesture_width) = match &look {
@@ -1309,11 +1324,13 @@ impl Render for FlyoutMenu {
                     let accent_bg = crate::accent_gradient(&p);
                     let accent_fg = hsla(p.accent_foreground);
                     let a11y = item_a11y(&item, open_row == Some(index), keyboard_item == Some(index));
+                    let item_height = px(if full { full_item_height(window.scale_factor()) } else { d.menu_item_height });
+                    let outlined = item.outline_when_checked;
                     let row = a11y
                         .apply(div().id(index))
                         .when_some(item.tooltip.as_deref().cloned(), |r, t| r.tip_if_enabled(item.enabled, t))
                         .group(group)
-                        .h(px(if full { full_item_height(window.scale_factor()) } else { d.menu_item_height }))
+                        .map(|r| if outlined { r.relative().h_full() } else { r.h(item_height) })
                         .map(|r| if full { r.px(px(12.0)).py(px(2.0)) } else { thickness_padding(r, d.menu_item_padding) })
                         .rounded(px(4.0))
                         .flex()
@@ -1325,10 +1342,11 @@ impl Render for FlyoutMenu {
                         // color, the full item takes the accent.
                         .when(item.enabled && !full, |d| d.hover(move |s| s.bg(hover).text_color(text)))
                         .when(item.enabled && full, |d| d.hover(move |s| s.bg(accent_bg).text_color(accent_fg)))
+                        .when(outlined && checked, |d| d.child(checked_outline(&p)))
                         // Focus from Tab shows the focus adorner over the item.
                         .when(is_adorned, |d| crate::focus::adorn(d, focus_primary, focus_secondary))
                         .when(any_toggles, |d| {
-                            let mark: Option<AnyElement> = match item.toggle.mark() {
+                            let mark: Option<AnyElement> = match if outlined { Mark::None } else { item.toggle.mark() } {
                                 Mark::None => None,
                                 Mark::Check => Some(icon(sharex_icons::app::CHECK, 16.0, accent).into_any_element()),
                                 Mark::Dot => {
@@ -1364,7 +1382,10 @@ impl Render for FlyoutMenu {
                                 submenu_chevron(&p, ChevronState::of(item.enabled, false), full.then(|| group_name.clone()))
                             })))
                         });
-                    let wrapper = div().relative().when(self.menu_flyout, |d| d.mx(sep_x(FLYOUT_ITEM_MARGIN.0)).my(px(FLYOUT_ITEM_MARGIN.1)));
+                    let wrapper = div()
+                        .relative()
+                        .when(self.menu_flyout, |d| d.mx(sep_x(FLYOUT_ITEM_MARGIN.0)).my(px(FLYOUT_ITEM_MARGIN.1)))
+                        .when(outlined, |d| d.h(item_height).py(px(OUTLINED_ITEM_GAP)));
                     self.place_row(wrapper, row, &item, index, window, cx)
                 }
             };
@@ -1711,9 +1732,22 @@ pub fn dismiss_layer(kind: crate::dismiss::Kind, on_close: impl Fn(&mut Window, 
 
 /// Whether the menu has its toggle column: Fluent's `MenuItem` shows `PART_ToggleIconPresenter` only while the item is
 /// checked (`:checked:toggle`, `:checked:radio`), in an `Auto` column the items share, so the column is there only when an
-/// item is checked; a radio group with none of its items checked has none (#1436: the hotkey task menu's root).
-fn any_checked(entries: &[FlyoutEntry]) -> bool {
-    entries.iter().any(|e| matches!(e, FlyoutEntry::Item(i) if i.toggle.checked()))
+/// item is checked; a radio group with none of its items checked has none (#1436: the hotkey task menu's root). Items
+/// outlined when checked don't use the column.
+fn any_marked(entries: &[FlyoutEntry]) -> bool {
+    entries.iter().any(|e| matches!(e, FlyoutEntry::Item(i) if i.marked()))
+}
+
+/// The space above and below an item that is outlined when checked, inside its row's height, so the borders of checked
+/// items next to each other don't touch.
+const OUTLINED_ITEM_GAP: f32 = 1.0;
+/// The opacity of a checked item's accent fill, out of 255.
+const CHECKED_FILL_ALPHA: u8 = 0x20;
+
+/// The accent border and faint accent fill of a checked item, over its row's own background so the hover fill still
+/// shows, and out of the layout so checking an item doesn't move its content.
+fn checked_outline(p: &Palette) -> gpui::Div {
+    div().absolute().inset_0().rounded(px(4.0)).bg(hsla(p.accent_start.with_alpha(CHECKED_FILL_ALPHA))).scaled_border(1.0).border_color(hsla(p.accent_border))
 }
 
 /// Whether an item of the menu has an icon. Without any, the icon column is left out, as the `MenuItem` template's
@@ -1868,7 +1902,7 @@ fn measure_menu(entries: &[FlyoutEntry], style: Style, scale: f32, cx: &App) -> 
     let width_of = |s: &str, size: f32, weight: FontWeight| -> f32 { shaper.width(s, &gpui::Font { weight, ..crate::fonts::font(theme.font_family) }, size) };
     let content_width_of = |s: &str, size: f32, weight: FontWeight| -> f32 { shaper.width(s, &gpui::Font { weight, ..crate::fonts::font(theme.content_font_family) }, size) };
     let any_children = entries.iter().any(|e| matches!(e, FlyoutEntry::Item(i) if i.children.is_some()));
-    let any_toggles = any_checked(entries);
+    let any_toggles = any_marked(entries);
     // The header column is as wide as the widest header, and the input gesture column, which the items share
     // (`SharedSizeGroup="MenuItemIGT"`), as wide as the widest gesture.
     let header = entries
@@ -2331,6 +2365,16 @@ mod tests {
         assert_eq!(Toggle::Radio(false).mark(), Mark::None);
         assert_eq!(Toggle::CheckBox(false).mark(), Mark::None);
         assert_eq!(Toggle::None.mark(), Mark::None);
+    }
+
+    #[test]
+    fn items_outlined_when_checked_take_no_toggle_column() {
+        let item = |on| FlyoutEntry::item("Task", "", |_| {}).toggle(Toggle::CheckBox(on));
+        assert!(any_marked(&[item(false), item(true)]));
+        assert!(!any_marked(&[item(false).outline_when_checked(), item(true).outline_when_checked()]));
+        // Screen readers still get the checked state.
+        let FlyoutEntry::Item(checked) = item(true).outline_when_checked() else { unreachable!() };
+        assert_eq!(checked.toggle.state(), Some(true));
     }
 
     #[test]

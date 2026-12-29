@@ -75,9 +75,9 @@ pub fn navigation(cx: &App) -> Vec<NavSection> {
     }
     v.push(menu(tr(m::MainMenuBuilder_Workflows), i::WORKFLOWS, sidebar::WORKFLOWS, |cx| workflows_menu(cx, false)));
     v.push(NavSection { label: tr(m::MainMenuBuilder_Tools), icon: i::WRENCH, picture: sidebar::TOOLS, action: NavAction::Grid(tools_source(true)) });
-    v.push(menu(tr(m::MainMenuBuilder_AfterCaptureTasks), i::AFTER_CAPTURE_TASKS, sidebar::AFTER_CAPTURE_TASKS, after_capture_menu));
+    v.push(menu(tr(m::MainMenuBuilder_AfterCaptureTasks), i::AFTER_CAPTURE_TASKS, sidebar::AFTER_CAPTURE_TASKS, |cx| outline_checked(after_capture_menu(cx))));
     if uploads {
-        v.push(menu(tr(m::MainMenuBuilder_AfterUploadTasks), i::AFTER_UPLOAD_TASKS, sidebar::AFTER_UPLOAD_TASKS, after_upload_menu));
+        v.push(menu(tr(m::MainMenuBuilder_AfterUploadTasks), i::AFTER_UPLOAD_TASKS, sidebar::AFTER_UPLOAD_TASKS, |cx| outline_checked(after_upload_menu(cx))));
         v.push(menu(tr(m::MainMenuBuilder_Destinations), i::DESTINATIONS, sidebar::DESTINATIONS, destinations_menu));
     }
     v.push(command(tr(m::MainMenuBuilder_ApplicationSettings), i::SETTINGS, sidebar::APPLICATION_SETTINGS, crate::app_settings::open));
@@ -537,6 +537,11 @@ pub(crate) fn after_capture_icon(t: AfterCaptureTasks) -> &'static str {
         (AfterCaptureTasks::DeleteFile, i::TRASH),
     ];
     table.iter().find(|(f, _)| *f == t).map(|(_, i)| *i).unwrap_or(i::CIRCLE)
+}
+
+/// The main window's task menus outline their checked items in the accent color instead of marking them on the left.
+fn outline_checked(entries: Vec<FlyoutEntry>) -> Vec<FlyoutEntry> {
+    entries.into_iter().map(FlyoutEntry::outline_when_checked).collect()
 }
 
 fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
