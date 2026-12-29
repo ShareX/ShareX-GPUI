@@ -390,15 +390,17 @@ pub fn swap_macos_bundle(
 
 /// Checks Developer ID signing continuity between the installed and staged macOS bundles.
 ///
-/// Returns `Ok(true)` when Developer ID signing is active and Gatekeeper notarization must also be
-/// verified, or `Ok(false)` when both the running expectation and installed bundle are ad-hoc signed.
+/// Returns `Ok(true)` when the installed or staged bundle is signed with Developer ID and Gatekeeper
+/// notarization must be verified, or `Ok(false)` when both bundles are ad-hoc signed.
 fn require_macos_signing_continuity(
     expected_team_id: Option<&str>,
     installed_team: Option<&str>,
     new_team: Option<&str>,
 ) -> Result<bool> {
     let expected = expected_team_id.filter(|team| !team.is_empty());
-    match (expected, installed_team) {
+    let installed = installed_team.filter(|team| !team.is_empty());
+    let new_team = new_team.filter(|team| !team.is_empty());
+    match (expected, installed) {
         (Some(expected), Some(installed)) if installed == expected => {
             if new_team != Some(expected) {
                 return Err(UpdaterError::State(match new_team {
@@ -417,7 +419,7 @@ fn require_macos_signing_continuity(
         (None, Some(installed)) => Err(UpdaterError::State(format!(
             "the installed bundle is signed by {installed}, refusing to replace it without a matching Developer ID team"
         ))),
-        (None, None) => Ok(false),
+        (None, None) => Ok(new_team.is_some()),
     }
 }
 
@@ -807,14 +809,35 @@ mod tests {
         assert!(require_macos_signing_continuity(Some("TEAM123"), None, Some("TEAM123")).is_err());
         assert!(require_macos_signing_continuity(Some("TEAM123"), None, None).is_err());
 
-        // Ad-hoc signed builds allow swapping without notarization (signature + release digest still verified).
+        // Ad-hoc to ad-hoc swaps without notarization (signature + release digest still verified).
         assert!(!require_macos_signing_continuity(None, None, None).expect("ad-hoc to ad-hoc"));
         assert!(
             !require_macos_signing_continuity(Some(""), None, None).expect("empty expected treated as ad-hoc")
         );
         assert!(
-            !require_macos_signing_continuity(None, None, Some("TEAM123")).expect("ad-hoc to Developer ID")
+            !require_macos_signing_continuity(None, Some(""), None).expect("empty installed treated as ad-hoc")
         );
+        assert!(
+            !require_macos_signing_continuity(None, None, Some("")).expect("empty new treated as ad-hoc")
+        );
+        assert!(
+            !require_macos_signing_continuity(Some(""), Some(""), Some(""))
+                .expect("all empty strings treated as ad-hoc")
+        );
+
+        // Ad-hoc to Developer ID enforces Gatekeeper notarization on the incoming Developer ID bundle.
+        assert!(
+            require_macos_signing_continuity(None, None, Some("TEAM123"))
+                .expect("ad-hoc to Developer ID requires notarization")
+        );
+        assert!(
+            require_macos_signing_continuity(None, Some(""), Some("TEAM123"))
+                .expect("empty installed to Developer ID requires notarization")
+        );
+
+        // Empty strings never satisfy a Developer ID team requirement.
+        assert!(require_macos_signing_continuity(Some("TEAM123"), Some("TEAM123"), Some("")).is_err());
+        assert!(require_macos_signing_continuity(Some("TEAM123"), Some(""), Some("TEAM123")).is_err());
     }
 
     #[test]
