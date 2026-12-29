@@ -1054,8 +1054,9 @@ impl Render for UpdateWindow {
             .child(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(format!("{current}\n{latest}")))
             .child(changelog)
             .children(status);
-        // `StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right"`: Yes and No when the update may
-        // be downloaded here, Cancel while it downloads, and the release page and Close otherwise.
+        // `StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right"`: Yes and No on Windows
+        // (Download and restart and Close on Linux/macOS) when the update may be downloaded here, Cancel while it
+        // downloads, and the release page and Close otherwise.
         let mut buttons: Vec<gpui::AnyElement> = Vec::new();
         if matches!(self.download, Download::Downloading { .. }) {
             buttons.push(
@@ -1077,8 +1078,9 @@ impl Render for UpdateWindow {
                 );
             }
             if offer_download {
+                let (primary_id, primary_label, secondary_id, secondary_label) = download_dialog_buttons();
                 buttons.push(
-                    content_text(dialog_button("yes", tr(h::MyMessageBox_MyMessageBox_Yes), 96.0, true, true, &p))
+                    content_text(dialog_button(primary_id, primary_label, 96.0, true, true, &p))
                         .on_click(cx.listener(|_, _, window, cx| {
                             // The new version starts as soon as it is downloaded, which closes ShareX.
                             let (view, handle) = (cx.entity().downgrade(), window.window_handle());
@@ -1089,7 +1091,7 @@ impl Render for UpdateWindow {
                         .into_any_element(),
                 );
                 buttons.push(
-                    content_text(dialog_button("no", tr(h::MyMessageBox_MyMessageBox_No), 96.0, false, true, &p))
+                    content_text(dialog_button(secondary_id, secondary_label, 96.0, false, true, &p))
                         .on_click(cx.listener(|_, _, window, cx| close(window, cx)))
                         .into_any_element(),
                 );
@@ -1131,6 +1133,30 @@ impl Render for UpdateWindow {
                     .child(body)
                     .child(footer),
             )
+    }
+}
+
+/// The primary and secondary buttons shown when self-update download is offered.
+///
+/// Windows keeps the classic "Yes" and "No" buttons; Linux and macOS show "Download and restart" and "Close".
+fn download_dialog_buttons() -> (&'static str, &'static str, &'static str, &'static str) {
+    #[cfg(target_os = "windows")]
+    {
+        (
+            "yes",
+            tr(h::MyMessageBox_MyMessageBox_Yes),
+            "no",
+            tr(h::MyMessageBox_MyMessageBox_No),
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (
+            "download-and-restart",
+            tr(m::UpdateMessageWindow_DownloadAndRestart),
+            "close",
+            tr(h::OutputBoxWindow_Close),
+        )
     }
 }
 
@@ -2058,6 +2084,25 @@ mod tests {
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 2, "only the release lists may be asked for");
         assert!(requests.iter().all(|r| r.contains("/releases?per_page=30")));
+    }
+
+    #[test]
+    fn download_dialog_buttons_match_platform_contract() {
+        let (primary_id, primary_label, secondary_id, secondary_label) = download_dialog_buttons();
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(primary_id, "yes");
+            assert_eq!(primary_label, tr(h::MyMessageBox_MyMessageBox_Yes));
+            assert_eq!(secondary_id, "no");
+            assert_eq!(secondary_label, tr(h::MyMessageBox_MyMessageBox_No));
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert_eq!(primary_id, "download-and-restart");
+            assert_eq!(primary_label, tr(m::UpdateMessageWindow_DownloadAndRestart));
+            assert_eq!(secondary_id, "close");
+            assert_eq!(secondary_label, tr(h::OutputBoxWindow_Close));
+        }
     }
 
     #[test]
