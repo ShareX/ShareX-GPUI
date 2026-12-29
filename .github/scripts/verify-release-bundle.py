@@ -100,7 +100,8 @@ def verify_windows(packages, version, arch):
     setup = f"ShareX-{version}-setup-{arch}.exe"
     portable = f"ShareX-{version}-portable-{arch}.zip"
     require_files(packages, (setup, portable))
-    base_version = version.split("-", 1)[0]
+    # A PE version resource holds numbers only, so a pre-release loses its suffix here and nowhere else.
+    pe_version = version.split("-", 1)[0]
     with TemporaryDirectory() as work:
         root = Path(work)
         with zipfile.ZipFile(packages / portable) as archive:
@@ -125,8 +126,8 @@ def verify_windows(packages, version, arch):
         # smoke test launches the programs on a machine without credentials.
         for path in (root / "sharex.exe", packages / setup):
             actual = windows_file_version(path)
-            if actual != base_version:
-                raise BundleError(f"{path}: expected PE version {base_version!r}, got {actual!r}")
+            if actual != pe_version:
+                raise BundleError(f"{path}: expected PE version {pe_version!r}, got {actual!r}")
 
 
 def homebrew_libraries():
@@ -159,7 +160,7 @@ def verify_macos(packages, version, arch, app):
     for key in ("CFBundleShortVersionString", "CFBundleVersion"):
         if info.get(key) != version:
             raise BundleError(f"{path}: expected {key} to be {version!r}, got {info.get(key)!r}")
-    check_program_versions(binaries, version.split("-", 1)[0])
+    check_program_versions(binaries, version)
 
 
 def check_deb(deb):
@@ -195,7 +196,7 @@ def verify_linux(packages, version, arch):
         reject_files(app, ("ffmpeg", "libavdevice.so.*"))
         check_assets(app)
         require_files(root, ("LICENSE.txt",))
-        check_program_versions(app, version.split("-", 1)[0])
+        check_program_versions(app, version)
     check_deb(packages / f"{base}.deb")
 
 

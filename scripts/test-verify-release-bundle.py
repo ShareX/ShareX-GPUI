@@ -12,8 +12,6 @@ SPEC = importlib.util.spec_from_file_location("verify_release_bundle", SCRIPT)
 verify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
 
-VERSION = "0.9.1-rc1"
-BASE = "0.9.1"
 MANIFESTS = ("host-manifest-chrome.json", "host-manifest-firefox.json")
 DEB_FILES = (
     "usr/share/icons/hicolor/256x256/apps/sharex.png",
@@ -31,8 +29,8 @@ def put(root, name, contents=b"fixture"):
     return path
 
 
-def executable(root, name):
-    put(root, name, f"#!/bin/sh\necho '{name.split('/')[-1]} {BASE}'\n".encode()).chmod(0o755)
+def executable(root, name, version):
+    put(root, name, f"#!/bin/sh\necho '{name.split('/')[-1]} {version}'\n".encode()).chmod(0o755)
 
 
 def assets(root, windows=False):
@@ -52,6 +50,10 @@ def assets(root, windows=False):
 
 
 class BundleTests(unittest.TestCase):
+    # The tag and Cargo.toml version of a stable release, and the version resource it gives a Windows file.
+    version = "0.7.0"
+    numeric = "0.7.0"
+
     def setUp(self):
         work = TemporaryDirectory()
         self.addCleanup(work.cleanup)
@@ -62,7 +64,7 @@ class BundleTests(unittest.TestCase):
 
     def windows(self, arch="x64"):
         self.arch = arch
-        put(self.packages, f"ShareX-{VERSION}-setup-{arch}.exe")
+        put(self.packages, f"ShareX-{self.version}-setup-{arch}.exe")
         for name in (
             "sharex.exe", "sharex-trigger.exe", "sharex-native-messaging-host.exe", "LICENSE.txt",
             "avcodec-63.dll", "avfilter-12.dll", "avformat-63.dll", "avutil-61.dll",
@@ -76,37 +78,37 @@ class BundleTests(unittest.TestCase):
         assets(self.bundle, windows=True)
 
     def check_windows(self):
-        with zipfile.ZipFile(self.packages / f"ShareX-{VERSION}-portable-{self.arch}.zip", "w") as archive:
+        with zipfile.ZipFile(self.packages / f"ShareX-{self.version}-portable-{self.arch}.zip", "w") as archive:
             for path in self.bundle.rglob("*"):
                 if path.is_file():
                     archive.write(path, path.relative_to(self.bundle))
-        verify.verify_windows(self.packages, VERSION, self.arch)
+        verify.verify_windows(self.packages, self.version, self.arch)
 
     def macos(self):
         for ext in ("dmg", "zip"):
-            put(self.packages, f"ShareX-{VERSION}-macos-arm64.{ext}")
+            put(self.packages, f"ShareX-{self.version}-macos-arm64.{ext}")
         for name in ("sharex", "sharex-trigger", "sharex-native-messaging-host"):
-            executable(self.bundle, f"Contents/MacOS/{name}")
+            executable(self.bundle, f"Contents/MacOS/{name}", self.version)
         for name in ["libonnxruntime.dylib", *verify.homebrew_libraries()]:
             put(self.bundle, f"Contents/MacOS/{name}")
         resources = self.bundle / "Contents/Resources"
         put(resources, "LICENSE.txt")
         put(resources, "ShareX.icns", b"icns" + verify.PNG)
         put(self.bundle, "Contents/Info.plist", plistlib.dumps({
-            "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
+            "CFBundleShortVersionString": self.version, "CFBundleVersion": self.version,
         }))
         assets(resources)
 
     def check_macos(self):
-        verify.verify_macos(self.packages, VERSION, "arm64", self.bundle)
+        verify.verify_macos(self.packages, self.version, "arm64", self.bundle)
 
     def linux(self):
-        self.base = f"ShareX-{VERSION}-linux-x64"
+        self.base = f"ShareX-{self.version}-linux-x64"
         for ext in ("deb", "rpm", "AppImage"):
             put(self.packages, f"{self.base}.{ext}")
         for name in ("app/sharex", "app/sharex-trigger", "app/sharex-native-messaging-host",
                      "sharex-launcher", "install.sh"):
-            executable(self.bundle, name)
+            executable(self.bundle, name, self.version)
         for name in (
             "libonnxruntime.so", "libonnxruntime_providers_shared.so", "libavutil.so.61",
             "libswresample.so.7", "libswscale.so.10", "libavcodec.so.63", "libavformat.so.63",
@@ -128,24 +130,24 @@ class BundleTests(unittest.TestCase):
             return real_command(*args)
 
         with patch.object(verify, "command_output", side_effect=command):
-            verify.verify_linux(self.packages, VERSION, "x64")
+            verify.verify_linux(self.packages, self.version, "x64")
 
     def test_windows_reads_versions_without_running_the_package(self):
         for arch in ("x64", "arm64"):
             with self.subTest(arch=arch):
                 self.windows(arch)
-                with patch.object(verify, "command_output", return_value=BASE) as run:
+                with patch.object(verify, "command_output", return_value=self.numeric) as run:
                     self.check_windows()
                 self.assertEqual({call.args[0] for call in run.call_args_list}, {"pwsh"})
                 self.assertEqual(
                     [Path(call.kwargs["env"]["SHAREX_VERIFY_PE_PATH"]).name for call in run.call_args_list],
-                    ["sharex.exe", f"ShareX-{VERSION}-setup-{arch}.exe"])
+                    ["sharex.exe", f"ShareX-{self.version}-setup-{arch}.exe"])
 
     def test_windows_wrong_setup_version(self):
         for arch in ("x64", "arm64"):
             with self.subTest(arch=arch):
                 self.windows(arch)
-                with patch.object(verify, "command_output", side_effect=[BASE, "0.8.0"]):
+                with patch.object(verify, "command_output", side_effect=[self.numeric, "0.8.0"]):
                     with self.assertRaisesRegex(verify.BundleError, f"setup-{arch}.exe: expected PE version"):
                         self.check_windows()
 
@@ -172,7 +174,7 @@ class BundleTests(unittest.TestCase):
             ("Contents/MacOS/libavdevice.63.dylib", b"bad", "forbidden file"),
             ("Contents/Resources/ShareX.icns", b"icnsbad", "embedded PNG signature missing"),
             ("Contents/Resources/ShareX.icns", b"bad", "bad file signature"),
-            ("Contents/Info.plist", plistlib.dumps({"CFBundleShortVersionString": BASE}), "CFBundleShortVersionString"),
+            ("Contents/Info.plist", plistlib.dumps({"CFBundleShortVersionString": "0.8.0"}), "CFBundleShortVersionString"),
             ("Contents/MacOS/sharex-trigger", b"#!/bin/sh\necho 'sharex-trigger 0.8.0'\n", "expected version output"),
         ):
             with self.subTest(name=name):
@@ -203,7 +205,7 @@ class BundleTests(unittest.TestCase):
 
     def test_missing_package_and_nonexecutable_file(self):
         self.macos()
-        (self.packages / f"ShareX-{VERSION}-macos-arm64.dmg").unlink()
+        (self.packages / f"ShareX-{self.version}-macos-arm64.dmg").unlink()
         with self.assertRaisesRegex(verify.BundleError, "dmg: missing"):
             self.check_macos()
         self.macos()
@@ -226,6 +228,22 @@ class BundleTests(unittest.TestCase):
                 path.unlink()
             else:
                 put(self.bundle, name, previous)
+
+
+class PrereleaseBundleTests(BundleTests):
+    """The same checks for a pre-release tag whose Cargo.toml carries the suffix too."""
+
+    version = "0.9.1-rc1"
+    numeric = "0.9.1"
+
+    def test_cli_version_without_the_suffix_fails(self):
+        for build, validate in ((self.macos, self.check_macos), (self.linux, self.check_linux)):
+            with self.subTest(platform=build.__name__):
+                build()
+                program = "Contents/MacOS/sharex" if build == self.macos else "app/sharex"
+                executable(self.bundle, program, self.numeric)
+                with self.assertRaisesRegex(verify.BundleError, "expected version output 'sharex 0.9.1-rc1'"):
+                    validate()
 
 
 if __name__ == "__main__":
