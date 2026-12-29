@@ -807,10 +807,11 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
         options.cursor = sharex_capture::cursor_image(Some(&screenshot));
     }
     let editor_options = task.image_editor_options();
+    let opened = editor_options.clone();
     sharex_region::start(screenshot, options, editor_options, cx, move |result, options, cx| {
         save_region_options(&task, options, cx);
         if let Some(eo) = &options.editor_options {
-            editor_options_saver(Some(task.clone()))(eo, cx);
+            editor_options_saver(Some(task.clone()), opened)(eo, cx);
         }
         if let sharex_region::RegionResult::Captured { image, rect, regions, window, window_handle } = result {
             let state = AppState::get_mut(cx);
@@ -866,7 +867,7 @@ pub fn open_image_editor(cx: &mut App) {
     let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(move |url: &str| sharex_uploaders::http::download_bytes(&job, url, 100 * 1024 * 1024));
     let task = AppState::get(cx).config.default_task_settings.clone();
     let config = sharex_editor::EditorConfig {
-        on_options: Some(editor_options_saver(None)),
+        on_options: Some(editor_options_saver(None, options.clone())),
         show_start_screen: true,
         fetch_url: Some(fetch),
         services: editor_services(&task),
@@ -884,7 +885,7 @@ pub fn annotate_image(image: image::RgbaImage, cx: &mut App) {
     let task = AppState::get(cx).config.default_task_settings.clone();
     let options = task.image_editor_options();
     let config = sharex_editor::EditorConfig {
-        on_options: Some(editor_options_saver(None)),
+        on_options: Some(editor_options_saver(None, options.clone())),
         services: editor_services(&task),
         run_tasks: Some(editor_run_tasks(task)),
         ..Default::default()
@@ -924,7 +925,7 @@ fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, optio
             Ok(image) => {
                 let run_with = task.clone().unwrap_or_else(|| AppState::get(cx).config.default_task_settings.clone());
                 let config = sharex_editor::EditorConfig {
-                    on_options: Some(editor_options_saver(task)),
+                    on_options: Some(editor_options_saver(task, options.clone())),
                     services: editor_services(&run_with),
                     run_tasks: Some(editor_run_tasks(run_with)),
                     open_background_panel: background,
@@ -1116,16 +1117,17 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
     }
 }
 
-/// Keeps the options an editor closed with in the settings it came from (C# shares `ImageEditorOptions` with the
-/// task settings): the default task settings, or the hotkey's own tools settings.
-pub fn editor_options_saver(task: Option<TaskSettings>) -> sharex_editor::OptionsCallback {
+/// Keeps what changed in the options an editor was `opened` with in the settings it came from (C# shares
+/// `ImageEditorOptions` with the task settings): the default task settings, or the hotkey's own tools settings.
+pub fn editor_options_saver(task: Option<TaskSettings>, opened: sharex_annotate::EditorOptions) -> sharex_editor::OptionsCallback {
     std::rc::Rc::new(move |o: &sharex_annotate::EditorOptions, cx: &mut App| {
         let state = AppState::get_mut(cx);
         let settings = match task.as_ref() {
             Some(task) => state.tools_owner_mut(task),
             None => &mut state.config.default_task_settings,
         };
-        settings.set_image_editor_options(o);
+        let options = sharex_core::settings::with_changes(&opened, o, &settings.image_editor_options());
+        settings.set_image_editor_options(&options);
     })
 }
 
