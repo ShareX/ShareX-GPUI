@@ -155,11 +155,12 @@ impl GraphicsDevice {
         create_texture(&self.device, width, height, format, bind_flags)
     }
 
-    pub(crate) fn create_staging_bgra(&self, width: u32, height: u32) -> Result<ID3D11Texture2D> {
+    /// A texture that the processor can read.
+    pub(crate) fn create_staging(&self, width: u32, height: u32, format: DXGI_FORMAT) -> Result<ID3D11Texture2D> {
         let desc = D3D11_TEXTURE2D_DESC {
             Usage: D3D11_USAGE_STAGING,
             CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-            ..texture_desc(width, height, DXGI_FORMAT_B8G8R8A8_UNORM)
+            ..texture_desc(width, height, format)
         };
         let mut texture: Option<ID3D11Texture2D> = None;
         unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture)) }
@@ -977,7 +978,7 @@ impl GpuVideoProcessor {
         Ok(composite)
     }
 
-    /// Returns the BGRA texture to read back for GIF encoding (composites camera overlay if active).
+    /// Returns the BGRA texture to read back when it isn't converted (composites camera overlay if active).
     pub(crate) fn get_bgra_frame(&mut self, camera: Option<&CameraOverlay>) -> Result<ID3D11Texture2D> {
         if let Some(cam) = camera
             && cam.has_frame()

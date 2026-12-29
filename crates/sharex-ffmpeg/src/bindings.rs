@@ -2486,6 +2486,7 @@ crate::load::functions! {
     fn av_frame_alloc() -> *mut AVFrame;
     fn av_frame_free(frame: *mut *mut AVFrame);
     fn av_frame_get_buffer(frame: *mut AVFrame, align: c_int) -> c_int;
+    fn av_frame_is_writable(frame: *mut AVFrame) -> c_int;
     fn av_frame_make_writable(frame: *mut AVFrame) -> c_int;
     fn av_frame_copy_props(dst: *mut AVFrame, src: *const AVFrame) -> c_int;
     fn av_buffer_ref(buf: *const AVBufferRef) -> *mut AVBufferRef;

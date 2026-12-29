@@ -232,8 +232,9 @@ impl Mp4EncoderKind {
     /// The pixel format it is given.
     fn format(&self) -> sys::AVPixelFormat {
         match self {
-            Self::Vaapi { .. } | Self::AmfH264 | Self::AmfHevc | Self::QuickSyncH264 | Self::QuickSyncHevc => sys::AV_PIX_FMT_NV12,
-            _ => sys::AV_PIX_FMT_YUV420P,
+            Self::V4l2M2m | Self::SoftwareOpenH264 | Self::SoftwareX265 => sys::AV_PIX_FMT_YUV420P,
+            // What the graphics cards convert to, and what x264 works with itself.
+            _ => sys::AV_PIX_FMT_NV12,
         }
     }
 
@@ -541,26 +542,47 @@ impl Pictures {
     }
 }
 
-/// A BGRA picture for [`Pictures::prepare`]. The encoders are told that theirs is BT.709 in the limited range, so it is
+/// A picture for the encoder's thread. The encoders are told that theirs is BT.709 in the limited range, so BGRA is
 /// converted to that.
-fn bgra_frame(width: u32, height: u32) -> Result<Frame> {
-    let mut frame = Frame::video(sys::AV_PIX_FMT_BGRA, width, height)?;
+fn picture_frame(format: sys::AVPixelFormat, width: u32, height: u32) -> Result<Frame> {
+    let mut frame = Frame::video(format, width, height)?;
     frame.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
     Ok(frame)
 }
 
-/// Copies tightly packed BGRA into the frame.
+/// A captured picture in main memory.
 #[cfg(any(target_os = "windows", test))]
-fn fill(frame: &mut Frame, bgra: &[u8]) -> Result<()> {
-    let (stride, row, rows) = (frame.stride(0) as usize, frame.width() as usize * 4, frame.height() as usize);
-    if bgra.len() < row * rows {
-        bail!("the picture is smaller than the video");
+#[derive(Clone, Copy)]
+pub(crate) struct Captured<'a> {
+    pub(crate) data: &'a [u8],
+    /// Bytes from one row to the next, in both planes of NV12.
+    pub(crate) stride: usize,
+    /// NV12 (BT.709 in the limited range, its second plane right after the first) instead of BGRA.
+    pub(crate) is_nv12: bool,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl Captured<'_> {
+    fn format(&self) -> sys::AVPixelFormat {
+        if self.is_nv12 { sys::AV_PIX_FMT_NV12 } else { sys::AV_PIX_FMT_BGRA }
     }
-    let to = frame.plane_mut(0, rows).context("no room for the picture")?;
-    for (to, from) in to.chunks_exact_mut(stride).zip(bgra.chunks_exact(row)) {
-        to[..row].copy_from_slice(from);
+
+    /// Copies it into a frame of its format.
+    fn copy_to(&self, frame: &mut Frame) -> Result<()> {
+        let (width, height) = (frame.width() as usize, frame.height() as usize);
+        // The bytes of a row, and the rows of each plane.
+        let (row, planes): (_, &[_]) = if self.is_nv12 { (width, &[height, height / 2]) } else { (width * 4, &[height]) };
+        let mut rows = self.data.chunks(self.stride.max(1));
+        for (plane, &height) in planes.iter().enumerate() {
+            let stride = frame.stride(plane) as usize;
+            let to = frame.plane_mut(plane, height).context("no room for the picture")?;
+            for to in to.chunks_mut(stride).take(height) {
+                let from = rows.next().and_then(|from| from.get(..row)).context("the picture is smaller than the video")?;
+                to[..row].copy_from_slice(from);
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Encodes a picture with everything the recording will use, so an encoder that is there but doesn't work is passed over
@@ -578,7 +600,7 @@ fn try_encoder_path(
     let mut picture = if let Some(frames) = on_card {
         frames.take()?
     } else {
-        let mut black = bgra_frame(s.width, s.height)?;
+        let mut black = picture_frame(sys::AV_PIX_FMT_BGRA, s.width, s.height)?;
         black.plane_mut(0, s.height as usize).context("no room for the picture")?.fill(0);
         pictures.prepare(&mut black)?
     };
@@ -684,7 +706,7 @@ const WAITING_AUTOMATIC: usize = 3;
 const WAITING_EXPLICIT: usize = 1;
 
 struct PendingPicture {
-    /// BGRA in main memory, or on the graphics card as the encoder takes it.
+    /// In main memory as it was captured, or on the graphics card as the encoder takes it.
     frame: Frame,
     /// First timeline frame index covered by this picture.
     start_frame: u64,
@@ -854,32 +876,33 @@ impl Mp4Writer {
         q.closed || q.aborted || q.pending.len() < q.capacity
     }
 
-    /// Writes a frame for capture loops: explicit encoders drop when full (`try_write_bgra`),
-    /// while `Automatic` preserves its original blocking backpressure (`write_bgra`).
+    /// Shows the picture from the frame that is due at `relative_ns`. When the queue is full, explicit encoders drop it so
+    /// that Stop and Abort stay responsive, unless `wait`, while `Automatic` always waits. False when it was dropped or that
+    /// frame is already covered.
     #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn write_capture(&mut self, picture: Captured, relative_ns: i64, wait: bool) -> Result<bool> {
+        self.submit(relative_ns, wait || !self.explicit, |this| {
+            let mut frame = this.take_spare(picture.format())?;
+            picture.copy_to(&mut frame)?;
+            Ok(Some(frame))
+        })
+    }
+
+    /// [`Self::write_capture`] of tightly packed BGRA.
+    #[cfg(test)]
     pub(crate) fn write_capture_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
-        if self.explicit {
-            self.try_write_bgra(bgra, relative_ns)
-        } else {
-            self.write_bgra(bgra, relative_ns)
-        }
+        let picture = Captured { data: bgra, stride: self.size.0 as usize * 4, is_nv12: false };
+        self.write_capture(picture, relative_ns, false)
     }
 
-    /// Shows the tightly packed picture from the frame that is due at `relative_ns`, waiting if the queue is full.
-    /// False when that frame is already covered.
-    #[cfg(any(target_os = "windows", test))]
-    pub fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
-        self.submit(relative_ns, true, |this| this.picture_of(bgra))
+    /// [`Self::write_capture_bgra`] that waits.
+    #[cfg(test)]
+    fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
+        let picture = Captured { data: bgra, stride: self.size.0 as usize * 4, is_nv12: false };
+        self.write_capture(picture, relative_ns, true)
     }
 
-    /// Non-blocking variant of [`Self::write_bgra`] for real-time capture loops. Returns `Ok(false)` when the frame
-    /// is already covered or the encoder queue is full, so Stop/Abort stays responsive under overload.
-    #[cfg(any(target_os = "windows", test))]
-    pub fn try_write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
-        self.submit(relative_ns, false, |this| this.picture_of(bgra))
-    }
-
-    /// [`Self::try_write_bgra`] for a writer of [`Self::start_on_card`]: `draw` gives a picture from its frames, and is only
+    /// [`Self::write_capture`] for a writer of [`Self::start_on_card`]: `draw` gives a picture from its frames, and is only
     /// asked for one that is written.
     #[cfg(windows)]
     pub(crate) fn try_write_on_card(&mut self, relative_ns: i64, draw: impl FnOnce() -> Result<Frame>) -> Result<bool> {
@@ -895,7 +918,7 @@ impl Mp4Writer {
         fill_direct: impl FnOnce(&mut [u8], usize) -> Result<bool>,
     ) -> Result<bool> {
         self.submit(relative_ns, !self.explicit, |this| {
-            let mut frame = this.take_spare_bgra()?;
+            let mut frame = this.take_spare(sys::AV_PIX_FMT_BGRA)?;
             let (stride, rows) = (frame.stride(0) as usize, frame.height() as usize);
             let produced = frame.plane_mut(0, rows).context("no room for the picture").and_then(|plane| fill_direct(plane, stride));
             if matches!(produced, Ok(true)) {
@@ -906,18 +929,12 @@ impl Mp4Writer {
         })
     }
 
-    fn take_spare_bgra(&mut self) -> Result<Frame> {
+    /// A frame to write a picture into: one that the encoder is done with, or a new one.
+    fn take_spare(&mut self, format: sys::AVPixelFormat) -> Result<Frame> {
         match self.local_spare.take().or_else(|| self.spare.try_recv().ok()) {
-            Some(frame) => Ok(frame),
-            None => Ok(bgra_frame(self.size.0, self.size.1)?),
+            Some(frame) if frame.format() == format && frame.is_writable() => Ok(frame),
+            _ => picture_frame(format, self.size.0, self.size.1),
         }
-    }
-
-    #[cfg(any(target_os = "windows", test))]
-    fn picture_of(&mut self, bgra: &[u8]) -> Result<Option<Frame>> {
-        let mut frame = self.take_spare_bgra()?;
-        fill(&mut frame, bgra)?;
-        Ok(Some(frame))
     }
 
     /// Queues the picture that `picture` gives for the frame that is due at `relative_ns`. It is only asked for when that
@@ -1084,12 +1101,22 @@ fn encode(
             }
         };
         if let Some(mut item) = item {
-            let mut picture = if item.frame.d3d11_texture().is_null() {
+            // On the graphics card, or in main memory in the encoder's own format.
+            let on_card = !item.frame.d3d11_texture().is_null();
+            let is_ready = !on_card && video.upload.is_none() && item.frame.format() == video.format;
+            let mut picture = if on_card || is_ready {
+                item.frame
+            } else {
                 let picture = video.prepare(&mut item.frame)?;
                 let _ = done.send(item.frame);
                 picture
-            } else {
-                item.frame
+            };
+            let reuse = |video: &mut Pictures, picture: Frame| {
+                if is_ready {
+                    let _ = done.send(picture);
+                } else {
+                    video.recycle_converted(picture);
+                }
             };
             if video.vfr_pts {
                 if is_aborted(queue) {
@@ -1099,7 +1126,7 @@ fn encode(
                 video.encode_frame(&mut picture, pts, &mut output, stream)?;
                 video.written = item.end_frame as i64;
                 if let Some(prev) = last_picture.replace(picture) {
-                    video.recycle_converted(prev);
+                    reuse(&mut video, prev);
                 }
                 if let Some(sound) = &mut sound {
                     sound.follow(&mut output)?;
@@ -1116,7 +1143,7 @@ fn encode(
                     }
                 }
                 if let Some(prev) = last_picture.replace(picture) {
-                    video.recycle_converted(prev);
+                    reuse(&mut video, prev);
                 }
             }
         } else if let Some(sound) = &mut sound {
@@ -1328,6 +1355,45 @@ pub(crate) mod tests {
             }
         }
         found
+    }
+
+    /// Pictures that the graphics card has converted, with room after each row as it leaves some.
+    #[test]
+    fn nv12_pictures_keep_their_colours() {
+        if !available() {
+            return;
+        }
+        let ((w, h), stride) = (SIZE, SIZE.0 as usize + 62);
+        let colours = [([0, 0, 220, 255], [220, 0, 0]), ([0, 200, 0, 255], [0, 200, 0]), ([255; 4], [255; 3])];
+        for video in CHOSEN {
+            let codec = if matches!(video, VideoChoice::X265 { .. }) { "hevc" } else { "h264" };
+            let dir = sharex_test_support::temp_dir("mp4-nv12");
+            let path = dir.join("a.mp4");
+            let (mixer, clock) = heard_for_a_second_and_a_half(None);
+            let mut mp4 = Mp4Writer::start(Mp4Settings { video, ..settings() }, &[], dir.join("t.mp4"), path.clone(), Some((mixer, clock))).unwrap();
+            for n in 0..45 {
+                let mut bgra = picture_frame(sys::AV_PIX_FMT_BGRA, w, h).unwrap();
+                Captured { data: &plain(colours[n / 15].0), stride: w as usize * 4, is_nv12: false }.copy_to(&mut bgra).unwrap();
+                let nv12 = Scaler::default().convert(&bgra, sys::AV_PIX_FMT_NV12, w, h).unwrap();
+                let mut data = Vec::new();
+                for (plane, rows) in [(0, h as usize), (1, h as usize / 2)] {
+                    for row in nv12.plane(plane, rows).unwrap().chunks(nv12.stride(plane) as usize).take(rows) {
+                        data.extend_from_slice(&row[..w as usize]);
+                        data.resize(data.len() + stride - w as usize, 77);
+                    }
+                }
+                let picture = Captured { data: &data, stride, is_nv12: true };
+                assert!(mp4.write_capture(picture, n as i64 * 1_000_000_000 / 30 + 1_000_000, true).unwrap());
+                let short = Captured { data: &data[..data.len() - stride], ..picture };
+                assert!(n != 44 || mp4.write_capture(short, 1_600_000_000, true).is_err());
+            }
+            mp4.finish(false).unwrap();
+            let shown = pictures(&path, codec);
+            assert_eq!(shown.len(), 45, "{codec}");
+            for (n, (_, rgb)) in shown.iter().enumerate() {
+                assert!(rgb.iter().zip(colours[n / 15].1).all(|(a, b)| a.abs_diff(b) <= 6), "{codec} {n}: {rgb:?}");
+            }
+        }
     }
 
     /// What [`Sound`] hears: a tone for 10 ms from `ms` on the computer's clock.
@@ -1818,7 +1884,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn try_write_bgra_does_not_block_when_queue_is_full_and_abort_is_fast() {
+    fn a_chosen_encoder_does_not_block_when_the_queue_is_full_and_abort_is_fast() {
         if !available() {
             return;
         }
@@ -1855,11 +1921,11 @@ pub(crate) mod tests {
         };
         started_rx.recv().unwrap();
         // First frame fills the single-entry queue.
-        assert!(mp4.try_write_bgra(&plain([1, 2, 3, 255]), 0).unwrap());
+        assert!(mp4.write_capture_bgra(&plain([1, 2, 3, 255]), 0).unwrap());
         assert!(!mp4.can_accept());
         // Subsequent frame returns Ok(false) immediately without blocking even with a huge time jump.
         let t0 = std::time::Instant::now();
-        assert!(!mp4.try_write_bgra(&plain([4, 5, 6, 255]), 10_000_000_000).unwrap());
+        assert!(!mp4.write_capture_bgra(&plain([4, 5, 6, 255]), 10_000_000_000).unwrap());
         assert!(t0.elapsed() < Duration::from_millis(100));
         // Aborting clears the queued item immediately.
         mp4.signal_close(true);
@@ -1923,7 +1989,9 @@ pub(crate) mod tests {
             let mut pictures = Pictures::open(&kind, &s, &out, None, VaapiUploadPath::CpuSwsThenUpload).unwrap();
             let stream = out.add(&pictures.encoder).unwrap();
             out.begin(&[]).unwrap();
-            pictures.encoder.encode(Some(&src), &mut out, stream).unwrap();
+            // The same samples, ordered as the encoder takes them.
+            let given = Scaler::default().convert(&src, kind.format(), w, h).unwrap();
+            pictures.encoder.encode(Some(&given), &mut out, stream).unwrap();
             pictures.encoder.encode(None, &mut out, stream).unwrap();
             out.finish().unwrap();
 

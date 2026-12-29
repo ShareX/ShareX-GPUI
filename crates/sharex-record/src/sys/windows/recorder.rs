@@ -376,7 +376,7 @@ fn run_worker(
         if let Some(note) = writer.as_ref().and_then(|w| w.adjustment_note.as_ref()) {
             callbacks.emit_diagnostic(note.clone());
         }
-        let on_adapter = writer.is_some() || bridge.as_ref().is_some_and(|b| b.is_on_card());
+        let on_adapter = writer.is_some() || bridge.as_ref().is_some_and(|b| b.takes_nv12());
 
         let fps = writer
             .as_ref()
@@ -496,6 +496,8 @@ fn run_worker(
         let mut dropped: u64 = 0;
         let mut audio_pump = (options.has_audio() && writer.is_some()).then(|| AudioPump::new(Arc::clone(&mixer)));
         let mut discontinuity = false;
+        // Whether there is something to see that isn't written yet.
+        let mut changed = true;
         let mut next_camera_ns: i64 = 0;
         let mut last_camera_ns: i64 = 0;
         let timer = FrameTimer::new()?;
@@ -535,12 +537,13 @@ fn run_worker(
                         moved_opts.target = RecordingTarget::Region(region);
                         let (moved_targets, _, _) = get_capture_targets(&moved_opts)?;
                         capture.retarget(&graphics, &processor, moved_targets)?;
+                        changed = true;
                         current_region = Some(region);
                         resume_wait_start = RecordingClock::now_ns();
                     }
 
                     // Drain WGC while paused so resume never renders stale frames.
-                    capture.update(&graphics, &processor)?;
+                    changed |= capture.update(&graphics, &processor)?;
                     if capture.has_ended() {
                         break;
                     }
@@ -587,7 +590,7 @@ fn run_worker(
                         next_frame = due_frame;
                         discontinuity = true;
                     }
-                    capture.update(&graphics, &processor)?;
+                    changed |= capture.update(&graphics, &processor)?;
                     if capture.has_ended() {
                         break;
                     }
@@ -606,6 +609,7 @@ fn run_worker(
                                     if let Some(sample) = cam.take_latest_frame() {
                                         if let Some(ov) = &mut camera_overlay {
                                             ov.update(sample)?;
+                                            changed = true;
                                         }
                                         last_camera_ns = elapsed_ns;
                                     }
@@ -625,6 +629,7 @@ fn run_worker(
                                 if let Some(ov) = &mut camera_overlay {
                                     ov.disable();
                                 }
+                                changed = true;
                                 camera_overlay_disabled(&callbacks, err);
                                 camera = None;
                             }
@@ -634,7 +639,7 @@ fn run_worker(
                             if !bridge.can_accept() {
                                 false
                             } else {
-                                bridge.write_frame(&graphics, &mut processor, next_frame as u32, camera_overlay.as_ref(), ts_ns)?
+                                bridge.write_frame(&mut processor, next_frame as u32, camera_overlay.as_ref(), ts_ns, changed)?
                             }
                         } else if let (Some(pool), Some(slot_idx), Some(mf_writer)) =
                             (&textures, rented_slot, &writer)
@@ -663,6 +668,7 @@ fn run_worker(
                             written += 1;
                             duration_ns = end_ns;
                             discontinuity = false;
+                            changed = false;
                             if let Some(tx) = start_tx.take() {
                                 let _ = tx.send(Ok(()));
                             }
