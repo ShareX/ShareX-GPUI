@@ -620,7 +620,10 @@ pub fn show_if_hidden(cx: &mut App) {
     match main_window(cx) {
         Some(handle) => {
             if native_handle(cx).is_some_and(|h| !crate::sys::is_visible(h)) {
-                let _ = handle.update(cx, |_, window, cx| crate::platform::set_window_visible(window, true, cx));
+                let _ = handle.update(cx, |_, window, cx| {
+                    recentre_if_off_screen(window, cx);
+                    crate::platform::set_window_visible(window, true, cx)
+                });
             }
         }
         None => {
@@ -647,8 +650,7 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
     if let Some(handle) = main_window(cx) {
         let base_title = title(cx);
         let token_sent = handle.update(cx, |_, window, cx| {
-            recentre_if_off_screen(window, cx);
-            crate::platform::show_window(window, cx);
+            show_on_screen(window, cx);
             let sent = if let Some(token) = activation_token {
                 // After the window is shown, so a window hidden to the tray does not spend the token unmapped. Never the
                 // token itself in the log: it is the compositor's.
@@ -673,10 +675,29 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
     open(cx)
 }
 
+/// Shows a window hidden in the tray again, restored when it is minimized ([`crate::platform::show_window`]), on a screen
+/// ([`recentre_if_off_screen`]).
+pub(crate) fn show_on_screen(window: &mut Window, cx: &mut App) {
+    if !sharex_ui::native::is_minimized(window) {
+        recentre_if_off_screen(window, cx);
+        return crate::platform::show_window(window, cx);
+    }
+    // Windows says where a minimized window goes only once it is back, which happens right after this update.
+    crate::platform::show_window(window, cx);
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let _ = handle.update(cx, |_, window, cx| recentre_if_off_screen(window, cx));
+    })
+    .detach();
+}
+
 /// `ShowAndActivate`: a window that is on no screen any more (sleep or a display change can leave a hidden window
 /// where no monitor is) is centred on the work area of the monitor under the pointer first (`CenterOnActiveScreen`).
-/// Where a window's place can't be read (Wayland) it stays where it is.
+/// Where a window's place can't be read (Wayland, and on Windows while it is minimized) it stays where it is.
 fn recentre_if_off_screen(window: &mut Window, cx: &mut App) {
+    if sharex_ui::native::is_minimized(window) {
+        return;
+    }
     let Some(rect) = crate::platform::placed_window_rect(window) else { return };
     let monitors = sharex_capture::monitors().unwrap_or_default();
     let work_areas = crate::sys::monitor_work_areas();
