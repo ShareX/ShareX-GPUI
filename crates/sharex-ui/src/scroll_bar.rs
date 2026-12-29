@@ -1295,9 +1295,11 @@ fn listen(bar: &BarFrame, state: &Entity<BarState>, handle: Rc<dyn ScrollbarHand
             }
             let now = Instant::now();
             let hovered = hitbox.is_hovered(window);
-            if let Some(drag) = state.read(cx).axes[i].drag
-                && e.pressed_button == Some(MouseButton::Left)
-            {
+            // The left button came up where the window couldn't see it: the drag or the press is over.
+            if e.pressed_button != Some(MouseButton::Left) {
+                release(&state, i, &*handle, always, hovered, cx);
+            }
+            if let Some(drag) = state.read(cx).axes[i].drag {
                 let along = o.along_across(point(px(0.0), px(0.0)), e.position).0;
                 o.set_offset(&*handle, g.drag(drag.offset, along - drag.origin));
                 cx.notify(view);
@@ -1360,21 +1362,28 @@ fn listen(bar: &BarFrame, state: &Entity<BarState>, handle: Rc<dyn ScrollbarHand
                 return;
             }
             let hovered = hitbox.is_hovered(window);
-            state.update(cx, |s, cx| {
-                let a = &mut s.axes[i];
-                if a.drag.take().is_some() {
-                    handle.end_drag();
-                    if !always {
-                        a.expansion.drag_ended(hovered, Instant::now());
-                    }
-                    cx.notify();
-                }
-                if a.press.take().is_some() {
-                    a.repeat = None;
-                    cx.notify();
-                }
-            });
+            release(&state, i, &*handle, always, hovered, cx);
         }
+    });
+}
+
+/// Ends the thumb drag or the held track or arrow button of bar `i`, if there is one.
+fn release(state: &Entity<BarState>, i: usize, handle: &dyn ScrollbarHandle, always: bool, hovered: bool, cx: &mut App) {
+    let held = &state.read(cx).axes[i];
+    if held.drag.is_none() && held.press.is_none() {
+        return;
+    }
+    state.update(cx, |s, cx| {
+        let a = &mut s.axes[i];
+        if a.drag.take().is_some() {
+            handle.end_drag();
+            if !always {
+                a.expansion.drag_ended(hovered, Instant::now());
+            }
+        }
+        a.press = None;
+        a.repeat = None;
+        cx.notify();
     });
 }
 

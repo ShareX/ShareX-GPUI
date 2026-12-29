@@ -1633,9 +1633,16 @@ impl FlyoutMenu {
                     return;
                 }
                 window.on_mouse_event({
-                    let hitbox = hitbox.clone();
-                    move |_: &gpui::MouseMoveEvent, phase, window, cx| {
-                        if phase == gpui::DispatchPhase::Bubble && hitbox.is_hovered(window) != hovered {
+                    let (hitbox, menu) = (hitbox.clone(), menu.clone());
+                    move |e: &gpui::MouseMoveEvent, phase, window, cx| {
+                        if phase != gpui::DispatchPhase::Bubble {
+                            return;
+                        }
+                        // The button came up where the window couldn't see it: the press is over, without a click.
+                        if pressed && e.pressed_button != Some(gpui::MouseButton::Left) {
+                            let _ = menu.update(cx, |this, cx| this.release_button(dir, false, cx));
+                        }
+                        if hitbox.is_hovered(window) != hovered {
                             cx.notify(view);
                         }
                     }
