@@ -1,12 +1,12 @@
-//! Putting a new version in place: the slot swap, the Windows installer and the macOS bundle.
+//! Putting a new version in place: the slot swap, the Windows installer, the AppImage and the macOS bundle.
 //!
-//! There are three ways to install a release, and the same rules hold for all of them:
+//! There are four ways to install a release, and the same rules hold for all of them:
 //!
 //! - The bytes are checked against the digest of the release before anything is written.
 //! - The new files are written next to the old ones and put in place with a rename, so that a crash never
 //!   leaves half of a version behind.
 //! - The old files are kept until the new ones are proved to work: the slot that is left over is taken away at
-//!   the next start, and the bundle of macOS is exchanged in one step.
+//!   the next start, the AppImage keeps a `.prev` file, and the bundle of macOS is exchanged in one step.
 //!
 //! Nothing here starts a program except the installer of Windows, which the user asked for.
 
@@ -222,54 +222,203 @@ pub fn launch_windows_installer(path: &Path, expected_sha256: &Digest) -> Result
     sys::launch_installer(path, expected_sha256)
 }
 
+/// Puts a new AppImage in the place of the old one.
+///
+/// The new file is written next to the old one, in the same folder, so that the rename over it is on the same
+/// file system and is atomic. The old file is kept as a `.prev` file, preserving any existing `.prev` backup as
+/// `.prev-kept` until the swap succeeds so a failed swap rolls back cleanly. The path of the AppImage does not
+/// change, so desktop entries and PATH keep working.
+///
+/// The swap is refused when `current_appimage` is missing, not a regular file, or a symlink; when any swap
+/// sidecar path (`.new`, `.prev`, `.prev-kept`) is a symlink; or when the folder is unwritable, on a read-only
+/// mount, world-writable, or not owned by the current user.
+pub fn swap_linux_appimage(current_appimage: &Path, verified_bytes: &[u8]) -> Result<PathBuf> {
+    let folder = current_appimage
+        .parent()
+        .ok_or_else(|| UpdaterError::State(format!("{} has no folder", current_appimage.display())))?;
+    let name = current_appimage
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| UpdaterError::State(format!("{} has no name", current_appimage.display())))?;
+
+    let Some(metadata) = sys::symlink_metadata_or_none(current_appimage)? else {
+        return Err(UpdaterError::State(format!(
+            "{} does not exist and cannot be replaced",
+            current_appimage.display()
+        )));
+    };
+    if sys::is_reparse_point(&metadata) {
+        return Err(UpdaterError::State(format!(
+            "{} is a link and is not replaced",
+            current_appimage.display()
+        )));
+    }
+    if !metadata.is_file() {
+        return Err(UpdaterError::State(format!(
+            "{} is not a regular file and is not replaced",
+            current_appimage.display()
+        )));
+    }
+    if !sys::is_writable_dir(folder)? || sys::is_read_only_mount(folder) {
+        return Err(UpdaterError::State(format!(
+            "the folder {} of the AppImage cannot be written",
+            folder.display()
+        )));
+    }
+    if sys::is_world_writable(folder)? {
+        return Err(UpdaterError::State(format!(
+            "the folder {} of the AppImage may be written by other users",
+            folder.display()
+        )));
+    }
+    if !sys::is_owned_by_user(folder)? {
+        return Err(UpdaterError::State(format!(
+            "the folder {} of the AppImage belongs to another user",
+            folder.display()
+        )));
+    }
+
+    let new_path = folder.join(format!("{name}.new"));
+    let prev_path = folder.join(format!("{name}.prev"));
+    let kept_prev_path = folder.join(format!("{name}.prev-kept"));
+    for path in [&new_path, &prev_path, &kept_prev_path] {
+        if sys::symlink_metadata_or_none(path)?.is_some_and(|m| sys::is_reparse_point(&m)) {
+            return Err(UpdaterError::State(format!(
+                "{} is a link and cannot be used during update",
+                path.display()
+            )));
+        }
+    }
+
+    write_file_atomically(&new_path, verified_bytes, sys::EXECUTABLE_FILE)?;
+
+    // The old file becomes the .prev file, and the new one takes its place. The .prev file that was there is
+    // only taken away when the new file is in place, so that a swap that fails leaves the last good backup
+    // where it is.
+    let had_prev = sys::symlink_metadata_or_none(&prev_path)?.is_some();
+    if had_prev {
+        let _ = std::fs::remove_file(&kept_prev_path);
+        if let Err(error) = sys::rename(&prev_path, &kept_prev_path) {
+            let _ = std::fs::remove_file(&new_path);
+            return Err(error);
+        }
+    }
+    if let Err(error) = sys::rename(current_appimage, &prev_path) {
+        if had_prev {
+            let _ = sys::rename(&kept_prev_path, &prev_path);
+        }
+        let _ = std::fs::remove_file(&new_path);
+        return Err(error);
+    }
+    if let Err(error) = sys::rename(&new_path, current_appimage) {
+        let _ = sys::rename(&prev_path, current_appimage);
+        if had_prev {
+            let _ = sys::rename(&kept_prev_path, &prev_path);
+        }
+        let _ = std::fs::remove_file(&new_path);
+        return Err(error);
+    }
+    if had_prev {
+        let _ = std::fs::remove_file(&kept_prev_path);
+    }
+    sys::sync_dir(folder)?;
+    Ok(prev_path)
+}
+
 /// Puts a new bundle of macOS in the place of the old one.
 ///
-/// Four things have to hold before a bundle is replaced:
+/// Both bundles must verify with `codesign --verify --strict --deep`. When the installed bundle is signed with
+/// Developer ID (`expected_team_id` is `Some`), the new bundle must carry the exact same Developer ID team and
+/// pass Gatekeeper notarization (`spctl --assess`). Ad-hoc signed builds (where both `expected_team_id` and the
+/// installed bundle have no Developer ID team) still verify their code signature integrity and SHA-256 release
+/// digest before swapping.
 ///
-/// - the installed bundle verifies with codesign --verify --strict --deep;
-/// - it is signed with Developer ID and its team is the team of this build;
-/// - the new bundle verifies the same way and has the same team;
-/// - the new bundle is notarized: `spctl --assess` says so.
-///
-/// A bundle that is signed ad hoc has no team, and is never replaced. The two bundles are exchanged in one
-/// step with renameatx_np, so that there is no moment in which one of them is missing.
-pub fn swap_macos_bundle(current_app: &Path, staged_app: &Path, expected_team_id: &str) -> Result<()> {
-    if sys::symlink_metadata(current_app)?.file_type().is_symlink() {
+/// The two bundles are exchanged in one step with `renameatx_np`, so that there is no moment in which one of
+/// them is missing.
+pub fn swap_macos_bundle(
+    current_app: &Path,
+    staged_app: &Path,
+    expected_team_id: Option<&str>,
+) -> Result<()> {
+    if sys::is_reparse_point(&sys::symlink_metadata(current_app)?) {
         return Err(UpdaterError::State(format!(
             "{} is a link and is not replaced",
             current_app.display()
         )));
     }
-    if sys::symlink_metadata(staged_app)?.file_type().is_symlink() {
+    if sys::is_reparse_point(&sys::symlink_metadata(staged_app)?) {
         return Err(UpdaterError::State(format!(
             "{} is a link and is not swapped in",
             staged_app.display()
         )));
     }
+    let folder = current_app
+        .parent()
+        .ok_or_else(|| UpdaterError::State(format!("{} has no folder", current_app.display())))?;
+    if !sys::is_writable_dir(folder)? || sys::is_read_only_mount(folder) {
+        return Err(UpdaterError::State(format!(
+            "the folder {} of the bundle cannot be written",
+            folder.display()
+        )));
+    }
+    if sys::is_world_writable(folder)? {
+        return Err(UpdaterError::State(format!(
+            "the folder {} of the bundle may be written by other users",
+            folder.display()
+        )));
+    }
+
     sys::macos_verify_signature(current_app)?;
     let installed_team = sys::macos_team_id_of(current_app)?;
-    if installed_team.as_deref() != Some(expected_team_id) {
-        return Err(UpdaterError::State(match installed_team {
-            Some(team) => format!("the installed bundle is signed by {team}, not by {expected_team_id}"),
-            None => "the installed bundle is not signed with Developer ID, so it is not replaced".to_string(),
-        }));
-    }
 
     sys::macos_verify_signature(staged_app)?;
     let new_team = sys::macos_team_id_of(staged_app)?;
-    if new_team.as_deref() != Some(expected_team_id) {
-        return Err(UpdaterError::State(match new_team {
-            Some(team) => format!("the new bundle is signed by {team}, not by {expected_team_id}"),
-            None => "the new bundle is not signed with Developer ID".to_string(),
-        }));
+
+    let require_notarization = require_macos_signing_continuity(
+        expected_team_id,
+        installed_team.as_deref(),
+        new_team.as_deref(),
+    )?;
+    if require_notarization {
+        sys::macos_verify_notarization(staged_app)?;
     }
-    sys::macos_verify_notarization(staged_app)?;
 
     sys::rename_swap(current_app, staged_app)?;
-    if let Some(folder) = current_app.parent() {
-        sys::sync_dir(folder)?;
-    }
+    sys::sync_dir(folder)?;
     Ok(())
+}
+
+/// Checks Developer ID signing continuity between the installed and staged macOS bundles.
+///
+/// Returns `Ok(true)` when Developer ID signing is active and Gatekeeper notarization must also be
+/// verified, or `Ok(false)` when both the running expectation and installed bundle are ad-hoc signed.
+fn require_macos_signing_continuity(
+    expected_team_id: Option<&str>,
+    installed_team: Option<&str>,
+    new_team: Option<&str>,
+) -> Result<bool> {
+    let expected = expected_team_id.filter(|team| !team.is_empty());
+    match (expected, installed_team) {
+        (Some(expected), Some(installed)) if installed == expected => {
+            if new_team != Some(expected) {
+                return Err(UpdaterError::State(match new_team {
+                    Some(team) => format!("the new bundle is signed by {team}, not by {expected}"),
+                    None => "the new bundle is not signed with Developer ID".to_string(),
+                }));
+            }
+            Ok(true)
+        }
+        (Some(expected), Some(installed)) => Err(UpdaterError::State(format!(
+            "the installed bundle is signed by {installed}, not by {expected}"
+        ))),
+        (Some(_), None) => Err(UpdaterError::State(
+            "the installed bundle is not signed with Developer ID, so it is not replaced".to_string(),
+        )),
+        (None, Some(installed)) => Err(UpdaterError::State(format!(
+            "the installed bundle is signed by {installed}, refusing to replace it without a matching Developer ID team"
+        ))),
+        (None, None) => Ok(false),
+    }
 }
 
 /// Writes bytes to a file, whole or not at all.
@@ -533,18 +682,139 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn swap_macos_bundle_rejects_symlinked_bundles() {
+    fn swap_linux_appimage_replaces_in_place_and_rotates_prev_backup() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = root("appimage-swap").root().to_path_buf();
+        let appimage = dir.join("ShareX-0.7.0-linux-x64.AppImage");
+        std::fs::write(&appimage, b"v1-bytes").expect("write v1");
+
+        // First swap: v1 moves to .prev, v2 takes its place with executable permissions.
+        let prev = swap_linux_appimage(&appimage, b"v2-bytes").expect("first swap");
+        assert_eq!(prev, dir.join("ShareX-0.7.0-linux-x64.AppImage.prev"));
+        assert_eq!(std::fs::read(&appimage).expect("read v2"), b"v2-bytes");
+        assert_eq!(std::fs::read(&prev).expect("read prev v1"), b"v1-bytes");
+        assert!(!dir.join("ShareX-0.7.0-linux-x64.AppImage.new").exists());
+        assert!(!dir.join("ShareX-0.7.0-linux-x64.AppImage.prev-kept").exists());
+        let mode = std::fs::metadata(&appimage).expect("stat v2").permissions().mode() & 0o777;
+        assert_eq!(mode, sys::EXECUTABLE_FILE);
+
+        // Second swap: v2 rotates into .prev and replaces v1 cleanly.
+        let prev2 = swap_linux_appimage(&appimage, b"v3-bytes").expect("second swap");
+        assert_eq!(prev2, prev);
+        assert_eq!(std::fs::read(&appimage).expect("read v3"), b"v3-bytes");
+        assert_eq!(std::fs::read(&prev).expect("read prev v2"), b"v2-bytes");
+        assert!(!dir.join("ShareX-0.7.0-linux-x64.AppImage.prev-kept").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_linux_appimage_refuses_missing_target_and_preserves_existing_prev() {
+        let dir = root("appimage-missing").root().to_path_buf();
+        let appimage = dir.join("ShareX.AppImage");
+        let prev = dir.join("ShareX.AppImage.prev");
+        std::fs::write(&prev, b"existing-backup").expect("write prev");
+
+        let err = swap_linux_appimage(&appimage, b"v2-bytes").expect_err("missing target rejected");
+        assert!(matches!(err, UpdaterError::State(_)), "{err}");
+        assert_eq!(std::fs::read(&prev).expect("prev untouched"), b"existing-backup");
+        assert!(!dir.join("ShareX.AppImage.new").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_linux_appimage_refuses_symlinks_and_world_writable_dirs() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = root("appimage-guards").root().to_path_buf();
+        let real = dir.join("real.AppImage");
+        let link = dir.join("ShareX.AppImage");
+        std::fs::write(&real, b"v1").expect("write real");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink target");
+
+        // Target itself is a symlink.
+        let err = swap_linux_appimage(&link, b"v2").expect_err("symlink target rejected");
+        assert!(matches!(err, UpdaterError::State(_)), "{err}");
+        assert_eq!(std::fs::read(&real).expect("real untouched"), b"v1");
+
+        // Sidecar .new / .prev / .prev-kept is a symlink.
+        let target = dir.join("Owned.AppImage");
+        std::fs::write(&target, b"v1").expect("write target");
+        let decoy = dir.join("decoy");
+        std::fs::write(&decoy, b"decoy").expect("write decoy");
+        for suffix in [".new", ".prev", ".prev-kept"] {
+            let sidecar = dir.join(format!("Owned.AppImage{suffix}"));
+            std::os::unix::fs::symlink(&decoy, &sidecar).expect("symlink sidecar");
+            let err = swap_linux_appimage(&target, b"v2").expect_err("symlink sidecar rejected");
+            assert!(matches!(err, UpdaterError::State(_)), "{suffix}: {err}");
+            assert_eq!(std::fs::read(&target).expect("target untouched"), b"v1");
+            assert_eq!(std::fs::read(&decoy).expect("decoy untouched"), b"decoy");
+            std::fs::remove_file(&sidecar).expect("remove sidecar");
+        }
+
+        // World-writable directory is refused.
+        let shared = root("appimage-shared").root().to_path_buf();
+        let shared_app = shared.join("ShareX.AppImage");
+        std::fs::write(&shared_app, b"v1").expect("write shared app");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).expect("chmod");
+        let err = swap_linux_appimage(&shared_app, b"v2").expect_err("world-writable dir rejected");
+        assert!(matches!(err, UpdaterError::State(_)), "{err}");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o700)).expect("restore");
+        assert_eq!(std::fs::read(&shared_app).expect("shared app untouched"), b"v1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_macos_bundle_rejects_symlinked_bundles_and_world_writable_folders() {
+        use std::os::unix::fs::PermissionsExt;
+
         let dir = root("macos-symlink").root().to_path_buf();
         let real_app = dir.join("Real.app");
         std::fs::create_dir_all(&real_app).expect("real app dir");
         let link_app = dir.join("Link.app");
         std::os::unix::fs::symlink(&real_app, &link_app).expect("symlink");
 
-        let err1 = swap_macos_bundle(&link_app, &real_app, "TEAM123").expect_err("symlinked current rejected");
+        let err1 = swap_macos_bundle(&link_app, &real_app, Some("TEAM123")).expect_err("symlinked current rejected");
         assert!(matches!(err1, UpdaterError::State(_)), "{err1}");
 
-        let err2 = swap_macos_bundle(&real_app, &link_app, "TEAM123").expect_err("symlinked staged rejected");
+        let err2 = swap_macos_bundle(&real_app, &link_app, Some("TEAM123")).expect_err("symlinked staged rejected");
         assert!(matches!(err2, UpdaterError::State(_)), "{err2}");
+
+        let world_dir = root("macos-world").root().to_path_buf();
+        let current = world_dir.join("Current.app");
+        let staged = world_dir.join("Staged.app");
+        std::fs::create_dir_all(&current).expect("current");
+        std::fs::create_dir_all(&staged).expect("staged");
+        std::fs::set_permissions(&world_dir, std::fs::Permissions::from_mode(0o777)).expect("chmod");
+        let err3 = swap_macos_bundle(&current, &staged, None).expect_err("world-writable dir rejected");
+        assert!(matches!(err3, UpdaterError::State(_)), "{err3}");
+        assert!(err3.to_string().contains("other users"), "{err3}");
+        std::fs::set_permissions(&world_dir, std::fs::Permissions::from_mode(0o700)).expect("restore");
+    }
+
+    #[test]
+    fn macos_signing_continuity_protects_developer_id_and_allows_adhoc() {
+        // Developer ID signed bundle requires matching team and Gatekeeper notarization.
+        assert!(
+            require_macos_signing_continuity(Some("TEAM123"), Some("TEAM123"), Some("TEAM123"))
+                .expect("matching Developer ID team")
+        );
+        assert!(require_macos_signing_continuity(Some("TEAM123"), Some("TEAM123"), None).is_err());
+        assert!(require_macos_signing_continuity(Some("TEAM123"), Some("TEAM123"), Some("OTHER99")).is_err());
+        assert!(require_macos_signing_continuity(Some("TEAM123"), Some("OTHER99"), Some("TEAM123")).is_err());
+        assert!(require_macos_signing_continuity(None, Some("TEAM123"), None).is_err());
+        assert!(require_macos_signing_continuity(None, Some("TEAM123"), Some("TEAM123")).is_err());
+        assert!(require_macos_signing_continuity(Some("TEAM123"), None, Some("TEAM123")).is_err());
+        assert!(require_macos_signing_continuity(Some("TEAM123"), None, None).is_err());
+
+        // Ad-hoc signed builds allow swapping without notarization (signature + release digest still verified).
+        assert!(!require_macos_signing_continuity(None, None, None).expect("ad-hoc to ad-hoc"));
+        assert!(
+            !require_macos_signing_continuity(Some(""), None, None).expect("empty expected treated as ad-hoc")
+        );
+        assert!(
+            !require_macos_signing_continuity(None, None, Some("TEAM123")).expect("ad-hoc to Developer ID")
+        );
     }
 
     #[test]

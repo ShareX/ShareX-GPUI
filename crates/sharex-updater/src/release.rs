@@ -112,6 +112,8 @@ pub enum AssetKind {
     Slot,
     /// The installer of Windows.
     Installer,
+    /// The AppImage of Linux.
+    AppImage,
     /// The app bundle of macOS.
     MacOsApp,
 }
@@ -174,6 +176,8 @@ pub fn asset_names(version: &Version, os: &str, arch: &str, kind: AssetKind) -> 
             format!("ShareX-{version}-windows-{arch}-portable.zip"),
         ],
         (AssetKind::Slot, _) => vec![format!("ShareX-{version}-{os}-{arch}.tar.gz")],
+        (AssetKind::AppImage, "linux") => vec![format!("ShareX-{version}-linux-{arch}.AppImage")],
+        (AssetKind::AppImage, _) => Vec::new(),
         (AssetKind::MacOsApp, "macos") => vec![format!("ShareX-{version}-macos-{arch}.zip")],
         (AssetKind::MacOsApp, _) => Vec::new(),
     }
@@ -236,8 +240,12 @@ mod tests {
         assert_eq!(name("windows", "x86_64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-portable-x64.zip"));
         assert_eq!(name("windows", "aarch64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-portable-arm64.zip"));
         assert_eq!(name("linux", "x86_64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-linux-x64.tar.gz"));
+        assert_eq!(name("linux", "x86_64", AssetKind::AppImage).as_deref(), Some("ShareX-0.5.0-linux-x64.AppImage"));
+        assert_eq!(name("linux", "aarch64", AssetKind::AppImage).as_deref(), Some("ShareX-0.5.0-linux-arm64.AppImage"));
         assert_eq!(name("macos", "aarch64", AssetKind::MacOsApp).as_deref(), Some("ShareX-0.5.0-macos-arm64.zip"));
         assert_eq!(name("linux", "x86_64", AssetKind::Installer), None);
+        assert_eq!(name("windows", "x86_64", AssetKind::AppImage), None);
+        assert_eq!(name("macos", "aarch64", AssetKind::AppImage), None);
         assert_eq!(name("windows", "x86", AssetKind::Installer), None);
 
         assert_eq!(
@@ -253,10 +261,15 @@ mod tests {
             vec!["ShareX-0.5.0-linux-x64.tar.gz"]
         );
         assert_eq!(
+            asset_names(&v, "linux", "x86_64", AssetKind::AppImage),
+            vec!["ShareX-0.5.0-linux-x64.AppImage"]
+        );
+        assert_eq!(
             asset_names(&v, "macos", "aarch64", AssetKind::MacOsApp),
             vec!["ShareX-0.5.0-macos-arm64.zip"]
         );
         assert!(asset_names(&v, "linux", "x86_64", AssetKind::Installer).is_empty());
+        assert!(asset_names(&v, "windows", "x86_64", AssetKind::AppImage).is_empty());
         assert!(asset_names(&v, "windows", "x86", AssetKind::Installer).is_empty());
 
         // Installed copies ask for these names: a workflow that writes others cuts them off from updates.
@@ -266,6 +279,7 @@ mod tests {
             "ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe",
             "ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip",
             "ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.tar.gz",
+            "ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.AppImage",
         ] {
             assert!(workflow.contains(file), "release.yml does not write {file}");
         }

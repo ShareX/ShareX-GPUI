@@ -44,6 +44,28 @@ fn is_not_supported(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOTSUP))
 }
 
+/// The folder of the user.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty() && path.is_absolute())
+}
+
+/// The folder where the system keeps the data of the user.
+///
+/// Per the XDG Base Directory specification, an empty or relative `XDG_DATA_HOME` is ignored and falls back
+/// to `$HOME/.local/share`.
+pub fn xdg_data_home() -> Option<PathBuf> {
+    resolve_xdg_data_home(std::env::var_os("XDG_DATA_HOME"), home_dir())
+}
+
+fn resolve_xdg_data_home(xdg: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match xdg.map(PathBuf::from) {
+        Some(path) if !path.as_os_str().is_empty() && path.is_absolute() => Some(path),
+        _ => home.map(|home| home.join(".local").join("share")),
+    }
+}
+
 /// Windows keeps this; a Unix system has no such folder.
 pub fn local_app_data() -> Option<PathBuf> {
     None
@@ -82,7 +104,7 @@ pub fn is_snap() -> bool {
 /// The Apple team the running bundle is signed with.
 ///
 /// Reads the Developer ID team from the running `.app` bundle at runtime via `codesign`; a build that is not
-/// inside a bundle or is not signed with Developer ID has none, and may not swap its bundle.
+/// inside a bundle or is ad-hoc signed returns `None`.
 pub fn macos_team_id() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
@@ -319,8 +341,29 @@ mod tests {
 
     #[test]
     fn the_folders_of_the_user_are_read() {
+        assert!(home_dir().is_some());
+        assert!(xdg_data_home().is_some());
         assert!(local_app_data().is_none());
         assert!(program_files().is_none());
+
+        let home = Some(PathBuf::from("/home/user"));
+        assert_eq!(
+            resolve_xdg_data_home(Some("/custom/data".into()), home.clone()),
+            Some(PathBuf::from("/custom/data"))
+        );
+        assert_eq!(
+            resolve_xdg_data_home(Some("".into()), home.clone()),
+            Some(PathBuf::from("/home/user/.local/share"))
+        );
+        assert_eq!(
+            resolve_xdg_data_home(Some("relative/data".into()), home.clone()),
+            Some(PathBuf::from("/home/user/.local/share"))
+        );
+        assert_eq!(
+            resolve_xdg_data_home(None, home),
+            Some(PathBuf::from("/home/user/.local/share"))
+        );
+        assert_eq!(resolve_xdg_data_home(Some("relative/data".into()), None), None);
     }
 
     #[test]

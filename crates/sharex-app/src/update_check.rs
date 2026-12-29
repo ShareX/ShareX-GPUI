@@ -362,6 +362,8 @@ fn include_pre_release(channel: UpdateChannel) -> bool {
 pub enum StagedAction {
     /// The new version is in the slot that is not running: ShareX exits and the launcher starts it.
     RestartToSlot,
+    /// The new AppImage is verified in memory: it is swapped over the running file before restarting.
+    SwapAppImageAndRestart,
     /// The new bundle of macOS is ready: it is put in place when ShareX exits and starts again.
     SwapMacOsBundleAndRestart,
     /// The installer of Windows is ready: it is run when the user asks for it.
@@ -379,6 +381,8 @@ pub struct StagedUpdate {
     pub tag: String,
     /// What the user is asked to do.
     pub action: StagedAction,
+    /// The verified AppImage bytes ready to swap in place on Linux.
+    pub appimage: Option<Vec<u8>>,
     /// The bundle of macOS that is ready, when the bundle is the thing that is swapped.
     pub bundle: Option<PathBuf>,
 }
@@ -444,6 +448,7 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::RestartToSlot,
+                appimage: None,
                 bundle: None,
             })
         }
@@ -454,6 +459,17 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::LaunchInstaller { path, sha256 },
+                appimage: None,
+                bundle: None,
+            })
+        }
+        InstallMode::LinuxAppImage { .. } => {
+            let bytes = download_asset(staging, asset)?;
+            asset.verify(&bytes).map_err(|error| error.to_string())?;
+            Ok(StagedUpdate {
+                tag,
+                action: StagedAction::SwapAppImageAndRestart,
+                appimage: Some(bytes),
                 bundle: None,
             })
         }
@@ -463,6 +479,7 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::SwapMacOsBundleAndRestart,
+                appimage: None,
                 bundle: Some(staged),
             })
         }
@@ -475,6 +492,7 @@ fn asset_kind(mode: &InstallMode) -> Option<AssetKind> {
     match mode {
         InstallMode::AbSlot { .. } => Some(AssetKind::Slot),
         InstallMode::WindowsInstallerFallback { .. } => Some(AssetKind::Installer),
+        InstallMode::LinuxAppImage { .. } => Some(AssetKind::AppImage),
         InstallMode::MacOsBundle { .. } => Some(AssetKind::MacOsApp),
         InstallMode::NotifyOnly { .. } => None,
     }
@@ -496,7 +514,7 @@ fn stage_macos_bundle(asset: &Asset, bytes: &[u8], bundle: &Path) -> Result<Path
     let format = ArchiveFormat::from_file_name(&asset.name).ok_or_else(|| format!("{} is not an archive this build can unpack", asset.name))?;
     let root = bundle.parent().ok_or_else(|| format!("{} has no folder", bundle.display()))?;
     let (staging, _extracted) = extract::extract_into_staging(bytes, format, root, &Budget::default()).map_err(|error| error.to_string())?;
-    // The bundle is the .app folder in the folder that was unpacked.
+    // The bundle is the .app folder in the folder that was unpacked, and it must hold Contents/MacOS/sharex.
     let found = std::fs::read_dir(&staging)
         .map_err(|error| error.to_string())
         .and_then(|entries| {
@@ -505,6 +523,18 @@ fn stage_macos_bundle(asset: &Asset, bytes: &[u8], bundle: &Path) -> Result<Path
                 .map(|entry| entry.path())
                 .find(|path| path.extension().is_some_and(|extension| extension == "app"))
                 .ok_or_else(|| "the payload of the release holds no bundle of macOS".to_string())
+        })
+        .and_then(|app| {
+            let exe = app.join("Contents").join("MacOS").join("sharex");
+            if sharex_updater::sys::symlink_metadata_or_none(&exe)
+                .ok()
+                .flatten()
+                .is_some_and(|m| !sharex_updater::sys::is_reparse_point(&m) && m.is_file())
+            {
+                Ok(app)
+            } else {
+                Err(format!("the bundle {} does not hold Contents/MacOS/sharex", app.display()))
+            }
         });
     if found.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
@@ -584,23 +614,38 @@ async fn on_thread<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Sen
     receiver.recv().await.ok()
 }
 
-/// Whether the update window may offer to download and install the update itself. When it may not (the setting
-/// `DisableSelfUpdate`, Linux installs, a program of the system), the window offers the release page only.
-fn can_self_update(config: &sharex_core::settings::ApplicationConfig) -> bool {
+/// Whether an install in `mode` may download and install updates itself.
+fn can_self_update_for_mode(
+    config: &sharex_core::settings::ApplicationConfig,
+    mode: &InstallMode,
+    has_launcher: bool,
+) -> bool {
     if config.disable_self_update() {
         return false;
     }
-    match sharex_updater::mode::detect_install_mode() {
+    match mode {
         InstallMode::NotifyOnly { reason } => {
             log::info!("updates are not installed by ShareX: {reason}");
             false
         }
-        InstallMode::AbSlot { .. } if sharex_core::paths::launcher_path().is_none() => {
+        InstallMode::AbSlot { .. } if !has_launcher => {
             log::info!("updates are not installed by ShareX: this install has no launcher to restart into the new slot");
             false
         }
-        _ => true,
+        InstallMode::AbSlot { .. }
+        | InstallMode::LinuxAppImage { .. }
+        | InstallMode::MacOsBundle { .. }
+        | InstallMode::WindowsInstallerFallback { .. } => true,
     }
+}
+
+/// Whether the update window may offer to download and install the update itself. When it may not (the setting
+/// `DisableSelfUpdate`, a system-managed install, or a slot install without a launcher), the window offers the
+/// release page only.
+fn can_self_update(config: &sharex_core::settings::ApplicationConfig) -> bool {
+    let mode = sharex_updater::mode::detect_install_mode();
+    let has_launcher = sharex_core::paths::launcher_path().is_some();
+    can_self_update_for_mode(config, &mode, has_launcher)
 }
 
 /// Downloads the release and puts it in place, when this install may be updated by the app itself.
@@ -1097,6 +1142,10 @@ impl Render for UpdateWindow {
 fn apply_update(staged: StagedUpdate, cx: &mut App) -> bool {
     match staged.action {
         StagedAction::RestartToSlot => restart_to_update(cx),
+        StagedAction::SwapAppImageAndRestart => match staged.appimage {
+            Some(bytes) if swap_linux_appimage(&bytes) => restart_to_update(cx),
+            _ => false,
+        },
         StagedAction::SwapMacOsBundleAndRestart => match staged.bundle {
             Some(bundle) if swap_macos_bundle(&bundle) => restart_to_update(cx),
             bundle => {
@@ -1148,17 +1197,29 @@ pub fn effective_executable_path() -> PathBuf {
     sharex_core::paths::effective_executable_path().unwrap_or_default()
 }
 
-/// Exchanges the bundle of macOS with the one that is ready.
-fn swap_macos_bundle(staged: &Path) -> bool {
-    let Some(team) = sharex_updater::sys::macos_team_id() else {
-        log::error!("the bundle of macOS is not signed with Developer ID, so it was not swapped");
+/// Replaces the running AppImage file with the verified download bytes.
+fn swap_linux_appimage(bytes: &[u8]) -> bool {
+    let Some(path) = sharex_updater::sys::appimage_path() else {
+        log::error!("the AppImage path is not known, so it was not swapped");
         return false;
     };
+    match swap::swap_linux_appimage(&path, bytes) {
+        Ok(_) => true,
+        Err(error) => {
+            log::error!("the AppImage was not swapped: {error}");
+            false
+        }
+    }
+}
+
+/// Exchanges the bundle of macOS with the one that is ready.
+fn swap_macos_bundle(staged: &Path) -> bool {
+    let team = sharex_updater::sys::macos_team_id();
     let Some(bundle) = std::env::current_exe().ok().and_then(|exe| sharex_updater::mode::bundle_of(&exe)) else {
         log::error!("the bundle of macOS is not known, so it was not swapped");
         return false;
     };
-    match swap::swap_macos_bundle(&bundle, staged, &team) {
+    match swap::swap_macos_bundle(&bundle, staged, team.as_deref()) {
         Ok(()) => {
             // The folder the bundle was unpacked into is empty now that the bundle is in its place.
             if let Some(folder) = staged.parent() {
@@ -1974,27 +2035,142 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_install_is_notify_only_against_a_local_release_server() {
-        // Real host install-mode detection on Linux must be NotifyOnly, so the update window offers
-        // the release page only and never downloads or swaps anything.
+    fn linux_user_install_requires_launcher_to_self_update_against_a_local_release_server() {
+        // Real host install-mode detection on a user-owned Linux build detects AbSlot, and without a launcher
+        // `can_self_update` stays false so the update window offers the release page only.
         let mode = sharex_updater::mode::detect_install_mode();
-        assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
+        assert!(matches!(mode, InstallMode::AbSlot { .. }), "{mode:?}");
         assert!(!can_self_update(&sharex_core::settings::ApplicationConfig::default()));
 
-        // Serve release lists only; no file of the release should be fetched.
+        // `stage_in_background` refuses to download without a launcher.
         let (base, server) = serve_bytes(vec![releases_json(), b"[]".to_vec()]);
-        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
-        match outcome.status {
+        let req = request(base.clone(), base);
+        let status = check(&req.base_url, &req.job, &req.current, req.include_pre_release, req.timeout);
+        let release = match status {
             UpdateStatus::Available(release) => {
                 assert_eq!(release.tag_name, TEST_TAG);
                 assert_eq!(release.page_url(), "https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.3.0");
+                release
             }
             other => panic!("{other:?}"),
-        }
-        assert!(outcome.staged.is_none(), "Linux must not stage or swap");
+        };
+        assert!(stage_in_background(&req, &release).is_none(), "slot install without launcher must not stage");
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 2, "only the release lists may be asked for");
         assert!(requests.iter().all(|r| r.contains("/releases?per_page=30")));
+    }
+
+    #[test]
+    fn can_self_update_for_mode_rules() {
+        let enabled = sharex_core::settings::ApplicationConfig::default();
+        let policy_disabled = sharex_core::sys::disable_update_check_policy();
+        let slot_mode = InstallMode::AbSlot {
+            root: PathBuf::from("/home/user/.local/share/sharex/updater"),
+        };
+        let appimage_mode = InstallMode::LinuxAppImage {
+            path: PathBuf::from("/home/user/Applications/ShareX.AppImage"),
+        };
+        let macos_mode = InstallMode::MacOsBundle {
+            bundle: PathBuf::from("/Applications/ShareX.app"),
+        };
+        let windows_mode = InstallMode::WindowsInstallerFallback {
+            installer_dir: PathBuf::from("C:/Users/user/AppData/Local/ShareX/updates"),
+        };
+        let notify_mode = InstallMode::NotifyOnly {
+            reason: "owned by package manager".to_string(),
+        };
+
+        assert!(!can_self_update_for_mode(&enabled, &slot_mode, false));
+        assert_eq!(can_self_update_for_mode(&enabled, &slot_mode, true), !policy_disabled);
+        assert_eq!(can_self_update_for_mode(&enabled, &appimage_mode, false), !policy_disabled);
+        assert_eq!(can_self_update_for_mode(&enabled, &macos_mode, false), !policy_disabled);
+        assert_eq!(can_self_update_for_mode(&enabled, &windows_mode, false), !policy_disabled);
+        assert!(!can_self_update_for_mode(&enabled, &notify_mode, true));
+
+        let disabled: sharex_core::settings::ApplicationConfig =
+            serde_json::from_str(r#"{"DisableSelfUpdate":true}"#).unwrap();
+        for mode in [&slot_mode, &appimage_mode, &macos_mode, &windows_mode, &notify_mode] {
+            assert!(!can_self_update_for_mode(&disabled, mode, true));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_release_staging_verifies_digest_and_rejects_missing_or_tampered() {
+        let payload = b"fake-appimage-binary-bytes".to_vec();
+        let asset_name = release::asset_name(&v(TEST_VERSION), "linux", std::env::consts::ARCH, AssetKind::AppImage)
+            .expect("AppImage asset name");
+        let mode = InstallMode::LinuxAppImage {
+            path: temp_root("appimage-stage").join("ShareX.AppImage"),
+        };
+
+        // Happy path: valid digest downloads and verifies bytes.
+        let valid_assets = format!(
+            r#"{{"name":"{asset_name}","size":{},"digest":"sha256:{}"}}"#,
+            payload.len(),
+            Digest::of(&payload)
+        );
+        let (base, server) = serve_bytes(vec![release_json_with(TEST_VERSION, &valid_assets), b"[]".to_vec(), payload.clone()]);
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
+        let staged = outcome.staged.expect("AppImage should stage");
+        assert_eq!(staged.tag, TEST_TAG);
+        assert_eq!(staged.action, StagedAction::SwapAppImageAndRestart);
+        assert_eq!(staged.appimage.as_deref(), Some(payload.as_slice()));
+        assert!(staged.bundle.is_none());
+        assert_eq!(server.join().unwrap().len(), 3);
+
+        // Missing digest: refused before download (only 2 release-list requests).
+        let missing_digest = format!(r#"{{"name":"{asset_name}","size":{}}}"#, payload.len());
+        let (base, server) = serve_bytes(vec![release_json_with(TEST_VERSION, &missing_digest), b"[]".to_vec()]);
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
+        assert!(outcome.staged.is_none(), "AppImage without digest must be refused");
+        assert_eq!(server.join().unwrap().len(), 2);
+
+        // Tampered payload: digest mismatch rejected.
+        let mut tampered = payload.clone();
+        tampered[0] ^= 0xff;
+        let (base, server) = serve_bytes(vec![release_json_with(TEST_VERSION, &valid_assets), b"[]".to_vec(), tampered]);
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
+        assert!(outcome.staged.is_none(), "tampered AppImage must be rejected");
+        assert_eq!(server.join().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn stage_macos_bundle_requires_contents_macos_sharex() {
+        let zip_with = |entries: &[(&str, &[u8])]| -> Vec<u8> {
+            let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            for (name, bytes) in entries {
+                writer.start_file(*name, zip::write::SimpleFileOptions::default()).expect("start file");
+                writer.write_all(bytes).expect("write");
+            }
+            writer.finish().expect("finish zip").into_inner()
+        };
+
+        let root = temp_root("macos-stage");
+        let target_bundle = root.join("ShareX.app");
+
+        // Valid bundle with Contents/MacOS/sharex succeeds.
+        let valid_zip = zip_with(&[("ShareX.app/Contents/MacOS/sharex", b"binary")]);
+        let valid_asset = Asset {
+            name: "ShareX-0.7.0-macos-arm64.zip".to_string(),
+            size: valid_zip.len() as u64,
+            sha256: Some(Digest::of(&valid_zip)),
+        };
+        let staged = stage_macos_bundle(&valid_asset, &valid_zip, &target_bundle).expect("valid bundle stages");
+        assert!(staged.join("Contents/MacOS/sharex").is_file());
+        cleanup_staged_bundle(Some(staged));
+
+        // Bundle missing Contents/MacOS/sharex is rejected and staging dir cleaned up.
+        let incomplete_zip = zip_with(&[("ShareX.app/Contents/Info.plist", b"plist")]);
+        let incomplete_asset = Asset {
+            name: "ShareX-0.7.0-macos-arm64.zip".to_string(),
+            size: incomplete_zip.len() as u64,
+            sha256: Some(Digest::of(&incomplete_zip)),
+        };
+        let err = stage_macos_bundle(&incomplete_asset, &incomplete_zip, &target_bundle)
+            .expect_err("bundle without Contents/MacOS/sharex must be rejected");
+        assert!(err.contains("Contents/MacOS/sharex"), "{err}");
+        assert_eq!(std::fs::read_dir(&root).expect("read root").count(), 0, "failed staging dir cleaned up");
     }
 
     #[test]
