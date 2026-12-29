@@ -11,8 +11,7 @@ sharex-files.workspace = true
 sharex-core.workspace = true
 sharex-session.workspace = true
 image.workspace = true
-# GIF recordings. AGPL-3.0-or-later, which GPLv3 lets ShareX link (section 13). Without its command line program.
-gifski = { version = "1.34", default-features = false, features = ["gifsicle"] }
+gifski.workspace = true
 # GIF frame cache (#719): fast block compression of frame deltas. Pure Rust; block API only,
 # with bounds-checked decoding of the cache file.
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "checked-decode"] }

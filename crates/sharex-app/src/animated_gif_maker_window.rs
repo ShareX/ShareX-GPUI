@@ -33,7 +33,7 @@ use std::time::Duration;
 use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
-/// The default frame delay and the delay box's limits and step (`Minimum="10" Maximum="60000" Increment="100"`).
+/// The default frame delay and the delay box's limits and step (`Minimum="10" Maximum="60000" Increment="100"`; the least is gifski's here).
 pub const DEFAULT_DELAY: u32 = 500;
 const MAX_DELAY_BOX: u32 = 60_000;
 const DELAY_STEP: u32 = 100;

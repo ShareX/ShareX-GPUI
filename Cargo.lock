@@ -8845,6 +8845,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "flate2",
+ "gifski",
  "icu_collator",
  "image",
  "log",
