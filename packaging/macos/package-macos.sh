@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Builds/stages ShareX.app for macOS and packages it as a .zip and (on macOS) a .dmg.
 #
-#   packaging/macos/package-macos.sh [--prebuilt-dir DIR] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]
+#   packaging/macos/package-macos.sh [--prebuilt-dir DIR] [--third-party-notices FILE] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]
 #
 # On macOS the bundle is signed ad hoc by default, or with Developer ID + hardened runtime when
 # MACOS_SIGN_IDENTITY is set, and optionally notarized + stapled when:
+#   MACOS_REQUIRE_NOTARIZATION=true                         fail unless both tickets are stapled
 #   MACOS_NOTARY_PROFILE                                     keychain profile name
 #   MACOS_NOTARY_KEY, MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER  App Store Connect API key (.p8)
 set -euo pipefail
 
 prebuilt_dir=""
+third_party_notices=""
 version_override=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -18,13 +20,18 @@ while [ $# -gt 0 ]; do
       prebuilt_dir="$2"
       shift 2
       ;;
+    --third-party-notices)
+      [ $# -ge 2 ] || { echo "--third-party-notices needs a file path" >&2; exit 2; }
+      third_party_notices="$2"
+      shift 2
+      ;;
     --version)
       [ $# -ge 2 ] || { echo "--version needs a version value" >&2; exit 2; }
       version_override="$2"
       shift 2
       ;;
     -h|--help)
-      echo "Usage: package-macos.sh [--prebuilt-dir DIR] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]"
+      echo "Usage: package-macos.sh [--prebuilt-dir DIR] [--third-party-notices FILE] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]"
       exit 0
       ;;
     --)
@@ -117,7 +124,12 @@ fi
 [ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
 cp -a "$build_out/Licenses" "$app/Contents/Resources/Licenses"
 # Every crate's and other third-party notice, written from Cargo.lock (#1354).
-python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
+if [ -n "$third_party_notices" ]; then
+  [ -s "$third_party_notices" ] || { echo "Missing prebuilt third-party notices" >&2; exit 1; }
+  cp "$third_party_notices" "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
+else
+  python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
+fi
 chmod 644 "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 
 # Non-code data files belong in Contents/Resources, not Contents/MacOS, because `codesign --verify --strict` treats
@@ -235,8 +247,8 @@ staple() {
 }
 
 notarize() {
-  local id status timeout_s="${MACOS_NOTARY_TIMEOUT:-3600}" deadline=$((SECONDS + ${MACOS_NOTARY_TIMEOUT:-3600}))
-  id="$(notarytool submit "$1" --timeout "$(( timeout_s / 60 > 0 ? timeout_s / 60 : 1 ))m" --output-format plist 2>"$staging/notary-error.txt" | plutil -extract id raw - 2>/dev/null)" || id=""
+  local id status deadline=$((SECONDS + ${MACOS_NOTARY_TIMEOUT:-3600}))
+  id="$(notarytool submit "$1" --output-format plist 2>"$staging/notary-error.txt" | plutil -extract id raw - 2>/dev/null)" || id=""
   if [ -z "$id" ]; then
     cat "$staging/notary-error.txt" >&2
     echo "::warning::Could not submit $(basename "$1") for notarization; the build is signed but not stapled"
@@ -257,6 +269,19 @@ notarize() {
 
 can_notarize() { [ -n "${MACOS_NOTARY_PROFILE:-}" ] || [ -n "${MACOS_NOTARY_KEY:-}" ]; }
 
+if [ "${MACOS_REQUIRE_NOTARIZATION:-}" = true ]; then
+  if [ -z "${MACOS_SIGN_IDENTITY:-}" ] || ! can_notarize ||
+    ! command -v codesign >/dev/null || ! command -v hdiutil >/dev/null || ! command -v ditto >/dev/null; then
+    echo "Release packaging requires Developer ID signing, notarization credentials and macOS tools" >&2
+    exit 1
+  fi
+fi
+
+signing_keychain=()
+if [ -n "${MACOS_SIGN_KEYCHAIN:-}" ]; then
+  signing_keychain=(--keychain "$MACOS_SIGN_KEYCHAIN")
+fi
+
 # Everyone can read an installed app, whatever the umask or the mode of the files copied from the build cache. Before
 # signing, once every file is in place.
 chmod -R u+rwX,go+rX "$app"
@@ -268,17 +293,17 @@ elif [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   while IFS= read -r -d '' file; do
     if file -b "$file" | grep -q '^Mach-O.*dynamically linked shared library'; then
       # A library gets no entitlements: they belong to executables, and Apple warns they can stop library code loading.
-      codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$file"
+      codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$file"
     elif file -b "$file" | grep -q '^Mach-O'; then
-      codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$file"
+      codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$file"
     else
       echo "Unexpected non-Mach-O file in Contents/MacOS: $file (data files belong in Contents/Resources)" >&2
       exit 1
     fi
   done < <(find "$app/Contents/MacOS" -type f ! -path "$app/Contents/MacOS/sharex" -print0)
-  codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$app"
+  codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$app"
   codesign --verify --strict --deep "$app"
-  signed="signed by $MACOS_SIGN_IDENTITY"
+  signed="Developer ID signed"
 else
   while IFS= read -r -d '' file; do
     if file -b "$file" | grep -q '^Mach-O'; then
@@ -298,8 +323,8 @@ out="$(cd "$out" && pwd)"
 
 if command -v hdiutil >/dev/null; then
   dmg_path="$out/ShareX-$version-macos-$arch.dmg"
-  mkdir "$staging/dmg"
-  cp -R "$app" "$staging/dmg/"
+  mkdir -m 755 "$staging/dmg"
+  cp -a "$app" "$staging/dmg/"
   ln -s /Applications "$staging/dmg/Applications"
   rm -f "$dmg_path"
   for attempt in 1 2 3; do
@@ -309,12 +334,18 @@ if command -v hdiutil >/dev/null; then
     sleep 10
   done
   if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
-    codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg_path"
+    codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg_path"
     if can_notarize; then
       rc=0; notarize "$dmg_path" || rc=$?
       case $rc in
         0) staple "$dmg_path"; staple "$app"; signed="$signed, notarized" ;;
-        2) signed="$signed, notarization pending" ;;
+        2)
+          if [ "${MACOS_REQUIRE_NOTARIZATION:-}" = true ]; then
+            echo "Release packaging requires Apple to accept notarization" >&2
+            exit 1
+          fi
+          signed="$signed, notarization pending"
+          ;;
         *) exit 1 ;;
       esac
     fi
