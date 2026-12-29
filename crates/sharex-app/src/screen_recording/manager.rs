@@ -794,6 +794,18 @@ fn region_window_process_with(app_name: String, pid: u32, lookup: impl Fn(u32) -
     if app_name.is_empty() { lookup(pid) } else { app_name }
 }
 
+/// Localization key shown when `clamp_and_round_region` rejects a non-interactive recording region.
+///
+/// Interactive `Region` selections can legitimately cancel with an empty rect, and `ActiveWindow`
+/// can fail to produce a usable window rect, so both stay silent.
+fn empty_region_warning_key(start_method: ScreenRecordStartMethod) -> Option<sharex_l10n::Key> {
+    match start_method {
+        ScreenRecordStartMethod::CustomRegion => Some(m::ScreenRecord_CustomRegionNotConfigured),
+        ScreenRecordStartMethod::LastRegion => Some(m::ScreenRecord_LastRegionNotConfigured),
+        ScreenRecordStartMethod::Region | ScreenRecordStartMethod::ActiveWindow => None,
+    }
+}
+
 fn continue_after_selection(
     output: ScreenRecordOutput,
     start_method: ScreenRecordStartMethod,
@@ -808,6 +820,26 @@ fn continue_after_selection(
     let even_size = is_even_size_required(is_gif);
     let screen_bounds = virtual_screen_bounds();
     let Some(region) = clamp_and_round_region(raw_region, screen_bounds, even_size) else {
+        if let Some(key) = empty_region_warning_key(start_method) {
+            log::warn!(
+                "Skipping {output:?} recording ({start_method:?}): region ({}, {}, {}, {}) is empty or outside screen bounds ({}, {}, {}, {})",
+                raw_region.x,
+                raw_region.y,
+                raw_region.width,
+                raw_region.height,
+                screen_bounds.x,
+                screen_bounds.y,
+                screen_bounds.width,
+                screen_bounds.height,
+            );
+            crate::notification::show_task_tip(
+                &task.general(),
+                tr(key),
+                &crate::notification::sharex_title(tr(m::TaskSettingsWindow_Recording)),
+                None,
+                cx,
+            );
+        }
         set_phase(ActivePhase::Idle, cx);
         return;
     };
@@ -1303,6 +1335,69 @@ mod tests {
         assert!(!is_even_size_required(true));
         assert_eq!(output_extension(false), "mp4");
         assert_eq!(output_extension(true), "gif");
+    }
+
+    #[test]
+    fn empty_region_warning_key_matches_start_method() {
+        assert_eq!(
+            empty_region_warning_key(ScreenRecordStartMethod::CustomRegion),
+            Some(m::ScreenRecord_CustomRegionNotConfigured)
+        );
+        assert_eq!(
+            empty_region_warning_key(ScreenRecordStartMethod::LastRegion),
+            Some(m::ScreenRecord_LastRegionNotConfigured)
+        );
+        assert_eq!(empty_region_warning_key(ScreenRecordStartMethod::Region), None);
+        assert_eq!(empty_region_warning_key(ScreenRecordStartMethod::ActiveWindow), None);
+    }
+
+    #[test]
+    fn empty_offscreen_and_too_small_regions_map_to_expected_feedback_for_video_and_gif() {
+        let screen = PixelRect::new(0, 0, 1920, 1080);
+        let invalid_rects = [
+            PixelRect::new(0, 0, 0, 0),
+            PixelRect::new(2000, 0, 100, 100),
+            PixelRect::new(-500, -500, 100, 100),
+            PixelRect::new(0, 0, 1, 100),
+            PixelRect::new(0, 0, 100, 1),
+        ];
+        for output in [ScreenRecordOutput::Video, ScreenRecordOutput::GIF] {
+            let even_size = is_even_size_required(output == ScreenRecordOutput::GIF);
+            for rect in invalid_rects {
+                assert_eq!(
+                    clamp_and_round_region(rect, screen, even_size),
+                    None,
+                    "{output:?} should reject {rect:?}"
+                );
+                let expected = |method| match method {
+                    ScreenRecordStartMethod::CustomRegion => Some(m::ScreenRecord_CustomRegionNotConfigured),
+                    ScreenRecordStartMethod::LastRegion => Some(m::ScreenRecord_LastRegionNotConfigured),
+                    ScreenRecordStartMethod::Region | ScreenRecordStartMethod::ActiveWindow => None,
+                };
+                for method in [
+                    ScreenRecordStartMethod::CustomRegion,
+                    ScreenRecordStartMethod::LastRegion,
+                    ScreenRecordStartMethod::Region,
+                    ScreenRecordStartMethod::ActiveWindow,
+                ] {
+                    assert_eq!(empty_region_warning_key(method), expected(method));
+                }
+            }
+        }
+        // A 3x3 region at the screen edge rounds down to 2x2 for video and stays 3x3 for GIF.
+        let tiny_valid = PixelRect::new(1917, 1077, 3, 3);
+        assert_eq!(
+            clamp_and_round_region(tiny_valid, screen, is_even_size_required(false)),
+            Some(PixelRect::new(1917, 1077, 2, 2))
+        );
+        assert_eq!(
+            clamp_and_round_region(tiny_valid, screen, is_even_size_required(true)),
+            Some(PixelRect::new(1917, 1077, 3, 3))
+        );
+        // A 3x3 region clipped to 1x3 is rejected for both video and GIF.
+        let edge_clipped = PixelRect::new(1919, 0, 3, 3);
+        assert_eq!(clamp_and_round_region(edge_clipped, screen, true), None);
+        assert_eq!(clamp_and_round_region(edge_clipped, screen, false), None);
     }
 
     #[test]

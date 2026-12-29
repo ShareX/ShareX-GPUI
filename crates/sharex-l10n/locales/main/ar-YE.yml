@@ -910,6 +910,8 @@ main:
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "تحرير هذه القائمة..."
   ScreenColorPicker: "منتقي لون الشاشة"
   ScreenPermissionRequired: "لا يسمح macOS لـ ShareX برؤية الشاشة. في إعدادات النظام، اسمح لـ ShareX ضمن الخصوصية والأمن > تسجيل الشاشة وصوت النظام، ثم أعد تشغيل ShareX."
+  ScreenRecord_CustomRegionNotConfigured: "لم يتم تكوين منطقة تسجيل مخصصة. عيّن منطقة مخصصة في إعدادات المهمة قبل التسجيل."
+  ScreenRecord_LastRegionNotConfigured: "لا تتوفر منطقة تسجيل سابقة. سجّل منطقة أولاً."
   ScreenRecord_OutputExists: "{0} موجود بالفعل. التسجيل المكتمل موجود في {1}."
   ScreenRecord_OutputNotMoved: "اكتمل التسجيل، لكن تعذر نقله إلى {0}: {1}\nالتسجيل المكتمل موجود في {2}."
   ScreenRecorderBar_Bar: "الشريط"
