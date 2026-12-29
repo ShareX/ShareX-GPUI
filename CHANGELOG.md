@@ -2,6 +2,21 @@
 
 All notable user-facing changes to ShareX GPUI are documented here. Each release section is embedded directly into its GitHub Release description alongside the SHA-256 checksums.
 
+## [ShareX 0.6.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0) - 2026-12-29
+
+### Highlights
+
+- **Built-in screen recorder:** Screen recording now always uses the built-in recorder. The old FFmpeg recording options window, custom FFmpeg recording settings, and two-pass recording were removed. The recorder settings now have separate "Capture" and "Encoding" panels.
+- **Recording encoders:** Added H.264 and H.265 encoder choices on Windows (listed by format and encoder) and H.264 hardware encoding on Linux through VA-API. On Windows, "Automatic" tries hardware encoders before falling back to software, tries Media Foundation before Quick Sync on Intel graphics, keeps NVIDIA and AMD frames on the graphics card when capturing on the same GPU, and converts frames on the GPU before copying to main memory. On Mac, 5K and 6K displays can now record using HEVC.
+- **GIF recording & tools:** GIF screen recordings, the Animated GIF Maker, and the Animated GIF Trimmer now encode with [gifski](https://gif.ski/) for per-frame color palettes and skip unchanged frames during recording.
+- **OCR languages:** Added Cyrillic and Korean recognition with models you can download when needed. Use "Retry scan in" to read the image again in a selected language. Latin, Chinese, and Japanese remain available offline with the standard installation.
+- **Video tools:** The Video Converter, Video Trimmer, and Video Thumbnailer now use the included FFmpeg libraries directly. The converter also supports transparent GIFs and GIFs with odd dimensions as input for video conversion.
+- **Display capture:** Added support for capturing and recording from more 10-bit displays on Linux. Improved color handling in Mac screenshots and applied HDR screenshot color correction to scrolling captures.
+- **Image Editor & Region Capture:** On Windows, use the arrow keys to move the pointer by one pixel when no annotation is selected or while dragging an annotation. Hold <kbd>Shift</kbd> to move by ten pixels. <a class="badge" href="https://github.com/CubityFirst"><i class="fa-brands fa-github"></i>CubityFirst</a>
+- **Theme & task list:** Made Vivid the default icon pack and enabled full-width scroll bars by default. Added theme tiles and accent color swatches to Theme settings. Turn off "Show the most recent task first" to put new tasks at the end of the list.
+- **Notifications & hotkeys:** Added a "Copy file path" button to notifications with action buttons when the saved file is available. Hotkey settings now explain why a shortcut could not be registered.
+- **Keyboard, accessibility & History:** Made more editor controls, color swatches, and history items available to screen readers. Added Up/Down and scroll-wheel stepping for number boxes, Page Up/Page Down scrolling for focused lists and pages, keyboard context-menu support in History, and kept the History window responsive while deleting files.
+
 ## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26
 
 ### Highlights
