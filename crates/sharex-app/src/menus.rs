@@ -539,6 +539,8 @@ pub(crate) fn after_capture_icon(t: AfterCaptureTasks) -> &'static str {
     table.iter().find(|(f, _)| *f == t).map(|(_, i)| *i).unwrap_or(i::CIRCLE)
 }
 
+/// The After capture tasks menu of the main window and the tray. Like the After upload tasks menu, it outlines its
+/// checked items in the accent color instead of marking them on the left.
 fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
     let state = AppState::get(cx);
     let value = state.config.default_task_settings.after_capture_job;
@@ -552,7 +554,8 @@ fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
                 AppState::get_mut(cx).config.default_task_settings.after_capture_job.toggle(flag);
             })
             .toggle(Toggle::CheckBox(value.contains(flag)))
-            .bold_when_checked();
+            .bold_when_checked()
+            .outline_when_checked();
             // `createChildren: BuildImageEffectPresetMenu`.
             if flag == AfterCaptureTasks::AddImageEffects { entry.with_children(image_effect_preset_menu) } else { entry }
         })
@@ -607,6 +610,7 @@ fn after_upload_menu(cx: &App) -> Vec<FlyoutEntry> {
             })
             .toggle(Toggle::CheckBox(value.contains(flag)))
             .bold_when_checked()
+            .outline_when_checked()
         })
         .collect()
 }
