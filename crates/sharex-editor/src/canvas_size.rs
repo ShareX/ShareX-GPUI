@@ -205,7 +205,11 @@ impl EditorView {
 
     /// Drags the frame's edges, scrolling when the pointer leaves the view (`OnCanvasResizePointerMoved`).
     pub(crate) fn canvas_size_mouse_move(&mut self, e: &gpui::MouseMoveEvent, cx: &mut Context<Self>) -> bool {
-        let Some(state) = self.canvas_resize.as_ref() else { return false };
+        let Some(state) = self.canvas_resize.as_mut() else { return false };
+        // The button came up where the editor didn't see it: the drag is over.
+        if e.pressed_button != Some(gpui::MouseButton::Left) {
+            state.drag = None;
+        }
         let Some((edges, start, start_rect)) = state.drag else {
             let hover = self.canvas_size_edges_at(e.position);
             if let Some(state) = self.canvas_resize.as_mut()
