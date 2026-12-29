@@ -130,31 +130,24 @@ class BundleTests(unittest.TestCase):
         with patch.object(verify, "command_output", side_effect=command):
             verify.verify_linux(self.packages, VERSION, "x64")
 
-    def test_windows_x64_valid(self):
-        self.windows()
-        with patch.object(verify, "command_output", side_effect=[f"sharex {BASE}", f"sharex-trigger {BASE}"]) as run:
-            self.check_windows()
-        self.assertEqual([Path(call.args[0]).name for call in run.call_args_list], ["sharex.exe", "sharex-trigger.exe"])
-        self.assertTrue(all(call.args[1] == "--version" for call in run.call_args_list))
+    def test_windows_reads_versions_without_running_the_package(self):
+        for arch in ("x64", "arm64"):
+            with self.subTest(arch=arch):
+                self.windows(arch)
+                with patch.object(verify, "command_output", return_value=BASE) as run:
+                    self.check_windows()
+                self.assertEqual({call.args[0] for call in run.call_args_list}, {"pwsh"})
+                self.assertEqual(
+                    [Path(call.kwargs["env"]["SHAREX_VERIFY_PE_PATH"]).name for call in run.call_args_list],
+                    ["sharex.exe", f"ShareX-{VERSION}-setup-{arch}.exe"])
 
-    def test_windows_arm64_valid(self):
-        self.windows("arm64")
-        with patch.object(verify, "command_output", return_value=BASE) as run:
-            self.check_windows()
-        self.assertEqual([Path(call.kwargs["env"]["SHAREX_VERIFY_PE_PATH"]).name for call in run.call_args_list],
-                         ["sharex.exe", f"ShareX-{VERSION}-setup-arm64.exe"])
-
-    def test_windows_arm64_wrong_setup_version(self):
-        self.windows("arm64")
-        with patch.object(verify, "command_output", side_effect=[BASE, "0.8.0"]):
-            with self.assertRaisesRegex(verify.BundleError, "setup-arm64.exe: expected PE version"):
-                self.check_windows()
-
-    def test_windows_x64_wrong_version(self):
-        self.windows()
-        with patch.object(verify, "command_output", return_value="sharex 0.8.0"):
-            with self.assertRaisesRegex(verify.BundleError, "expected version output"):
-                self.check_windows()
+    def test_windows_wrong_setup_version(self):
+        for arch in ("x64", "arm64"):
+            with self.subTest(arch=arch):
+                self.windows(arch)
+                with patch.object(verify, "command_output", side_effect=[BASE, "0.8.0"]):
+                    with self.assertRaisesRegex(verify.BundleError, f"setup-{arch}.exe: expected PE version"):
+                        self.check_windows()
 
     def test_windows_bad_contents(self):
         for name, contents, message in (

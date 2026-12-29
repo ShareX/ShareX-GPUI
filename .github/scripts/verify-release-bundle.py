@@ -76,9 +76,9 @@ def command_output(*args, env=None):
     return result.stdout.strip()
 
 
-def check_program_versions(root, version, suffix=""):
+def check_program_versions(root, version):
     for name in PROGRAMS[:2]:
-        path = root / f"{name}{suffix}"
+        path = root / name
         expected = f"{name} {version}"
         actual = command_output(str(path), "--version")
         if actual != expected:
@@ -86,7 +86,7 @@ def check_program_versions(root, version, suffix=""):
 
 
 def windows_file_version(path):
-    # Read the fixed PE version resource without trying to execute an arm64 binary on an x64 runner.
+    # Read the fixed PE version resource without executing the file.
     return command_output(
         "pwsh", "-NoProfile", "-NonInteractive", "-Command",
         "$ErrorActionPreference = 'Stop'; "
@@ -121,13 +121,12 @@ def verify_windows(packages, version, arch):
         check_assets(root, "Microsoft.ML.OnnxRuntime.DirectML", directml=True)
         if not (root / "Portable").is_file():
             raise BundleError(f"{root / 'Portable'}: missing portable marker")
-        if arch == "x64":
-            check_program_versions(root, base_version, ".exe")
-        else:
-            for path in (root / "sharex.exe", packages / setup):
-                actual = windows_file_version(path)
-                if actual != base_version:
-                    raise BundleError(f"{path}: expected PE version {base_version!r}, got {actual!r}")
+        # This runs in the job that holds the code signing login, so nothing from the package is executed. The portable
+        # smoke test launches the programs on a machine without credentials.
+        for path in (root / "sharex.exe", packages / setup):
+            actual = windows_file_version(path)
+            if actual != base_version:
+                raise BundleError(f"{path}: expected PE version {base_version!r}, got {actual!r}")
 
 
 def homebrew_libraries():
