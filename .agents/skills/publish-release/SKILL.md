@@ -12,6 +12,26 @@ Release asset names use `ShareX-<version>-setup-<arch>.exe` and `ShareX-<version
 > [!NOTE]
 > `.github/workflows/release.yml` (`name: Release`) builds and packages Windows, macOS ARM64, and Linux release assets on `v*` tags (matching `--workflow Release` by default) and creates a **draft** GitHub Release once every platform job succeeds. When hosted macOS fails before acquiring a runner or running steps while Windows and Linux pass (and the run was not manually cancelled), `run-release-sequence.sh --monitor` automatically triggers `gh run rerun <run-id> --failed` with backoff until macOS passes and the draft release is assembled. `.github/workflows/ci.yml` (`name: CI`) runs the PR/branch/nightly CI checks (with hosted macOS best-effort/optional). A manual dispatch of `release.yml` (choose `profile` and `platforms`) only stages run artifacts; it never signs or publishes a GitHub release.
 
+## macOS signing before tagging
+
+Set up the `macos-signing` GitHub Actions environment. Limit deployments to release tags and protect tag
+creation. Use a required environment reviewer where available. Store the credentials as environment secrets.
+
+| Name | Value |
+| --- | --- |
+| `MACOS_TEAM_ID` (environment variable) | Approved 10-character Apple Developer Team ID. |
+| `MACOS_CERTIFICATE` | Base64-encoded Developer ID Application PKCS#12 export with its private key and certificate chain. |
+| `MACOS_CERTIFICATE_PASSWORD` | Password for that export. |
+| `MACOS_NOTARY_KEY` | Base64-encoded App Store Connect team API private key (`.p8`) authorized for notarization under the same team. |
+| `MACOS_NOTARY_KEY_ID` | Key ID for that team API key. |
+| `MACOS_NOTARY_ISSUER` | App Store Connect issuer ID for that team. |
+
+Confirm the certificate is current, the private key is available, and the team key's role and all-app scope
+are approved before provisioning. Confirm a signed validation build from the release candidate on a private, approved
+path before tagging. Use the same packaging and verification scripts. Public workflow dispatches use ad hoc signing.
+The hosted tag workflow only uploads the DMG and ZIP after Apple accepts the submission and the runner verifies the
+Developer ID, stapled tickets, and Gatekeeper assessment. Check the successful macOS package job before publishing.
+
 ## Overview
 
 Run the release sequence in strict order. Write the changelog section (Step 2, using `../sharex-changelog/SKILL.md`) **before** passing `--assume-changelog-done` to `run-release-sequence.sh`; the script refuses to bump or tag until `CHANGELOG.md` contains the `vX.Y.Z` section.
@@ -29,7 +49,7 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
    - Commit `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` (when inside the repository) with `chore(release): vX.Y.Z` (validated against Conventional Commits 1.0.0), push the branch, and create + push annotated tag `vX.Y.Z`.
 4. **Step 4 — Monitor tag workflow (`--monitor`):**
    - Locate the tag-triggered run for `vX.Y.Z` and poll every 120 seconds (`--monitor-interval`) until completion.
-   - If the run fails strictly because a hosted macOS job hit a transient GitHub runner acquisition outage (the run's own conclusion is not `cancelled`, no non-macOS job failed/cancelled/timed out, and every bad macOS job had no runner assigned or zero steps executed with zero failed steps), `run-release-sequence.sh` automatically waits `--macos-retry-backoff` seconds (default `60`), runs `gh run rerun <run-id> --failed`, waits for the run attempt to advance, and keeps retrying until macOS succeeds (capped only if `--max-macos-retries` > `0`).
+   - If the run fails strictly because a hosted macOS job hit a transient GitHub runner acquisition outage (the run's own conclusion is not `cancelled`, no non-macOS job failed/cancelled/timed out, every bad macOS job had no runner assigned or zero steps executed with zero failed steps, and deployment review history confirms no environment approval was rejected), `run-release-sequence.sh` automatically waits `--macos-retry-backoff` seconds (default `60`), runs `gh run rerun <run-id> --failed`, waits for the run attempt to advance, and keeps retrying until macOS succeeds (capped only if `--max-macos-retries` > `0`). Any rejected deployment review or unavailable review-history lookup aborts immediately without retrying.
 5. **Step 5 — Failure recovery:**
    - On a non-retryable failure (any Windows/Linux failure, manual cancellation, or real macOS compile/test/packaging step failure), `run-release-sequence.sh` downloads the first failing/cancelled/timed-out job's log to `release-run-<run-id>-job-<job-id>.log` and exits non-zero.
    - Fix the root cause in code or workflow, commit and push the fix, and retry with the **next patch version** (`--bump z`). Never reuse a failed tag.

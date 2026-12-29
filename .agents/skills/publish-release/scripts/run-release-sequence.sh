@@ -309,6 +309,7 @@ monitor_release_run() {
   local max_retries="${5:-0}"
   local line="" status="" conclusion="" run_url="" run_attempt=1
   local jobs_json="" verdict_json="" retryable="false" bad_macos_summary=""
+  local approvals_json="" approval_verdict="" rejected_summary=""
   local failed_job_id="" failed_job_name="" log_file=""
   local macos_retries=0 retry_label=""
   local rerun_poll_interval=5 new_line="" new_status="" new_attempt=""
@@ -363,6 +364,28 @@ monitor_release_run() {
       bad_macos_summary="$(printf '%s' "$verdict_json" | jq -r '.bad_macos_summary')"
       failed_job_id="$(printf '%s' "$verdict_json" | jq -r '.first_failed_id')"
       failed_job_name="$(printf '%s' "$verdict_json" | jq -r '.first_failed_name')"
+
+      if [[ "$retryable" == "true" ]]; then
+        if ! approvals_json="$(gh api "repos/${gh_repo}/actions/runs/${run_id}/approvals")"; then
+          echo "Error: failed to fetch deployment review history for run $run_id; refusing to retry ambiguous macOS failure." >&2
+          retryable="false"
+        elif ! approval_verdict="$(printf '%s' "$approvals_json" | jq -c '
+          if type != "array" then error("expected array") else
+            (map(select(((.state // "") | ascii_downcase) == "rejected"))) as $rejected |
+            {
+              rejected: (($rejected | length) > 0),
+              summary: ($rejected | map((((.environments // []) | map(.name) | join("+")) | if length > 0 then . else "environment" end) + ":" + (.state // "rejected")) | join(", "))
+            }
+          end
+        ' 2>/dev/null)"; then
+          echo "Error: invalid deployment review history payload for run $run_id; refusing to retry ambiguous macOS failure." >&2
+          retryable="false"
+        elif [[ "$(printf '%s' "$approval_verdict" | jq -r '.rejected')" == "true" ]]; then
+          rejected_summary="$(printf '%s' "$approval_verdict" | jq -r '.summary')"
+          echo "Detected rejected deployment review for run $run_id (${rejected_summary:-rejected}); refusing to retry." >&2
+          retryable="false"
+        fi
+      fi
 
       if [[ "$retryable" == "true" ]]; then
         if [[ "$max_retries" -gt 0 && "$macos_retries" -ge "$max_retries" ]]; then
