@@ -33,7 +33,8 @@ Sequence options:
   --assets <set>                 Required asset set: all, windows, windows-x64, linux, macos (default: all)
   --macos-retry-backoff <sec>    Backoff in seconds before retrying a hosted macOS runner outage (default: 60)
   --max-macos-retries <n>        Max hosted macOS runner outage retries; 0 means unlimited (default: 0)
-  --wedged-job-timeout <sec>     Recover a job stuck at startup after this long (default: 600, 0 disables)
+  --auto-recover-wedged-job      Allow run cancellation and a single-job rerun only after safety checks
+  --wedged-job-timeout <sec>     Report a job stuck at startup after this long (default: 600, 0 disables)
   --wedged-sibling-max-sec <sec>  Maximum successful sibling job runtime (default: 120)
   --max-wedged-reruns <n>        Maximum startup recovery reruns per job name (default: 2, 0 disables)
   --repo <owner/name>            GitHub repository override (default: inferred from origin URL)
@@ -403,11 +404,11 @@ find_tag_run_id() {
 }
 
 find_wedged_jobs() {
-  local gh_repo="$1" run_id="$2" reruns="$3"
+  local gh_repo="$1" run_id="$2"
   # A rerun can leave the successful sibling in an earlier attempt. Keep the latest execution of each name.
   gh api --paginate "repos/${gh_repo}/actions/runs/${run_id}/jobs?per_page=100&filter=all" |
     jq -sce --argjson timeout "$WEDGED_JOB_TIMEOUT" --argjson sibling_limit "$WEDGED_SIBLING_MAX_SEC" \
-      --argjson reruns "$reruns" --argjson max_reruns "$MAX_WEDGED_RERUNS" '
+      '
       def timestamp: if type == "string" then try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null else null end;
       def startup:
         all((.steps // [])[];
@@ -426,17 +427,40 @@ find_wedged_jobs() {
 
       now as $now |
       map(.jobs | if type == "array" then . else error("missing jobs array") end) | add |
+      . as $all_jobs |
       group_by(.name) | map(max_by([(.run_attempt // 0), .id])) as $jobs |
       ($jobs | map(. + {pair: ([.name | capture("^(?<family>.+) \\((?<arch>x64|arm64)\\)$")][0])})) as $named |
       ($named | map(select(.pair != null and quick_success) | .pair)) as $fast |
       ($named | map(select(
         .pair != null and old_active($now) and startup and
-        ($reruns[.name] // 0) < $max_reruns and
         (.pair as $pair | any($fast[]; .family == $pair.family and .arch != $pair.arch))
-      ) | {id, name})) as $wedged |
-      {wedged: $wedged, other_active: ([$jobs[] | select(.status != "completed") |
-          .id as $id | select(all($wedged[]; .id != $id))] | length)}
+      ) | {id, name, url: .html_url})) as $wedged |
+      {
+        wedged: $wedged,
+        other_active: ([$all_jobs[] | select(.status != "completed" and .id != $wedged[0].id)] | length),
+        failed: ([$all_jobs[] | select(.status == "completed" and
+          (.conclusion | IN("failure", "cancelled", "timed_out", "startup_failure")))] | length)
+      }
     '
+}
+
+wedged_recovery_safe() {
+  jq -e '(.wedged | length) == 1 and .other_active == 0 and .failed == 0' <<< "$1" >/dev/null
+}
+
+wedged_deployments_clear() {
+  local endpoint="repos/$1/actions/runs/$2" payload
+  if ! payload="$(gh api "$endpoint/approvals")" ||
+     ! jq -se 'length == 1 and (.[0] | type == "array" and all(.[]; (.state | ascii_downcase) != "rejected"))' \
+       <<< "$payload" >/dev/null; then
+    echo "Warning: auto-recovery blocked by a rejected or unreadable deployment review history for run $2." >&2
+    return 1
+  fi
+  if ! payload="$(gh api "$endpoint/pending_deployments")" ||
+     ! jq -se '. == [[]]' <<< "$payload" >/dev/null; then
+    echo "Warning: auto-recovery blocked by pending deployments or an unreadable deployment list for run $2." >&2
+    return 1
+  fi
 }
 
 wait_for_wedged_recovery_state() {
@@ -476,7 +500,7 @@ monitor_release_run() {
   local macos_retries=0 retry_label=""
   local rerun_poll_interval=5 new_line="" new_status="" new_attempt=""
   local wait_attempt=1 max_wait_attempts=30
-  local wedged_json="" wedged_id="" wedged_name="" wedged_reruns='{}'
+  local wedged_json="" wedged_id="" wedged_name="" wedged_url="" wedged_reruns='{}'
 
   if [[ "$interval" -lt "$rerun_poll_interval" ]]; then
     rerun_poll_interval="$interval"
@@ -598,21 +622,41 @@ monitor_release_run() {
       return 1
     fi
 
-    if [[ "$WEDGED_JOB_TIMEOUT" -gt 0 && "$MAX_WEDGED_RERUNS" -gt 0 ]]; then
-      if ! wedged_json="$(find_wedged_jobs "$gh_repo" "$run_id" "$wedged_reruns")"; then
+    if [[ "$WEDGED_JOB_TIMEOUT" -gt 0 ]]; then
+      if ! wedged_json="$(find_wedged_jobs "$gh_repo" "$run_id")"; then
         echo "Warning: could not inspect startup jobs for run $run_id; continuing to monitor." >&2
       elif [[ "$(jq -r '.wedged | length' <<< "$wedged_json")" -gt 0 ]]; then
-        IFS=$'\t' read -r wedged_id wedged_name < <(jq -r '.wedged[0] | [.id, .name] | @tsv' <<< "$wedged_json")
-        if [[ "$(jq -r '.other_active' <<< "$wedged_json")" -gt 0 || "$status" == waiting ]]; then
-          echo "Warning: $wedged_name is stuck at startup in run $run_id; waiting for other active jobs before recovery." >&2
-        else
-          echo "Warning: $wedged_name is stuck at startup in run $run_id; cancelling the run to rerun job $wedged_id." >&2
-          gh run cancel "$run_id" --repo "$gh_repo" || return 1
-          wait_for_wedged_recovery_state "$gh_repo" "$run_id" "$run_attempt" "$rerun_poll_interval" cancel || return 1
-          gh run rerun --job "$wedged_id" --repo "$gh_repo" || return 1
-          wedged_reruns="$(jq -c --arg name "$wedged_name" '.[$name] += 1' <<< "$wedged_reruns")"
-          wait_for_wedged_recovery_state "$gh_repo" "$run_id" "$run_attempt" "$rerun_poll_interval" rerun || return 1
-          continue
+        while IFS=$'\t' read -r wedged_id wedged_name wedged_url; do
+          echo "Warning: job $wedged_name (ID $wedged_id) is stuck at startup: $wedged_url" >&2
+          printf 'Manual recovery after checking the run and approvals: gh run cancel %q --repo %q; once completed, gh run rerun --job %q --repo %q\n' \
+            "$run_id" "$gh_repo" "$wedged_id" "$gh_repo" >&2
+        done < <(jq -r --arg url "$run_url" '.wedged[] | [.id, .name, (.url // ($url + "/job/" + (.id | tostring)))] | @tsv' <<< "$wedged_json")
+
+        if [[ "$AUTO_RECOVER_WEDGED_JOB" -eq 1 && "$MAX_WEDGED_RERUNS" -gt 0 ]]; then
+          if ! wedged_recovery_safe "$wedged_json" || [[ "$status" != queued && "$status" != in_progress ]]; then
+            echo "Warning: auto-recovery requires one wedged job, no other active jobs, and no failed jobs." >&2
+          else
+            IFS=$'\t' read -r wedged_id wedged_name < <(jq -r '.wedged[0] | [.id, .name] | @tsv' <<< "$wedged_json")
+            if ! jq -e --arg name "$wedged_name" --argjson max "$MAX_WEDGED_RERUNS" '( .[$name] // 0 ) < $max' \
+                 <<< "$wedged_reruns" >/dev/null; then
+              echo "Warning: auto-recovery rerun limit reached for $wedged_name." >&2
+            elif wedged_deployments_clear "$gh_repo" "$run_id"; then
+              # Recheck jobs after the deployment reads. GitHub cancellation is run-wide.
+              if ! wedged_json="$(find_wedged_jobs "$gh_repo" "$run_id")" ||
+                 ! wedged_recovery_safe "$wedged_json" ||
+                 [[ "$(jq -r '.wedged[0].id' <<< "$wedged_json")" != "$wedged_id" ]]; then
+                echo "Warning: auto-recovery blocked because the jobs changed or could not be rechecked." >&2
+              else
+                echo "Warning: cancelling run $run_id to rerun its only active job, $wedged_name ($wedged_id)." >&2
+                gh run cancel "$run_id" --repo "$gh_repo" || return 1
+                wait_for_wedged_recovery_state "$gh_repo" "$run_id" "$run_attempt" "$rerun_poll_interval" cancel || return 1
+                gh run rerun --job "$wedged_id" --repo "$gh_repo" || return 1
+                wedged_reruns="$(jq -c --arg name "$wedged_name" '.[$name] += 1' <<< "$wedged_reruns")"
+                wait_for_wedged_recovery_state "$gh_repo" "$run_id" "$run_attempt" "$rerun_poll_interval" rerun || return 1
+                continue
+              fi
+            fi
+          fi
         fi
       fi
     fi
@@ -932,6 +976,7 @@ WORKFLOW_NAME="Release"
 ASSET_SET="all"
 MACOS_RETRY_BACKOFF=60
 MAX_MACOS_RETRIES=0
+AUTO_RECOVER_WEDGED_JOB=0
 WEDGED_JOB_TIMEOUT=600
 WEDGED_SIBLING_MAX_SEC=120
 MAX_WEDGED_RERUNS=2
@@ -1022,6 +1067,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "Error: --max-macos-retries requires a non-negative integer." >&2; exit 1; }
       MAX_MACOS_RETRIES="$2"
       shift 2
+      ;;
+    --auto-recover-wedged-job)
+      AUTO_RECOVER_WEDGED_JOB=1
+      shift
       ;;
     --wedged-job-timeout|--wedged-sibling-max-sec|--max-wedged-reruns)
       [[ $# -ge 2 && "$2" =~ ^(0|[1-9][0-9]*)$ ]] || {
