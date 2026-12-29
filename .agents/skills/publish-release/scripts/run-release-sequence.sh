@@ -339,21 +339,20 @@ monitor_release_run() {
         return 1
       fi
 
-      verdict_json="$(printf '%s' "$jobs_json" | jq -c '
+      verdict_json="$(printf '%s' "$jobs_json" | jq -c --arg run_conclusion "$conclusion" '
         def is_macos: ((.name // "") | ascii_downcase | test("macos"));
         def is_bad: ((.conclusion // "") as $c | $c == "failure" or $c == "cancelled" or $c == "timed_out" or $c == "startup_failure");
         def is_outage:
           (((.steps // []) | map(select(.conclusion == "failure")) | length) == 0) and
           (
             ((.runner_name // "") == "") or
-            (((.steps // []) | length) == 0) or
-            ((.conclusion // "") as $c | $c == "cancelled" or $c == "timed_out" or $c == "startup_failure")
+            (((.steps // []) | length) == 0)
           );
         (.jobs // []) as $jobs |
         ($jobs | map(select((is_macos | not) and is_bad))) as $bad_non_macos |
         ($jobs | map(select(is_macos and is_bad))) as $bad_macos |
         {
-          retryable: (($bad_non_macos | length) == 0 and ($bad_macos | length) > 0 and ($bad_macos | all(is_outage))),
+          retryable: ($run_conclusion != "cancelled" and ($bad_non_macos | length) == 0 and ($bad_macos | length) > 0 and ($bad_macos | all(is_outage))),
           bad_macos_summary: ($bad_macos | map("\(.name) (\(.id): \(.conclusion))") | join(", ")),
           first_failed_id: (($bad_non_macos + $bad_macos)[0].id // ""),
           first_failed_name: (($bad_non_macos + $bad_macos)[0].name // "")
