@@ -510,7 +510,7 @@ impl BackgroundRemoverWindow {
                     cx.notify();
                 }))
             });
-        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1());
+        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1().min_w_0());
         if open && !names.is_empty() {
             let list = form::combo_list("bg-model-list", names, self.selected_model.unwrap_or(usize::MAX), 200.0, nav.read(cx).list(), p, move |i, w, cx| select(i, w, cx));
             el = sharex_ui::combo::with_drop_down(el, list, 3);

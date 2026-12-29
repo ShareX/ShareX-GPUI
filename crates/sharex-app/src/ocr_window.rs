@@ -999,7 +999,7 @@ impl OcrWindow {
                 cx.notify();
             }))
         });
-        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1());
+        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1().min_w_0());
         if open {
             let list = form::combo_list(format!("{id}-list"), names, selected.unwrap_or(usize::MAX), 200.0, nav.read(cx).list(), p, move |i, w, cx| select(i, w, cx));
             // The main combo sits at the bottom of the window, so its list opens upwards: it doesn't fit below.
