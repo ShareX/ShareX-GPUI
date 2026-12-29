@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "یک URL معتبر HTTP،‏ HTTPS یا FTP وارد کنید."
   UnableToFindAWindowWithSpecifiedWindowTitle: "پنجره‌ای با عنوان مشخص‌شده پیدا نشد."
   UnsavedEditorChanges: "در یکی از ویرایشگرها تغییرات ذخیره‌نشده وجود دارد.\n\nآیا می‌خواهید ShareX را بدون ذخیرهٔ آن‌ها ببندید؟"
+  UpdateMessageWindow_DownloadAndRestart: "دانلود و راه‌اندازی مجدد"
   UpdateMessageWindow_DownloadFailed: "به‌روزرسانی دانلود یا نصب نشد. صفحه انتشار را باز کنید تا آن را به‌صورت دستی دریافت کنید."
   UpdateMessageWindow_OpenReleasePage: "باز کردن صفحه انتشار"
   UpdateMessageWindow_ViewChangelog: "مشاهده گزارش تغییرات"

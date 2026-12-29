@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Adjon meg egy érvényes HTTP-, HTTPS- vagy FTP-URL-t."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Nem található ablak a megadott ablakcímmel."
   UnsavedEditorChanges: "Az egyik szerkesztőben nem mentett módosítások vannak.\n\nMentés nélkül bezárja a ShareX alkalmazást?"
+  UpdateMessageWindow_DownloadAndRestart: "Letöltés és újraindítás"
   UpdateMessageWindow_DownloadFailed: "A frissítést nem sikerült letölteni vagy telepíteni. Nyissa meg a kiadás oldalát a kézi letöltéshez."
   UpdateMessageWindow_OpenReleasePage: "Kiadás oldalának megnyitása"
   UpdateMessageWindow_ViewChangelog: "Változásnapló megtekintése"

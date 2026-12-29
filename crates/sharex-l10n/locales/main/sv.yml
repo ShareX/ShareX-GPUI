@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Ange en giltig HTTP-, HTTPS- eller FTP-URL."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Det gick inte att hitta ett fönster med den angivna fönstertiteln."
   UnsavedEditorChanges: "En redigerare har ändringar som inte har sparats.\n\nVill du stänga ShareX utan att spara dem?"
+  UpdateMessageWindow_DownloadAndRestart: "Ladda ned och starta om"
   UpdateMessageWindow_DownloadFailed: "Uppdateringen kunde inte laddas ned eller installeras. Öppna versionssidan för att hämta den manuellt."
   UpdateMessageWindow_OpenReleasePage: "Öppna versionssidan"
   UpdateMessageWindow_ViewChangelog: "Visa ändringslogg"

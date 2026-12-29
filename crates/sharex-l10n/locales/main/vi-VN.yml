@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Nhập URL HTTP, HTTPS hoặc FTP hợp lệ."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Không tìm thấy cửa sổ có tiêu đề đã chỉ định."
   UnsavedEditorChanges: "Một trình chỉnh sửa có thay đổi chưa lưu.\n\nBạn có muốn đóng ShareX mà không lưu chúng không?"
+  UpdateMessageWindow_DownloadAndRestart: "Tải xuống và khởi động lại"
   UpdateMessageWindow_DownloadFailed: "Không thể tải xuống hoặc cài đặt bản cập nhật. Hãy mở trang phát hành để tải xuống thủ công."
   UpdateMessageWindow_OpenReleasePage: "Mở trang phát hành"
   UpdateMessageWindow_ViewChangelog: "Xem nhật ký thay đổi"

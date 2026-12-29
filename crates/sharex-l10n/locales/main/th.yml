@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "ป้อน URL แบบ HTTP, HTTPS หรือ FTP ที่ถูกต้อง"
   UnableToFindAWindowWithSpecifiedWindowTitle: "ไม่พบหน้าต่างที่มีชื่อตามที่ระบุ"
   UnsavedEditorChanges: "มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึกในโปรแกรมแก้ไข\n\nคุณต้องการปิด ShareX โดยไม่บันทึกหรือไม่?"
+  UpdateMessageWindow_DownloadAndRestart: "ดาวน์โหลดและเริ่มใหม่"
   UpdateMessageWindow_DownloadFailed: "ไม่สามารถดาวน์โหลดหรือติดตั้งการอัปเดตได้ เปิดหน้าเผยแพร่เพื่อดาวน์โหลดด้วยตนเอง"
   UpdateMessageWindow_OpenReleasePage: "เปิดหน้าเผยแพร่"
   UpdateMessageWindow_ViewChangelog: "ดูบันทึกการเปลี่ยนแปลง"
