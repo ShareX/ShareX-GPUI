@@ -87,8 +87,15 @@ pub fn program_files_x86() -> Option<PathBuf> {
 /// or launcher packaged as an AppImage). Requiring `current_exe()` to reside inside `$APPDIR` and `$APPIMAGE`
 /// to be an existing file prevents an unrelated parent AppImage from being mistaken for ShareX and overwritten.
 pub fn appimage_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    sharex_session::own_appimage(std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"), &exe)
+    #[cfg(target_os = "linux")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        sharex_session::own_appimage(std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"), &exe)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }
 
 /// Whether the program runs inside a Flatpak.

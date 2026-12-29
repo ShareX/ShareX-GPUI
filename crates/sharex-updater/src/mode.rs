@@ -115,7 +115,9 @@ pub fn detect(context: &InstallContext) -> InstallMode {
     }
     // An AppImage is one file: it is swapped in place when it is not a link and its folder is user-owned, writable,
     // not shared, and not a system folder.
-    if let Some(appimage) = &context.appimage {
+    if context.os == "linux"
+        && let Some(appimage) = &context.appimage
+    {
         match sys::symlink_metadata_or_none(appimage) {
             Ok(Some(metadata)) if sys::is_reparse_point(&metadata) => {
                 return InstallMode::NotifyOnly {
@@ -752,5 +754,21 @@ mod tests {
             ..InstallContext::default()
         };
         assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+    }
+
+    #[test]
+    fn a_macos_context_ignores_appimage_path() {
+        let folder = temp_dir("macos-ignores-appimage");
+        let bundle = folder.join("ShareX.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).expect("the bundle is made");
+        let appimage = folder.join("ShareX.AppImage");
+        std::fs::write(&appimage, b"appimage").expect("write appimage");
+        let context = InstallContext {
+            os: "macos".to_string(),
+            exe_path: bundle.join("Contents/MacOS/sharex"),
+            appimage: Some(appimage),
+            ..InstallContext::default()
+        };
+        assert_eq!(detect(&context), InstallMode::MacOsBundle { bundle });
     }
 }
