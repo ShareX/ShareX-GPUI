@@ -35,7 +35,7 @@ pub fn show(cx: &mut App) {
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, load_versions: [0; 2], stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: cx.focus_handle() })
+        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, load_versions: [0; 2], stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: sharex_ui::focus::initial_focus(window, cx) })
     });
     sharex_ui::open_detached(opened, "image comparer", cx);
 }

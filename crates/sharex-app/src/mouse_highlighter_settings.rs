@@ -571,6 +571,7 @@ fn toggle_label(recording: bool, manually_active: bool) -> sharex_l10n::Key {
 pub struct MouseHighlighterWindow {
     settings: Entity<MouseHighlighterSettings>,
     scroll: gpui::ScrollHandle,
+    focus: gpui::FocusHandle,
 }
 
 impl Render for MouseHighlighterWindow {
@@ -596,6 +597,7 @@ impl Render for MouseHighlighterWindow {
             .child(div().ml(px(10.0)).flex_1().min_w_0().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(sharex_ui::line_text::wrapping(tr(t::MouseHighlighter_RecordingHelp))));
         div()
             .id("mouse-highlighter-window")
+            .track_focus(&self.focus)
             .map(sharex_ui::focus::tab_navigation)
             .size_full()
             .text_font(theme.font_family)
@@ -645,7 +647,7 @@ pub fn show(cx: &mut App) {
             AppState::get_mut(cx).save();
             true
         });
-        cx.new(|_| MouseHighlighterWindow { settings, scroll: gpui::ScrollHandle::new() })
+        cx.new(|cx| MouseHighlighterWindow { settings, scroll: gpui::ScrollHandle::new(), focus: sharex_ui::focus::initial_focus(window, cx) })
     });
     opening.detached(opened, "mouse highlighter window", cx);
 }
