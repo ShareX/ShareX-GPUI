@@ -565,7 +565,7 @@ impl VideoThumbnailerWindow {
                 this.open_combo = if this.open_combo == Some(which) { None } else { Some(which) };
                 cx.notify();
             }));
-        let mut el = div().relative().flex_none().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx));
+        let mut el = div().relative().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).min_w_0());
         if open {
             // The reference's `ItemTemplate`s set `FontWeight="Normal"`, as the box does.
             let list = combo_list_weighted(list_id, names, selected, 80.0, nav.read(cx).list(), FontWeight::NORMAL, p, move |i, w, cx| select(i, w, cx));
