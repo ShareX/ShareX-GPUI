@@ -10,7 +10,7 @@ Use this skill only when explicitly asked to publish a ShareX release. Local bui
 Release asset names use `ShareX-<version>-setup-<arch>.exe` and `ShareX-<version>-portable-<arch>.zip` on Windows (Phase 1) and `ShareX-<version>-<os>-<arch>` on macOS and Linux, and the GitHub Release body embeds the ShareX GPUI changelog directly from `CHANGELOG.md` above the SHA-256 checksum table (never linking to the C# changelog on `getsharex.com/changelog`). See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
 
 > [!NOTE]
-> `.github/workflows/release.yml` (`name: Release`) builds and packages Windows and Linux release assets on `v*` tags (matching `--workflow Release` by default) and creates a **draft** GitHub Release. macOS ARM64 is built separately in private `ShareX/macos-builder` (`.github/workflows/sharex-gpui-macos.yml` on `meepbook-macos`) and MUST be transferred into the draft via `scripts/upload-macos-release-assets.sh --tag vX.Y.Z --run-id <RUN_ID>` (updating `.dmg`, `.zip`, `sharex-release.json`, and checksums) before Step 6/7 publishes the release. `.github/workflows/ci.yml` (`name: CI`) runs the PR/branch/nightly CI checks. A manual dispatch of `release.yml` (choose `profile` and `platforms`) only stages run artifacts; it never signs or publishes a GitHub release.
+> `.github/workflows/release.yml` (`name: Release`) builds and packages Windows, macOS ARM64, and Linux release assets on `v*` tags (matching `--workflow Release` by default) and creates a **draft** GitHub Release once every platform job succeeds. When hosted macOS fails before acquiring a runner or running steps while Windows and Linux pass (and the run was not manually cancelled), `run-release-sequence.sh --monitor` automatically triggers `gh run rerun <run-id> --failed` with backoff until macOS passes and the draft release is assembled. `.github/workflows/ci.yml` (`name: CI`) runs the PR/branch/nightly CI checks (with hosted macOS best-effort/optional). A manual dispatch of `release.yml` (choose `profile` and `platforms`) only stages run artifacts; it never signs or publishes a GitHub release.
 
 ## Overview
 
@@ -29,10 +29,10 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
    - Commit `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` (when inside the repository) with `chore(release): vX.Y.Z` (validated against Conventional Commits 1.0.0), push the branch, and create + push annotated tag `vX.Y.Z`.
 4. **Step 4 — Monitor tag workflow (`--monitor`):**
    - Locate the tag-triggered run for `vX.Y.Z` and poll every 120 seconds (`--monitor-interval`) until completion.
+   - If the run fails strictly because a hosted macOS job hit a transient GitHub runner acquisition outage (the run's own conclusion is not `cancelled`, no non-macOS job failed/cancelled/timed out, and every bad macOS job had no runner assigned or zero steps executed with zero failed steps), `run-release-sequence.sh` automatically waits `--macos-retry-backoff` seconds (default `60`), runs `gh run rerun <run-id> --failed`, waits for the run attempt to advance, and keeps retrying until macOS succeeds (capped only if `--max-macos-retries` > `0`).
 5. **Step 5 — Failure recovery:**
-   - On workflow failure, `run-release-sequence.sh` downloads the first failing job's log to `release-run-<run-id>-job-<job-id>.log`.
+   - On a non-retryable failure (any Windows/Linux failure, manual cancellation, or real macOS compile/test/packaging step failure), `run-release-sequence.sh` downloads the first failing/cancelled/timed-out job's log to `release-run-<run-id>-job-<job-id>.log` and exits non-zero.
    - Fix the root cause in code or workflow, commit and push the fix, and retry with the **next patch version** (`--bump z`). Never reuse a failed tag.
-   - **Step 5b — Transfer macOS ARM64 assets into the draft release (required before publishing):** Dispatch `ShareX/macos-builder` workflow `sharex-gpui-macos.yml` on `meepbook-macos` for the exact tagged commit SHA, version, and profile, then transfer the staged `.dmg`, `.zip`, merged `sharex-release.json`, and updated checksums into the **draft** release with `scripts/upload-macos-release-assets.sh --tag vX.Y.Z --run-id <RUN_ID>` (or pass `--macos-run-id <RUN_ID>` to `run-release-sequence.sh`).
 6. **Step 6 — Verify release assets, the manifest & release body:**
    - Wait for GitHub release `vX.Y.Z` (`--release-wait 30` minutes).
    - Verify all expected `ShareX-X.Y.Z-*` assets for the requested target set (`--assets all|windows|windows-x64|linux|macos`, default `all`).
@@ -98,7 +98,7 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - `--skip-precheck`: skip `cargo test` and `cargo check --release` before bumping.
 - `--monitor` / `--monitor-interval <sec>` / `--release-wait <min>` / `--workflow <name>`: control tag-workflow polling and release wait timeout.
 - `--assets <all|windows|windows-x64|linux|macos>`: select which asset set to require.
-- `--macos-run-id <id>`: transfer macOS ARM64 assets from a completed `ShareX/macos-builder` run's private staging draft release (`scripts/upload-macos-release-assets.sh`) into the draft release before Step 6 verification.
+- `--macos-retry-backoff <sec>` / `--max-macos-retries <n>`: control backoff (default `60`s) and retry limit (default `0`, unlimited) when retrying transient hosted macOS runner outages via `gh run rerun --failed`.
 - `--set-prerelease` / `--no-prerelease` / `--keep-draft`: override channel policy or leave the release as a draft.
 - `--no-tag` / `--no-push` / `--allow-empty` / `--dry-run` / `--yes`: partial or preview execution.
 
@@ -110,7 +110,6 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - Never modify dependency versions in `Cargo.toml` — `bump-version-commit-tag.sh` updates only `[workspace.package] version`.
 - Never use bare `gh repo view` without `--repo` to infer the target repository; `resolve-github-repo.sh` resolves from the `origin` remote URL first.
 - Never publish a release of `ShareX/ShareX-GPUI` without `sharex-release.json` on it: the updater of 0.4.1 and earlier requires it.
-- Never publish a release before transferring `meepbook`-built macOS ARM64 assets into the draft via `scripts/upload-macos-release-assets.sh --tag vX.Y.Z --run-id <RUN_ID>`.
 - Abort on detached HEAD, non-`X.Y.Z` versions, or existing local/remote `vX.Y.Z` tags.
 - Report the final version, commit hash, branch/tag push status, workflow run URL, release URL, verified asset count, release channel, and changelog push status.
 

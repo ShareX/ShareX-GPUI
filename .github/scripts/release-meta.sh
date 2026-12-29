@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Works out what a Release run builds and writes it to $GITHUB_OUTPUT:
-#   version, profile, prerelease, is_tag, and windows/linux (true or false).
+#   version, profile, prerelease, is_tag, and windows/macos/linux (true or false).
 #
 # A pushed vX.Y.Z tag is a release. The tag must match the Cargo.toml version and point at a commit on rust, because
 # that build is the one that gets signed. Any other run (started by hand) builds the Cargo.toml version as a dev build,
@@ -59,7 +59,7 @@ platforms="${INPUT_PLATFORMS:-all}"
   echo "profile=$profile"
   echo "prerelease=$prerelease"
   echo "is_tag=$is_tag"
-  for platform in windows linux; do
+  for platform in windows macos linux; do
     if [[ "$platforms" == "all" || "$platforms" == "$platform" ]]; then
       echo "$platform=true"
     else

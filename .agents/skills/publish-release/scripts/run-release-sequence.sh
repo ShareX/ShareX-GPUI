@@ -28,7 +28,8 @@ Sequence options:
   --release-wait <minutes>       Max minutes to wait for GitHub release creation (default: 30)
   --workflow <name>              GitHub workflow name or file for tag runs (default: Release)
   --assets <set>                 Required asset set: all, windows, windows-x64, linux, macos (default: all)
-  --macos-run-id <id>            Transfer staged macOS ARM64 assets from ShareX/macos-builder run ID before Step 6
+  --macos-retry-backoff <sec>    Backoff in seconds before retrying a hosted macOS runner outage (default: 60)
+  --max-macos-retries <n>        Max hosted macOS runner outage retries; 0 means unlimited (default: 0)
   --repo <owner/name>            GitHub repository override (default: inferred from origin URL)
   --push-remote <name>           Git remote for branch/tag push (default: origin)
   --branch <name>                Required branch name (default: rust)
@@ -304,13 +305,28 @@ monitor_release_run() {
   local run_id="$1"
   local interval="$2"
   local gh_repo="$3"
-  local line="" status="" conclusion="" run_url=""
+  local retry_backoff="${4:-60}"
+  local max_retries="${5:-0}"
+  local line="" status="" conclusion="" run_url="" run_attempt=1
+  local jobs_json="" verdict_json="" retryable="false" bad_macos_summary=""
   local failed_job_id="" failed_job_name="" log_file=""
+  local macos_retries=0 retry_label=""
+  local rerun_poll_interval=5 new_line="" new_status="" new_attempt=""
+  local wait_attempt=1 max_wait_attempts=30
+
+  if [[ "$interval" -lt "$rerun_poll_interval" ]]; then
+    rerun_poll_interval="$interval"
+  fi
+
+  require_cmd jq
 
   while true; do
-    line="$(gh run view "$run_id" --repo "$gh_repo" --json status,conclusion,url --jq '[.status, (.conclusion // "n/a"), .url] | @tsv')"
-    IFS=$'\t' read -r status conclusion run_url <<< "$line"
-    echo "Run $run_id: status=$status conclusion=$conclusion url=$run_url"
+    if ! line="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" --jq '[.status, (.conclusion // "n/a"), (.html_url // ""), (.run_attempt // 1)] | @tsv')"; then
+      echo "Error: failed to fetch workflow run $run_id." >&2
+      return 1
+    fi
+    IFS=$'\t' read -r status conclusion run_url run_attempt <<< "$line"
+    echo "Run $run_id (attempt $run_attempt): status=$status conclusion=$conclusion url=$run_url"
 
     if [[ "$status" == "completed" ]]; then
       if [[ "$conclusion" == "success" ]]; then
@@ -318,8 +334,75 @@ monitor_release_run() {
         return 0
       fi
 
-      failed_job_id="$(gh run view "$run_id" --repo "$gh_repo" --json jobs --jq '.jobs[] | select(.conclusion=="failure") | .databaseId' | head -n 1 || true)"
-      failed_job_name="$(gh run view "$run_id" --repo "$gh_repo" --json jobs --jq '.jobs[] | select(.conclusion=="failure") | .name' | head -n 1 || true)"
+      if ! jobs_json="$(gh api "repos/${gh_repo}/actions/runs/${run_id}/jobs?per_page=100")"; then
+        echo "Error: failed to fetch jobs for workflow run $run_id." >&2
+        return 1
+      fi
+
+      verdict_json="$(printf '%s' "$jobs_json" | jq -c --arg run_conclusion "$conclusion" '
+        def is_macos: ((.name // "") | ascii_downcase | test("macos"));
+        def is_bad: ((.conclusion // "") as $c | $c == "failure" or $c == "cancelled" or $c == "timed_out" or $c == "startup_failure");
+        def is_outage:
+          (((.steps // []) | map(select(.conclusion == "failure")) | length) == 0) and
+          (
+            ((.runner_name // "") == "") or
+            (((.steps // []) | length) == 0)
+          );
+        (.jobs // []) as $jobs |
+        ($jobs | map(select((is_macos | not) and is_bad))) as $bad_non_macos |
+        ($jobs | map(select(is_macos and is_bad))) as $bad_macos |
+        {
+          retryable: ($run_conclusion != "cancelled" and ($bad_non_macos | length) == 0 and ($bad_macos | length) > 0 and ($bad_macos | all(is_outage))),
+          bad_macos_summary: ($bad_macos | map("\(.name) (\(.id): \(.conclusion))") | join(", ")),
+          first_failed_id: (($bad_non_macos + $bad_macos)[0].id // ""),
+          first_failed_name: (($bad_non_macos + $bad_macos)[0].name // "")
+        }
+      ')"
+
+      retryable="$(printf '%s' "$verdict_json" | jq -r '.retryable')"
+      bad_macos_summary="$(printf '%s' "$verdict_json" | jq -r '.bad_macos_summary')"
+      failed_job_id="$(printf '%s' "$verdict_json" | jq -r '.first_failed_id')"
+      failed_job_name="$(printf '%s' "$verdict_json" | jq -r '.first_failed_name')"
+
+      if [[ "$retryable" == "true" ]]; then
+        if [[ "$max_retries" -gt 0 && "$macos_retries" -ge "$max_retries" ]]; then
+          echo "Reached --max-macos-retries ($max_retries) after hosted macOS runner outage on run $run_id: $bad_macos_summary" >&2
+        else
+          macos_retries=$((macos_retries + 1))
+          if [[ "$max_retries" -gt 0 ]]; then
+            retry_label="${macos_retries}/${max_retries}"
+          else
+            retry_label="${macos_retries}"
+          fi
+          echo "Detected transient hosted macOS runner outage (retry $retry_label, prev_attempt=$run_attempt, backoff=${retry_backoff}s): $bad_macos_summary"
+          sleep "$retry_backoff"
+          echo "Triggering rerun of failed jobs for run $run_id..."
+          if ! gh run rerun "$run_id" --failed --repo "$gh_repo"; then
+            echo "Error: failed to rerun workflow run $run_id." >&2
+            return 1
+          fi
+
+          wait_attempt=1
+          while [[ $wait_attempt -le $max_wait_attempts ]]; do
+            sleep "$rerun_poll_interval"
+            new_line="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" --jq '[.status, (.run_attempt // 1)] | @tsv' 2>/dev/null || true)"
+            if [[ -n "$new_line" ]]; then
+              IFS=$'\t' read -r new_status new_attempt <<< "$new_line"
+              if [[ "$new_status" != "completed" ]] || { [[ "$new_attempt" =~ ^[0-9]+$ ]] && [[ "$new_attempt" -gt "$run_attempt" ]]; }; then
+                echo "Rerun started for run $run_id (status=$new_status attempt=$new_attempt)."
+                break
+              fi
+            fi
+            wait_attempt=$((wait_attempt + 1))
+          done
+          if [[ $wait_attempt -gt $max_wait_attempts ]]; then
+            echo "Error: timed out waiting for rerun of run $run_id to advance past attempt $run_attempt." >&2
+            return 1
+          fi
+          continue
+        fi
+      fi
+
       if [[ -n "$failed_job_id" ]]; then
         log_file="release-run-${run_id}-job-${failed_job_id}.log"
         echo "First failing job: ${failed_job_name:-unknown} ($failed_job_id)" >&2
@@ -463,12 +546,6 @@ verify_release_assets() {
       return 0
     fi
 
-    if [[ $attempt -eq 1 && "$missing_list" == *"ShareX-${version}-macos-arm64."* ]]; then
-      echo "Reminder: macOS ARM64 assets are built in private ShareX/macos-builder (sharex-gpui-macos.yml) on meepbook-macos." >&2
-      echo "Transfer them into draft $tag_name before publishing:" >&2
-      echo "  scripts/upload-macos-release-assets.sh --tag $tag_name --run-id <RUN_ID> --repo $gh_repo" >&2
-    fi
-
     echo "Waiting for release assets on $gh_repo/$tag_name (attempt $attempt/$max_attempts, found $asset_count)..."
     printf '%s' "$missing_list" | sed '/^$/d' | sed 's/^/  missing: /'
     sleep 10
@@ -477,10 +554,6 @@ verify_release_assets() {
 
   echo "Error: release $tag_name on $gh_repo is missing required ShareX assets:" >&2
   printf '%s' "$missing_list" | sed '/^$/d' | sed 's/^/  missing: /' >&2
-  if [[ "$missing_list" == *"ShareX-${version}-macos-arm64."* ]]; then
-    echo "Transfer macOS ARM64 assets into draft $tag_name with:" >&2
-    echo "  scripts/upload-macos-release-assets.sh --tag $tag_name --run-id <RUN_ID> --repo $gh_repo" >&2
-  fi
   exit 1
 }
 
@@ -649,7 +722,8 @@ MONITOR_INTERVAL=120
 RELEASE_WAIT_MINUTES=30
 WORKFLOW_NAME="Release"
 ASSET_SET="all"
-MACOS_RUN_ID=""
+MACOS_RETRY_BACKOFF=60
+MAX_MACOS_RETRIES=0
 GH_TARGET_REPO=""
 PUSH_REMOTE="origin"
 TARGET_BRANCH="rust"
@@ -712,9 +786,14 @@ while [[ $# -gt 0 ]]; do
       ASSET_SET="$2"
       shift 2
       ;;
-    --macos-run-id)
-      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "Error: --macos-run-id requires a numeric run ID." >&2; exit 1; }
-      MACOS_RUN_ID="$2"
+    --macos-retry-backoff)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "Error: --macos-retry-backoff requires positive seconds." >&2; exit 1; }
+      MACOS_RETRY_BACKOFF="$2"
+      shift 2
+      ;;
+    --max-macos-retries)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "Error: --max-macos-retries requires a non-negative integer." >&2; exit 1; }
+      MAX_MACOS_RETRIES="$2"
       shift 2
       ;;
     --repo)
@@ -832,24 +911,13 @@ if [[ $MONITOR -eq 1 ]]; then
   run_id="$(find_tag_run_id "$WORKFLOW_NAME" "$tag_name" "$GH_TARGET_REPO" || true)"
   [[ -n "$run_id" ]] || { echo "Error: could not find workflow run for tag $tag_name." >&2; exit 1; }
   echo "Found workflow run: $run_id"
-  if ! monitor_release_run "$run_id" "$MONITOR_INTERVAL" "$GH_TARGET_REPO"; then
+  if ! monitor_release_run "$run_id" "$MONITOR_INTERVAL" "$GH_TARGET_REPO" "$MACOS_RETRY_BACKOFF" "$MAX_MACOS_RETRIES"; then
     echo "Release workflow failed. Fix the root cause, commit/push, and retry with the next patch version." >&2
     exit 1
   fi
 fi
 
 echo "Step 6: verifying ShareX release assets, the release manifest, and the release body for $tag_name..."
-if [[ -n "$MACOS_RUN_ID" ]]; then
-  echo "Transferring staged macOS ARM64 assets from ShareX/macos-builder run $MACOS_RUN_ID into draft $tag_name..."
-  if ! wait_for_release "$tag_name" "$GH_TARGET_REPO"; then
-    echo "Error: release $tag_name was not found on $GH_TARGET_REPO." >&2
-    exit 1
-  fi
-  "$repo_root/scripts/upload-macos-release-assets.sh" \
-    --tag "$tag_name" \
-    --run-id "$MACOS_RUN_ID" \
-    --repo "$GH_TARGET_REPO"
-fi
 verify_release_assets "$tag_name" "$GH_TARGET_REPO"
 ensure_release_body_and_title "$tag_name" "$GH_TARGET_REPO"
 
