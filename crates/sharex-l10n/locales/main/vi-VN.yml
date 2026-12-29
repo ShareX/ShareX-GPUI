@@ -910,6 +910,8 @@ main:
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Sửa menu này..."
   ScreenColorPicker: "Bộ chọn màu màn hình"
   ScreenPermissionRequired: "macOS không cho phép ShareX nhìn thấy màn hình. Trong Cài đặt hệ thống, hãy cho phép ShareX tại Quyền riêng tư & Bảo mật > Ghi màn hình & âm thanh hệ thống, rồi khởi động lại ShareX."
+  ScreenRecord_CustomRegionNotConfigured: "Chưa cấu hình vùng quay tùy chỉnh. Hãy đặt vùng tùy chỉnh trong Cài đặt tác vụ trước khi quay."
+  ScreenRecord_LastRegionNotConfigured: "Không có vùng quay trước đó. Hãy quay một vùng trước."
   ScreenRecord_OutputExists: "{0} đã tồn tại. Bản ghi đã hoàn tất nằm trong {1}."
   ScreenRecord_OutputNotMoved: "Quá trình quay đã hoàn tất, nhưng không thể di chuyển tệp đến {0}: {1}\nBản ghi đã hoàn tất nằm trong {2}."
   ScreenRecorderBar_Bar: "Thanh"

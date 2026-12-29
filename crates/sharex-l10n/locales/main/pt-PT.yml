@@ -910,6 +910,8 @@ main:
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Editar este menu..."
   ScreenColorPicker: "Seletor de cores do ecrã"
   ScreenPermissionRequired: "O macOS não permite que o ShareX veja o ecrã. Nas Definições do Sistema, permita o ShareX em Privacidade e segurança > Gravação do ecrã e do áudio do sistema e reinicie o ShareX."
+  ScreenRecord_CustomRegionNotConfigured: "Nenhuma região de gravação personalizada está configurada. Defina uma região personalizada nas definições da tarefa antes de gravar."
+  ScreenRecord_LastRegionNotConfigured: "Nenhuma região de gravação anterior está disponível. Grave uma região primeiro."
   ScreenRecord_OutputExists: "{0} já existe. A gravação concluída está em {1}."
   ScreenRecord_OutputNotMoved: "A gravação foi concluída, mas não foi possível movê-la para {0}: {1}\nA gravação concluída está em {2}."
   ScreenRecorderBar_Bar: "Barra"
