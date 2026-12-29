@@ -15,6 +15,7 @@ Options:
   --no-bump                          Keep current version (no bump); commit/push/tag as-is
   --summary <text>                   Conventional Commit header (default: "chore(release): v<version>")
   --branch <name>                    Require current branch name (default: rust)
+  --expected-head <sha>              Require this commit before starting the bump
   --yes                              Skip confirmation prompt
   --dry-run                          Print actions without changing git state or files
   --no-tag                           Skip tag creation/push
@@ -141,11 +142,24 @@ path.write_text("".join(out), encoding="utf-8")
 PY
 }
 
+verify_expected_head() {
+  if [[ -z "$EXPECTED_HEAD" ]]; then
+    return 0
+  fi
+  local head
+  head="$(git rev-parse HEAD)"
+  if [[ "$head" != "$EXPECTED_HEAD" ]]; then
+    echo "Error: expected HEAD $EXPECTED_HEAD, found $head; release stopped." >&2
+    return 1
+  fi
+}
+
 BUMP_ARG=""
 EXPLICIT_VERSION=""
 NO_BUMP=0
 SUMMARY=""
 REQUIRED_BRANCH="rust"
+EXPECTED_HEAD=""
 AUTO_YES=0
 DRY_RUN=0
 NO_TAG=0
@@ -178,6 +192,14 @@ while [[ $# -gt 0 ]]; do
     --branch)
       [[ $# -ge 2 ]] || { echo "Error: --branch requires a branch name." >&2; exit 1; }
       REQUIRED_BRANCH="$2"
+      shift 2
+      ;;
+    --expected-head)
+      [[ $# -ge 2 && "$2" =~ ^[0-9a-f]{40}$ ]] || {
+        echo "Error: --expected-head requires a 40-character lowercase commit SHA." >&2
+        exit 1
+      }
+      EXPECTED_HEAD="$2"
       shift 2
       ;;
     --yes)
@@ -240,6 +262,8 @@ if [[ -n "$REQUIRED_BRANCH" && "$current_branch" != "$REQUIRED_BRANCH" ]]; then
   exit 1
 fi
 
+verify_expected_head
+
 if [[ $NO_PUSH -eq 0 ]]; then
   if ! git remote get-url "$PUSH_REMOTE" >/dev/null 2>&1; then
     echo "Error: git remote '$PUSH_REMOTE' does not exist." >&2
@@ -279,7 +303,7 @@ if [[ $NO_TAG -eq 0 ]]; then
     echo "Error: tag '$tag_name' already exists locally." >&2
     exit 1
   fi
-  if [[ $NO_PUSH -eq 0 ]]; then
+  if [[ $NO_PUSH -eq 0 && $DRY_RUN -eq 0 ]]; then
     if git ls-remote --exit-code --tags "$PUSH_REMOTE" "refs/tags/$tag_name" >/dev/null 2>&1; then
       echo "Error: tag '$tag_name' already exists on remote '$PUSH_REMOTE'." >&2
       exit 1
@@ -326,6 +350,8 @@ if [[ $AUTO_YES -eq 0 ]]; then
   esac
 fi
 
+verify_expected_head
+
 if [[ "$new_version" != "$current_version" ]]; then
   write_workspace_version "Cargo.toml" "$new_version"
   if ! cargo update --workspace --offline >/dev/null 2>&1; then
@@ -343,6 +369,8 @@ for extra_file in "${INCLUDE_FILES[@]+"${INCLUDE_FILES[@]}"}"; do
   fi
 done
 
+verify_expected_head
+
 if git diff --cached --quiet; then
   if [[ $ALLOW_EMPTY -eq 1 ]]; then
     git commit --allow-empty -m "$commit_msg"
@@ -354,15 +382,24 @@ else
   git commit -m "$commit_msg"
 fi
 
+release_commit="$(git rev-parse HEAD)"
+if [[ -n "$EXPECTED_HEAD" && "$(git rev-parse "$release_commit^")" != "$EXPECTED_HEAD" ]]; then
+  echo "Error: release commit $release_commit does not descend directly from $EXPECTED_HEAD; release stopped." >&2
+  exit 1
+fi
 if [[ $NO_PUSH -eq 0 ]]; then
-  git push "$PUSH_REMOTE" "$current_branch"
+  git push "$PUSH_REMOTE" "$release_commit:refs/heads/$current_branch"
 fi
 
 if [[ $NO_TAG -eq 0 ]]; then
-  git tag -a "$tag_name" -m "$commit_msg"
+  if [[ "$(git rev-parse HEAD)" != "$release_commit" ]]; then
+    echo "Error: HEAD changed after release commit $release_commit; release stopped before tagging." >&2
+    exit 1
+  fi
+  git tag -a "$tag_name" -m "$commit_msg" "$release_commit"
   if [[ $NO_PUSH -eq 0 ]]; then
     git push "$PUSH_REMOTE" "$tag_name"
   fi
 fi
 
-echo "Done: $commit_msg ($(git rev-parse --short HEAD))."
+echo "Done: $commit_msg (${release_commit:0:10})."

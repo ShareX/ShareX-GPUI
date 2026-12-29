@@ -5,7 +5,7 @@ description: Publish a requested ShareX release from ShareX-GPUI. Update the cha
 
 # ShareX Publish Release
 
-Use this skill only when explicitly asked to publish a ShareX release. Local builds or packaging requests do not authorize bumping versions, pushing tags, or publishing GitHub releases.
+Use this skill only when explicitly asked to publish a ShareX release. One clear owner go-ahead (such as "ship it") covers the full release loop, from preparation through publishing and verification. Local builds or packaging requests do not authorize a release.
 
 Release asset names use `ShareX-<version>-setup-<arch>.exe` and `ShareX-<version>-portable-<arch>.zip` on Windows (Phase 1) and `ShareX-<version>-<os>-<arch>` on macOS and Linux, and the GitHub Release body embeds the ShareX GPUI changelog directly from `CHANGELOG.md` above the SHA-256 checksum table (never linking to the C# changelog on `getsharex.com/changelog`). See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
 
@@ -43,6 +43,8 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
    - Step 3 stages and commits `CHANGELOG.md` alongside `Cargo.toml` and `Cargo.lock` so the tagged commit always contains the changelog that `.github/workflows/release.yml` embeds in the GitHub Release description.
    - `run-release-sequence.sh` checks `CHANGELOG.md` for `ShareX X.Y.Z` and aborts if missing (pass `--skip-changelog` only for an explicit bypass).
 3. **Step 3 - Build pre-check, version bump, commit, and tag (`bump-version-commit-tag.sh`):**
+   - After maintenance, lock the full target commit SHA before pre-checks. For a pushed release, the fetched remote branch must match the locked SHA. Recheck local HEAD and fetch the remote branch again immediately before bumping. The bump script also checks the lock before editing and committing.
+   - With Windows signing enabled, arrange manual approval in the protected `windows-signing` GitHub Environment around 20 minutes after tag push. The script checks the repository's `SIGNING_ENDPOINT` variable when it can read it.
    - Check Actions storage before tagging. Review the latest daily organization storage average, this repository's share, monthly net charges, and the count and size of active repository artifacts. If organization billing is unavailable due to access or account type, the repository check still runs. Release artifacts expire after 7 days and Windows and macOS build intermediates after 3 days.
    - Run pre-checks (`cargo test --workspace --lib --tests --bins --locked --profile ci` and `cargo check --release -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host --locked` and `python3 scripts/third-party-notices.py --check`, which checks the notices can be written, skip with `--skip-precheck`).
    - Update `[workspace.package] version = "X.Y.Z"` in root `Cargo.toml` and sync `Cargo.lock`.

@@ -257,6 +257,42 @@ run_changelog_step() {
   echo "Step 2 verified: $CHANGELOG_PATH contains ShareX $target_version."
 }
 
+verify_target_sha() {
+  local head remote_sha
+  local remote_ref="refs/remotes/$PUSH_REMOTE/$TARGET_BRANCH"
+  head="$(git rev-parse HEAD)"
+  if [[ "$head" != "$LOCKED_TARGET_SHA" ]]; then
+    echo "Error: local HEAD moved from $LOCKED_TARGET_SHA to $head; release stopped." >&2
+    return 1
+  fi
+  if passthrough_has_flag "--no-push" || passthrough_has_flag "--dry-run"; then
+    return 0
+  fi
+
+  git fetch --quiet "$PUSH_REMOTE" "+refs/heads/$TARGET_BRANCH:$remote_ref"
+  remote_sha="$(git rev-parse --verify "$remote_ref")"
+  if [[ "$remote_sha" != "$LOCKED_TARGET_SHA" ]]; then
+    echo "Error: $PUSH_REMOTE/$TARGET_BRANCH is at $remote_sha but the locked HEAD is $LOCKED_TARGET_SHA; release stopped." >&2
+    return 1
+  fi
+}
+
+notice_signing_gate() {
+  if passthrough_has_flag "--no-tag" || passthrough_has_flag "--no-push"; then
+    return 0
+  fi
+  local endpoint=""
+  local notice="the protected windows-signing environment needs manual approval around 20 minutes after the tag push."
+  if passthrough_has_flag "--dry-run"; then
+    echo "[dry-run] With Windows signing enabled, $notice"
+  elif [[ -n "${SIGNING_ENDPOINT:-}" ]] ||
+       { endpoint="$(gh variable get SIGNING_ENDPOINT --repo "$GH_TARGET_REPO" 2>/dev/null)" && [[ -n "$endpoint" ]]; }; then
+    echo "Warning: Windows signing is enabled; $notice" >&2
+  else
+    echo "If Windows signing is enabled, $notice"
+  fi
+}
+
 check_actions_storage_step() {
   if [[ $SKIP_STORAGE_CHECK -eq 1 ]] || passthrough_has_flag "--no-tag" || passthrough_has_flag "--no-push"; then
     return 0
@@ -908,13 +944,11 @@ while [[ $# -gt 0 ]]; do
     --push-remote)
       [[ $# -ge 2 ]] || { echo "Error: --push-remote requires a remote name." >&2; exit 1; }
       PUSH_REMOTE="$2"
-      PASSTHROUGH_ARGS+=("--push-remote" "$2")
       shift 2
       ;;
     --branch)
       [[ $# -ge 2 ]] || { echo "Error: --branch requires a branch name." >&2; exit 1; }
       TARGET_BRANCH="$2"
-      PASSTHROUGH_ARGS+=("--branch" "$2")
       shift 2
       ;;
     --set-prerelease)
@@ -970,29 +1004,45 @@ BUMP_SCRIPT="$repo_root/.agents/skills/publish-release/scripts/bump-version-comm
 [[ -f "$CHANGELOG_SKILL" ]] || { echo "Error: missing changelog skill: $CHANGELOG_SKILL" >&2; exit 1; }
 [[ -x "$BUMP_SCRIPT" ]] || { echo "Error: missing or non-executable bump script: $BUMP_SCRIPT" >&2; exit 1; }
 
+# Honor branch/remote overrides passed after -- as well.
+TARGET_BRANCH="$(passthrough_flag_value "--branch" || printf '%s' "$TARGET_BRANCH")"
+PUSH_REMOTE="$(passthrough_flag_value "--push-remote" || printf '%s' "$PUSH_REMOTE")"
+
 echo "GitHub repo target: $GH_TARGET_REPO"
 echo "Release branch    : $TARGET_BRANCH (remote: $PUSH_REMOTE)"
 echo "Release channel   : $([[ "$REPO_PRERELEASE" -eq 1 ]] && echo "pre-release" || echo "stable (latest)") for a stable tag (a -rc, -alpha or -beta tag is a pre-release)"
 echo "Asset verification: $ASSET_SET"
 
-if ! passthrough_has_flag "--branch"; then
-  PASSTHROUGH_ARGS+=("--branch" "$TARGET_BRANCH")
+current_branch="$(git symbolic-ref --quiet --short HEAD || true)"
+if [[ -z "$current_branch" || "$current_branch" != "$TARGET_BRANCH" ]]; then
+  echo "Error: expected branch '$TARGET_BRANCH', found '${current_branch:-detached HEAD}'." >&2
+  exit 1
 fi
 
-if [[ $SKIP_MAINTENANCE -eq 0 ]]; then
-  run_maintenance_step
-else
+if [[ $SKIP_MAINTENANCE -eq 1 ]]; then
   echo "Step 1 skipped by request (--skip-maintenance)."
+elif passthrough_has_flag "--dry-run"; then
+  echo "[dry-run] Would verify the working tree, fetch tags, and fast-forward $TARGET_BRANCH."
+else
+  run_maintenance_step
 fi
+
+LOCKED_TARGET_SHA="$(git rev-parse HEAD)"
+[[ "$LOCKED_TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Error: invalid target commit SHA." >&2; exit 1; }
+verify_target_sha
+echo "Target commit SHA : $LOCKED_TARGET_SHA"
 
 RELEASE_TARGET_VERSION=""
 resolve_release_target_version
 run_changelog_step "$RELEASE_TARGET_VERSION"
+notice_signing_gate
 check_actions_storage_step
 run_precheck_step
 
 echo "Step 3: bumping version, committing, and tagging..."
-bash "$BUMP_SCRIPT" "${PASSTHROUGH_ARGS[@]}"
+verify_target_sha
+bash "$BUMP_SCRIPT" "${PASSTHROUGH_ARGS[@]}" --branch "$TARGET_BRANCH" --push-remote "$PUSH_REMOTE" \
+  --expected-head "$LOCKED_TARGET_SHA"
 
 if passthrough_has_flag "--dry-run"; then
   echo "[dry-run] Would monitor workflow '$WORKFLOW_NAME', verify '$ASSET_SET' ShareX assets and the release manifest, set channel policy, and publish $CHANGELOG_PATH."
