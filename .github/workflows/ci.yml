@@ -3,9 +3,8 @@ name: CI
 # Tests the Rust workspace.
 #
 # Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py).
-# ubuntu-24.04 and windows-latest are required; hosted macos-latest runs on every CI trigger as best-effort/optional
-# (continue-on-error: true) so Mac runner unavailability or macOS failures never block day-to-day CI. The nightly run,
-# a run by hand and a pull request labelled `ci:full` test the whole workspace.
+# Linux and Windows run here. CI (optional macOS) calls this workflow with its own run so a cancelled Mac runner
+# does not affect the main CI result. Nightly, manual and `ci:full` runs test the whole workspace.
 on:
   push:
     branches: [rust]
@@ -14,6 +13,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/ci.yml
+      - .github/workflows/ci-macos.yml
       - .github/workflows/release.yml
       - .github/scripts/release-meta.sh
       - .github/scripts/affected-packages.py
@@ -33,11 +33,17 @@ on:
   schedule:
     - cron: "0 15 * * *" # 01:00 in Brisbane
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      macos_only:
+        description: Run the optional macOS matrix instead of the main CI matrix
+        type: boolean
+        default: false
 
 # A new push cancels the run in progress. Adding a label other than ci:full gets a group of its own, so it cancels
 # nothing (and its run skips below).
 concurrency:
-  group: ci-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
+  group: ci-${{ inputs.macos_only && 'macos' || 'main' }}-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
   cancel-in-progress: true
 
 permissions:
@@ -80,10 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ubuntu-24.04 and windows-latest are required. Hosted macos-latest runs as best-effort/optional
-        # (continue-on-error: true) because GitHub often has no Mac runner free and may cancel the job after 15 minutes.
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+        os: ${{ inputs.macos_only && fromJSON('["macos-latest"]') || fromJSON('["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

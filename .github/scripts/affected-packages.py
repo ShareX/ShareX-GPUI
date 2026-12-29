@@ -23,6 +23,7 @@ GLOBAL_FILES = {
     "rust-toolchain",
     "rust-toolchain.toml",
     ".github/workflows/ci.yml",
+    ".github/workflows/ci-macos.yml",
     ".github/scripts/affected-packages.py",
     "crates/pinned_download.rs",
     "crates/profile_dirs.rs",
