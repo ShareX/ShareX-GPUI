@@ -28,6 +28,7 @@ Sequence options:
   --release-wait <minutes>       Max minutes to wait for GitHub release creation (default: 30)
   --workflow <name>              GitHub workflow name or file for tag runs (default: Release)
   --assets <set>                 Required asset set: all, windows, windows-x64, linux, macos (default: all)
+  --macos-run-id <id>            Transfer staged macOS ARM64 assets from ShareX/macos-builder run ID before Step 6
   --repo <owner/name>            GitHub repository override (default: inferred from origin URL)
   --push-remote <name>           Git remote for branch/tag push (default: origin)
   --branch <name>                Required branch name (default: rust)
@@ -462,6 +463,12 @@ verify_release_assets() {
       return 0
     fi
 
+    if [[ $attempt -eq 1 && "$missing_list" == *"ShareX-${version}-macos-arm64."* ]]; then
+      echo "Reminder: macOS ARM64 assets are built in private ShareX/macos-builder (sharex-gpui-macos.yml) on meepbook-macos." >&2
+      echo "Transfer them into draft $tag_name before publishing:" >&2
+      echo "  scripts/upload-macos-release-assets.sh --tag $tag_name --run-id <RUN_ID> --repo $gh_repo" >&2
+    fi
+
     echo "Waiting for release assets on $gh_repo/$tag_name (attempt $attempt/$max_attempts, found $asset_count)..."
     printf '%s' "$missing_list" | sed '/^$/d' | sed 's/^/  missing: /'
     sleep 10
@@ -470,6 +477,10 @@ verify_release_assets() {
 
   echo "Error: release $tag_name on $gh_repo is missing required ShareX assets:" >&2
   printf '%s' "$missing_list" | sed '/^$/d' | sed 's/^/  missing: /' >&2
+  if [[ "$missing_list" == *"ShareX-${version}-macos-arm64."* ]]; then
+    echo "Transfer macOS ARM64 assets into draft $tag_name with:" >&2
+    echo "  scripts/upload-macos-release-assets.sh --tag $tag_name --run-id <RUN_ID> --repo $gh_repo" >&2
+  fi
   exit 1
 }
 
@@ -638,6 +649,7 @@ MONITOR_INTERVAL=120
 RELEASE_WAIT_MINUTES=30
 WORKFLOW_NAME="Release"
 ASSET_SET="all"
+MACOS_RUN_ID=""
 GH_TARGET_REPO=""
 PUSH_REMOTE="origin"
 TARGET_BRANCH="rust"
@@ -698,6 +710,11 @@ while [[ $# -gt 0 ]]; do
     --assets)
       [[ $# -ge 2 ]] || { echo "Error: --assets requires a set name." >&2; exit 1; }
       ASSET_SET="$2"
+      shift 2
+      ;;
+    --macos-run-id)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "Error: --macos-run-id requires a numeric run ID." >&2; exit 1; }
+      MACOS_RUN_ID="$2"
       shift 2
       ;;
     --repo)
@@ -822,6 +839,17 @@ if [[ $MONITOR -eq 1 ]]; then
 fi
 
 echo "Step 6: verifying ShareX release assets, the release manifest, and the release body for $tag_name..."
+if [[ -n "$MACOS_RUN_ID" ]]; then
+  echo "Transferring staged macOS ARM64 assets from ShareX/macos-builder run $MACOS_RUN_ID into draft $tag_name..."
+  if ! wait_for_release "$tag_name" "$GH_TARGET_REPO"; then
+    echo "Error: release $tag_name was not found on $GH_TARGET_REPO." >&2
+    exit 1
+  fi
+  "$repo_root/scripts/upload-macos-release-assets.sh" \
+    --tag "$tag_name" \
+    --run-id "$MACOS_RUN_ID" \
+    --repo "$GH_TARGET_REPO"
+fi
 verify_release_assets "$tag_name" "$GH_TARGET_REPO"
 ensure_release_body_and_title "$tag_name" "$GH_TARGET_REPO"
 
