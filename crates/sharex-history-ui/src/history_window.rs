@@ -1089,6 +1089,12 @@ impl HistoryView {
                 self.move_cursor(row + page, m.shift, cx);
                 true
             }
+            // `ThumbnailRows`' scroll viewer.
+            "pageup" | "pagedown" => {
+                sharex_ui::scroll_bar::page(&self.scroll, key == "pagedown");
+                cx.notify();
+                true
+            }
             "home" => {
                 self.move_cursor(0, m.shift, cx);
                 true

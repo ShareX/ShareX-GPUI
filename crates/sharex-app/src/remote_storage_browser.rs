@@ -974,6 +974,7 @@ impl RemoteStorageBrowserWindow {
                     this.on_list_key(e, window, cx)
                 }
             }))
+            .map(|d| sharex_ui::scroll_bar::page_keys(d, &self.list_scroll))
             .size_full()
             .relative()
             .child(list)

@@ -2175,7 +2175,7 @@ impl Render for SettingsView {
                                     .child(content.min_w_0().max_w(px(width + d.settings_page_margin.left + d.settings_page_margin.right))),
                                 None => content,
                             })
-                            .map(|d| crate::scroll_bar::reserve(d, &page_scroll, cx))
+                            .map(|d| crate::scroll_bar::page_keys(crate::scroll_bar::reserve(d, &page_scroll, cx), &page_scroll))
                             .child(page_bar),
                     ),
             )
