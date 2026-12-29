@@ -1766,7 +1766,7 @@ pub fn switch_row(
     div()
         .flex()
         .items_center()
-        .child(div().flex_1().font_weight(FontWeight::NORMAL).child(label.clone()))
+        .child(div().flex_1().min_w_0().font_weight(FontWeight::NORMAL).child(label.clone()))
         .child(switch(id, label, on, enabled, p, on_click))
 }
 
