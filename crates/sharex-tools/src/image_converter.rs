@@ -778,7 +778,7 @@ pub(crate) mod gif {
 
         /// `IndexedImage.WriteHeader` without a global palette: the GIF89a signature and the
         /// logical screen of this image's size. Every frame then carries a local palette.
-        pub(crate) fn write_header<W: Write>(&self, writer: &mut W) -> Result<()> {
+        fn write_header<W: Write>(&self, writer: &mut W) -> Result<()> {
             self.validate_size()?;
             writer.write_all(b"GIF89a")?;
             writer.write_all(&(self.width as u16).to_le_bytes())?;
@@ -791,7 +791,7 @@ pub(crate) mod gif {
         /// afterwards: the graphic control extension, the image descriptor, the local colour table
         /// and the LZW data. `delay` is in milliseconds; GIF stores hundredths of a second, so it is
         /// divided by 10, as `delay / 10` truncates it.
-        pub(crate) fn write_frame<W: Write>(&self, writer: &mut W, delay: u32) -> Result<()> {
+        fn write_frame<W: Write>(&self, writer: &mut W, delay: u32) -> Result<()> {
             self.validate_size()?;
 
             // Transparency is on when the palette has a transparent colour: the first palette entry

@@ -1,7 +1,7 @@
 //! Cross-platform screen recording engine (R003 §3 `sharex-record`).
 //!
 //! Provides the [`RecorderBackend`] trait, [`RecordingOptions`], [`RecordingClock`],
-//! [`AudioMixer`], adaptive [`GifWriter`], deterministic [`FakeRecorder`] for UI/pipeline
+//! [`AudioMixer`], [`GifWriter`], deterministic [`FakeRecorder`] for UI/pipeline
 //! tests, and OS-isolated native entrypoints under `src/sys/`.
 
 pub mod audio_mixer;
@@ -90,7 +90,7 @@ pub enum RecordingTarget {
     Window(u64),
 }
 
-/// Native H.264/AAC MP4 or adaptive GIF recording options (`RecordingOptions.cs`).
+/// Native H.264/AAC MP4 or GIF recording options (`RecordingOptions.cs`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordingOptions {
     /// Output file path; `.mp4` or `.gif` selects the format.
@@ -224,7 +224,7 @@ impl RecordingOptions {
     pub fn validate(&self) -> Result<()> {
         self.validate_output_path()?;
         if !self.is_gif() && !self.is_mp4() {
-            bail!("Native recording writes H.264/AAC MP4 or adaptive GIF files.");
+            bail!("Native recording writes H.264/AAC MP4 or GIF files.");
         }
         match self.target {
             RecordingTarget::Region(region) => {
@@ -378,7 +378,7 @@ pub struct CameraDevice {
 pub struct RecorderCallbacks {
     /// Nonfatal diagnostic message (e.g. camera error or encoder rate adjustment).
     pub on_diagnostic: Option<Arc<dyn Fn(String) + Send + Sync>>,
-    /// Post-capture encoding progress (`0..=100`), used by adaptive GIF encoding.
+    /// Post-capture encoding progress (`0..=100`), used by GIF encoding.
     pub on_encoding_progress: Option<Arc<dyn Fn(u8) + Send + Sync>>,
 }
 

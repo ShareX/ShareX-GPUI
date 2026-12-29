@@ -3,7 +3,7 @@
 //! Selects the best runtime capture rung from `sharex_record::planned_backends()` (`Feature::Record` /
 //! `SHAREX_BACKEND_RECORD`) across Wayland (`ExtImageCopyCapture`, `WlrScreencopy`, `PortalScreenCast`
 //! with PipeWire) and X11 (`XShm` with `XGetImage` fallback and XFixes cursor), pairs it with PipeWire
-//! audio capture into [`AudioMixer`], optional V4L2 camera PiP, and adaptive GIF or hardware-first
+//! audio capture into [`AudioMixer`], optional V4L2 camera PiP, and GIF or hardware-first
 //! H.264/AAC MP4 encoding.
 
 mod audio;

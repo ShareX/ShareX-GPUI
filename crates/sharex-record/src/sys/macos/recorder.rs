@@ -1,6 +1,6 @@
 //! Native macOS [`RecorderBackend`] implementation tying together ScreenCaptureKit,
 //! CoreAudio/AVCapture audio + [`AudioMixer`], AVCapture camera PiP, [`AvAssetWriterEncoder`],
-//! and adaptive [`GifWriter`].
+//! and [`GifWriter`].
 
 use super::audio::{AvCaptureMicSession, feed_audio_sample_buffer};
 use super::camera::MacCameraCapture;
