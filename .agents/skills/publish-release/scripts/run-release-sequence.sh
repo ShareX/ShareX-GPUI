@@ -23,6 +23,9 @@ Sequence options:
   --changelog-path <path>        Path to changelog file (default: CHANGELOG.md)
   --no-changelog-push            Do not commit/push an external changelog repo after release succeeds
   --skip-precheck                Skip cargo test / cargo check --release before bumping
+  --skip-storage-check           Skip the pre-tag Actions storage check
+  --storage-warn-gb <n>          Warn above this active artifact size in GiB (default: 20)
+  --max-repo-artifacts-gb <n>    Abort above this active artifact size in GiB (default: 0, disabled)
   --monitor                      Poll the tag-triggered GitHub workflow until completion
   --monitor-interval <sec>       Poll interval in seconds (default: 120)
   --release-wait <minutes>       Max minutes to wait for GitHub release creation (default: 30)
@@ -252,6 +255,65 @@ run_changelog_step() {
   fi
 
   echo "Step 2 verified: $CHANGELOG_PATH contains ShareX $target_version."
+}
+
+check_actions_storage_step() {
+  if [[ $SKIP_STORAGE_CHECK -eq 1 ]] || passthrough_has_flag "--no-tag" || passthrough_has_flag "--no-push"; then
+    return 0
+  fi
+  if passthrough_has_flag "--dry-run"; then
+    echo "[dry-run] Would check Actions billing and active artifacts for $GH_TARGET_REPO."
+    return 0
+  fi
+
+  require_cmd gh
+  require_cmd jq
+  local org="${GH_TARGET_REPO%%/*}" year month billing summary latest org_gb repo_gb net storage_net
+  local artifacts count bytes gib prune=0
+  read -r year month < <(date -u '+%Y %m')
+  month="${month#0}"
+  if billing="$(gh api "orgs/${org}/settings/billing/usage?product=actions&year=${year}&month=${month}" 2>&1)"; then
+    summary="$(jq -er --arg repo "$GH_TARGET_REPO" '
+      def total: add // 0;
+      (.usageItems | map(select((.product // "Actions" | ascii_downcase) == "actions"))) as $actions |
+      ($actions | map(select(.sku | ascii_downcase | gsub("_"; " ") == "actions storage"))) as $storage |
+      ($storage | map(.date) | max) as $latest |
+      ($storage | map(select(.date == $latest))) as $daily |
+      [($latest // "no storage records"), ($daily | map(.quantity) | total / 24),
+       ($daily | map(select((.repositoryName // "" | ascii_downcase) as $name |
+           $name == ($repo | ascii_downcase) or $name == ($repo | split("/")[1] | ascii_downcase)) | .quantity) | total / 24),
+       ($actions | map(.netAmount) | total), ($storage | map(.netAmount) | total)] | @tsv
+    ' <<< "$billing")"
+    IFS=$'\t' read -r latest org_gb repo_gb net storage_net <<< "$summary"
+    printf 'Actions storage (%s): %.2f GB daily average for %s, %.2f GB for %s; monthly Actions netAmount: $%.2f (storage: $%.2f).\n' \
+      "$latest" "$org_gb" "$org" "$repo_gb" "$GH_TARGET_REPO" "$net" "$storage_net"
+    if jq -en --argjson net "$net" '$net > 0' >/dev/null; then
+      echo "Warning: $org has positive Actions net charges this month." >&2
+      prune=1
+    fi
+  elif [[ "$billing" =~ HTTP[[:space:]](403|404) ]]; then
+    echo "Warning: Actions billing for $org is unavailable (personal repository or missing org billing access); checking repo artifacts." >&2
+  else
+    echo "Warning: could not read Actions billing for $org; checking repo artifacts." >&2
+  fi
+
+  artifacts="$(gh api --paginate "repos/${GH_TARGET_REPO}/actions/artifacts?per_page=100" |
+    jq -ser '[.[].artifacts[] | select(.expired == false)] | [length, (map(.size_in_bytes) | add // 0)] | @tsv')"
+  IFS=$'\t' read -r count bytes <<< "$artifacts"
+  gib="$(jq -n --argjson bytes "$bytes" '$bytes / 1073741824')"
+  printf 'Active Actions artifacts in %s: %s (%.2f GiB).\n' "$GH_TARGET_REPO" "$count" "$gib"
+  if jq -en --argjson gib "$gib" --argjson warn "$STORAGE_WARN_GB" '$gib > $warn' >/dev/null; then
+    echo "Warning: active Actions artifacts exceed $STORAGE_WARN_GB GiB in $GH_TARGET_REPO." >&2
+    prune=1
+  fi
+  if jq -en --argjson gib "$gib" --argjson max "$MAX_REPO_ARTIFACTS_GB" '$max > 0 and $gib > $max' >/dev/null; then
+    echo "Error: active Actions artifacts exceed the $MAX_REPO_ARTIFACTS_GB GiB limit; release stopped before tagging." >&2
+    echo "Prune old, unneeded artifacts under Actions in $GH_TARGET_REPO, then retry." >&2
+    return 1
+  fi
+  if [[ $prune -eq 1 ]]; then
+    echo "Prune old, unneeded artifacts under Actions in $GH_TARGET_REPO." >&2
+  fi
 }
 
 run_precheck_step() {
@@ -740,6 +802,9 @@ SKIP_CHANGELOG=0
 CHANGELOG_PATH="CHANGELOG.md"
 NO_CHANGELOG_PUSH=0
 SKIP_PRECHECK=0
+SKIP_STORAGE_CHECK=0
+STORAGE_WARN_GB=20
+MAX_REPO_ARTIFACTS_GB=0
 MONITOR=0
 MONITOR_INTERVAL=120
 RELEASE_WAIT_MINUTES=30
@@ -784,6 +849,22 @@ while [[ $# -gt 0 ]]; do
     --skip-precheck)
       SKIP_PRECHECK=1
       shift
+      ;;
+    --skip-storage-check)
+      SKIP_STORAGE_CHECK=1
+      shift
+      ;;
+    --storage-warn-gb|--max-repo-artifacts-gb)
+      [[ $# -ge 2 && "$2" =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ ]] || {
+        echo "Error: $1 requires a non-negative number in GiB." >&2
+        exit 1
+      }
+      if [[ "$1" == --storage-warn-gb ]]; then
+        STORAGE_WARN_GB="$2"
+      else
+        MAX_REPO_ARTIFACTS_GB="$2"
+      fi
+      shift 2
       ;;
     --monitor)
       MONITOR=1
@@ -907,6 +988,7 @@ fi
 RELEASE_TARGET_VERSION=""
 resolve_release_target_version
 run_changelog_step "$RELEASE_TARGET_VERSION"
+check_actions_storage_step
 run_precheck_step
 
 echo "Step 3: bumping version, committing, and tagging..."

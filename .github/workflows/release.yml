@@ -292,6 +292,7 @@ jobs:
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
+          retention-days: 7
 
   macos-build:
     name: macOS build (${{ matrix.arch }})
@@ -434,6 +435,7 @@ jobs:
             ${{ runner.temp }}/package/*.dmg
             ${{ runner.temp }}/package/*.zip
           if-no-files-found: error
+          retention-days: 7
 
   linux:
     name: Linux (${{ matrix.arch }})
@@ -605,6 +607,7 @@ jobs:
             ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.rpm
             ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
+          retention-days: 7
 
       - name: Upload RPM GPG public key
         if: env.HAS_LINUX_GPG_KEY == 'true' && matrix.arch == 'x64'
@@ -613,6 +616,7 @@ jobs:
           name: RPM-GPG-KEY-ShareX.asc
           path: ${{ runner.temp }}/package/RPM-GPG-KEY-ShareX.asc
           if-no-files-found: error
+          retention-days: 7
 
       - name: Remove GPG signing key
         if: always()
