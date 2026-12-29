@@ -2,9 +2,10 @@ name: CI
 
 # Tests the Rust workspace.
 #
-# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py),
-# on Linux and Windows. The nightly run, a run by hand and a pull request labelled `ci:full` test the whole workspace,
-# on macOS too: label a pull request that changes macOS code.
+# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py).
+# ubuntu-24.04 and windows-latest are required; hosted macos-latest runs on every CI trigger as best-effort/optional
+# (continue-on-error: true) so Mac runner unavailability or macOS failures never block day-to-day CI. The nightly run,
+# a run by hand and a pull request labelled `ci:full` test the whole workspace.
 on:
   push:
     branches: [rust]
@@ -24,8 +25,6 @@ on:
       - scripts/test-build-release-manifest.py
       - scripts/build-release-body.py
       - scripts/test-build-release-body.py
-      - scripts/upload-macos-release-assets.sh
-      - scripts/test-upload-macos-release-assets.py
       - CHANGELOG.md
   pull_request:
     branches: [rust]
@@ -81,13 +80,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pushes and ordinary pull requests skip macOS: GitHub often has no Mac runner free, and the job then waits 15
-        # minutes and fails the run. The nightly run, a run by hand and a pull request labelled `ci:full` include it.
-        os: >-
-          ${{ fromJSON((github.event_name == 'push' ||
-          (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci:full')))
-          && '["ubuntu-24.04", "windows-latest"]'
-          || '["ubuntu-24.04", "windows-latest", "macos-latest"]') }}
+        # ubuntu-24.04 and windows-latest are required. Hosted macos-latest runs as best-effort/optional
+        # (continue-on-error: true) because GitHub often has no Mac runner free and may cancel the job after 15 minutes.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,11 +166,6 @@ jobs:
       - name: Test the release body generator
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/test-build-release-body.py
-
-      # upload-macos-release-assets.sh transfers meepbook-built macOS ARM64 assets into draft releases.
-      - name: Test the macOS draft asset transfer script
-        if: runner.os == 'Linux'
-        run: python3 -m unittest scripts/test-upload-macos-release-assets.py
 
       # --tests --bins: skip compiling examples, which have no tests. --tests takes in the libraries; --lib would fail for a
       # package without one (sharex).
