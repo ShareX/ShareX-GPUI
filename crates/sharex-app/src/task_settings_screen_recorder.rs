@@ -233,7 +233,7 @@ pub(super) fn build_encoder_choices(
     }
 }
 
-/// The name of a built-in video encoder: what encodes, the format, and the encoder.
+/// The name of a built-in video encoder: the format and what encodes it.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn video_encoder_label(encoder: ScreenRecordVideoEncoder) -> &'static str {
     tr(match encoder {
@@ -1555,7 +1555,7 @@ mod tests {
     fn every_video_encoder_has_a_name_of_its_own() {
         let names: std::collections::HashSet<_> = ScreenRecordVideoEncoder::ALL.iter().map(|&e| video_encoder_label(e)).collect();
         assert_eq!(names.len(), ScreenRecordVideoEncoder::ALL.len());
-        assert_eq!(video_encoder_label(ScreenRecordVideoEncoder::FFmpegX264), "FFmpeg: H.264 (x264, CPU)");
+        assert_eq!(video_encoder_label(ScreenRecordVideoEncoder::FFmpegX264), "H.264 (x264, CPU)");
     }
 
     #[test]
