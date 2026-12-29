@@ -7,7 +7,7 @@ use super::layout::{
     WriterChances, WriterStep, encoder_takes_size, first_that_opens, pack_mf_ratio, writer_steps,
 };
 use super::camera::CameraOverlay;
-use crate::mp4::{Mp4Settings, Mp4Writer, temp_output_path};
+use crate::mp4::{Captured, Mp4Settings, Mp4Writer, temp_output_path};
 use crate::{AudioMixer, GifWriter, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, bail};
 use sharex_core::enums::ScreenRecordVideoEncoder;
@@ -18,10 +18,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Texture2D,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11DeviceContext, ID3D11Texture2D,
     ID3D11VideoProcessorOutputView,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12};
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
     IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager,
@@ -713,13 +713,92 @@ enum FrameWriter {
 /// The way of the pictures to a [`FrameWriter`].
 enum FramePath {
     /// Copied to main memory, for writers that run on the processor and encoders of another graphics card.
-    Staged {
-        staging: ID3D11Texture2D,
-        /// An MP4's picture without the padding of the staged rows.
-        packed: Vec<u8>,
-    },
+    Staged(Staged),
     /// Converted on the graphics card that captures them, whose encoder takes them from there.
     OnCard(CardFrames),
+}
+
+/// Copies pictures to main memory. Each is read when the next one comes, so that nothing waits for the graphics card.
+struct Staged {
+    context: ID3D11DeviceContext,
+    /// What the processor reads.
+    texture: ID3D11Texture2D,
+    /// Where the graphics card converts a picture first, and its view. BGRA is copied without it.
+    nv12: Option<(ID3D11Texture2D, Option<ID3D11VideoProcessorOutputView>)>,
+    height: u32,
+    /// The time of the picture in `texture` that wasn't read yet.
+    waiting: Option<i64>,
+}
+
+impl Staged {
+    fn bgra(graphics: &GraphicsDevice, width: u32, height: u32) -> Result<Self> {
+        let texture = graphics.create_staging(width, height, DXGI_FORMAT_B8G8R8A8_UNORM)?;
+        Ok(Self { context: graphics.context.clone(), texture, nv12: None, height, waiting: None })
+    }
+
+    /// Converted to the encoders' format by the graphics card, which is also less to copy. An error when it can't.
+    fn nv12(graphics: &GraphicsDevice, width: u32, height: u32, fps: u32) -> Result<Self> {
+        let converted = graphics.create_texture(width, height, DXGI_FORMAT_NV12, nv12_pool_bind_flags(0))?;
+        // The recording's own processor is made later, as this one is.
+        let mut processor = GpuVideoProcessor::new(graphics, width, height, fps, true, width, height)?;
+        let view = processor.create_output_view(&converted)?;
+        processor.convert(&view, 0, None)?;
+        let texture = graphics.create_staging(width, height, DXGI_FORMAT_NV12)?;
+        Ok(Self { context: graphics.context.clone(), texture, nv12: Some((converted, None)), height, waiting: None })
+    }
+
+    /// Starts to copy the picture `processor` holds, which is shown at `at`.
+    fn copy(&mut self, processor: &mut GpuVideoProcessor, frame_number: u32, camera: Option<&CameraOverlay>, at: i64) -> Result<()> {
+        self.waiting = None;
+        let source = match &mut self.nv12 {
+            Some((converted, view)) => {
+                let view = match view {
+                    Some(view) => view,
+                    None => view.insert(processor.create_output_view(converted)?),
+                };
+                processor.convert(view, frame_number, camera)?;
+                converted.clone()
+            }
+            None => processor.get_bgra_frame(camera)?,
+        };
+        unsafe {
+            self.context.CopyResource(&self.texture, &source);
+            self.context.Flush();
+        }
+        self.waiting = Some(at);
+        Ok(())
+    }
+
+    /// Gives the picture that waits to `write`. False when that doesn't take it, and it goes on waiting.
+    fn deliver(&mut self, write: impl FnOnce(Captured, i64) -> Result<bool>) -> Result<bool> {
+        let Some(at) = self.waiting else { return Ok(true) };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe { self.context.Map(&self.texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.context("mapping the staging texture")?;
+        let stride = mapped.RowPitch as usize;
+        let rows = self.height as usize * if self.nv12.is_some() { 3 } else { 2 } / 2;
+        // SAFETY: the texture is mapped with that many rows until it is unmapped below.
+        let data = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, stride * rows) };
+        let written = write(Captured { data, stride, is_nv12: self.nv12.is_some() }, at);
+        unsafe { self.context.Unmap(&self.texture, 0) };
+        if matches!(written, Ok(true)) {
+            self.waiting = None;
+        }
+        written
+    }
+}
+
+/// Writes a picture from main memory. With `wait` only one that is already there is not taken.
+fn write_captured(writer: &mut FrameWriter, picture: Captured, at: i64, wait: bool) -> Result<bool> {
+    match writer {
+        FrameWriter::Gif(gif) => loop {
+            let taken = gif.try_write_bgra(picture.data, picture.stride, at)?;
+            if taken || !wait {
+                return Ok(taken);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        },
+        FrameWriter::Mp4(mp4) => mp4.write_capture(picture, at, wait),
+    }
 }
 
 /// Pictures for an encoder of FFmpeg's on the graphics card.
@@ -755,8 +834,6 @@ impl CardFrames {
 /// Brings the captured pictures to a [`FrameWriter`].
 pub(crate) struct FrameBridge {
     path: FramePath,
-    width: u32,
-    height: u32,
     half_frame_ns: i64,
     writer: Option<FrameWriter>,
 }
@@ -770,9 +847,8 @@ impl FrameBridge {
         clock: Arc<RecordingClock>,
         mixer: Arc<AudioMixer>,
     ) -> Result<Self> {
-        let staged = || Ok::<_, anyhow::Error>(FramePath::Staged { staging: graphics.create_staging_bgra(width, height)?, packed: Vec::new() });
         let (path, writer) = if options.is_gif() {
-            (staged()?, FrameWriter::Gif(GifWriter::new(&options.output_path, width, height)?))
+            (FramePath::Staged(Staged::bgra(graphics, width, height)?), FrameWriter::Gif(GifWriter::new(&options.output_path, width, height)?))
         } else {
             let settings = Mp4Settings::from_options(options, width, height)?;
             let sound = options.has_audio().then_some((mixer, clock));
@@ -788,21 +864,37 @@ impl FrameBridge {
                     if let Some(Err(e)) = other {
                         log::warn!("the encoder does not take pictures on the graphics card, so they are copied: {e:#}");
                     }
-                    (staged()?, FrameWriter::Mp4(Mp4Writer::start(settings, &[], temp_path(), options.output_path.clone(), sound)?))
+                    let nv12 = graphics.has_video().then(|| Staged::nv12(graphics, width, height, options.frames_per_second));
+                    let staged = match nv12 {
+                        Some(Ok(staged)) => staged,
+                        other => {
+                            if let Some(Err(e)) = other {
+                                log::warn!("the graphics card does not convert the pictures, so the processor does: {e:#}");
+                            }
+                            Staged::bgra(graphics, width, height)?
+                        }
+                    };
+                    (FramePath::Staged(staged), FrameWriter::Mp4(Mp4Writer::start(settings, &[], temp_path(), options.output_path.clone(), sound)?))
                 }
             }
         };
         Ok(Self {
             path,
-            width,
-            height,
             half_frame_ns: 500_000_000 / i64::from(options.frames_per_second.max(1)),
             writer: Some(writer),
         })
     }
 
     /// Whether it needs a [`GpuVideoProcessor`] that converts to NV12.
-    pub(crate) fn is_on_card(&self) -> bool {
+    pub(crate) fn takes_nv12(&self) -> bool {
+        match &self.path {
+            FramePath::OnCard(_) => true,
+            FramePath::Staged(staged) => staged.nv12.is_some(),
+        }
+    }
+
+    #[cfg(test)]
+    fn is_on_card(&self) -> bool {
         matches!(self.path, FramePath::OnCard(_))
     }
 
@@ -820,60 +912,31 @@ impl FrameBridge {
         }
     }
 
-    /// Writes the picture `processor` holds, with the camera's over it. False when it was dropped.
+    /// Writes the picture `processor` holds, with the camera's over it. `changed` says whether it isn't the one of the last
+    /// call that returned true, as a GIF needs no other. False when a picture was dropped, which can be the one before.
     pub(crate) fn write_frame(
         &mut self,
-        graphics: &GraphicsDevice,
         processor: &mut GpuVideoProcessor,
         frame_number: u32,
         camera: Option<&CameraOverlay>,
         timestamp_ns: i64,
+        changed: bool,
     ) -> Result<bool> {
         let writer = self.writer.as_mut().context("the recording is already finished")?;
         // The middle of the frame: its start, rounded down, counts as the frame before.
         let shown_ns = timestamp_ns + self.half_frame_ns;
-        let (staging, packed) = match (&mut self.path, &mut *writer) {
-            (FramePath::Staged { staging, packed }, _) => (&*staging, packed),
-            (FramePath::OnCard(card), FrameWriter::Mp4(mp4)) => {
-                return mp4.try_write_on_card(shown_ns, || card.draw(processor, frame_number, camera));
-            }
+        match (&mut self.path, &mut *writer) {
+            (FramePath::OnCard(card), FrameWriter::Mp4(mp4)) => mp4.try_write_on_card(shown_ns, || card.draw(processor, frame_number, camera)),
             (FramePath::OnCard(_), FrameWriter::Gif(_)) => bail!("a GIF is written in main memory"),
-        };
-        let texture = processor.get_bgra_frame(camera)?;
-        unsafe { graphics.context.CopyResource(staging, &texture) };
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe {
-            graphics
-                .context
-                .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-        }
-        .context("mapping BGRA staging texture")?;
-
-        let row = self.width as usize * 4;
-        let write_res = (|| -> Result<bool> {
-            let stride = mapped.RowPitch as usize;
-            let total_bytes = stride
-                .checked_mul(self.height as usize)
-                .context("mapped slice overflow")?;
-            let slice = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, total_bytes) };
-            match writer {
-                FrameWriter::Gif(gif) => gif.try_write_bgra(slice, stride, timestamp_ns),
-                FrameWriter::Mp4(mp4) => {
-                    let data = if stride == row {
-                        slice
-                    } else {
-                        packed.clear();
-                        for line in slice.chunks_exact(stride) {
-                            packed.extend_from_slice(&line[..row]);
-                        }
-                        packed.as_slice()
-                    };
-                    mp4.write_capture_bgra(data, shown_ns)
+            (FramePath::Staged(staged), writer) => {
+                let delivered = staged.deliver(|picture, at| write_captured(writer, picture, at, false))?;
+                let is_gif = matches!(writer, FrameWriter::Gif(_));
+                if changed || !is_gif {
+                    staged.copy(processor, frame_number, camera, if is_gif { timestamp_ns } else { shown_ns })?;
                 }
+                Ok(delivered)
             }
-        })();
-        unsafe { graphics.context.Unmap(staging, 0) };
-        write_res
+        }
     }
 
     pub(crate) fn finish(
@@ -882,7 +945,14 @@ impl FrameBridge {
         progress: impl FnMut(u8),
         aborted: impl Fn() -> bool,
     ) -> Result<()> {
-        match self.writer.take().context("the recording is already finished")? {
+        let mut writer = self.writer.take().context("the recording is already finished")?;
+        if let FramePath::Staged(staged) = &mut self.path
+            && !aborted()
+            && let Err(e) = staged.deliver(|picture, at| write_captured(&mut writer, picture, at, true))
+        {
+            log::warn!("the last picture is missing: {e:#}");
+        }
+        match writer {
             FrameWriter::Gif(gif) => gif.finish(duration_ns, progress, aborted),
             FrameWriter::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted()),
         }
@@ -895,27 +965,23 @@ mod tests {
     use super::*;
     use crate::mp4::tests::{SIZE, pictures};
     use std::time::Duration;
-    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+    use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP};
 
-    /// Each graphics card's own encoders take its pictures where they are, with their colours and at their times.
-    #[test]
-    #[ignore = "needs a graphics card"]
-    fn pictures_stay_on_the_graphics_card() {
-        const ENCODERS: [(ScreenRecordVideoEncoder, u32, &str); 4] = [
-            (ScreenRecordVideoEncoder::FFmpegNvencH264, crate::sys::NVIDIA, "h264"),
-            (ScreenRecordVideoEncoder::FFmpegNvencH265, crate::sys::NVIDIA, "hevc"),
-            (ScreenRecordVideoEncoder::FFmpegAmfH264, crate::sys::AMD, "h264"),
-            (ScreenRecordVideoEncoder::FFmpegAmfH265, crate::sys::AMD, "hevc"),
-        ];
-        // Red, green, blue and white, as they are drawn and as they are read.
+    /// Records two seconds of red, green, blue and white on each graphics card with those of `encoders` that are of its
+    /// maker (0 is any), and checks their colours and times.
+    fn record_colours(encoders: &[(ScreenRecordVideoEncoder, u32, &str)], check: impl Fn(&FrameBridge)) {
+        // As they are drawn and as they are read.
         const COLOURS: [([f32; 4], [u8; 3]); 4] =
             [([1.0, 0.0, 0.0, 1.0], [255, 0, 0]), ([0.0, 1.0, 0.0, 1.0], [0, 255, 0]), ([0.0, 0.0, 1.0, 1.0], [0, 0, 255]), ([1.0; 4], [255; 3])];
         let (width, height) = SIZE;
         let mut tried = 0;
         for adapter in adapters() {
             let graphics = GraphicsDevice::on(Some(adapter.cast().unwrap()), D3D_DRIVER_TYPE_UNKNOWN).unwrap();
-            for (video_encoder, _, codec) in ENCODERS.into_iter().filter(|(_, vendor, _)| *vendor == graphics.vendor()) {
-                let dir = sharex_test_support::temp_dir("record-on-card");
+            if !graphics.has_video() {
+                continue;
+            }
+            for &(video_encoder, _, codec) in encoders.iter().filter(|(_, vendor, _)| [0, graphics.vendor()].contains(vendor)) {
+                let dir = sharex_test_support::temp_dir("record-colours");
                 let path = dir.join("a.mp4");
                 let options = RecordingOptions { output_path: path.clone(), video_encoder, frames_per_second: 30, ..Default::default() };
                 let clock = Arc::new(RecordingClock::new());
@@ -923,15 +989,14 @@ mod tests {
                 clock.stop_at(2_000_000_000);
                 let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
                 let mut bridge = FrameBridge::new(&graphics, &options, width, height, clock, mixer).unwrap();
-                assert!(bridge.is_on_card(), "{video_encoder:?} copies its pictures");
-                assert!(bridge.encoder_info().is_gpu_surface_aware);
+                check(&bridge);
                 let mut processor = GpuVideoProcessor::new(&graphics, width, height, 30, true, width, height).unwrap();
                 for n in 0..60 {
                     while !bridge.can_accept() {
                         std::thread::sleep(Duration::from_millis(1));
                     }
                     unsafe { graphics.context.ClearRenderTargetView(&processor.canvas_view, &COLOURS[n % 4].0) };
-                    assert!(bridge.write_frame(&graphics, &mut processor, n as u32, None, n as i64 * 1_000_000_000 / 30).unwrap());
+                    assert!(bridge.write_frame(&mut processor, n as u32, None, n as i64 * 1_000_000_000 / 30, true).unwrap());
                 }
                 bridge.finish(2_000_000_000, |_| {}, || false).unwrap();
 
@@ -943,10 +1008,63 @@ mod tests {
                     assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 8), "{video_encoder:?} {n}: {rgb:?}, not {wanted:?}");
                 }
                 assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-                println!("{video_encoder:?} works");
+                println!("{video_encoder:?} works on {:04x}", graphics.vendor());
                 tried += 1;
             }
         }
         assert!(tried > 0, "no graphics card to try");
+    }
+
+    /// Each graphics card's own encoders take its pictures where they are, with their colours and at their times.
+    #[test]
+    #[ignore = "needs a graphics card"]
+    fn pictures_stay_on_the_graphics_card() {
+        let encoders = [
+            (ScreenRecordVideoEncoder::FFmpegNvencH264, crate::sys::NVIDIA, "h264"),
+            (ScreenRecordVideoEncoder::FFmpegNvencH265, crate::sys::NVIDIA, "hevc"),
+            (ScreenRecordVideoEncoder::FFmpegAmfH264, crate::sys::AMD, "h264"),
+            (ScreenRecordVideoEncoder::FFmpegAmfH265, crate::sys::AMD, "hevc"),
+        ];
+        record_colours(&encoders, |bridge| {
+            assert!(bridge.is_on_card(), "the pictures are copied");
+            assert!(bridge.encoder_info().is_gpu_surface_aware);
+        });
+    }
+
+    /// The processor's encoders get pictures that the graphics card has converted, each with its own colours and time
+    /// although it is read when the next one comes.
+    #[test]
+    #[ignore = "needs a graphics card"]
+    fn pictures_are_converted_on_the_graphics_card() {
+        let encoders = [(ScreenRecordVideoEncoder::FFmpegX264, 0, "h264"), (ScreenRecordVideoEncoder::FFmpegX265, 0, "hevc")];
+        record_colours(&encoders, |bridge| assert!(bridge.takes_nv12() && !bridge.is_on_card()));
+    }
+
+    /// Windows' software adapter, which needs no graphics card.
+    #[test]
+    fn a_gif_leaves_out_pictures_that_did_not_change() {
+        let graphics = GraphicsDevice::on(None, D3D_DRIVER_TYPE_WARP).unwrap();
+        let dir = sharex_test_support::temp_dir("record-gif-unchanged");
+        let options = RecordingOptions { output_path: dir.join("a.gif"), frames_per_second: 10, ..Default::default() };
+        let clock = Arc::new(RecordingClock::new());
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut bridge = FrameBridge::new(&graphics, &options, 32, 16, clock, mixer).unwrap();
+        let mut processor = GpuVideoProcessor::new(&graphics, 32, 16, 10, bridge.takes_nv12(), 32, 16).unwrap();
+        let (red, green, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        // Green is said not to be a change, so it is never read.
+        for (n, (colour, changed)) in [(red, true), (green, false), (green, false), (blue, true), (green, false), (red, true)].into_iter().enumerate() {
+            unsafe { graphics.context.ClearRenderTargetView(&processor.canvas_view, &colour) };
+            assert!(bridge.write_frame(&mut processor, n as u32, None, n as i64 * 100_000_000, changed).unwrap());
+        }
+        bridge.finish(900_000_000, |_| {}, || false).unwrap();
+
+        let mut decoder = gif::DecodeOptions::new();
+        decoder.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = decoder.read_info(std::fs::File::open(&options.output_path).unwrap()).unwrap();
+        let mut shown = Vec::new();
+        while let Some(frame) = decoder.read_next_frame().unwrap() {
+            shown.push((frame.delay, [frame.buffer[0], frame.buffer[1], frame.buffer[2]]));
+        }
+        assert_eq!(shown, [(30, [255, 0, 0]), (20, [0, 0, 255]), (40, [255, 0, 0])]);
     }
 }

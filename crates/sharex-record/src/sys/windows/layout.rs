@@ -126,6 +126,10 @@ pub struct WriterChances<'a> {
 /// A chosen encoder is the only one. `Automatic` starts with the one of the adapter that shows what is recorded, by its
 /// maker's own interface, then takes Media Foundation, then the other adapters, and the processor last. Encoders whose maker
 /// has no adapter here are left out.
+///
+/// On an Intel adapter Media Foundation comes before Quick Sync, which is the same encoder but gets its pictures through
+/// main memory here. Not for a width that isn't a multiple of 16: there are reports of Intel's encoder crashing in Media
+/// Foundation that may come from those, which Quick Sync pads itself.
 pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, (width, height): (u32, u32), chances: WriterChances) -> Vec<WriterStep> {
     use ScreenRecordVideoEncoder::{FFmpegAmfH264, FFmpegNvencH264, FFmpegQuickSyncH264};
     use crate::sys::{AMD, INTEL, NVIDIA};
@@ -142,11 +146,16 @@ pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, (width, hei
     let here = ffmpeg.into_iter().filter(|(vendor, _)| chances.vendors.contains(vendor));
     let (own, others): (Vec<_>, Vec<_>) = here.partition(|(vendor, _)| *vendor == chances.vendor);
     let steps = |list: Vec<(u32, ScreenRecordVideoEncoder)>| list.into_iter().map(|(_, encoder)| WriterStep::FFmpeg(encoder));
-    let mut order: Vec<WriterStep> = steps(own).collect();
+    let mut order = Vec::new();
     // Hardware encoders of Media Foundation get black bars around a region that is too small for them. The processor needs none.
     let small = width < MIN_ENCODER_WIDTH || height < MIN_ENCODER_HEIGHT;
-    if chances.has_video && !small {
-        order.push(WriterStep::MediaFoundation { require_hardware: true });
+    let windows = (chances.has_video && !small).then_some(WriterStep::MediaFoundation { require_hardware: true });
+    if chances.vendor == INTEL && width.is_multiple_of(16) {
+        order.extend(windows);
+        order.extend(steps(own));
+    } else {
+        order.extend(steps(own));
+        order.extend(windows);
     }
     order.extend(steps(others));
     order.push(WriterStep::Processor);
@@ -895,10 +904,13 @@ mod tests {
 
         assert_eq!(steps(NVIDIA, &all, true), and_last(&[FFmpeg(FFmpegNvencH264), windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegAmfH264)]));
         assert_eq!(steps(AMD, &all, true), and_last(&[FFmpeg(FFmpegAmfH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegQuickSyncH264)]));
-        assert_eq!(steps(INTEL, &all, true), and_last(&[FFmpeg(FFmpegQuickSyncH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegAmfH264)]));
+        assert_eq!(steps(INTEL, &all, true), and_last(&[windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegAmfH264)]));
 
         // Only what is there, and Windows' own first for the adapters of other makers.
-        assert_eq!(steps(INTEL, &[INTEL], true), and_last(&[FFmpeg(FFmpegQuickSyncH264), windows]));
+        assert_eq!(steps(INTEL, &[INTEL], true), and_last(&[windows, FFmpeg(FFmpegQuickSyncH264)]));
+        // A width that isn't a multiple of 16.
+        let intel = WriterChances { vendor: INTEL, vendors: &[INTEL], has_video: true };
+        assert_eq!(writer_steps(false, Automatic, (1366, 768), intel), and_last(&[FFmpeg(FFmpegQuickSyncH264), windows]));
         assert_eq!(steps(0x5143, &[0x5143], true), and_last(&[windows]));
         // A virtual machine or a remote session, whose adapter has no video support.
         assert_eq!(steps(0x1414, &[0x1414], false), [Processor]);

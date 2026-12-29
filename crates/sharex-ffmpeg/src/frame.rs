@@ -86,6 +86,12 @@ impl Frame {
         check("making a picture writable", unsafe { sys::av_frame_make_writable(self.as_ptr()) }).map(|_| ())
     }
 
+    /// Whether nothing else, such as an encoder, still reads its data.
+    pub fn is_writable(&self) -> bool {
+        // SAFETY: a valid frame this owns, whose reference counts are read.
+        unsafe { sys::av_frame_is_writable(self.as_ptr()) > 0 }
+    }
+
     pub fn color_space(&self) -> sys::AVColorSpace {
         self.raw().colorspace
     }
