@@ -136,3 +136,22 @@ windows! {
     an_empty_image_history_is_drawn: empty(), |db, cx| open_image_history_window(db, Default::default(), HistoryServices::default(), |_, _| {}, cx).detach();
     empty_stats_are_drawn: empty(), |db, cx| open_stats_window(db, None, cx);
 }
+
+/// ShareX saves its settings before its windows go.
+#[gpui::test]
+fn an_open_history_hands_its_settings_over(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let saved = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let kept = saved.clone();
+    let (db, _) = empty();
+    cx.update(|cx| {
+        gpui::init(cx);
+        sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+        open_history_window(db, Default::default(), HistoryServices::default(), move |s, _| *kept.borrow_mut() = Some(s), cx).detach();
+    });
+    cx.run_until_parked();
+    saved.borrow_mut().take();
+    cx.update(crate::save_open_settings);
+    let settings = saved.borrow_mut().take().expect("the settings are handed over");
+    assert!(settings.window_state.size.width > 0);
+}

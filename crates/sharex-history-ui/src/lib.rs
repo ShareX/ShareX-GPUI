@@ -13,7 +13,7 @@ mod widgets;
 mod window_tests;
 
 pub use menu::copy_image_from_file;
-pub use history_window::{open_history_window, open_image_history_window, HistoryView, WindowSettings};
+pub use history_window::{open_history_window, open_image_history_window, save_open_settings, HistoryView, WindowSettings};
 pub use stats_window::{open_stats_window, ShareImage, StatsView};
 /// `BitmapConversionHelpers.CreatePreview`'s resize, which the toast notification's preview uses too.
 pub use preview::resize_mitchell as resize_preview;
