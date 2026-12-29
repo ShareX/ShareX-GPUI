@@ -872,6 +872,10 @@ impl RegionCapture {
         self.cursor = Some(p);
         self.last_pointer = p;
         let desktop = (p.0 + self.origin.0 as f64, p.1 + self.origin.1 as f64);
+        // The button came up where the overlay didn't see it: the toolbar stays where it is.
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.end_toolbar_drag(cx);
+        }
         if let Some((ox, oy)) = self.toolbar_drag {
             self.toolbar_anchor = (desktop.0 - ox, desktop.1 - oy);
             cx.notify();
@@ -989,15 +993,23 @@ impl RegionCapture {
         self.set_selection(region, None);
     }
 
+    /// Ends a drag of the toolbar, if there is one, and saves where it ended up after clamping, not where the pointer was
+    /// released.
+    fn end_toolbar_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.toolbar_drag.take().is_none() {
+            return false;
+        }
+        let (x, y) = self.clamped_toolbar_anchor();
+        self.toolbar_anchor = (x, y);
+        self.options.toolbar_position = Some((x.round() as i32, y.round() as i32));
+        cx.notify();
+        true
+    }
+
     fn on_mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.to_image(window, e.position) else { return };
         self.last_pointer = p;
-        if self.toolbar_drag.take().is_some() {
-            // Save where the toolbar ended up after clamping, not where the pointer was released.
-            let (x, y) = self.clamped_toolbar_anchor();
-            self.toolbar_anchor = (x, y);
-            self.options.toolbar_position = Some((x.round() as i32, y.round() as i32));
-            cx.notify();
+        if self.end_toolbar_drag(cx) {
             return;
         }
         if self.color_pick.is_some() {

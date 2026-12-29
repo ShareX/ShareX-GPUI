@@ -212,6 +212,8 @@ pub struct EditorView {
     pub(crate) stale: Vec<Arc<RenderImage>>,
     pub(crate) popup: Option<Popup>,
     pointer_down: bool,
+    /// Where the pointer was last while it was down, in image pixels.
+    pressed_at: sharex_annotate::Point,
     /// The pointer over the canvas, in image pixels, for the hover outline; `None` once it leaves or while dragging.
     hover_point: Option<sharex_annotate::Point>,
     panning: Option<(Point<Pixels>, Point<f32>)>,
@@ -378,6 +380,7 @@ impl EditorView {
             top_toolbar,
             capturing: false,
             pointer_down: false,
+            pressed_at: Default::default(),
             hover_point: None,
             panning: None,
             toolbars_hidden: false,
@@ -671,7 +674,7 @@ impl EditorView {
                 }
                 // A handle of the pending crop resizes it.
                 if let Some(h) = crop_handle_at(&self.editor.crop_handles(), e.position, self.placement) {
-                    self.pointer_down = true;
+                    (self.pointer_down, self.pressed_at) = (true, p);
                     self.editor.press_crop_handle(h, p);
                     self.layer_dirty = true;
                     cx.notify();
@@ -683,7 +686,7 @@ impl EditorView {
                     self.apply(changes, window, cx);
                     return;
                 }
-                self.pointer_down = true;
+                (self.pointer_down, self.pressed_at) = (true, p);
                 let pl = self.placement;
                 if annotation_canvas::press(&mut self.editor, e.position, p, annotation_canvas::modifiers(&e.modifiers), |ip| pl.to_window(ip)) == Some(PressResult::None) {
                     self.apply(Changes::SELECTION, window, cx);
@@ -696,6 +699,15 @@ impl EditorView {
     }
 
     fn on_mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let left_down = e.pressed_button == Some(MouseButton::Left);
+        // Released where the editor didn't see it (outside the window, or while another program had the mouse): what was
+        // dragged ends where it was last.
+        if !left_down {
+            self.end_toolbar_drag(cx);
+            if self.pointer_down {
+                self.end_press(self.pressed_at, annotation_canvas::modifiers(&e.modifiers), window, cx);
+            }
+        }
         if self.top_toolbar.mouse_move(e.position) {
             cx.notify();
             return;
@@ -703,7 +715,7 @@ impl EditorView {
         if self.scroll_bar_mouse_move(e, cx) {
             return;
         }
-        // Released where the editor didn't see it (outside the window): the pan ends.
+        // The pan ends the same way.
         if self.panning.is_some() && e.pressed_button.is_none() {
             self.panning = None;
             cx.notify();
@@ -717,8 +729,9 @@ impl EditorView {
             cx.notify();
             return;
         }
-        if self.pointer_down && e.pressed_button == Some(MouseButton::Left) {
+        if self.pointer_down {
             let p = self.placement.to_image(e.position);
+            self.pressed_at = p;
             let changes = self.editor.drag(p, annotation_canvas::modifiers(&e.modifiers));
             self.apply(changes, window, cx);
             return;
@@ -753,11 +766,7 @@ impl EditorView {
     }
 
     fn on_mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.top_toolbar.is_dragging() {
-            if self.top_toolbar.mouse_up() {
-                self.save_top_toolbar_offset();
-            }
-            cx.notify();
+        if self.end_toolbar_drag(cx) {
             return;
         }
         if e.button == MouseButton::Left && self.scroll_press.take().is_some() {
@@ -773,22 +782,38 @@ impl EditorView {
             return;
         }
         if e.button == MouseButton::Left && self.pointer_down {
-            self.pointer_down = false;
-            let p = self.placement.to_image(e.position);
-            let tool = self.editor.tool;
-            let changes = self.editor.release(p, annotation_canvas::modifiers(&e.modifiers));
-            self.apply(changes | Changes::SELECTION, window, cx);
-            if changes.image {
-                match tool {
-                    EditorTool::Crop => self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx),
-                    EditorTool::CutOut => self.notify_size(sharex_icons::image_editor::CUT_OUT, tr(s::MainViewModel_ImageCutOut), cx),
-                    _ => {}
-                }
+            self.end_press(self.placement.to_image(e.position), annotation_canvas::modifiers(&e.modifiers), window, cx);
+        }
+    }
+
+    /// Ends a drag of the floating toolbar, if there is one.
+    fn end_toolbar_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.top_toolbar.is_dragging() {
+            return false;
+        }
+        if self.top_toolbar.mouse_up() {
+            self.save_top_toolbar_offset();
+        }
+        cx.notify();
+        true
+    }
+
+    /// The left button of a press on the canvas came up at `p` in the image.
+    fn end_press(&mut self, p: sharex_annotate::Point, modifiers: sharex_annotate::Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+        self.pointer_down = false;
+        let tool = self.editor.tool;
+        let changes = self.editor.release(p, modifiers);
+        self.apply(changes | Changes::SELECTION, window, cx);
+        if changes.image {
+            match tool {
+                EditorTool::Crop => self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx),
+                EditorTool::CutOut => self.notify_size(sharex_icons::image_editor::CUT_OUT, tr(s::MainViewModel_ImageCutOut), cx),
+                _ => {}
             }
-            // A shape drawn, moved or resized past the image edge grows the canvas (`ScheduleAutoExpandCanvas`).
-            if changes.content && !changes.image && self.editor.editing_text().is_none() {
-                self.auto_expand_selected(window, cx);
-            }
+        }
+        // A shape drawn, moved or resized past the image edge grows the canvas (`ScheduleAutoExpandCanvas`).
+        if changes.content && !changes.image && self.editor.editing_text().is_none() {
+            self.auto_expand_selected(window, cx);
         }
     }
 
@@ -3203,6 +3228,27 @@ mod tests {
         cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
         cx.simulate_mouse_move(at + point(px(5.0), px(0.0)), None, Default::default());
         assert!(view.read_with(cx, |v, _| v.panning.is_none()), "a move without the button ends the pan");
+    }
+
+    /// A shape whose release the window never saw, as another program had the mouse, is finished as it was last drawn, in
+    /// one undo step.
+    #[gpui::test]
+    fn a_shape_let_go_out_of_sight_is_finished(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update(cx, |v, _| v.editor.tool = EditorTool::Rectangle);
+        draw_frame(cx);
+        let at = |x: f32, y: f32| view.read_with(cx, |v, _| v.placement.to_window(sharex_annotate::Point::new(x, y)));
+        let (from, to, back) = (at(200.0, 200.0), at(260.0, 240.0), at(210.0, 280.0));
+        cx.simulate_mouse_down(from, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(to, MouseButton::Left, Default::default());
+        assert!(view.read_with(cx, |v, _| v.editor.is_interacting()));
+        cx.simulate_mouse_move(back, None, Default::default());
+        view.update(cx, |v, _| {
+            assert!(!v.pointer_down && !v.editor.is_interacting());
+            let bounds = v.editor.document.annotations.last().expect("the rectangle").bounds(|_| 0.0);
+            assert_eq!((bounds.width().round(), bounds.height().round()), (60.0, 40.0));
+            assert!(v.editor.can_undo());
+        });
     }
 
     /// An image opened while the last one is still being saved doesn't take that one's file, which the next save would
