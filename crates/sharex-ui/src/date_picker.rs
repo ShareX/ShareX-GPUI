@@ -645,7 +645,8 @@ fn row_a11y(text: SharedString, v: i32, min: i32, row: i32, keyboard: bool) -> c
 }
 
 /// `FluentDateTimePickerUpButton` or `DownButton`: 22px at the column's top or bottom, shown while the pointer is
-/// over the column, not focusable, moving it a row up or down.
+/// over the column, not focusable, moving it a row up or down, again and again while it is held
+/// ([`crate::hold_repeat`]).
 fn spin_button(state: &Entity<DatePickerState>, picker: &Rc<DatePicker>, c: usize, up: bool, group: &SharedString, p: &Palette) -> impl IntoElement {
     // `SystemControlBackgroundChromeMediumLowBrush`, and `SystemControlHighlightListLowBrush` (the base color at 10%)
     // under the pointer.
@@ -656,7 +657,15 @@ fn spin_button(state: &Entity<DatePickerState>, picker: &Rc<DatePicker>, c: usiz
         if up { "M 0,9 L 9,0 L 18,9" } else { "M 0,0 L 9,9 L 18,0" },
         svg_hex(p.text)
     );
-    let on_down = (state.clone(), picker.clone());
+    let (state, picker) = (state.clone(), picker.clone());
+    let step = std::rc::Rc::new(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+        state.update(cx, |s, cx| {
+            if let Some(f) = s.flyout.as_mut() {
+                f.draft = f.draft.step(picker.order[c], if up { -1 } else { 1 });
+                cx.notify();
+            }
+        });
+    });
     div()
         .id(if up { ("date-up", c) } else { ("date-down", c) })
         .absolute()
@@ -673,14 +682,9 @@ fn spin_button(state: &Entity<DatePickerState>, picker: &Rc<DatePicker>, c: usiz
         .bg(bg)
         .hover(move |s| s.bg(hover))
         .child(vector(chevron, 10.0, 5.0))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-            let (state, picker) = &on_down;
-            state.update(cx, |s, cx| {
-                if let Some(f) = s.flyout.as_mut() {
-                    f.draft = f.draft.step(picker.order[c], if up { -1 } else { 1 });
-                    cx.notify();
-                }
-            });
+        .child(crate::hold_repeat::hold_repeat(Some(step.clone())))
+        .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+            step(&gpui::ClickEvent::default(), window, cx);
             cx.stop_propagation();
         })
 }

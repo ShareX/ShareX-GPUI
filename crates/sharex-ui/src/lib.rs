@@ -24,6 +24,7 @@ pub mod file_uri;
 pub mod flyout;
 pub mod focus;
 pub mod form;
+pub mod hold_repeat;
 pub mod list_item;
 pub mod keys;
 pub mod numeric;

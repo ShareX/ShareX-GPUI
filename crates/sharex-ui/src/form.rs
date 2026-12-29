@@ -880,7 +880,8 @@ fn spin_button_node(id: impl Into<gpui::ElementId>, up: bool) -> gpui::Stateful<
 /// 34px wide behind a 1px left border in [`Palette::border`], the down button (`up` false) with the box's rounded right
 /// corners, and Fluent's 16x8 chevron ([`spinner_glyph`]). `on` is whether it steps: false at its end of the range,
 /// while the box's text isn't a number it takes (`SetValidSpinDirection`) or when the box is disabled. An enabled
-/// button shows the box's fill with a `RepeatButtonForeground` chevron and Fluent's pointer-over fill, and runs `click`;
+/// button shows the box's fill with a `RepeatButtonForeground` chevron and Fluent's pointer-over fill, and runs `click`,
+/// again and again while it is held ([`crate::hold_repeat`]);
 /// one that isn't is filled and dimmed as [`number_spinner_look`] draws a disabled box's buttons and takes no press.
 /// Put both in a [`crate::text_menu::keeps_press`] row at the frame's right end, the frame without right padding.
 pub fn spin_button(
@@ -892,6 +893,8 @@ pub fn spin_button(
 ) -> gpui::Stateful<gpui::Div> {
     let look = number_spinner_look(on, p);
     let hover = hsla(p.control_background_hover);
+    let click = Rc::new(click);
+    let held = crate::hold_repeat::hold_repeat(on.then(|| click.clone() as _));
     // The 16px chevron is centred in the 33px after the button's left border, 8.5px in, which Avalonia's layout
     // rounding puts at 9 (measured: 10px from the border's left edge) and GPUI's at 8: start it a pixel in.
     spin_button_node(id, up)
@@ -906,8 +909,10 @@ pub fn spin_button(
         .items_center()
         .justify_center()
         .when_some(look.fill, |b, fill| b.bg(hsla(fill)))
+        .relative()
         .child(spinner_glyph(up, look.glyph))
-        .when(on, |b| b.hover(move |s| s.bg(hover)).on_click(click))
+        .child(held)
+        .when(on, |b| b.hover(move |s| s.bg(hover)).on_click(move |e, window, cx| click(e, window, cx)))
 }
 
 /// Fluent's `ButtonSpinnerIncreaseButtonIcon` (`M0,9 L10,0 20,9 19,10 10,2 1,10 z`) and its decrease twin.
