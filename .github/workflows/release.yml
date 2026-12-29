@@ -284,6 +284,10 @@ jobs:
           ./packaging/windows/package-windows.ps1 -Arch $env:ARCH -Version $env:VERSION -PrebuiltDir $env:PREBUILT `
             -UsePrebuiltNotices -Sign:($env:SIGN -eq 'true') -OutputDir "$env:RUNNER_TEMP\package"
 
+      - name: Verify release bundle contents
+        shell: pwsh
+        run: python .github/scripts/verify-release-bundle.py windows "$env:RUNNER_TEMP/package" "$env:VERSION" "$env:ARCH"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -292,6 +296,7 @@ jobs:
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
+          retention-days: 7
 
   macos-build:
     name: macOS build (${{ matrix.arch }})
@@ -426,6 +431,9 @@ jobs:
           print("libavfilter", libraries.avfilter_version() >> 16)
           PY
 
+      - name: Verify release bundle contents
+        run: python3 .github/scripts/verify-release-bundle.py macos "$RUNNER_TEMP/package" "$VERSION" "$ARCH" --app "$RUNNER_TEMP/app/ShareX.app"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -434,6 +442,7 @@ jobs:
             ${{ runner.temp }}/package/*.dmg
             ${{ runner.temp }}/package/*.zip
           if-no-files-found: error
+          retention-days: 7
 
   linux:
     name: Linux (${{ matrix.arch }})
@@ -595,6 +604,9 @@ jobs:
       - name: Smoke test the packages
         run: bash .github/scripts/linux-smoke-test.sh "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
 
+      - name: Verify release bundle contents
+        run: python3 .github/scripts/verify-release-bundle.py linux "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -605,6 +617,7 @@ jobs:
             ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.rpm
             ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
+          retention-days: 7
 
       - name: Upload RPM GPG public key
         if: env.HAS_LINUX_GPG_KEY == 'true' && matrix.arch == 'x64'
@@ -613,6 +626,7 @@ jobs:
           name: RPM-GPG-KEY-ShareX.asc
           path: ${{ runner.temp }}/package/RPM-GPG-KEY-ShareX.asc
           if-no-files-found: error
+          retention-days: 7
 
       - name: Remove GPG signing key
         if: always()

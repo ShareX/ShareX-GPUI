@@ -23,6 +23,9 @@ Sequence options:
   --changelog-path <path>        Path to changelog file (default: CHANGELOG.md)
   --no-changelog-push            Do not commit/push an external changelog repo after release succeeds
   --skip-precheck                Skip cargo test / cargo check --release before bumping
+  --skip-storage-check           Skip the pre-tag Actions storage check
+  --storage-warn-gb <n>          Warn above this active artifact size in GiB (default: 20)
+  --max-repo-artifacts-gb <n>    Abort above this active artifact size in GiB (default: 0, disabled)
   --monitor                      Poll the tag-triggered GitHub workflow until completion
   --monitor-interval <sec>       Poll interval in seconds (default: 120)
   --release-wait <minutes>       Max minutes to wait for GitHub release creation (default: 30)
@@ -30,6 +33,10 @@ Sequence options:
   --assets <set>                 Required asset set: all, windows, windows-x64, linux, macos (default: all)
   --macos-retry-backoff <sec>    Backoff in seconds before retrying a hosted macOS runner outage (default: 60)
   --max-macos-retries <n>        Max hosted macOS runner outage retries; 0 means unlimited (default: 0)
+  --auto-recover-wedged-job      Allow run cancellation and a single-job rerun only after safety checks
+  --wedged-job-timeout <sec>     Report a job stuck at startup after this long (default: 600, 0 disables)
+  --wedged-sibling-max-sec <sec>  Maximum successful sibling job runtime (default: 120)
+  --max-wedged-reruns <n>        Maximum startup recovery reruns per job name (default: 2, 0 disables)
   --repo <owner/name>            GitHub repository override (default: inferred from origin URL)
   --push-remote <name>           Git remote for branch/tag push (default: origin)
   --branch <name>                Required branch name (default: rust)
@@ -254,6 +261,101 @@ run_changelog_step() {
   echo "Step 2 verified: $CHANGELOG_PATH contains ShareX $target_version."
 }
 
+verify_target_sha() {
+  local head remote_sha
+  local remote_ref="refs/remotes/$PUSH_REMOTE/$TARGET_BRANCH"
+  head="$(git rev-parse HEAD)"
+  if [[ "$head" != "$LOCKED_TARGET_SHA" ]]; then
+    echo "Error: local HEAD moved from $LOCKED_TARGET_SHA to $head; release stopped." >&2
+    return 1
+  fi
+  if passthrough_has_flag "--no-push" || passthrough_has_flag "--dry-run"; then
+    return 0
+  fi
+
+  git fetch --quiet "$PUSH_REMOTE" "+refs/heads/$TARGET_BRANCH:$remote_ref"
+  remote_sha="$(git rev-parse --verify "$remote_ref")"
+  if [[ "$remote_sha" != "$LOCKED_TARGET_SHA" ]]; then
+    echo "Error: $PUSH_REMOTE/$TARGET_BRANCH is at $remote_sha but the locked HEAD is $LOCKED_TARGET_SHA; release stopped." >&2
+    return 1
+  fi
+}
+
+notice_signing_gate() {
+  if passthrough_has_flag "--no-tag" || passthrough_has_flag "--no-push"; then
+    return 0
+  fi
+  local endpoint=""
+  local notice="the protected windows-signing environment needs manual approval around 20 minutes after the tag push."
+  if passthrough_has_flag "--dry-run"; then
+    echo "[dry-run] With Windows signing enabled, $notice"
+  elif [[ -n "${SIGNING_ENDPOINT:-}" ]] ||
+       { endpoint="$(gh variable get SIGNING_ENDPOINT --repo "$GH_TARGET_REPO" 2>/dev/null)" && [[ -n "$endpoint" ]]; }; then
+    echo "Warning: Windows signing is enabled; $notice" >&2
+  else
+    echo "If Windows signing is enabled, $notice"
+  fi
+}
+
+check_actions_storage_step() {
+  if [[ $SKIP_STORAGE_CHECK -eq 1 ]] || passthrough_has_flag "--no-tag" || passthrough_has_flag "--no-push"; then
+    return 0
+  fi
+  if passthrough_has_flag "--dry-run"; then
+    echo "[dry-run] Would check Actions billing and active artifacts for $GH_TARGET_REPO."
+    return 0
+  fi
+
+  require_cmd gh
+  require_cmd jq
+  local org="${GH_TARGET_REPO%%/*}" year month billing summary latest org_gb repo_gb net storage_net
+  local artifacts count bytes gib prune=0
+  read -r year month < <(date -u '+%Y %m')
+  month="${month#0}"
+  if billing="$(gh api "orgs/${org}/settings/billing/usage?product=actions&year=${year}&month=${month}" 2>&1)"; then
+    summary="$(jq -er --arg repo "$GH_TARGET_REPO" '
+      def total: add // 0;
+      (.usageItems | map(select((.product // "Actions" | ascii_downcase) == "actions"))) as $actions |
+      ($actions | map(select(.sku | ascii_downcase | gsub("_"; " ") == "actions storage"))) as $storage |
+      ($storage | map(.date) | max) as $latest |
+      ($storage | map(select(.date == $latest))) as $daily |
+      [($latest // "no storage records"), ($daily | map(.quantity) | total / 24),
+       ($daily | map(select((.repositoryName // "" | ascii_downcase) as $name |
+           $name == ($repo | ascii_downcase) or $name == ($repo | split("/")[1] | ascii_downcase)) | .quantity) | total / 24),
+       ($actions | map(.netAmount) | total), ($storage | map(.netAmount) | total)] | @tsv
+    ' <<< "$billing")"
+    IFS=$'\t' read -r latest org_gb repo_gb net storage_net <<< "$summary"
+    printf 'Actions storage (%s): %.2f GB daily average for %s, %.2f GB for %s; monthly Actions netAmount: $%.2f (storage: $%.2f).\n' \
+      "$latest" "$org_gb" "$org" "$repo_gb" "$GH_TARGET_REPO" "$net" "$storage_net"
+    if jq -en --argjson net "$net" '$net > 0' >/dev/null; then
+      echo "Warning: $org has positive Actions net charges this month." >&2
+      prune=1
+    fi
+  elif [[ "$billing" =~ HTTP[[:space:]](403|404) ]]; then
+    echo "Warning: Actions billing for $org is unavailable (personal repository or missing org billing access); checking repo artifacts." >&2
+  else
+    echo "Warning: could not read Actions billing for $org; checking repo artifacts." >&2
+  fi
+
+  artifacts="$(gh api --paginate "repos/${GH_TARGET_REPO}/actions/artifacts?per_page=100" |
+    jq -ser '[.[].artifacts[] | select(.expired == false)] | [length, (map(.size_in_bytes) | add // 0)] | @tsv')"
+  IFS=$'\t' read -r count bytes <<< "$artifacts"
+  gib="$(jq -n --argjson bytes "$bytes" '$bytes / 1073741824')"
+  printf 'Active Actions artifacts in %s: %s (%.2f GiB).\n' "$GH_TARGET_REPO" "$count" "$gib"
+  if jq -en --argjson gib "$gib" --argjson warn "$STORAGE_WARN_GB" '$gib > $warn' >/dev/null; then
+    echo "Warning: active Actions artifacts exceed $STORAGE_WARN_GB GiB in $GH_TARGET_REPO." >&2
+    prune=1
+  fi
+  if jq -en --argjson gib "$gib" --argjson max "$MAX_REPO_ARTIFACTS_GB" '$max > 0 and $gib > $max' >/dev/null; then
+    echo "Error: active Actions artifacts exceed the $MAX_REPO_ARTIFACTS_GB GiB limit; release stopped before tagging." >&2
+    echo "Prune old, unneeded artifacts under Actions in $GH_TARGET_REPO, then retry." >&2
+    return 1
+  fi
+  if [[ $prune -eq 1 ]]; then
+    echo "Prune old, unneeded artifacts under Actions in $GH_TARGET_REPO." >&2
+  fi
+}
+
 run_precheck_step() {
   if [[ $SKIP_PRECHECK -eq 1 ]]; then
     echo "Step 3 pre-check skipped (--skip-precheck)."
@@ -301,6 +403,90 @@ find_tag_run_id() {
   return 1
 }
 
+find_wedged_jobs() {
+  local gh_repo="$1" run_id="$2"
+  # A rerun can leave the successful sibling in an earlier attempt. Keep the latest execution of each name.
+  gh api --paginate "repos/${gh_repo}/actions/runs/${run_id}/jobs?per_page=100&filter=all" |
+    jq -sce --argjson timeout "$WEDGED_JOB_TIMEOUT" --argjson sibling_limit "$WEDGED_SIBLING_MAX_SEC" \
+      '
+      def timestamp: if type == "string" then try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null else null end;
+      def startup:
+        all((.steps // [])[];
+          ((.name // "") | test("^(Set up job|(?:Run )?actions/checkout(?:@.*)?|Checkout(?: repository)?)$"; "i"))
+          or ((.status == "queued" or .status == "pending" or .status == "skipped" or .status == null)
+              and (.started_at == null)));
+      def quick_success:
+        (.started_at | timestamp) as $start | (.completed_at | timestamp) as $end |
+        .status == "completed" and .conclusion == "success" and
+        $start != null and $end != null and $end >= $start and $end - $start <= $sibling_limit;
+      def old_active($now):
+        (if .status == "queued" then .created_at
+         elif .status == "in_progress" then .started_at
+         else null end | timestamp) as $start |
+        $start != null and $now - $start > $timeout;
+
+      now as $now |
+      map(.jobs | if type == "array" then . else error("missing jobs array") end) | add |
+      . as $all_jobs |
+      group_by(.name) | map(max_by([(.run_attempt // 0), .id])) as $jobs |
+      ($jobs | map(. + {pair: ([.name | capture("^(?<family>.+) \\((?<arch>x64|arm64)\\)$")][0])})) as $named |
+      ($named | map(select(.pair != null and quick_success) | .pair)) as $fast |
+      ($named | map(select(
+        .pair != null and old_active($now) and startup and
+        (.pair as $pair | any($fast[]; .family == $pair.family and .arch != $pair.arch))
+      ) | {id, name, url: .html_url})) as $wedged |
+      {
+        wedged: $wedged,
+        other_active: ([$all_jobs[] | select(.status != "completed" and .id != $wedged[0].id)] | length),
+        failed: ([$all_jobs[] | select(.status == "completed" and
+          (.conclusion | IN("failure", "cancelled", "timed_out", "startup_failure")))] | length)
+      }
+    '
+}
+
+wedged_recovery_safe() {
+  jq -e '(.wedged | length) == 1 and .other_active == 0 and .failed == 0' <<< "$1" >/dev/null
+}
+
+wedged_deployments_clear() {
+  local endpoint="repos/$1/actions/runs/$2" payload
+  if ! payload="$(gh api "$endpoint/approvals")" ||
+     ! jq -se 'length == 1 and (.[0] | type == "array" and all(.[]; (.state | ascii_downcase) != "rejected"))' \
+       <<< "$payload" >/dev/null; then
+    echo "Warning: auto-recovery blocked by a rejected or unreadable deployment review history for run $2." >&2
+    return 1
+  fi
+  if ! payload="$(gh api "$endpoint/pending_deployments")" ||
+     ! jq -se '. == [[]]' <<< "$payload" >/dev/null; then
+    echo "Warning: auto-recovery blocked by pending deployments or an unreadable deployment list for run $2." >&2
+    return 1
+  fi
+}
+
+wait_for_wedged_recovery_state() {
+  local gh_repo="$1" run_id="$2" previous_attempt="$3" interval="$4" phase="$5"
+  local poll line status conclusion attempt
+  for ((poll = 1; poll <= 30; poll++)); do
+    sleep "$interval"
+    line="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" \
+      --jq '[.status, (.conclusion // "n/a"), (.run_attempt // 1)] | @tsv' 2>/dev/null || true)"
+    IFS=$'\t' read -r status conclusion attempt <<< "$line"
+    if [[ "$phase" == cancel && "$status" == completed ]]; then
+      if [[ "$conclusion" == cancelled && "$attempt" == "$previous_attempt" ]]; then
+        return 0
+      fi
+      echo "Error: run $run_id completed with $conclusion on attempt $attempt during cancellation; no job was rerun." >&2
+      return 1
+    fi
+    if [[ "$phase" == rerun && "$attempt" =~ ^[0-9]+$ && "$attempt" -gt "$previous_attempt" ]]; then
+      echo "Job rerun started for run $run_id (attempt $attempt)."
+      return 0
+    fi
+  done
+  echo "Error: timed out waiting for $phase of run $run_id (attempt $previous_attempt)." >&2
+  return 1
+}
+
 monitor_release_run() {
   local run_id="$1"
   local interval="$2"
@@ -314,6 +500,7 @@ monitor_release_run() {
   local macos_retries=0 retry_label=""
   local rerun_poll_interval=5 new_line="" new_status="" new_attempt=""
   local wait_attempt=1 max_wait_attempts=30
+  local wedged_json="" wedged_id="" wedged_name="" wedged_url="" wedged_reruns='{}'
 
   if [[ "$interval" -lt "$rerun_poll_interval" ]]; then
     rerun_poll_interval="$interval"
@@ -433,6 +620,45 @@ monitor_release_run() {
         echo "Saved failing job log to: $log_file" >&2
       fi
       return 1
+    fi
+
+    if [[ "$WEDGED_JOB_TIMEOUT" -gt 0 ]]; then
+      if ! wedged_json="$(find_wedged_jobs "$gh_repo" "$run_id")"; then
+        echo "Warning: could not inspect startup jobs for run $run_id; continuing to monitor." >&2
+      elif [[ "$(jq -r '.wedged | length' <<< "$wedged_json")" -gt 0 ]]; then
+        while IFS=$'\t' read -r wedged_id wedged_name wedged_url; do
+          echo "Warning: job $wedged_name (ID $wedged_id) is stuck at startup: $wedged_url" >&2
+          printf 'Manual recovery after checking the run and approvals: gh run cancel %q --repo %q; once completed, gh run rerun --job %q --repo %q\n' \
+            "$run_id" "$gh_repo" "$wedged_id" "$gh_repo" >&2
+        done < <(jq -r --arg url "$run_url" '.wedged[] | [.id, .name, (.url // ($url + "/job/" + (.id | tostring)))] | @tsv' <<< "$wedged_json")
+
+        if [[ "$AUTO_RECOVER_WEDGED_JOB" -eq 1 && "$MAX_WEDGED_RERUNS" -gt 0 ]]; then
+          if ! wedged_recovery_safe "$wedged_json" || [[ "$status" != queued && "$status" != in_progress ]]; then
+            echo "Warning: auto-recovery requires one wedged job, no other active jobs, and no failed jobs." >&2
+          else
+            IFS=$'\t' read -r wedged_id wedged_name < <(jq -r '.wedged[0] | [.id, .name] | @tsv' <<< "$wedged_json")
+            if ! jq -e --arg name "$wedged_name" --argjson max "$MAX_WEDGED_RERUNS" '( .[$name] // 0 ) < $max' \
+                 <<< "$wedged_reruns" >/dev/null; then
+              echo "Warning: auto-recovery rerun limit reached for $wedged_name." >&2
+            elif wedged_deployments_clear "$gh_repo" "$run_id"; then
+              # Recheck jobs after the deployment reads. GitHub cancellation is run-wide.
+              if ! wedged_json="$(find_wedged_jobs "$gh_repo" "$run_id")" ||
+                 ! wedged_recovery_safe "$wedged_json" ||
+                 [[ "$(jq -r '.wedged[0].id' <<< "$wedged_json")" != "$wedged_id" ]]; then
+                echo "Warning: auto-recovery blocked because the jobs changed or could not be rechecked." >&2
+              else
+                echo "Warning: cancelling run $run_id to rerun its only active job, $wedged_name ($wedged_id)." >&2
+                gh run cancel "$run_id" --repo "$gh_repo" || return 1
+                wait_for_wedged_recovery_state "$gh_repo" "$run_id" "$run_attempt" "$rerun_poll_interval" cancel || return 1
+                gh run rerun --job "$wedged_id" --repo "$gh_repo" || return 1
+                wedged_reruns="$(jq -c --arg name "$wedged_name" '.[$name] += 1' <<< "$wedged_reruns")"
+                wait_for_wedged_recovery_state "$gh_repo" "$run_id" "$run_attempt" "$rerun_poll_interval" rerun || return 1
+                continue
+              fi
+            fi
+          fi
+        fi
+      fi
     fi
 
     sleep "$interval"
@@ -740,6 +966,9 @@ SKIP_CHANGELOG=0
 CHANGELOG_PATH="CHANGELOG.md"
 NO_CHANGELOG_PUSH=0
 SKIP_PRECHECK=0
+SKIP_STORAGE_CHECK=0
+STORAGE_WARN_GB=20
+MAX_REPO_ARTIFACTS_GB=0
 MONITOR=0
 MONITOR_INTERVAL=120
 RELEASE_WAIT_MINUTES=30
@@ -747,6 +976,10 @@ WORKFLOW_NAME="Release"
 ASSET_SET="all"
 MACOS_RETRY_BACKOFF=60
 MAX_MACOS_RETRIES=0
+AUTO_RECOVER_WEDGED_JOB=0
+WEDGED_JOB_TIMEOUT=600
+WEDGED_SIBLING_MAX_SEC=120
+MAX_WEDGED_RERUNS=2
 GH_TARGET_REPO=""
 PUSH_REMOTE="origin"
 TARGET_BRANCH="rust"
@@ -785,6 +1018,22 @@ while [[ $# -gt 0 ]]; do
       SKIP_PRECHECK=1
       shift
       ;;
+    --skip-storage-check)
+      SKIP_STORAGE_CHECK=1
+      shift
+      ;;
+    --storage-warn-gb|--max-repo-artifacts-gb)
+      [[ $# -ge 2 && "$2" =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ ]] || {
+        echo "Error: $1 requires a non-negative number in GiB." >&2
+        exit 1
+      }
+      if [[ "$1" == --storage-warn-gb ]]; then
+        STORAGE_WARN_GB="$2"
+      else
+        MAX_REPO_ARTIFACTS_GB="$2"
+      fi
+      shift 2
+      ;;
     --monitor)
       MONITOR=1
       shift
@@ -819,6 +1068,22 @@ while [[ $# -gt 0 ]]; do
       MAX_MACOS_RETRIES="$2"
       shift 2
       ;;
+    --auto-recover-wedged-job)
+      AUTO_RECOVER_WEDGED_JOB=1
+      shift
+      ;;
+    --wedged-job-timeout|--wedged-sibling-max-sec|--max-wedged-reruns)
+      [[ $# -ge 2 && "$2" =~ ^(0|[1-9][0-9]*)$ ]] || {
+        echo "Error: $1 requires a non-negative integer." >&2
+        exit 1
+      }
+      case "$1" in
+        --wedged-job-timeout) WEDGED_JOB_TIMEOUT="$2" ;;
+        --wedged-sibling-max-sec) WEDGED_SIBLING_MAX_SEC="$2" ;;
+        --max-wedged-reruns) MAX_WEDGED_RERUNS="$2" ;;
+      esac
+      shift 2
+      ;;
     --repo)
       [[ $# -ge 2 ]] || { echo "Error: --repo requires owner/name." >&2; exit 1; }
       GH_TARGET_REPO="$2"
@@ -827,13 +1092,11 @@ while [[ $# -gt 0 ]]; do
     --push-remote)
       [[ $# -ge 2 ]] || { echo "Error: --push-remote requires a remote name." >&2; exit 1; }
       PUSH_REMOTE="$2"
-      PASSTHROUGH_ARGS+=("--push-remote" "$2")
       shift 2
       ;;
     --branch)
       [[ $# -ge 2 ]] || { echo "Error: --branch requires a branch name." >&2; exit 1; }
       TARGET_BRANCH="$2"
-      PASSTHROUGH_ARGS+=("--branch" "$2")
       shift 2
       ;;
     --set-prerelease)
@@ -889,28 +1152,45 @@ BUMP_SCRIPT="$repo_root/.agents/skills/publish-release/scripts/bump-version-comm
 [[ -f "$CHANGELOG_SKILL" ]] || { echo "Error: missing changelog skill: $CHANGELOG_SKILL" >&2; exit 1; }
 [[ -x "$BUMP_SCRIPT" ]] || { echo "Error: missing or non-executable bump script: $BUMP_SCRIPT" >&2; exit 1; }
 
+# Honor branch/remote overrides passed after -- as well.
+TARGET_BRANCH="$(passthrough_flag_value "--branch" || printf '%s' "$TARGET_BRANCH")"
+PUSH_REMOTE="$(passthrough_flag_value "--push-remote" || printf '%s' "$PUSH_REMOTE")"
+
 echo "GitHub repo target: $GH_TARGET_REPO"
 echo "Release branch    : $TARGET_BRANCH (remote: $PUSH_REMOTE)"
 echo "Release channel   : $([[ "$REPO_PRERELEASE" -eq 1 ]] && echo "pre-release" || echo "stable (latest)") for a stable tag (a -rc, -alpha or -beta tag is a pre-release)"
 echo "Asset verification: $ASSET_SET"
 
-if ! passthrough_has_flag "--branch"; then
-  PASSTHROUGH_ARGS+=("--branch" "$TARGET_BRANCH")
+current_branch="$(git symbolic-ref --quiet --short HEAD || true)"
+if [[ -z "$current_branch" || "$current_branch" != "$TARGET_BRANCH" ]]; then
+  echo "Error: expected branch '$TARGET_BRANCH', found '${current_branch:-detached HEAD}'." >&2
+  exit 1
 fi
 
-if [[ $SKIP_MAINTENANCE -eq 0 ]]; then
-  run_maintenance_step
-else
+if [[ $SKIP_MAINTENANCE -eq 1 ]]; then
   echo "Step 1 skipped by request (--skip-maintenance)."
+elif passthrough_has_flag "--dry-run"; then
+  echo "[dry-run] Would verify the working tree, fetch tags, and fast-forward $TARGET_BRANCH."
+else
+  run_maintenance_step
 fi
+
+LOCKED_TARGET_SHA="$(git rev-parse HEAD)"
+[[ "$LOCKED_TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Error: invalid target commit SHA." >&2; exit 1; }
+verify_target_sha
+echo "Target commit SHA : $LOCKED_TARGET_SHA"
 
 RELEASE_TARGET_VERSION=""
 resolve_release_target_version
 run_changelog_step "$RELEASE_TARGET_VERSION"
+notice_signing_gate
+check_actions_storage_step
 run_precheck_step
 
 echo "Step 3: bumping version, committing, and tagging..."
-bash "$BUMP_SCRIPT" "${PASSTHROUGH_ARGS[@]}"
+verify_target_sha
+bash "$BUMP_SCRIPT" "${PASSTHROUGH_ARGS[@]}" --branch "$TARGET_BRANCH" --push-remote "$PUSH_REMOTE" \
+  --expected-head "$LOCKED_TARGET_SHA"
 
 if passthrough_has_flag "--dry-run"; then
   echo "[dry-run] Would monitor workflow '$WORKFLOW_NAME', verify '$ASSET_SET' ShareX assets and the release manifest, set channel policy, and publish $CHANGELOG_PATH."
