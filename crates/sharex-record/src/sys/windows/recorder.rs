@@ -1,5 +1,5 @@
 //! Native Windows [`RecorderBackend`] implementation orchestrating WGC, D3D11, WASAPI, camera PiP,
-//! Media Foundation MP4, and shared adaptive GIF encoding.
+//! Media Foundation MP4, and shared GIF encoding.
 
 use super::audio::WasapiCapture;
 use super::camera::{CameraCapture, CameraOverlay};

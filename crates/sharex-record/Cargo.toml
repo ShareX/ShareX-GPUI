@@ -1,6 +1,6 @@
 [package]
 name = "sharex-record"
-description = "Screen recording engine: recorder trait, media clock, audio mixer, adaptive GIF encoder, MP4 writer, and platform backends."
+description = "Screen recording engine: recorder trait, media clock, audio mixer, GIF writer, MP4 writer, and platform backends."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,8 @@ sharex-files.workspace = true
 sharex-core.workspace = true
 sharex-session.workspace = true
 image.workspace = true
-# The GIF writer writes partial frames with one global palette, which `image`'s encoder cannot do.
-# Same version `image` already builds; no new code.
-gif = { version = "0.14", default-features = false, features = ["std"] }
+# GIF recordings. AGPL-3.0-or-later, which GPLv3 lets ShareX link (section 13). Without its command line program.
+gifski = { version = "1.34", default-features = false, features = ["gifsicle"] }
 # GIF frame cache (#719): fast block compression of frame deltas. Pure Rust; block API only,
 # with bounds-checked decoding of the cache file.
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "checked-decode"] }
@@ -24,6 +23,8 @@ uuid.workspace = true
 tempfile = "3"
 
 [dev-dependencies]
+# Reads the recorded GIFs' frames as they are in the file. Same version `image` already builds.
+gif = { version = "0.14", default-features = false, features = ["std"] }
 sharex-test-support.workspace = true
 # The MP4 writer of the native Linux recorder, whose tests run everywhere.
 sharex-ffmpeg.workspace = true

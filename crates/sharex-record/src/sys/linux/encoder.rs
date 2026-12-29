@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Active output encoder sink (either adaptive [`GifWriter`] or hardware/software MP4).
+/// Active output encoder sink (either [`GifWriter`] or hardware/software MP4).
 pub enum LinuxEncoderSink {
     Gif {
         writer: GifWriter,

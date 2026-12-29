@@ -38,6 +38,8 @@ NOTICE_NAME = re.compile(r"licen[sc]e|copying|copyright|unlicense|^notice|^paten
 NOT_TEXT = (".rs", ".svg", ".png", ".py", ".sh", ".json", ".toml", ".c", ".h")
 # The names that hold a licence's own text; a crate with none of these gets a template for its licence.
 LICENSE_TEXT = re.compile(r"licen[sc]e|copying|unlicense", re.I)
+# Crates whose COPYRIGHT file holds the whole licence, not only who wrote it.
+LICENSE_IN_COPYRIGHT = ("imagequant",)
 
 # Notice files in a crate's subfolders: True for code or data that is built into ShareX, False for the crate's tests,
 # documentation and optional parts ShareX does not build. A new one stops the script until it is listed here.
@@ -73,7 +75,7 @@ NESTED = {
 }
 
 # For a crate without a licence file: the first of these its `license` field offers.
-TEMPLATE_ORDER = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSL-1.0")
+TEMPLATE_ORDER = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSL-1.0", "AGPL-3.0-or-later")
 
 # What is built or copied into the packages without being a crate: (heading, text before the licence, licence file).
 # ONNX Runtime's and DirectML's own files, and libjpeg-turbo_license.txt, are written beside this one by build scripts.
@@ -200,6 +202,7 @@ def crate_notices(package):
     notices = [(p.relative_to(root).as_posix(), read(p)) for p in sorted(paths, key=lambda p: p.relative_to(root).as_posix())]
 
     has_own = package.get("license_file") or any("/" not in n and LICENSE_TEXT.search(n) for n, _ in notices)
+    has_own = has_own or (name in LICENSE_IN_COPYRIGHT and any(n == "COPYRIGHT" for n, _ in notices))
     if not has_own:
         expression = package.get("license") or ""
         offered = re.split(r"\s+OR\s+|/", expression.replace("(", "").replace(")", ""))
