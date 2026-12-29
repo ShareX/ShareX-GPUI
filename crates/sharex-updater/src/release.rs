@@ -266,10 +266,13 @@ mod tests {
             "ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe",
             "ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip",
             "ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.tar.gz",
-            "ShareX-$VERSION-macos-$ARCH\"",
         ] {
             assert!(workflow.contains(file), "release.yml does not write {file}");
         }
+        let macos_packager = std::fs::read_to_string(root.join("packaging/macos/package-macos.sh")).expect("the macOS packaging script");
+        assert!(macos_packager.contains("ShareX-$version-macos-$arch.zip"), "package-macos.sh does not write ShareX-$version-macos-$arch.zip");
+        let macos_uploader = std::fs::read_to_string(root.join("scripts/upload-macos-release-assets.sh")).expect("the macOS upload script");
+        assert!(macos_uploader.contains("ShareX-${VERSION}-macos-arm64"), "upload-macos-release-assets.sh does not reference ShareX-${{VERSION}}-macos-arm64");
     }
 
     #[test]

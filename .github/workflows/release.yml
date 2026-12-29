@@ -1,14 +1,16 @@
 name: Release
 
-# Builds and packages ShareX for Windows (x64, arm64), macOS (arm64) and Linux (x64, arm64).
+# Builds and packages ShareX for Windows (x64, arm64) and Linux (x64, arm64).
+# macOS (arm64) is built and packaged on the private self-hosted `meepbook-macos` runner
+# (ShareX/macos-builder:.github/workflows/sharex-gpui-macos.yml) and transferred into
+# the draft GitHub Release via scripts/upload-macos-release-assets.sh before publishing.
 #
-#   push of a vX.Y.Z tag   A release: builds every platform, signs what it can and publishes a draft GitHub Release.
+#   push of a vX.Y.Z tag   A release: builds Windows and Linux, signs what it can and publishes a draft GitHub Release.
 #   workflow_dispatch      A test build: only uploads the packages as run artifacts. It never signs or publishes.
 #
 # How the jobs fit together:
 #
-#   prepare ─┬─ windows ── windows-package ─┐
-#            ├─ macos ──────────────────────┼─ release
+#   prepare ─┬─ windows ── windows-package ─┬─ release (draft)
 #            └─ linux ──────────────────────┘
 #
 # Rules that keep a release trustworthy:
@@ -32,7 +34,7 @@ on:
       platforms:
         description: Platforms to build
         type: choice
-        options: [all, windows, macos, linux]
+        options: [all, windows, linux]
         default: all
 
 permissions:
@@ -54,7 +56,6 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       is_tag: ${{ steps.meta.outputs.is_tag }}
       windows: ${{ steps.meta.outputs.windows }}
-      macos: ${{ steps.meta.outputs.macos }}
       linux: ${{ steps.meta.outputs.linux }}
       # Windows binaries are signed for a release tag only, and only once the signing account is set up (the variable
       # SIGNING_ENDPOINT, and the Azure IDs as secrets of the windows-signing environment).
@@ -292,117 +293,6 @@ jobs:
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
 
-  macos:
-    name: macOS (${{ matrix.arch }})
-    needs: prepare
-    if: needs.prepare.outputs.macos == 'true'
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # No x64: Microsoft's ONNX Runtime package has no Intel macOS library.
-        include:
-          - { arch: arm64, target: aarch64-apple-darwin }
-    env:
-      ARCH: ${{ matrix.arch }}
-      VERSION: ${{ needs.prepare.outputs.version }}
-      PROFILE: ${{ needs.prepare.outputs.profile }}
-      TARGET: ${{ matrix.target }}
-      OUT: target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}
-      MACOSX_DEPLOYMENT_TARGET: "13.4"
-      MACOS_NOTARY_TIMEOUT: 14400
-      HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-
-      - name: Set API keys
-        shell: pwsh
-        env:
-          API_KEYS: ${{ secrets.API_KEYS }}
-        run: ./scripts/api-keys-env.ps1
-
-      - name: Build
-        run: cargo build --locked --profile "$PROFILE" --target "$TARGET" -p sharex -p sharex-trigger -p sharex-native-messaging-host
-
-      # After the build, so no build script ever runs with the signing keychain unlocked.
-      - name: Import signing certificate
-        if: env.HAS_SIGNING_CERTIFICATE == 'true'
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
-        run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          password="$(uuidgen)"
-          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain"
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/certificate.p12"
-          echo "MACOS_SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
-          if [ -n "$MACOS_NOTARY_KEY" ]; then
-            echo "$MACOS_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
-            {
-              echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
-              echo "MACOS_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
-              echo "MACOS_NOTARY_ISSUER=$MACOS_NOTARY_ISSUER"
-            } >> "$GITHUB_ENV"
-          fi
-
-      - name: Package ShareX.app (.dmg and .zip)
-        run: ./packaging/macos/package-macos.sh --prebuilt-dir "$OUT" --version "$VERSION" "$ARCH" "$RUNNER_TEMP/package"
-
-      - name: Check the package
-        run: |
-          base="$RUNNER_TEMP/package/ShareX-$VERSION-macos-$ARCH"
-          app="$RUNNER_TEMP/app/ShareX.app"
-          ditto -x -k "$base.zip" "$RUNNER_TEMP/app"
-          plutil -lint "$app/Contents/Info.plist"
-          codesign --verify --strict --deep "$app"
-          hdiutil verify "$base.dmg"
-          if xcrun stapler validate -q "$app" 2> /dev/null; then
-            spctl --assess --type execute --verbose "$app"
-          fi
-          "$app/Contents/MacOS/sharex" --version
-          "$app/Contents/MacOS/sharex-trigger" --version
-          # FFmpeg's last library loads all the others, from the app's own folder.
-          python3 - "$app/Contents/MacOS" <<'PY'
-          import ctypes, sys
-          libraries = ctypes.CDLL(f"{sys.argv[1]}/libavfilter.12.dylib")
-          libraries.avfilter_version.restype = ctypes.c_uint
-          print("libavfilter", libraries.avfilter_version() >> 16)
-          PY
-
-      - name: Upload packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ShareX-${{ env.VERSION }}-macos-${{ matrix.arch }}
-          path: |
-            ${{ runner.temp }}/package/*.dmg
-            ${{ runner.temp }}/package/*.zip
-          if-no-files-found: error
-
-      - name: Remove signing keychain
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then
-            security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
-          fi
-          rm -f "$RUNNER_TEMP/notary.p8"
-
   linux:
     name: Linux (${{ matrix.arch }})
     needs: prepare
@@ -590,8 +480,8 @@ jobs:
   # release. A run by hand stops after the checksums: its packages stay attached to the run.
   release:
     name: Release
-    needs: [prepare, windows, windows-package, macos, linux]
-    # Runs when nothing failed; platforms a run by hand left out are skipped. A tag needs every platform.
+    needs: [prepare, windows, windows-package, linux]
+    # Runs when nothing failed; platforms a run by hand left out are skipped. A tag needs Windows and Linux.
     if: >-
       always() && !cancelled() &&
       needs.prepare.result == 'success' &&
@@ -602,6 +492,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      PROFILE: ${{ needs.prepare.outputs.profile }}
       IS_TAG: ${{ needs.prepare.outputs.is_tag }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
@@ -691,6 +582,27 @@ jobs:
 
           cat RELEASE_BODY.md >> "$GITHUB_STEP_SUMMARY"
           cat RELEASE_BODY.md
+
+      - name: Note private macOS packaging handoff
+        if: needs.prepare.outputs.is_tag == 'true' || inputs.platforms == 'all'
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          echo "::notice::macOS ARM64 packaging runs in private ShareX/macos-builder (sharex-gpui-macos.yml) on meepbook-macos. Transfer the staged assets into the draft release with scripts/upload-macos-release-assets.sh --tag ${RELEASE_TAG} --run-id <RUN_ID> before publishing."
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ### macOS ARM64 packaging handoff
+
+          macOS ARM64 packages are built on the private self-hosted \`meepbook-macos\` runner instead of hosted \`macos-latest\`:
+
+          1. Dispatch \`ShareX/macos-builder\` workflow \`sharex-gpui-macos.yml\` with:
+             - \`sha\`: \`${TARGET_SHA}\`
+             - \`version\`: \`${VERSION}\`
+             - \`profile\`: \`${PROFILE}\`
+          2. Before publishing the draft release, transfer \`.dmg\`, \`.zip\`, updated \`sharex-release.json\`, and checksums into draft \`${RELEASE_TAG}\`:
+             \`\`\`bash
+             scripts/upload-macos-release-assets.sh --tag ${RELEASE_TAG} --run-id <RUN_ID>
+             \`\`\`
+          EOF
 
       - name: Note that no release is published
         if: env.IS_TAG != 'true'
