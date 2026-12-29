@@ -234,6 +234,16 @@ pub fn open_image_history_window(
     open_window(db_path, WindowSettings::Images(settings), services, Rc::new(move |s, cx| if let WindowSettings::Images(s) = s { on_save(s, cx) }), cx)
 }
 
+/// Hands the settings of the open history windows to the application, as each does when it closes: for its exit, which
+/// closes the windows without asking them.
+pub fn save_open_settings(cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(history) = window.downcast::<HistoryView>() {
+            let _ = history.update(cx, |v, window, cx| v.save_settings(window, cx));
+        }
+    }
+}
+
 fn open_window(
     db_path: PathBuf,
     settings: WindowSettings,

@@ -263,6 +263,19 @@ fn show(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, o
     });
 }
 
+/// Keeps the place and size of the OCR windows that are open, for ShareX's exit: they close after the settings are saved.
+pub fn save_open_windows(cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(ocr) = window.downcast::<OcrWindow>() {
+            let _ = ocr.update(cx, |v, window, cx| {
+                v.placement.sample(window);
+                v.last_bounds = Some(sharex_ui::window_place::saved_window_bounds(window));
+                v.save_window_state(cx);
+            });
+        }
+    }
+}
+
 /// The preview's pointer state between events.
 #[derive(Default)]
 struct Pointer {
@@ -522,9 +535,8 @@ impl OcrWindow {
         });
     }
 
-    /// `SaveWindowState` and the window's result, as it closes.
-    fn closed(&mut self, cx: &mut App) {
-        self.version += 1;
+    /// `SaveWindowState`: the window's place, size and panel width for next time.
+    fn save_window_state(&self, cx: &mut App) {
         let result_width = self.result_width;
         let bounds = self.last_bounds;
         let x11 = self.x11_sampled.then(|| self.placement.to_save());
@@ -547,6 +559,12 @@ impl OcrWindow {
             }
             o.result_panel_width = result_width.round() as f64;
         });
+    }
+
+    /// `SaveWindowState` and the window's result, as it closes.
+    fn closed(&mut self, cx: &mut App) {
+        self.version += 1;
+        self.save_window_state(cx);
         // `Result`: the text trimmed; saved beside an image file (`OCRImage(bmp, filePath)`).
         let result = self.result_text(cx).trim().to_string();
         if !result.is_empty()
@@ -1458,6 +1476,26 @@ impl Render for OcrWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ShareX saves its settings before its windows go.
+    #[gpui::test]
+    fn the_panel_width_is_kept_when_sharex_closes(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = crate::test_support::temp_dir("ocr-exit");
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            cx.set_global(AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true }));
+            show(Arc::new(RgbaImage::new(40, 30)), None, TaskSettings::default(), None, cx);
+        });
+        cx.run_until_parked();
+        let window = cx.windows()[0].downcast::<OcrWindow>().unwrap();
+        window.update(cx, |v, _, _| v.result_width = 512.0).unwrap();
+        cx.update(save_open_windows);
+        let options = cx.update(|cx| stored_options(&TaskSettings::default(), cx));
+        assert_eq!(options.result_panel_width, 512.0);
+        assert!(options.window_state.size.width > 0);
+    }
 
     #[test]
     fn a_zoomed_image_stays_within_a_texture() {
