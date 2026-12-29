@@ -9,6 +9,7 @@ mod batch;
 pub mod borderless_window;
 pub mod color_picker;
 pub mod directory_indexer;
+mod gif_encoder;
 pub mod hash_checker;
 pub mod icon_converter;
 pub mod image_comparer;

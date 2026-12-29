@@ -6,22 +6,18 @@
 
 use crate::animated_gif_trimmer::TemporaryFile;
 use crate::batch::{frames_at_once, map_at_once};
+use crate::gif_encoder;
 use crate::image_resizer::{self, ImageResizeMode};
 use anyhow::{Context, Result, bail, ensure};
-use gifski::collector::{Collector, ImgVec, RGBA8};
 use image::RgbaImage;
 use std::fs::{self, File};
-use std::io::{BufWriter, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 
 /// `MaxPreviewDimension`: the preview's frames are at most this many pixels on their longer side.
 pub const MAX_PREVIEW_DIMENSION: u32 = 1200;
-/// The frame delay's limits in milliseconds, which are gifski's. C# takes 10 to 655350, but browsers show a frame of 10
-/// for 100.
-pub const MIN_DELAY: u32 = 20;
-pub const MAX_DELAY: u32 = 300_000;
+/// The frame delay's limits in milliseconds (`ThrowIfLessThan(delay, 10)`, `ThrowIfGreaterThan(delay, 655350)`).
+pub const MIN_DELAY: u32 = 10;
+pub const MAX_DELAY: u32 = 655_350;
 /// The repeat count's limit (`ushort.MaxValue`).
 pub const MAX_REPEAT_COUNT: u32 = u16::MAX as u32;
 
@@ -105,68 +101,21 @@ pub fn create(output: &Path, files: &[impl AsRef<Path>], delay: u32, loop_animat
 
 fn write(file: &File, files: &[impl AsRef<Path>], delay: u32, loop_animation: bool, repeat_count: u32) -> Result<()> {
     let first = load(files[0].as_ref())?;
-    let (width, height) = first.dimensions();
-    ensure!(width.max(height) <= u16::MAX.into(), "A GIF can be at most {0} x {0} pixels.", u16::MAX);
-    let (collector, encoder) = gifski::new(gifski::Settings {
-        width: Some(width),
-        height: Some(height),
-        quality: 100,
-        fast: false,
-        repeat: match repeat_count {
-            // Played once.
-            _ if !loop_animation => gifski::Repeat::Finite(0),
-            0 => gifski::Repeat::Infinite,
-            count => gifski::Repeat::Finite(count as u16),
-        },
-    })?;
-    let failed = &AtomicBool::new(false);
-    let (fed, encoded) = thread::scope(|scope| -> Result<_> {
-        let encoder = thread::Builder::new().name("gif-maker-encoder".into()).spawn_scoped(scope, move || -> Result<()> {
-            let mut writer = BufWriter::new(file);
-            encoder.write(&mut writer, &mut StopWhen(failed))?;
-            writer.flush()?;
-            Ok(())
-        })?;
-        let fed = feed(first, files, delay, collector);
-        failed.store(fed.is_err(), Ordering::Relaxed);
-        Ok((fed, encoder.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))))
-    })?;
-    // An image that can't be loaded is why the encoder stopped, not the other way around.
-    fed?;
-    encoded.context("Unable to encode the GIF")
-}
-
-/// Stops gifski once the flag is set.
-struct StopWhen<'a>(&'a AtomicBool);
-
-impl gifski::progress::ProgressReporter for StopWhen<'_> {
-    fn increase(&mut self) -> bool {
-        !self.0.load(Ordering::Relaxed)
-    }
-}
-
-/// Hands every image to gifski, `delay` milliseconds apart.
-fn feed(first: RgbaImage, files: &[impl AsRef<Path>], delay: u32, collector: Collector) -> Result<()> {
     let canvas = first.dimensions();
-    let frame = |source: Source| -> Result<ImgVec<RGBA8>> {
-        let image = fit(source.load()?, canvas)?;
-        let pixels = image.as_raw().as_chunks::<4>().0.iter().map(|&[r, g, b, a]| RGBA8::new(r, g, b, a)).collect();
-        Ok(ImgVec::new(pixels, canvas.0 as usize, canvas.1 as usize))
-    };
-    let at_once = frames_at_once(canvas);
-    let mut sources = sources(first, files);
-    let mut index = 0;
-    while index < files.len() {
-        for frame in map_at_once(sources.by_ref().take(at_once).collect(), frame) {
-            // gifski takes the first frame's time off every frame's and shows the last frame for that long.
-            let time = (index as f64 + 1.0) * f64::from(delay) / 1000.0;
-            index += 1;
-            if collector.add_frame_rgba(index - 1, frame?, time).is_err() {
-                // gifski has stopped, and its own error says why.
-                return Ok(());
+    let repeat = loop_animation.then_some(repeat_count as u16);
+    gif_encoder::write(file, canvas, repeat, &mut |_| {}, &|| false, |frames| {
+        let at_once = frames_at_once(canvas);
+        let mut sources = sources(first, files);
+        for _ in (0..files.len()).step_by(at_once) {
+            for frame in map_at_once(sources.by_ref().take(at_once).collect(), |source: Source| fit(source.load()?, canvas)) {
+                // GIF delays are in centiseconds.
+                if !frames.add(&frame?, (delay / 10) as u16) {
+                    return Ok(true);
+                }
             }
         }
-    }
+        Ok(true)
+    })?;
     Ok(())
 }
 
@@ -267,15 +216,29 @@ mod tests {
             // Each of them first, for what the encoder does with a first image.
             let order: Vec<usize> = (0..CLEAR.len()).map(|i| (first + i) % CLEAR.len()).collect();
             let out = dir.join(format!("out{first}.gif"));
-            create(&out, &order.iter().map(|&i| files[i].clone()).collect::<Vec<_>>(), 20, true, 0).unwrap();
+            create(&out, &order.iter().map(|&i| files[i].clone()).collect::<Vec<_>>(), 10, true, 0).unwrap();
             let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(fs::read(&out).unwrap())).unwrap().into_frames().collect_frames().unwrap();
             assert_eq!(frames.len(), order.len());
             for (frame, i) in frames.iter().zip(order) {
-                assert_eq!(frame.delay().numer_denom_ms(), (20, 1));
+                assert_eq!(frame.delay().numer_denom_ms(), (10, 1));
                 for (x, _, px) in frame.buffer().enumerate_pixels() {
                     assert_eq!(px.0[3], if CLEAR[i].contains(&x) { 0 } else { 255 }, "{first}: image {i} at {x}");
                 }
             }
+        }
+    }
+
+    /// Images that repeat the one before them become one frame, shown for as long as all of them.
+    #[test]
+    fn repeated_images_and_the_longest_delay_keep_their_time() {
+        let dir = temp_dir("repeated");
+        let a = png(&dir, "a.png", 20, 10, [255, 0, 0, 255]);
+        let b = png(&dir, "b.png", 20, 10, [0, 0, 255, 255]);
+        let out = dir.join("out.gif");
+        for (delay, shown) in [(10, [30, 10, 20]), (MAX_DELAY, [MAX_DELAY, MAX_DELAY, MAX_DELAY])] {
+            create(&out, &[&a, &a, &a, &b, &a, &a], delay, true, 0).unwrap();
+            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(fs::read(&out).unwrap())).unwrap().into_frames().collect_frames().unwrap();
+            assert_eq!(frames.iter().map(|f| f.delay().numer_denom_ms().0).collect::<Vec<_>>(), shown);
         }
     }
 

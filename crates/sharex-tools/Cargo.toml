@@ -11,7 +11,7 @@ image.workspace = true
 # Image converter and capture saving: lossy WebP, as Skia's encoder writes it in C#. JPEG has its own writer
 # (`image_converter::jpeg`), libjpeg-turbo's steps in Rust.
 webp.workspace = true
-# The GIF maker.
+# The GIF maker and the GIF trimmer.
 gifski.workspace = true
 anyhow.workspace = true
 md-5.workspace = true

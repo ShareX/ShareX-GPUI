@@ -7,16 +7,17 @@
 //!   composed frame for the preview and the filmstrip, and exports a cut. A lossless export copies the
 //!   header, the extension blocks and the selected frames' control and image blocks byte for byte, so the
 //!   LZW data is never decoded or re-encoded. A re-encode composes every selected frame, crops and scales it
-//!   with legacy's Mitchell sampling, and writes it through legacy's adaptive quantizer and GIF writer
-//!   (`AnimatedGifCreator`).
+//!   with legacy's Mitchell sampling, and encodes it with gifski ([`crate::gif_encoder`]).
 //! - [`GifTrimmerState`] is the view model's state: the playhead, the selection, the crop box, the output
 //!   size and the trim mode, with the rules that keep them consistent.
 //! - [`format_time`] and [`parse_time`] are the `HH:MM:SS.mmm` text of the start and end fields
 //!   (`VideoTrimmerViewModel.FormatTime` and `TryParseTime`).
 //!
-//! No FFmpeg: like legacy, the trimmer reads and writes GIF itself.
+//! No FFmpeg: like legacy, the trimmer reads GIF and copies its frames itself.
 //!
 //! Where this port differs from the C# app, and why:
+//! - A re-encode merges frames that show the same as the one before them into one, shown for as long as all of
+//!   them, where legacy writes each in full with its adaptive quantizer.
 //! - Frames are decoded through the `image` crate, one frame at a time from its own bytes, and composed by
 //!   the GIF disposal rules here, where legacy asks Skia. A frame is composed from the nearest earlier frame
 //!   that does not depend on the ones before it, and the last composed canvas is kept, so playing forward
@@ -37,9 +38,8 @@
 //! - [`format_time`] rounds to the millisecond. Legacy's `TimeSpan.FromSeconds` cuts the binary fraction
 //!   down to whole ticks, so some frame boundaries print a millisecond low there (0.41 s as `.409`).
 
-use crate::image_converter::GifQuality;
 use crate::batch::{frames_at_once, map_at_once};
-use crate::image_converter::gif::quantize;
+use crate::gif_encoder;
 use crate::image_resizer::{draw_image, mitchell_kernel, resample, size_within};
 use anyhow::{Context, Result, ensure};
 use image::{ImageFormat, RgbaImage};
@@ -1003,8 +1003,8 @@ impl GifTrimmerDocument {
         Ok(true)
     }
 
-    /// `Reencode`: compose every selected frame, crop and scale it when asked, and write it with legacy's
-    /// adaptive palette and the original delays and loop setting (`AnimatedGifCreator`).
+    /// `Reencode`: compose every selected frame, crop and scale it when asked, and write it with the original
+    /// delays and loop setting.
     fn write_reencoded(
         &self,
         file: &File,
@@ -1013,54 +1013,44 @@ impl GifTrimmerDocument {
         progress: &mut dyn FnMut(f64),
         is_cancel_requested: &dyn Fn() -> bool,
     ) -> Result<bool> {
-        let mut writer = BufWriter::new(file);
         // A compositor of its own, like legacy's second `SkiaAnimatedImage`, so the preview's stays put.
         let mut compositor = None;
         let count = (request.end_frame - request.first_frame) as f64;
-        let encode = |(index, canvas): (usize, RgbaImage)| -> Result<Vec<u8>> {
-            let frame = if transform {
-                crop_and_resize(&canvas, request.crop, request.width, request.height, false)
-            } else {
-                canvas
-            };
-            let indexed = quantize(&frame, GifQuality::Adaptive)?;
-            let mut bytes = Vec::new();
-            if index == request.first_frame {
-                indexed.write_header(&mut bytes)?;
-                if let Some(repeat) = self.gif.repeat_count {
-                    bytes.extend(netscape_loop_extension(repeat));
+        let size = if transform { (request.width, request.height) } else { (self.width(), self.height()) };
+        let mut progress = |done: usize| progress(done as f64 / count * 100.0);
+        gif_encoder::write(file, size, self.gif.repeat_count, &mut progress, is_cancel_requested, |output| {
+            let at_once = frames_at_once((self.width().max(request.width), self.height().max(request.height)));
+            let mut index = request.first_frame;
+            while index < request.end_frame {
+                // Each frame is drawn over the one before it, so they are composed in order; what follows is not.
+                let mut frames = Vec::with_capacity(at_once);
+                let first = index;
+                while index < request.end_frame && frames.len() < at_once {
+                    if !compose_to(
+                        &self.data,
+                        &self.gif,
+                        &mut compositor,
+                        index,
+                        is_cancel_requested,
+                    )? {
+                        return Ok(false);
+                    }
+                    frames.push(compositor.as_ref().expect("composed").canvas.clone());
+                    index += 1;
+                }
+                if transform {
+                    frames = map_at_once(frames, |canvas| {
+                        crop_and_resize(&canvas, request.crop, request.width, request.height, false)
+                    });
+                }
+                for (i, frame) in frames.iter().enumerate() {
+                    if !output.add(frame, self.frame_delay_centiseconds(first + i) as u16) {
+                        return Ok(true);
+                    }
                 }
             }
-            indexed.write_frame(&mut bytes, self.frame_delay_centiseconds(index) as u32 * 10)?;
-            Ok(bytes)
-        };
-        let at_once = frames_at_once((self.width().max(request.width), self.height().max(request.height)));
-        let mut index = request.first_frame;
-        while index < request.end_frame {
-            // Each frame is drawn over the one before it, so they are composed in order; what follows is not.
-            let mut frames = Vec::with_capacity(at_once);
-            while index < request.end_frame && frames.len() < at_once {
-                if !compose_to(
-                    &self.data,
-                    &self.gif,
-                    &mut compositor,
-                    index,
-                    is_cancel_requested,
-                )? {
-                    return Ok(false);
-                }
-                frames.push((index, compositor.as_ref().expect("composed").canvas.clone()));
-                index += 1;
-            }
-            let first = index - frames.len();
-            for (i, frame) in map_at_once(frames, encode).into_iter().enumerate() {
-                writer.write_all(&frame?)?;
-                progress((first + i - request.first_frame + 1) as f64 / count * 100.0);
-            }
-        }
-        writer.write_all(&[0x3B])?;
-        writer.flush()?;
-        Ok(true)
+            Ok(true)
+        })
     }
 
     /// `FirstFrameMatches`: whether the trimmed GIF's first frame shows exactly what frame `original` shows
@@ -1101,9 +1091,18 @@ impl GifTrimmerDocument {
     }
 }
 
+/// Where each frame's delay is stored in the bytes of a GIF whose frames all have a control block, and what it is.
+pub(crate) fn frame_delays(data: &[u8]) -> Result<Vec<(usize, u16)>> {
+    let gif = GifStructure::parse(data, 1)?;
+    // The block starts with its introducer, label, size and flags.
+    let delay = |frame: &Frame| Some((gif.blocks[frame.control_block?].offset + 4, frame.delay));
+    gif.frames.iter().map(delay).collect::<Option<_>>().context("a frame has no control block")
+}
+
 /// `CreateApplicationExtensionBlock`: the NETSCAPE2.0 loop extension with `repeat` repetitions, 0 for
 /// forever.
-pub(crate) fn netscape_loop_extension(repeat: u16) -> [u8; 19] {
+#[cfg(test)]
+fn netscape_loop_extension(repeat: u16) -> [u8; 19] {
     let mut block = [0_u8; 19];
     block[..3].copy_from_slice(&[0x21, 0xFF, 0x0B]);
     block[3..14].copy_from_slice(b"NETSCAPE2.0");
@@ -1171,7 +1170,7 @@ impl TemporaryFile {
             );
             // Beside the output as the system resolves it, so the move never crosses file systems.
             let path = output.with_file_name(format!(".sharex-gif-{unique}.gif"));
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
+            match OpenOptions::new().read(true).write(true).create_new(true).open(&path) {
                 Ok(file) => {
                     return Ok(Self {
                         path,
