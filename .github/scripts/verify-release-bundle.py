@@ -2,6 +2,7 @@
 """Check the contents of the release packages before uploading them."""
 
 import argparse
+from contextlib import contextmanager
 import fnmatch
 import json
 import mmap
@@ -12,7 +13,7 @@ import re
 import subprocess
 import sys
 import tarfile
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
@@ -145,9 +146,32 @@ def homebrew_libraries():
     return libraries
 
 
+@contextmanager
+def mounted_dmg(dmg):
+    # Not a TemporaryDirectory: its cleanup must never walk into an image that failed to detach.
+    mount = mkdtemp()
+    try:
+        command_output("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, str(dmg))
+    except BaseException:
+        os.rmdir(mount)
+        raise
+    try:
+        yield Path(mount) / "ShareX.app"
+    finally:
+        command_output("hdiutil", "detach", mount)
+        os.rmdir(mount)
+
+
 def verify_macos(packages, version, arch, app):
+    """Checks the app extracted from the ZIP, then the one inside the DMG."""
     base = f"ShareX-{version}-macos-{arch}"
     require_files(packages, (f"{base}.dmg", f"{base}.zip"))
+    verify_macos_app(app, version, arch)
+    with mounted_dmg(packages / f"{base}.dmg") as dmg_app:
+        verify_macos_app(dmg_app, version, arch)
+
+
+def verify_macos_app(app, version, arch):
     binaries = app / "Contents/MacOS"
     resources = app / "Contents/Resources"
     require_files(binaries, PROGRAMS, executable=True)
@@ -215,7 +239,7 @@ def main():
     parser.add_argument("packages", type=Path)
     parser.add_argument("version")
     parser.add_argument("arch", choices=("x64", "arm64"))
-    parser.add_argument("--app", type=Path, help="Extracted ShareX.app for macOS")
+    parser.add_argument("--app", type=Path, help="ShareX.app extracted from the ZIP, for macOS")
     args = parser.parse_args()
     packages = args.packages.resolve()
     try:

@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import plistlib
+import shutil
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
@@ -106,8 +107,25 @@ class BundleTests(unittest.TestCase):
         }))
         assets(resources)
 
-    def check_macos(self):
-        verify.verify_macos(self.packages, self.version, "arm64", self.bundle)
+    def check_macos(self, dmg_change=None):
+        real_command = verify.command_output
+        self.hdiutil = []
+
+        def command(*args, **kwargs):
+            if args[0] != "hdiutil":
+                return real_command(*args, **kwargs)
+            self.hdiutil.append(args[1])
+            if args[1] == "attach":
+                mounted = Path(args[-2]) / "ShareX.app"
+                shutil.copytree(self.bundle, mounted)
+                if dmg_change:
+                    dmg_change(mounted)
+            else:
+                shutil.rmtree(Path(args[-1]) / "ShareX.app")
+            return ""
+
+        with patch.object(verify, "command_output", side_effect=command):
+            verify.verify_macos(self.packages, self.version, "arm64", self.bundle)
 
     def linux(self):
         self.base = f"ShareX-{self.version}-linux-x64"
@@ -175,6 +193,13 @@ class BundleTests(unittest.TestCase):
     def test_macos_valid(self):
         self.macos()
         self.check_macos()
+        self.assertEqual(self.hdiutil, ["attach", "detach"])
+
+    def test_macos_checks_the_app_inside_the_dmg(self):
+        self.macos()
+        with self.assertRaisesRegex(verify.BundleError, "libavfilter.12.dylib: missing"):
+            self.check_macos(lambda app: (app / "Contents/MacOS/libavfilter.12.dylib").unlink())
+        self.assertEqual(self.hdiutil, ["attach", "detach"])
 
     def test_macos_bad_contents(self):
         for name, contents, message in (
