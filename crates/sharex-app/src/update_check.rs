@@ -544,9 +544,14 @@ fn stage_macos_bundle(asset: &Asset, bytes: &[u8], bundle: &Path) -> Result<Path
 
 /// The root of the slots, when the launcher started this program: the launcher knows where they are.
 fn slot_root() -> Option<PathBuf> {
-    std::env::var_os(sharex_updater::sys::SLOT_ROOT_ENV)
+    parse_slot_root(std::env::var_os(sharex_updater::sys::SLOT_ROOT_ENV))
+}
+
+fn parse_slot_root(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 /// What a check needs to know: the proxy of the app and the channel. The download of an update goes through it too.
@@ -2137,6 +2142,18 @@ mod tests {
         for mode in [&slot_mode, &appimage_mode, &macos_mode, &windows_mode, &notify_mode] {
             assert!(!can_self_update_for_mode(&disabled, mode, true));
         }
+    }
+
+    #[test]
+    fn slot_root_env_requires_an_absolute_path() {
+        let absolute = temp_root("absolute-slot-root");
+        assert_eq!(
+            parse_slot_root(Some(absolute.as_os_str().to_os_string())),
+            Some(absolute)
+        );
+        assert_eq!(parse_slot_root(Some(std::ffi::OsString::from("relative/slots"))), None);
+        assert_eq!(parse_slot_root(Some(std::ffi::OsString::from(""))), None);
+        assert_eq!(parse_slot_root(None), None);
     }
 
     #[cfg(target_os = "linux")]

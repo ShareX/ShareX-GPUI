@@ -87,11 +87,17 @@ impl InstallContext {
             program_files: sys::program_files(),
             program_files_x86: sys::program_files_x86(),
             team_id: sys::macos_team_id(),
-            slot_root: std::env::var_os(sys::SLOT_ROOT_ENV)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
+            slot_root: parse_slot_root(std::env::var_os(sys::SLOT_ROOT_ENV)),
         }
     }
+}
+
+/// Parses `SHAREX_SLOT_ROOT`, accepting only non-empty absolute paths.
+fn parse_slot_root(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 /// What the updater may do in this install.
@@ -283,6 +289,7 @@ fn detect_linux(context: &InstallContext) -> InstallMode {
     let root = context
         .slot_root
         .clone()
+        .filter(|path| path.is_absolute())
         .or_else(|| slot_root_from_exe(&context.exe_path))
         .or_else(|| {
             context
@@ -464,6 +471,27 @@ mod tests {
         let explicit = temp_dir("linux-explicit-slot");
         context.slot_root = Some(explicit.clone());
         assert_eq!(detect(&context), InstallMode::AbSlot { root: explicit });
+    }
+
+    #[test]
+    fn slot_root_requires_an_absolute_path() {
+        let absolute = temp_dir("absolute-slot-root");
+        assert_eq!(
+            parse_slot_root(Some(absolute.as_os_str().to_os_string())),
+            Some(absolute.clone())
+        );
+        assert_eq!(parse_slot_root(Some(std::ffi::OsString::from("relative/slots"))), None);
+        assert_eq!(parse_slot_root(Some(std::ffi::OsString::from(""))), None);
+        assert_eq!(parse_slot_root(None), None);
+
+        let mut context = linux_context(&absolute.join("sharex"));
+        context.slot_root = Some(PathBuf::from("relative/slots"));
+        assert_eq!(
+            detect(&context),
+            InstallMode::AbSlot {
+                root: PathBuf::from("/home/user/.local/share/sharex/updater")
+            }
+        );
     }
 
     #[cfg(unix)]
