@@ -55,7 +55,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
                     cx.notify();
                 }
             });
-            let mut this = BorderlessWindow { settings, task, own, windows: Vec::new(), list_load: None, list_open: false, selected: None, title_box, error: String::new(), focus: cx.focus_handle(), _sub: sub };
+            let mut this = BorderlessWindow { settings, task, own, windows: Vec::new(), list_load: None, list_open: false, selected: None, title_box, error: String::new(), focus: sharex_ui::focus::initial_focus(window, cx), _sub: sub };
             this.reload(window, cx);
             this
         })

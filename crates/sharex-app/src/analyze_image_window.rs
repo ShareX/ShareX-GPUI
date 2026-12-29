@@ -229,7 +229,7 @@ impl AnalyzeImageWindow {
             elapsed: String::new(),
             error: String::new(),
             options_open: false,
-            focus: cx.focus_handle(),
+            focus: sharex_ui::focus::initial_focus(window, cx),
             _subs: subs,
         };
         // `OnOpened` → `InitializeAsync`, once the window is up and its file is read.
