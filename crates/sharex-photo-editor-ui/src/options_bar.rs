@@ -21,6 +21,7 @@ use sharex_ui::{hsla, icon};
 
 use crate::controls;
 use crate::window::{defer_in, BarTip, PhotoEditorWindow};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// A number box: its text, its format and its range, and the value it holds (`Value`), which only a change of
@@ -634,34 +635,18 @@ impl PhotoEditorWindow {
         sharex_ui::focus::skip_input(state, !enabled, cx);
         let focus = state.read(cx).focus_handle(cx);
         let spin = Rc::new(spin);
-        let wheel = spin.clone();
-        let focused = focus.clone();
+        let step = |up: bool| {
+            let spin = spin.clone();
+            cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| spin(v, up, window, cx))
+        };
+        let (up, down) = (step(true), step(false));
         controls::field(&focus, window, cx)
             .id(id)
             .flex_none()
             .w(px(width))
             .h(px(22.0))
             .overflow_hidden()
-            .capture_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-                let up = match e.keystroke.key.as_str() {
-                    "up" => true,
-                    "down" => false,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                spin(v, up, window, cx);
-            }))
-            .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
-                // The wheel spins the box that has the keyboard.
-                if !focused.is_focused(window) {
-                    return;
-                }
-                cx.stop_propagation();
-                match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
-                    0 => {}
-                    step => wheel(v, step > 0, window, cx),
-                }
-            }))
+            .spin_keys(state, Some(up), Some(down))
             .child(sharex_ui::text_menu::input(
                 sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name),
                 state,

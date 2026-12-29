@@ -24,6 +24,7 @@ use sharex_tools::image_resizer as resizer;
 use sharex_tools::image_thumbnailer as thumbnailer;
 use sharex_ui::{dialog, fields, hsla, slider::Slider, Theme};
 use std::path::PathBuf;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// `ToolsIntegration.ShowImageThumbnailerWindow`: opens a new, empty window.
@@ -272,6 +273,7 @@ impl ImageThumbnailerWindow {
                 sharex_ui::text_menu::beside_text(div().flex_1().h_full().min_w_0().mr(px(6.0)).flex().items_center().justify_center())
                     .child(div().w(px(text_width)).relative().top(px(1.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0(), tr(if is_width { s::ImageThumbnailerWindow_Width } else { s::ImageThumbnailerWindow_Height })), state))),
             )
+            .spin_keys(state, can_up.then(|| step(1)), can_down.then(|| step(-1)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(1)))

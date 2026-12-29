@@ -22,6 +22,7 @@ use sharex_theme::photo_editor::colors as c;
 use sharex_ui::{hsla, icon};
 
 use crate::controls;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 const FIELD_SIZE: usize = 256;
@@ -594,28 +595,29 @@ impl ColorPickerView {
         sharex_ui::text_undo::number_box(&input, cx);
         let focus = input.read(cx).focus_handle(cx);
         let keys = input.clone();
+        // `Increment` 1.
+        let step = |delta: i32| {
+            let input = input.clone();
+            cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| {
+                let (min, max) = id.range();
+                let next = (v.box_values[id as usize] + delta).clamp(min, max);
+                input.set_text(next.to_string(), window, cx);
+                v.box_changed(id, next, cx);
+            })
+        };
+        let (up, down) = (step(1), step(-1));
         controls::field(&focus, window, cx)
             .flex_none()
             .w(px(width))
             .h(px(22.0))
             .overflow_hidden()
-            // Up and Down step by 1 (`Increment`); Enter over text that isn't a value puts the value back and goes no
+            .spin_keys(&input, Some(up), Some(down))
+            // Enter over text that isn't a value puts the value back and goes no
             // further, as `NumericUpDown` handles it when its commit fails, so the dialog's OK doesn't take it.
             .capture_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-                let value = v.box_values[id as usize];
-                match e.keystroke.key.as_str() {
-                    "up" | "down" => {
-                        cx.stop_propagation();
-                        let (min, max) = id.range();
-                        let next = (value + if e.keystroke.key == "up" { 1 } else { -1 }).clamp(min, max);
-                        keys.set_text(next.to_string(), window, cx);
-                        v.box_changed(id, next, cx);
-                    }
-                    "enter" if id.parse(keys.read(cx).value().trim()).is_none() => {
-                        cx.stop_propagation();
-                        keys.set_text(value.to_string(), window, cx);
-                    }
-                    _ => {}
+                if e.keystroke.key == "enter" && id.parse(keys.read(cx).value().trim()).is_none() {
+                    cx.stop_propagation();
+                    keys.set_text(v.box_values[id as usize].to_string(), window, cx);
                 }
             }))
             .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&input), name.trim_end_matches(':')), gpui::component::Size::XSmall), &input))

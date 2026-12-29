@@ -1128,7 +1128,7 @@ impl SettingsView {
                 step(e, window, cx);
             }
         };
-        let number_box = crate::form::number_box_spin(key, enabled, spin_dirs, 130.0, input, press(true), press(false), &p, &d);
+        let number_box = crate::form::number_box_spin(key, enabled, spin_dirs, 130.0, input, &state, press(true), press(false), &p, &d);
         spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step)
             .flex()
             .child(with_suffix(number_box.into_any_element(), suffix, &p))

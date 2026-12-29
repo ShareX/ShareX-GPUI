@@ -26,6 +26,7 @@ use sharex_ui::{fields, hsla, Theme};
 use std::path::PathBuf;
 use std::cell::Cell;
 use std::rc::Rc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// Says that FFmpeg's libraries could not be loaded, and why.
@@ -500,6 +501,7 @@ impl VideoThumbnailerWindow {
                     // it starts at the left and is cut at the right (#1136): auto margins, which never go below zero.
                     .children(if number == Number::MaxWidth { fields::watermark_centred(&state, tr(t::VideoThumbnailerWindow_0_keeps_original_size), cx) } else { None }),
             )
+            .spin_keys(&state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(true)))

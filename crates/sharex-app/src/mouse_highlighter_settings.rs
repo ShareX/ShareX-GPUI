@@ -363,7 +363,7 @@ impl MouseHighlighterSettings {
         Self::row(
             n.label(),
             spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step.clone())
-                .child(form::number_box_spin(&key, enabled, spin_dirs, EDITOR_WIDTH, input, button(true), button(false), p, &density)),
+                .child(form::number_box_spin(&key, enabled, spin_dirs, EDITOR_WIDTH, input, &state, button(true), button(false), p, &density)),
         )
     }
 

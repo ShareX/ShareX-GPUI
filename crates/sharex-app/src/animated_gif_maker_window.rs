@@ -30,6 +30,7 @@ use sharex_ui::{dialog, fields, hsla, icon, Theme};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The default frame delay and the delay box's limits and step (`Minimum="10" Maximum="60000" Increment="100"`).
@@ -391,6 +392,7 @@ impl AnimatedGifMakerWindow {
             .pr(px(0.0))
             .when(!enabled, |d| d.opacity(0.5))
             .child(div().flex_1().min_w_0().mr(px(8.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(input).appearance(false).px_0().disabled(!enabled), label).text_center(), input)))
+            .spin_keys(input, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(true)))

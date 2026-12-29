@@ -23,6 +23,7 @@ use sharex_ui::controls::{button_icon, button_text, ButtonContent};
 use sharex_ui::form::{check_box, radio_button, RadioContent};
 use sharex_ui::{dialog, fields, hsla, icon, Theme};
 use std::time::{Duration, Instant};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 const DODGER_BLUE: Rgba8 = Rgba8::rgb(0x1E90FF);
@@ -495,6 +496,7 @@ impl AutoCaptureWindow {
                     &state,
                 )),
             )
+            .spin_keys(&state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button("auto-repeat-up", true, can_up, p, step(true)))
