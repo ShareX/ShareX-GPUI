@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Введите допустимый URL-адрес HTTP, HTTPS или FTP."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Не удалось найти окно с указанным заголовком."
   UnsavedEditorChanges: "В редакторе есть несохранённые изменения.\n\nЗакрыть ShareX, не сохраняя их?"
+  UpdateMessageWindow_DownloadAndRestart: "Скачать и перезапустить"
   UpdateMessageWindow_DownloadFailed: "Не удалось скачать или установить обновление. Откройте страницу выпуска, чтобы получить его вручную."
   UpdateMessageWindow_OpenReleasePage: "Открыть страницу выпуска"
   UpdateMessageWindow_ViewChangelog: "Просмотреть журнал изменений"

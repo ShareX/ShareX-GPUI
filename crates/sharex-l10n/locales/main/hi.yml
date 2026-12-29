@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "मान्य HTTP, HTTPS या FTP URL दर्ज करें।"
   UnableToFindAWindowWithSpecifiedWindowTitle: "निर्दिष्ट विंडो शीर्षक वाली विंडो नहीं मिली।"
   UnsavedEditorChanges: "एक संपादक में बिना सहेजे परिवर्तन हैं।\n\nक्या आप उन्हें सहेजे बिना ShareX बंद करना चाहते हैं?"
+  UpdateMessageWindow_DownloadAndRestart: "डाउनलोड करें और पुनः आरंभ करें"
   UpdateMessageWindow_DownloadFailed: "अपडेट डाउनलोड या इंस्टॉल नहीं किया जा सका। इसे मैन्युअल रूप से पाने के लिए रिलीज़ पृष्ठ खोलें।"
   UpdateMessageWindow_OpenReleasePage: "रिलीज़ पृष्ठ खोलें"
   UpdateMessageWindow_ViewChangelog: "परिवर्तन सूची देखें"

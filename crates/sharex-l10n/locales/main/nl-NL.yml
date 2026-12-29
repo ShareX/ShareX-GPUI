@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Voer een geldige HTTP-, HTTPS- of FTP-URL in."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Kan geen venster vinden met de opgegeven venstertitel."
   UnsavedEditorChanges: "Een editor bevat niet-opgeslagen wijzigingen.\n\nWilt u ShareX sluiten zonder ze op te slaan?"
+  UpdateMessageWindow_DownloadAndRestart: "Downloaden en opnieuw starten"
   UpdateMessageWindow_DownloadFailed: "De update kon niet worden gedownload of geïnstalleerd. Open de releasepagina om hem handmatig te downloaden."
   UpdateMessageWindow_OpenReleasePage: "Releasepagina openen"
   UpdateMessageWindow_ViewChangelog: "Wijzigingslogboek bekijken"

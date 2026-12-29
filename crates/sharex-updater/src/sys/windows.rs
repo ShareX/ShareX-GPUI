@@ -33,6 +33,16 @@ pub fn sync_dir(_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Unix uses this for user folders; Windows uses `local_app_data`.
+pub fn home_dir() -> Option<PathBuf> {
+    None
+}
+
+/// Unix uses this for XDG user data folders; Windows uses `local_app_data`.
+pub fn xdg_data_home() -> Option<PathBuf> {
+    None
+}
+
 /// The folder of the local data of the user.
 pub fn local_app_data() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|path| !path.as_os_str().is_empty())

@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Masukkan URL HTTP, HTTPS, atau FTP yang valid."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Tidak dapat menemukan jendela dengan judul yang ditentukan."
   UnsavedEditorChanges: "Ada perubahan yang belum disimpan di sebuah editor.\n\nApakah Anda ingin menutup ShareX tanpa menyimpannya?"
+  UpdateMessageWindow_DownloadAndRestart: "Unduh dan mulai ulang"
   UpdateMessageWindow_DownloadFailed: "Pembaruan tidak dapat diunduh atau dipasang. Buka halaman rilis untuk mendapatkannya secara manual."
   UpdateMessageWindow_OpenReleasePage: "Buka halaman rilis"
   UpdateMessageWindow_ViewChangelog: "Lihat catatan perubahan"

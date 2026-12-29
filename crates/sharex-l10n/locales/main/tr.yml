@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "Geçerli bir HTTP, HTTPS veya FTP URL'si girin."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Belirtilen pencere başlığına sahip bir pencere bulunamadı."
   UnsavedEditorChanges: "Bir düzenleyicide kaydedilmemiş değişiklikler var.\n\nShareX'i bunları kaydetmeden kapatmak istiyor musunuz?"
+  UpdateMessageWindow_DownloadAndRestart: "İndir ve yeniden başlat"
   UpdateMessageWindow_DownloadFailed: "Güncelleme indirilemedi veya yüklenemedi. Elle almak için sürüm sayfasını açın."
   UpdateMessageWindow_OpenReleasePage: "Sürüm sayfasını aç"
   UpdateMessageWindow_ViewChangelog: "Değişiklik günlüğünü görüntüle"

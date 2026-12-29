@@ -1341,6 +1341,7 @@ main:
   URLUploadWindow_Validation: "有効な HTTP、HTTPS、または FTP URL を入力してください。"
   UnableToFindAWindowWithSpecifiedWindowTitle: "指定のタイトルを持つウィンドウは見つかりません。"
   UnsavedEditorChanges: "エディターに保存されていない変更があります。\n\n保存せずに ShareX を終了しますか？"
+  UpdateMessageWindow_DownloadAndRestart: "ダウンロードして再起動"
   UpdateMessageWindow_DownloadFailed: "更新をダウンロードまたはインストールできませんでした。リリースページを開いて手動で入手してください。"
   UpdateMessageWindow_OpenReleasePage: "リリースページを開く"
   UpdateMessageWindow_ViewChangelog: "変更履歴を表示"
