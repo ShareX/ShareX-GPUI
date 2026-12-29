@@ -284,6 +284,10 @@ jobs:
           ./packaging/windows/package-windows.ps1 -Arch $env:ARCH -Version $env:VERSION -PrebuiltDir $env:PREBUILT `
             -UsePrebuiltNotices -Sign:($env:SIGN -eq 'true') -OutputDir "$env:RUNNER_TEMP\package"
 
+      - name: Verify release bundle contents
+        shell: pwsh
+        run: python .github/scripts/verify-release-bundle.py windows "$env:RUNNER_TEMP/package" "$env:VERSION" "$env:ARCH"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -426,6 +430,9 @@ jobs:
           libraries.avfilter_version.restype = ctypes.c_uint
           print("libavfilter", libraries.avfilter_version() >> 16)
           PY
+
+      - name: Verify release bundle contents
+        run: python3 .github/scripts/verify-release-bundle.py macos "$RUNNER_TEMP/package" "$VERSION" "$ARCH" --app "$RUNNER_TEMP/app/ShareX.app"
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -596,6 +603,9 @@ jobs:
 
       - name: Smoke test the packages
         run: bash .github/scripts/linux-smoke-test.sh "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
+
+      - name: Verify release bundle contents
+        run: python3 .github/scripts/verify-release-bundle.py linux "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
