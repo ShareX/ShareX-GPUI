@@ -16,7 +16,10 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
-PNG = b"\x89PNG\r\n\x1a\n"
+# The packagers make the macOS and Linux icons from the first; sharex also carries it as the 256 pixel entry of its
+# ShareX.ico. The second is the logo that about_window.rs builds into sharex.
+ICON = REPO / "assets/icon.png"
+LOGO = REPO / "crates/sharex-app/assets/ShareX_Logo.png"
 ICO = b"\x00\x00\x01\x00"
 PROGRAMS = ("sharex", "sharex-trigger", "sharex-native-messaging-host")
 FFMPEG_ABIS = (
@@ -50,6 +53,14 @@ def check_magic(path, magic):
     with path.open("rb") as stream:
         if stream.read(len(magic)) != magic:
             raise BundleError(f"{path}: bad file signature, expected {magic!r}")
+
+
+def check_contains(path, *sources):
+    require_files(path.parent, (path.name,))
+    with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as contents:
+        for source in sources:
+            if contents.find(source.read_bytes()) < 0:
+                raise BundleError(f"{path}: does not contain the bytes of {source.relative_to(REPO)}")
 
 
 def check_assets(root, onnx="Microsoft.ML.OnnxRuntime", *, directml=False):
@@ -108,12 +119,7 @@ def verify_windows(packages, version, arch):
             archive.extractall(root)
         require_files(root, tuple(f"{name}.exe" for name in PROGRAMS))
         check_magic(root / "ShareX_File_Icon.ico", ICO)
-        check_magic(REPO / "crates/sharex-app/assets/ShareX_Logo.png", PNG)
-        with (root / "sharex.exe").open("rb") as stream, mmap.mmap(
-            stream.fileno(), 0, access=mmap.ACCESS_READ
-        ) as binary:
-            if binary.find(PNG) < 0:
-                raise BundleError("sharex.exe: embedded PNG signature missing")
+        check_contains(root / "sharex.exe", ICON, LOGO)
         require_files(root, (
             *(f"{name}-{abi}.dll" for name, abi in FFMPEG_ABIS),
             "onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll", "LICENSE.txt",
@@ -147,8 +153,8 @@ def verify_macos(packages, version, arch, app):
     require_files(binaries, PROGRAMS, executable=True)
     icon = resources / "ShareX.icns"
     check_magic(icon, b"icns")
-    if PNG not in icon.read_bytes():
-        raise BundleError(f"{icon}: embedded PNG signature missing")
+    check_contains(icon, ICON)
+    check_contains(binaries / "sharex", ICON, LOGO)
     if arch == "arm64":
         require_files(binaries, ("libonnxruntime.dylib", *homebrew_libraries()))
     reject_files(binaries, ("ffmpeg", "libavdevice.*.dylib"))
@@ -188,7 +194,10 @@ def verify_linux(packages, version, arch):
         app = root / "app"
         require_files(root, ("sharex-launcher", "install.sh"), executable=True)
         require_files(app, PROGRAMS, executable=True)
-        check_magic(root / "sharex.png", PNG)
+        require_files(root, ("sharex.png",))
+        if (root / "sharex.png").read_bytes() != ICON.read_bytes():
+            raise BundleError(f"{root / 'sharex.png'}: differs from assets/icon.png")
+        check_contains(app / "sharex", ICON, LOGO)
         require_files(app, (
             "libonnxruntime.so", "libonnxruntime_providers_shared.so",
             *(f"lib{name}.so.{abi}" for name, abi in FFMPEG_ABIS),

@@ -29,8 +29,15 @@ def put(root, name, contents=b"fixture"):
     return path
 
 
+def logos():
+    return verify.ICON.read_bytes() + verify.LOGO.read_bytes()
+
+
 def executable(root, name, version):
-    put(root, name, f"#!/bin/sh\necho '{name.split('/')[-1]} {version}'\n".encode()).chmod(0o755)
+    script = f"#!/bin/sh\necho '{name.split('/')[-1]} {version}'\nexit 0\n".encode()
+    if name.split("/")[-1] == "sharex":
+        script += logos()
+    put(root, name, script).chmod(0o755)
 
 
 def assets(root, windows=False):
@@ -72,7 +79,7 @@ class BundleTests(unittest.TestCase):
             "onnxruntime_providers_shared.dll", "DirectML.dll",
         ):
             put(self.bundle, name)
-        put(self.bundle, "sharex.exe", b"EXE" + verify.PNG)
+        put(self.bundle, "sharex.exe", b"EXE" + logos())
         put(self.bundle, "ShareX_File_Icon.ico", verify.ICO + b"icon")
         put(self.bundle, "Portable", b"")
         assets(self.bundle, windows=True)
@@ -93,7 +100,7 @@ class BundleTests(unittest.TestCase):
             put(self.bundle, f"Contents/MacOS/{name}")
         resources = self.bundle / "Contents/Resources"
         put(resources, "LICENSE.txt")
-        put(resources, "ShareX.icns", b"icns" + verify.PNG)
+        put(resources, "ShareX.icns", b"icns" + verify.ICON.read_bytes())
         put(self.bundle, "Contents/Info.plist", plistlib.dumps({
             "CFBundleShortVersionString": self.version, "CFBundleVersion": self.version,
         }))
@@ -115,7 +122,7 @@ class BundleTests(unittest.TestCase):
             "libavfilter.so.12",
         ):
             put(self.bundle, f"app/{name}")
-        put(self.bundle, "sharex.png", verify.PNG + b"icon")
+        put(self.bundle, "sharex.png", verify.ICON.read_bytes())
         put(self.bundle, "LICENSE.txt")
         assets(self.bundle / "app")
 
@@ -156,7 +163,8 @@ class BundleTests(unittest.TestCase):
             ("DirectML.dll", None, "DirectML.dll: missing"),
             ("Portable", None, "missing portable marker"),
             ("ShareX_File_Icon.ico", b"bad", "bad file signature"),
-            ("sharex.exe", b"bad", "embedded PNG signature missing"),
+            ("sharex.exe", b"\x89PNG\r\n\x1a\n other", "does not contain the bytes of assets/icon.png"),
+            ("sharex.exe", verify.ICON.read_bytes(), "ShareX_Logo.png"),
             ("avdevice-63.dll", b"bad", "forbidden file"),
             ("host-manifest-firefox.json", b"bad", "invalid JSON"),
         ):
@@ -172,7 +180,8 @@ class BundleTests(unittest.TestCase):
         for name, contents, message in (
             ("Contents/MacOS/libavfilter.12.dylib", None, "missing or empty"),
             ("Contents/MacOS/libavdevice.63.dylib", b"bad", "forbidden file"),
-            ("Contents/Resources/ShareX.icns", b"icnsbad", "embedded PNG signature missing"),
+            ("Contents/Resources/ShareX.icns", b"icns" + b"\x89PNG\r\n\x1a\n other", "does not contain the bytes of"),
+            ("Contents/MacOS/sharex", b"#!/bin/sh\n", "does not contain the bytes of"),
             ("Contents/Resources/ShareX.icns", b"bad", "bad file signature"),
             ("Contents/Info.plist", plistlib.dumps({"CFBundleShortVersionString": "0.8.0"}), "CFBundleShortVersionString"),
             ("Contents/MacOS/sharex-trigger", b"#!/bin/sh\necho 'sharex-trigger 0.8.0'\n", "expected version output"),
@@ -190,8 +199,9 @@ class BundleTests(unittest.TestCase):
             ("app/Models/PP-OCRv6_small_rec/inference.onnx", None, "missing or empty"),
             ("app/libavfilter.so.12", b"", "missing or empty"),
             ("app/ffmpeg", b"bad", "forbidden file"),
-            ("sharex.png", b"bad", "bad file signature"),
-            ("app/sharex", b"#!/bin/sh\necho 'sharex 0.8.0'\n", "expected version output"),
+            ("sharex.png", b"\x89PNG\r\n\x1a\n other", "differs from assets/icon.png"),
+            ("app/sharex", b"#!/bin/sh\n", "does not contain the bytes of"),
+            ("app/sharex", b"#!/bin/sh\necho 'sharex 0.8.0'\nexit 0\n" + logos(), "expected version output"),
             ("install.sh", None, "missing or empty"),
         ):
             with self.subTest(name=name):
