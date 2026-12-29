@@ -29,6 +29,7 @@ use sharex_theme::{Palette, Rgba8};
 use sharex_tools::color_picker::{self as model, DrawStyle};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::RecentColors;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use sharex_ui::{hsla, icon, own_frame, Theme};
@@ -526,6 +527,17 @@ impl ColorPickerWindow {
         }
     }
 
+    /// Up, Down and the wheel in a number box: one more or less, within its range.
+    fn step_field(&mut self, field: Field, delta: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(max) = field.maximum() else { return };
+        let Some(value) = parse_number(&self.text(field, cx), max) else { return };
+        let stepped = (value + delta).clamp(0, max);
+        if stepped != value {
+            self.input(field).clone().set_text(stepped.to_string(), window, cx);
+            self.field_changed(field, window, cx);
+        }
+    }
+
     /// A color picked from the palette, the screen or the clipboard: the current one becomes the previous one.
     fn pick(&mut self, color: [u8; 4], window: &mut Window, cx: &mut Context<Self>) {
         self.previous = self.color;
@@ -734,12 +746,15 @@ impl ColorPickerWindow {
     }
 
     /// The box of a value, with `letter` in front of it.
-    fn field(&self, field: Field, letter: Option<char>, window: &Window, cx: &App) -> gpui::Div {
+    fn field(&self, field: Field, letter: Option<char>, window: &Window, cx: &Context<Self>) -> gpui::Div {
         let state = self.input(field);
         let input = sharex_ui::text_menu::input(sharex_ui::a11y::text_input(sharex_ui::fields::input(state).with_size(InputSize::XSmall), field.label()), state);
+        let step = |delta: i64| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| this.step_field(field, delta, window, cx));
         controls::field(&state.focus_handle(cx), window, cx)
             .h(px(FIELD_HEIGHT))
             .gap(px(4.0))
+            // The hex code is a `TextBox`; every other box is a `NumericUpDown`.
+            .when(field != Field::Hex, |d| d.spin_keys(state, Some(step(1)), Some(step(-1))))
             .children(letter.map(|letter| {
                 div().id(("color-letter", field as usize)).flex_none().w(px(11.0)).text_color(hsla(c::TEXT_DIM)).child(letter.to_string()).tip_styled(field.label(), pe::tooltip_style())
             }))

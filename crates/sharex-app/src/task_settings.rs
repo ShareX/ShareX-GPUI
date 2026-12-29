@@ -2247,7 +2247,7 @@ fn number_control(
     sharex_ui::focus::skip_input(&state, !enabled, cx);
     let input = sharex_ui::text_menu::input(sharex_ui::a11y::text_input(frame_input(&state), name).text_center().readonly(!enabled), &state);
     spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step)
-        .child(sharex_ui::form::number_box_spin(key, enabled, spin_dirs, spec.width, input, step_btn(true), step_btn(false), &p, &Theme::get(cx).density))
+        .child(sharex_ui::form::number_box_spin(key, enabled, spin_dirs, spec.width, input, &state, step_btn(true), step_btn(false), &p, &Theme::get(cx).density))
         .into_any_element()
 }
 

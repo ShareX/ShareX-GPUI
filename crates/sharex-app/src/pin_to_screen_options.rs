@@ -16,6 +16,7 @@ use sharex_l10n::{tools as t, tr};
 use sharex_theme::Palette;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
 use sharex_ui::dismiss::{popup_closed_by, Align, Hanging};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The border and background colors' picker: a bare `ColorView` in a `Button.Flyout`
@@ -295,10 +296,8 @@ impl OptionsWindow {
         let state = self.input(field).clone();
         // A button stops at its end of the range (`SetValidSpinDirection`).
         let ((min, max), value) = (field.range(), field.get(&self.options));
-        let spin = |suffix: &'static str, up: bool, delta: i32| {
-            let on = enabled && if up { value < max } else { value > min };
-            form::spin_button(SharedString::from(format!("pin-{field:?}-{suffix}")), up, on, p, cx.listener(move |this, _, window, cx| this.step(field, delta, window, cx)))
-        };
+        let (can_up, can_down) = (enabled && value < max, enabled && value > min);
+        let step = |delta: i32| cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| this.step(field, delta, window, cx));
         sharex_ui::focus::skip_input(&state, !enabled, cx);
         form::text_box_frame(enabled, p)
             .flex_1()
@@ -308,9 +307,14 @@ impl OptionsWindow {
             .flex()
             .items_center()
             .child(div().flex_1().min_w_0().when(field.spinner(), |d| d.mr(px(6.0))).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0(), field.label()).disabled(!enabled), &state)))
+            .spin_keys(&state, can_up.then(|| step(1)), can_down.then(|| step(-1)))
             .when(field.spinner(), |d| {
                 // The spinner reaches the frame's right border.
-                d.pr(px(0.0)).child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin("up", true, 1)).child(spin("down", false, -1)))
+                d.pr(px(0.0)).child(
+                    sharex_ui::text_menu::keeps_press(div().h_full().flex())
+                        .child(form::spin_button(SharedString::from(format!("pin-{field:?}-up")), true, can_up, p, step(1)))
+                        .child(form::spin_button(SharedString::from(format!("pin-{field:?}-down")), false, can_down, p, step(-1))),
+                )
             })
             .when(!field.spinner(), |d| d.pr(px(8.0)))
             .into_any_element()

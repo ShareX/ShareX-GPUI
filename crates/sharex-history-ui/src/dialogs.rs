@@ -10,10 +10,11 @@ use crate::{is_image, is_text};
 use chrono::{DateTime, Local};
 use gpui::component::Sizable as _;
 use gpui::component::input::{InputState, Textarea, TextareaState};
-use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
+use gpui::{div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_history::{History, HistoryItem};
 use sharex_l10n::{history as s, tr};
 use sharex_ui::form::{check_box, toggle_switch};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
@@ -723,25 +724,23 @@ fn number_box(id: &'static str, name: &'static str, state: &Entity<InputState>, 
     sharex_ui::text_undo::number_box(state, cx);
     let spin = |delta: i32| {
         let state = state.clone();
-        move |_: &mut HistoryView, _: &gpui::ClickEvent, window: &mut Window, cx: &mut Context<HistoryView>| {
+        move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
             let v = state.read(cx).value().trim().parse::<i32>().unwrap_or(min);
             state.set_text((v + delta).clamp(min, max).to_string(), window, cx);
         }
     };
     // A button stops at its end of the range (`SetValidSpinDirection`); with no number in the box both step.
     let value = state.read(cx).value().trim().parse::<i32>().ok();
-    let button = |suffix: &str, up: bool, click| {
-        let on = value.is_none_or(|v| if up { v < max } else { v > min });
-        sharex_ui::form::spin_button(SharedString::from(format!("{id}-{suffix}")), up, on, p, click)
-    };
+    let (can_up, can_down) = (value.is_none_or(|v| v < max), value.is_none_or(|v| v > min));
     text_box(p)
         .h(px(40.0))
         .pr_0()
+        .spin_keys(state, can_up.then(|| spin(step)), can_down.then(|| spin(-step)))
         .child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(crate::widgets::input(state), name), state)))
         .child(
             sharex_ui::text_menu::keeps_press(div().h_full().flex())
-                .child(button("up", true, cx.listener(spin(step))))
-                .child(button("down", false, cx.listener(spin(-step)))),
+                .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, spin(step)))
+                .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-down")), false, can_down, p, spin(-step))),
         )
         .into_any_element()
 }

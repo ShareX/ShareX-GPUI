@@ -1128,7 +1128,7 @@ impl SettingsView {
                 step(e, window, cx);
             }
         };
-        let number_box = crate::form::number_box_spin(key, enabled, spin_dirs, 130.0, input, press(true), press(false), &p, &d);
+        let number_box = crate::form::number_box_spin(key, enabled, spin_dirs, 130.0, input, &state, press(true), press(false), &p, &d);
         spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step)
             .flex()
             .child(with_suffix(number_box.into_any_element(), suffix, &p))
@@ -2175,7 +2175,7 @@ impl Render for SettingsView {
                                     .child(content.min_w_0().max_w(px(width + d.settings_page_margin.left + d.settings_page_margin.right))),
                                 None => content,
                             })
-                            .map(|d| crate::scroll_bar::reserve(d, &page_scroll, cx))
+                            .map(|d| crate::scroll_bar::page_keys(crate::scroll_bar::reserve(d, &page_scroll, cx), &page_scroll))
                             .child(page_bar),
                     ),
             )

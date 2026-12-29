@@ -900,7 +900,7 @@ impl ToolbarCustomizationDialog {
             }
         };
         let input = sharex_ui::text_menu::input(sharex_ui::a11y::text_input(sharex_ui::form::frame_input(&state), name.clone()).text_center(), &state);
-        let number_box = sharex_ui::form::number_box_spin("spacer-width", true, spin_dirs, WIDTH_BOX_WIDTH, input, press(true), press(false), &p, &density);
+        let number_box = sharex_ui::form::number_box_spin("spacer-width", true, spin_dirs, WIDTH_BOX_WIDTH, input, &state, press(true), press(false), &p, &density);
         let tip = name.clone();
         sharex_ui::a11y::RangeA11y::new(name, value, 0.0, f64::from(MAX_SPACER_WIDTH), f64::from(SPACER_STEP))
             .apply(div().id("spacer-width-number"), gpui::Role::SpinButton, on_step)

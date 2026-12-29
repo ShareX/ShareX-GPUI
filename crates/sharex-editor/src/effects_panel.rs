@@ -25,6 +25,7 @@ use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
 use std::sync::Arc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The effect panel's width: 250 plus a 16px margin on both sides (`editor-sidebar.open`).
@@ -339,6 +340,15 @@ impl EditorView {
         }
         self.preview_effect(window, cx);
         cx.notify();
+    }
+
+    /// A number's spinner button, Up, Down or the wheel: `delta` on the value it has now, within its range.
+    fn step_effect_value(&mut self, index: usize, delta: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.effects.session.as_ref() else { return };
+        let (Value::Number(v), ParamKind::Number { min, max, .. }) = (session.values.get(index), session.def.params[index].kind) else { return };
+        // `decimal` adds exactly: 0.1 steps don't drift.
+        let next = ((v + delta) * 1e9).round() / 1e9;
+        self.set_effect_value(index, Value::Number(next.clamp(min, max)), true, window, cx);
     }
 
     /// Runs the effect on the original in the background and shows the result, unless something newer is running
@@ -829,29 +839,23 @@ impl EditorView {
                     }
                     under_label(label, swatch)
                 }
-                (ParamKind::Number { increment, .. }, Value::Number(v)) => {
+                (ParamKind::Number { min, max, increment, .. }, Value::Number(v)) => {
                     let input = session.inputs.get(i).and_then(|x| x.as_ref()).map(|(s, _)| s.clone());
-                    let step = |delta: f64, id: &'static str, icon: &'static str| {
-                        sharex_ui::a11y::button(div().id((id, i)), sharex_ui::form::spin_button_name(delta > 0.0))
-                            .w(px(34.0))
-                            .h_full()
-                            .border_l_1()
-                            .border_color(hsla(p.border))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(hsla(p.control_background_hover)))
-                            .cursor_pointer()
-                            .child(sharex_ui::icon(icon, 16.0, p.text))
-                            .on_click(cx.listener(move |this, _, window, cx| this.set_effect_value(i, Value::Number(v + delta), true, window, cx)))
-                    };
+                    let step = |delta: f64| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| this.step_effect_value(i, delta, window, cx));
+                    // A button stops at its end of the range (`SetValidSpinDirection`).
+                    let (can_up, can_down) = (v < max, v > min);
                     // `NumericUpDown`: 40px tall, the value centered in regular weight.
-                    let field = sharex_ui::form::text_box_frame(true, p)
-                        .h(px(40.0))
-                        .pr(px(0.0))
-                        .font_weight(gpui::FontWeight::NORMAL)
-                        .children(input.map(|state| div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state), label).appearance(false).px_0().text_center(), &state))))
-                        .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(step(increment, "effect-up", sharex_icons::app::CHEVRON_UP)).child(step(-increment, "effect-down", sharex_icons::app::CHEVRON_DOWN)));
+                    let mut field = sharex_ui::form::text_box_frame(true, p).h(px(40.0)).pr(px(0.0)).font_weight(gpui::FontWeight::NORMAL);
+                    if let Some(state) = input {
+                        field = field
+                            .spin_keys(&state, can_up.then(|| step(increment)), can_down.then(|| step(-increment)))
+                            .child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state), label).appearance(false).px_0().text_center(), &state)));
+                    }
+                    let field = field.child(
+                        sharex_ui::text_menu::keeps_press(div().h_full().flex())
+                            .child(sharex_ui::form::spin_button(("effect-up", i), true, can_up, p, step(increment)))
+                            .child(sharex_ui::form::spin_button(("effect-down", i), false, can_down, p, step(-increment))),
+                    );
                     under_label(label, field)
                 }
                 (ParamKind::Text { .. } | ParamKind::FilePath { .. }, Value::Text(_)) => {

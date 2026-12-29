@@ -21,6 +21,7 @@ use sharex_theme::photo_editor::colors as c;
 use sharex_ui::hsla;
 
 use crate::controls;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The grid's column and row spacing (`ColumnSpacing = 10`, `RowSpacing = 8`).
@@ -674,6 +675,8 @@ fn number_box(index: usize, number: &Number, name: SharedString, window: &mut Wi
     // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
     sharex_ui::text_undo::number_box(&number.input, cx);
     let focus = number.input.read(cx).focus_handle(cx);
+    let spin = |up: bool| cx.listener(move |form: &mut FormView, _: &gpui::ClickEvent, window, cx| form.spin(index, up, window, cx));
+    let (up, down) = (spin(true), spin(false));
     controls::field(&focus, window, cx)
         .id(SharedString::from(format!("form-number-{index}")))
         .flex_none()
@@ -685,35 +688,19 @@ fn number_box(index: usize, number: &Number, name: SharedString, window: &mut Wi
         // and 150%: #262626 all round, #454545 without the focus, #1407).
         .when(focus.is_focused(window), |d| d.border_color(hsla(c::FIELD)))
         .overflow_hidden()
-        // Up and Down spin before the input's own keys; Enter over text that isn't a value puts the value back and goes
-        // no further, as `NumericUpDown` handles it when its commit fails, so the dialog's OK doesn't take it.
+        .spin_keys(&number.input, Some(up), Some(down))
+        // Enter over text that isn't a value puts the value back and goes no further, as `NumericUpDown` handles it when
+        // its commit fails, so the dialog's OK doesn't take it.
         .capture_key_down(cx.listener(move |form, e: &gpui::KeyDownEvent, window, cx| {
-            let up = match e.keystroke.key.as_str() {
-                "up" => true,
-                "down" => false,
-                "enter" => {
-                    let Some(number) = form.number_at(index) else { return };
-                    let input = number.input.clone();
-                    let shown = number.value.text();
-                    if form.parse_number(index, input.read(cx).value().trim()).is_none() {
-                        cx.stop_propagation();
-                        input.set_text(shown, window, cx);
-                    }
-                    return;
-                }
-                _ => return,
-            };
-            cx.stop_propagation();
-            form.spin(index, up, window, cx);
-        }))
-        .on_scroll(cx.listener(move |form, e: &gpui::ScrollEvent, window, cx| {
-            let focused = form.number_at(index).is_some_and(|n| n.input.read(cx).focus_handle(cx).is_focused(window));
-            if focused {
+            if e.keystroke.key != "enter" {
+                return;
+            }
+            let Some(number) = form.number_at(index) else { return };
+            let input = number.input.clone();
+            let shown = number.value.text();
+            if form.parse_number(index, input.read(cx).value().trim()).is_none() {
                 cx.stop_propagation();
-                match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
-                    0 => {}
-                    step => form.spin(index, step > 0, window, cx),
-                }
+                input.set_text(shown, window, cx);
             }
         }))
         .child(

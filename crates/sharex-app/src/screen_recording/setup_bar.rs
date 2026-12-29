@@ -1447,7 +1447,7 @@ impl ScreenRecorderBarWindow {
         row.child(
             spin.apply(div().id(SharedString::from(format!("{}-number", n.key()))), gpui::Role::SpinButton, on_step.clone())
                 .flex_none()
-                .child(form::number_box_spin(n.key(), enabled, spin_dirs, OPTION_NUMBER_WIDTH, input, press(true), press(false), p, &density)),
+                .child(form::number_box_spin(n.key(), enabled, spin_dirs, OPTION_NUMBER_WIDTH, input, &state, press(true), press(false), p, &density)),
         )
     }
 

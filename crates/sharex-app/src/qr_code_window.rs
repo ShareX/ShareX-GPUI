@@ -21,6 +21,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// What the window starts with (`QRCodeWindowOptions`).
@@ -320,24 +321,28 @@ impl QrCodeWindow {
 impl QrCodeWindow {
     /// `NumericUpDown Minimum="0" Maximum="2048" Increment="64"` in its 120px column: the box and two 34px spinners.
     fn size_spinner(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let spin = |up: bool, cx: &mut Context<Self>| {
-            // At its limit the `RepeatButton` is disabled: Fluent's base colour at 0x33 over the box and a
-            // `RepeatButtonForegroundDisabled` chevron, no pointer-over look and no press.
-            let on = if up { self.size < 2048 } else { self.size > 0 };
-            let id = if up { "qr-size-up" } else { "qr-size-down" };
-            sharex_ui::form::spin_button(id, up, on, p, cx.listener(move |this, _, window, cx| {
+        let step = |up: bool| {
+            cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| {
                 let next = if up { (this.size + 64).min(2048) } else { this.size.saturating_sub(64) };
                 this.size_box.set_text(next.to_string(), window, cx);
                 this.size = next;
                 this.regenerate(cx);
-            }))
+            })
+        };
+        let can = |up: bool| if up { self.size < 2048 } else { self.size > 0 };
+        let spin = |up: bool| {
+            // At its limit the `RepeatButton` is disabled: Fluent's base colour at 0x33 over the box and a
+            // `RepeatButtonForegroundDisabled` chevron, no pointer-over look and no press.
+            let id = if up { "qr-size-up" } else { "qr-size-down" };
+            sharex_ui::form::spin_button(id, up, can(up), p, step(up))
         };
         fields::text_box_for(&gpui::Focusable::focus_handle(&self.size_box, cx), true, p)
             .w(px(120.0))
             .h(px(40.0))
             .pr(px(0.0))
             .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&self.size_box), tr(t::QRCodeWindow_QR_code_size)).text_center(), &self.size_box)))
-            .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin(true, cx)).child(spin(false, cx)))
+            .spin_keys(&self.size_box, can(true).then(|| step(true)), can(false).then(|| step(false)))
+            .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin(true)).child(spin(false)))
     }
 }
 

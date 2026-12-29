@@ -387,6 +387,7 @@ impl AboutWindow {
                         .justify_center()
                         .child(div().mx_auto().max_w_full().flex().flex_col().children(sections)),
                 )
+                .map(|d| sharex_ui::scroll_bar::page_keys(d, &scroll))
                 .child(sharex_ui::scroll_bar::vertical(&scroll)),
         )
     }

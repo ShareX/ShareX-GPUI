@@ -37,6 +37,7 @@ use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{dialog, fields, flyout::dismiss_layer, form, hsla, icon, Theme};
 use std::path::{Path, PathBuf};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The key of the indexer settings in `TaskSettingsTools` (`ToolsSettings.IndexerSettings`).
@@ -656,10 +657,8 @@ impl DirectoryIndexerWindow {
     fn depth_box(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A button stops at its end of the range (`SetValidSpinDirection`).
         let value = self.settings.max_depth_level;
-        let spin = |suffix: &'static str, up: bool, delta: i32| {
-            let on = if up { value < MAX_DEPTH } else { value > 0 };
-            sharex_ui::form::spin_button(SharedString::from(format!("indexer-depth-{suffix}")), up, on, p, cx.listener(move |this, _, window, cx| this.step_depth(delta, window, cx)))
-        };
+        let (can_up, can_down) = (value < MAX_DEPTH, value > 0);
+        let step = |delta: i32| cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| this.step_depth(delta, window, cx));
         // `TextAlignment="Center"`: the input is as wide as its text (and the caret), centred in the box.
         let text = SharedString::from(self.depth_input.read(cx).value().to_string());
         let run = gpui::TextRun { len: text.len(), font: sharex_ui::fonts::font(sharex_ui::fonts::INTER), color: hsla(p.text), background_color: None, underline: None, strikethrough: None };
@@ -675,7 +674,12 @@ impl DirectoryIndexerWindow {
                     .child(div().w(px(text_width)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&self.depth_input).appearance(false).px_0(), tr(s::DirectoryIndexerWindow_Maximum_depth)), &self.depth_input))),
             )
             .children(fields::watermark(&self.depth_input, tr(s::DirectoryIndexerWindow_0_is_unlimited), 8.0, cx))
-            .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin("up", true, 1)).child(spin("down", false, -1)))
+            .spin_keys(&self.depth_input, can_up.then(|| step(1)), can_down.then(|| step(-1)))
+            .child(
+                sharex_ui::text_menu::keeps_press(div().h_full().flex())
+                    .child(sharex_ui::form::spin_button("indexer-depth-up", true, can_up, p, step(1)))
+                    .child(sharex_ui::form::spin_button("indexer-depth-down", false, can_down, p, step(-1))),
+            )
     }
 
     fn output_combo(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
