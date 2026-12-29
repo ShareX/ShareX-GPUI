@@ -311,7 +311,7 @@ jobs:
       OUT: target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}
       MACOSX_DEPLOYMENT_TARGET: "13.4"
       MACOS_NOTARY_TIMEOUT: 14400
-      HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_SIGNING_CERTIFICATE: ${{ needs.prepare.outputs.is_tag == 'true' && secrets.MACOS_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -342,6 +342,7 @@ jobs:
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
         run: |
+          umask 077
           keychain="$RUNNER_TEMP/signing.keychain-db"
           password="$(uuidgen)"
           echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
@@ -401,7 +402,7 @@ jobs:
           if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then
             security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           fi
-          rm -f "$RUNNER_TEMP/notary.p8"
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
 
   linux:
     name: Linux (${{ matrix.arch }})
@@ -438,7 +439,7 @@ jobs:
       NFPM_VERSION: 2.48.0
       APPIMAGETOOL_VERSION: 1.9.1
       APPIMAGE_RUNTIME_VERSION: "20251108"
-      HAS_LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY != '' }}
+      HAS_LINUX_GPG_KEY: ${{ needs.prepare.outputs.is_tag == 'true' && secrets.LINUX_GPG_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
