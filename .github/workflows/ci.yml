@@ -14,14 +14,18 @@ on:
       - Cargo.lock
       - .github/workflows/ci.yml
       - .github/workflows/release.yml
+      - .github/scripts/release-meta.sh
       - .github/scripts/affected-packages.py
       - scripts/api-keys-env.ps1
       - scripts/third-party-notices.py
       - "packaging/licenses/**"
+      - packaging/macos/package-macos.sh
       - scripts/build-release-manifest.py
       - scripts/test-build-release-manifest.py
       - scripts/build-release-body.py
       - scripts/test-build-release-body.py
+      - scripts/upload-macos-release-assets.sh
+      - scripts/test-upload-macos-release-assets.py
       - CHANGELOG.md
   pull_request:
     branches: [rust]
@@ -166,6 +170,11 @@ jobs:
       - name: Test the release body generator
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/test-build-release-body.py
+
+      # upload-macos-release-assets.sh transfers meepbook-built macOS ARM64 assets into draft releases.
+      - name: Test the macOS draft asset transfer script
+        if: runner.os == 'Linux'
+        run: python3 -m unittest scripts/test-upload-macos-release-assets.py
 
       # --tests --bins: skip compiling examples, which have no tests. --tests takes in the libraries; --lib would fail for a
       # package without one (sharex).

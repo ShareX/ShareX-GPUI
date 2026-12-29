@@ -33,6 +33,8 @@ READ_BY = {
     "scripts/api-keys-env.ps1": "sharex-uploaders",
     # Its tests hold the names of the release files to the ones installed copies ask for.
     ".github/workflows/release.yml": "sharex-updater",
+    "packaging/macos/package-macos.sh": "sharex-updater",
+    "scripts/upload-macos-release-assets.sh": "sharex-updater",
     "crates/sharex-native-messaging-host/assets/": "sharex-app",
 }
 # Its tests hold the source of the other crates to the UI's rules (crates/sharex-ui/tests), also of the crates that
