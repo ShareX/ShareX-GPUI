@@ -31,7 +31,7 @@ Optional store/dev channel assets (matching `ShareX/ShareX` `build.yml`):
 | `ShareX-X.Y.Z-macos-arm64.dmg` | macOS Apple Silicon disk image |
 | `ShareX-X.Y.Z-macos-arm64.zip` | macOS Apple Silicon `.app` archive |
 
-macOS ARM64 packages are built on the private self-hosted `meepbook-macos` runner in `ShareX/macos-builder` (`.github/workflows/sharex-gpui-macos.yml`), staged on a private draft release (`staging-sharex-gpui-X.Y.Z-run-<RUN_ID>`), and MUST be transferred into the `ShareX/ShareX-GPUI` **draft** release with `scripts/upload-macos-release-assets.sh --tag vX.Y.Z --run-id <RUN_ID>` (updating `.dmg`, `.zip`, `sharex-release.json`, and the checksums table) before publishing.
+macOS ARM64 packages are built and packaged on hosted `macos-latest` inside `.github/workflows/release.yml` (ad-hoc signed when `MACOS_CERTIFICATE` is unset; Developer ID signed and notarized when configured). When a hosted macOS runner acquisition outage interrupts the tag run, `run-release-sequence.sh --monitor` reruns failed jobs until macOS succeeds and the draft release is assembled with all platforms.
 
 Intel macOS (`ShareX-X.Y.Z-macos-x64.dmg` / `.zip`) is deferred: Microsoft's ONNX Runtime NuGet package, which `sharex-onnx`'s build ships next to the executables, has no Intel macOS library.
 
