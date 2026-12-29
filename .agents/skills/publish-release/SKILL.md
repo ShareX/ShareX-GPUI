@@ -46,6 +46,7 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
    - After maintenance, lock the full target commit SHA before pre-checks. For a pushed release, the fetched remote branch must match the locked SHA. Recheck local HEAD and fetch the remote branch again immediately before bumping. The bump script also checks the lock before editing and committing.
    - With Windows signing enabled, arrange manual approval in the protected `windows-signing` GitHub Environment around 20 minutes after tag push. The script checks the repository's `SIGNING_ENDPOINT` variable when it can read it.
    - Check Actions storage before tagging. Review the latest daily organization storage average, this repository's share, monthly net charges, and the count and size of active repository artifacts. If organization billing is unavailable due to access or account type, the repository check still runs. Release artifacts expire after 7 days and Windows and macOS build intermediates after 3 days.
+   - For UI, global hotkey, or tray changes, complete the [Windows pre-tag smoke test](#windows-pre-tag-and-live-upgrade-checklist).
    - Run pre-checks (`cargo test --workspace --lib --tests --bins --locked --profile ci` and `cargo check --release -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host --locked` and `python3 scripts/third-party-notices.py --check`, which checks the notices can be written, skip with `--skip-precheck`).
    - Update `[workspace.package] version = "X.Y.Z"` in root `Cargo.toml` and sync `Cargo.lock`.
    - Verify `vX.Y.Z` does not already exist locally or on the push remote.
@@ -138,7 +139,14 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - Abort on detached HEAD, non-`X.Y.Z` versions, or existing local/remote `vX.Y.Z` tags.
 - Report the final version, commit hash, branch/tag push status, workflow run URL, release URL, verified asset count, release channel, and changelog push status.
 
+## Windows pre-tag and live upgrade checklist
+
+- **Before tagging UI, global hotkey, or tray changes:** On a Windows test machine, run `./packaging/windows/package-windows.ps1 -Arch x64 -SkipSetup`. Unpack the portable ZIP, launch ShareX, check the tray icon, and trigger a capture with a global hotkey.
+- **During a live Windows upgrade:** Ask the old `sharex.exe` to exit and wait briefly. If it is still running, confirm its executable path matches the installation being upgraded and force-stop that process by its ID. Verify it has exited before launching the new binary. Never stop a process by the name `ShareX.exe` alone.
+
 ## Known Foot-Guns
+
+- **Old Windows process still running after an upgrade:** Follow the [live upgrade checklist](#windows-pre-tag-and-live-upgrade-checklist) before launching the replacement.
 
 - **Workspace version in `Cargo.toml`:** `crates/sharex/Cargo.toml` and `crates/sharex-app/Cargo.toml` use `version.workspace = true`, so `env!("CARGO_PKG_VERSION")` across `sharex` and `sharex-app` (`update_check::CURRENT_VERSION`) comes from `[workspace.package] version` in root `Cargo.toml`. Always sync `Cargo.lock` after bumping so `--locked` CI builds pass.
 - **`update_check.rs` checks `ShareX/ShareX-GPUI` releases:** A stable tag `vX.Y.Z` of `ShareX/ShareX-GPUI` is published as a stable release and as the latest one (`--prerelease=false --latest`), so the app of the stable channel finds it. Only a tag that names a pre-release (`vX.Y.Z-rc1`, `vX.Y.Z-alpha2`, `vX.Y.Z-beta1`) is a pre-release, and the app leaves the pre-releases alone unless it is asked for them. Pass `--set-prerelease` or `--no-prerelease` to settle the channel by hand.
