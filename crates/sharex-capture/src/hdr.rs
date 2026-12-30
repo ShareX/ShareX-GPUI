@@ -475,8 +475,8 @@ mod tests {
         assert!((240..255).contains(&grey(1.25)) && grey(1.25) < grey(2.5), "{} {}", grey(1.25), grey(2.5));
     }
 
-    /// Bright colours keep their colour (ShareX's curve makes red at twice SDR white 255, 142, 142), and the brighter of
-    /// two highlights of one colour never comes out darker.
+    /// Bright colours keep their colour (ShareX's curve makes red at twice SDR white 255, 142, 142), and a low sun keeps
+    /// getting brighter from 1.5 times SDR white up.
     #[test]
     fn bright_colours_do_not_turn_white() {
         let byte = |colour: [f32; 3], brightness: f32| tone_map_and_clip(colour.map(|c| c * brightness), 12.5).map(linear_to_srgb_byte);
