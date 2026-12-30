@@ -45,8 +45,8 @@ struct Device {
 // a time, which the lock around `DEVICES` sees to.
 unsafe impl Send for Device {}
 
-/// Only adapters with an HDR display have one. Locked for a whole correction: a process can also duplicate a display
-/// only once at a time.
+/// Only adapters with an HDR display have one. Locked while a display is read and corrected: a process can also
+/// duplicate a display only once at a time.
 static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 
 /// The device of `adapter`: the kept one, or a new one when there is none or it was lost (driver update, GPU reset).
