@@ -4,7 +4,7 @@
 //! PQ), and this converts it to sRGB and merges it into the capture:
 //!
 //! - SDR pixels keep the capture's own colour, or take the frame's where the capture got it wrong,
-//! - pixels outside SDR take the frame's colour through ShareX's tone curve ([`tone_map_and_compress_gamut`]).
+//! - pixels outside SDR take the frame's colour through ShareX's tone curve ([`tone_map_and_clip`]).
 //!
 //! On Windows [`correct`] decides and converts each pixel in one pass, straight into the capture. On macOS the whole
 //! display is converted ([`convert_to_srgb`]) and scaled first, then copied in by [`merge`].
@@ -222,37 +222,27 @@ pub fn tone_map_shoulder(value: f32, relative_peak: f32) -> f32 {
     TONE_MAP_KNEE + (1.0 - TONE_MAP_KNEE) * shoulder
 }
 
-/// `ToneMapAndCompressGamut`: colours inside SDR stay as they are; brighter ones are tone-mapped by their luminance,
-/// then brought into sRGB towards grey, keeping their luminance and hue direction. Just above SDR white the clipped
-/// colour is blended into that ([`TONE_MAP_BLEND`], not in ShareX), so the result has no step there.
-pub fn tone_map_and_compress_gamut(rgb: [f32; 3], relative_peak: f32) -> [f32; 3] {
+/// Colours inside SDR stay as they are; brighter ones are tone-mapped by their luminance, then clipped to sRGB. ShareX's
+/// `ToneMapAndCompressGamut` moves them towards grey instead of clipping, which turns bright colours white: Windows'
+/// tone mapper keeps them, as this does. Just above SDR white the clipped colour is blended into the tone-mapped one
+/// ([`TONE_MAP_BLEND`], not in ShareX), so the result has no step there.
+pub fn tone_map_and_clip(rgb: [f32; 3], relative_peak: f32) -> [f32; 3] {
     // A half float can hold infinity, which the curve would turn into NaN, and so into black: the brightest finite one
     // instead. `clamp` would keep a NaN.
-    let [mut r, mut g, mut b] = rgb.map(|c| c.max(0.0).min(HALF_MAX));
+    let [r, g, b] = rgb.map(|c| c.max(0.0).min(HALF_MAX));
     let brightest = r.max(g).max(b);
     if brightest <= 1.0 {
         return [r, g, b];
     }
-    let clipped = [r.min(1.0), g.min(1.0), b.min(1.0)];
+    // Above 0: the brightest channel is above 1.
     let luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
-    let mapped = tone_map_shoulder(luminance, relative_peak);
-    if luminance > 0.00001 {
-        let scale = mapped / luminance;
-        (r, g, b) = (r * scale, g * scale, b * scale);
-    }
-    let maximum = r.max(g).max(b);
-    if maximum > 1.0 {
-        let gray = mapped.clamp(0.0, 1.0);
-        let chroma = if maximum > gray { (1.0 - gray) / (maximum - gray) } else { 0.0 };
-        (r, g, b) = (gray + (r - gray) * chroma, gray + (g - gray) * chroma, gray + (b - gray) * chroma);
-    }
-    if brightest >= 1.0 + TONE_MAP_BLEND {
-        return [r, g, b];
-    }
-    let t = (brightest - 1.0) / TONE_MAP_BLEND;
+    let scale = tone_map_shoulder(luminance, relative_peak) / luminance;
+    let t = ((brightest - 1.0) / TONE_MAP_BLEND).min(1.0);
     let weight = t * t * (3.0 - 2.0 * t);
-    let blend = |clipped: f32, mapped: f32| clipped + (mapped - clipped) * weight;
-    [blend(clipped[0], r), blend(clipped[1], g), blend(clipped[2], b)]
+    [r, g, b].map(|c| {
+        let (clipped, mapped) = (c.min(1.0), (c * scale).min(1.0));
+        clipped + (mapped - clipped) * weight
+    })
 }
 
 /// `GetPeakNits`: the display's peak, or 1000 nits when it reports nothing usable.
@@ -271,7 +261,7 @@ pub fn convert_to_srgb(frame: &HdrFrame, sdr_white_scale: f32, peak_nits: f32) -
     let levels = frame.levels(sdr_white_scale);
     let srgb = &*SRGB_ENCODER;
     frame.map(|x, y| {
-        let [r, g, b] = tone_map_and_compress_gamut(frame.linear(x, y, &levels), relative_peak);
+        let [r, g, b] = tone_map_and_clip(frame.linear(x, y, &levels), relative_peak);
         [srgb.encode(r), srgb.encode(g), srgb.encode(b), 255]
     })
 }
@@ -362,7 +352,7 @@ pub fn correct(capture: &mut RgbaImage, origin: (i32, i32), frame: &HdrFrame, di
             let [r, g, b] = match sdr_colour(x, y) {
                 Some(sdr) if pixel.iter().zip(sdr).all(|(&own, sdr)| (own as i32 - sdr as i32).abs() <= SDR_REFERENCE_TOLERANCE) => continue,
                 Some(sdr) => sdr,
-                None => tone_map_and_compress_gamut(frame.linear(x, y, &levels), relative_peak).map(|c| srgb.encode(c)),
+                None => tone_map_and_clip(frame.linear(x, y, &levels), relative_peak).map(|c| srgb.encode(c)),
             };
             *pixel = [r, g, b, 255];
         }
@@ -446,12 +436,12 @@ mod tests {
 
     #[test]
     fn sdr_colours_are_left_alone_and_bright_ones_compressed() {
-        assert_eq!(tone_map_and_compress_gamut([0.2, 0.5, 1.0], 12.5), [0.2, 0.5, 1.0]);
-        assert_eq!(tone_map_and_compress_gamut([-0.1, 0.5, 0.7], 12.5), [0.0, 0.5, 0.7]);
-        let [r, g, b] = tone_map_and_compress_gamut([6.0, 6.0, 6.0], 12.5);
+        assert_eq!(tone_map_and_clip([0.2, 0.5, 1.0], 12.5), [0.2, 0.5, 1.0]);
+        assert_eq!(tone_map_and_clip([-0.1, 0.5, 0.7], 12.5), [0.0, 0.5, 0.7]);
+        let [r, g, b] = tone_map_and_clip([6.0, 6.0, 6.0], 12.5);
         assert!(r < 1.0 && r > TONE_MAP_KNEE && (r - g).abs() < 1e-6 && (g - b).abs() < 1e-6, "{r}");
         // A saturated bright red stays red and in range.
-        let [r, g, b] = tone_map_and_compress_gamut([8.0, 0.5, 0.2], 12.5);
+        let [r, g, b] = tone_map_and_clip([8.0, 0.5, 0.2], 12.5);
         assert!(r <= 1.0 + 1e-6 && r > g && g > b && b >= 0.0, "{r} {g} {b}");
         assert_eq!(tone_map_shoulder(0.5, 12.5), 0.5);
         assert!((tone_map_shoulder(12.5, 12.5) - 1.0).abs() < 1e-6);
@@ -468,27 +458,47 @@ mod tests {
     #[test]
     fn the_curve_starts_without_a_step_at_sdr_white() {
         for relative_peak in [1.25, 2.0, 5.0, 12.5] {
-            let grey = |v: f32| linear_to_srgb_byte(tone_map_and_compress_gamut([v; 3], relative_peak)[0]);
+            let grey = |v: f32| linear_to_srgb_byte(tone_map_and_clip([v; 3], relative_peak)[0]);
             // Half of a 10-bit PQ step around SDR white is about 0.5 %, a half float's less than 0.1 %.
             for v in [1.0, 1.0005, 1.001, 1.005, 1.01] {
                 assert_eq!(grey(v), 255, "{v} of {relative_peak}");
             }
             for (name, colour) in [("grey", [1.0, 1.0, 1.0]), ("yellow", [1.0, 0.8, 0.1]), ("blue", [0.05, 0.1, 1.0])] {
-                let at = |step: i32| tone_map_and_compress_gamut(colour.map(|c| c * (0.9 + step as f32 * 0.001)), relative_peak).map(linear_to_srgb_byte);
+                let at = |step: i32| tone_map_and_clip(colour.map(|c| c * (0.9 + step as f32 * 0.001)), relative_peak).map(linear_to_srgb_byte);
                 for step in 0..1000 {
                     let (a, b) = (at(step), at(step + 1));
                     assert!(a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2), "{name}, step {step} of {relative_peak}: {a:?} {b:?}");
                 }
             }
         }
-        let grey = |v: f32| linear_to_srgb_byte(tone_map_and_compress_gamut([v; 3], 5.0)[0]);
+        let grey = |v: f32| linear_to_srgb_byte(tone_map_and_clip([v; 3], 5.0)[0]);
         assert!((240..255).contains(&grey(1.25)) && grey(1.25) < grey(2.5), "{} {}", grey(1.25), grey(2.5));
+    }
+
+    /// Bright colours keep their colour (ShareX's curve makes red at twice SDR white 255, 142, 142), and the brighter of
+    /// two highlights of one colour never comes out darker.
+    #[test]
+    fn bright_colours_do_not_turn_white() {
+        let byte = |colour: [f32; 3], brightness: f32| tone_map_and_clip(colour.map(|c| c * brightness), 12.5).map(linear_to_srgb_byte);
+        for brightness in [1.0, 1.1, 1.25, 1.5, 2.0, 5.0, 12.5] {
+            for (channel, colour) in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].into_iter().enumerate() {
+                let mapped = byte(colour, brightness);
+                assert!(mapped[channel] >= 254 && (0..3).all(|c| c == channel || mapped[c] == 0), "{colour:?} x {brightness}: {mapped:?}");
+            }
+            // Skin and a low sun: their weakest channel stays well below white.
+            assert!(byte([1.0, 0.6, 0.42], brightness)[2] < 215 && byte([1.0, 0.72, 0.4], brightness)[2] < 215, "x {brightness}");
+        }
+        let luminance = |brightness: f32| {
+            let [r, g, b] = tone_map_and_clip([1.0, 0.72, 0.4].map(|c| c * brightness), 12.5);
+            r * 0.2126 + g * 0.7152 + b * 0.0722
+        };
+        assert!(luminance(6.0) > luminance(2.2) && luminance(2.2) > luminance(1.5));
     }
 
     /// An infinite channel is as bright as it gets, not black.
     #[test]
     fn infinite_highlights_are_not_black() {
-        let byte = |rgb: [f32; 3]| tone_map_and_compress_gamut(rgb, 5.0).map(linear_to_srgb_byte);
+        let byte = |rgb: [f32; 3]| tone_map_and_clip(rgb, 5.0).map(linear_to_srgb_byte);
         assert_eq!(byte([f32::INFINITY; 3]), [255; 3]);
         assert_eq!(byte([f32::INFINITY, 0.0, 0.0])[0], 255);
         assert_eq!(byte([f32::NAN, f32::NEG_INFINITY, 0.5])[..2], [0, 0]);
@@ -562,7 +572,7 @@ mod tests {
             let tone = convert_to_srgb(&frame, SCALE, 1000.0);
             for (x, y, pixel) in tone.enumerate_pixels() {
                 let c = linear(x as usize, y as usize);
-                let [r, g, b] = tone_map_and_compress_gamut(c, 5.0).map(linear_to_srgb_byte);
+                let [r, g, b] = tone_map_and_clip(c, 5.0).map(linear_to_srgb_byte);
                 assert_eq!(pixel.0, [r, g, b, 255], "{x}, {y}");
                 let keeps = c.iter().all(|&c| sdr(c)) && [r, g, b].iter().zip(own).all(|(&c, own)| c.abs_diff(own) <= 4);
                 let [r, g, b] = if keeps { own } else { [r, g, b] };
@@ -600,7 +610,7 @@ mod tests {
         let mut capture = RgbaImage::from_raw(4, 1, vec![1, 1, 1, 255, 0, 0, 0, 255, 52, 52, 52, 255, 200, 200, 200, 255]).unwrap();
         assert!(correct(&mut capture, (99, 0), &frame, &shown));
         assert_eq!(capture.get_pixel(0, 0).0, [1, 1, 1, 255]);
-        let highlight = linear_to_srgb_byte(tone_map_and_compress_gamut([6.0; 3], 12.5)[0]);
+        let highlight = linear_to_srgb_byte(tone_map_and_clip([6.0; 3], 12.5)[0]);
         assert_eq!(capture.get_pixel(1, 0).0, [highlight, highlight, highlight, 255], "outside SDR: tone-mapped");
         assert_eq!(capture.get_pixel(2, 0).0, [52, 52, 52, 255], "within the tolerance: the capture's own");
         assert_eq!(capture.get_pixel(3, 0).0, [70, 70, 70, 255], "SDR the capture got wrong: the frame's");
