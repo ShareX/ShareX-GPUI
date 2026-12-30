@@ -4,9 +4,11 @@ use crate::library::Sound;
 use crate::model::Source;
 use anyhow::{Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, Output};
+use sharex_media::save::{is_cancelled, Unfinished};
 use sharex_media::sound::SoundWriter;
 use sharex_media::time::Time;
 use sharex_record::sound::SoundCapture;
+use sharex_record::KeepAwake;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -48,9 +50,9 @@ pub struct Recorder {
 
 impl Recorder {
     /// Starts to record `sources` into the new file `path`. `notify` runs on the recorder's thread whenever something is
-    /// new.
-    pub fn start(sources: SoundSources, path: PathBuf, notify: impl Fn() + Send + 'static) -> Self {
-        Self::run(path, move || SoundCapture::start(&sources).map(|c| Box::new(c) as Box<dyn Capture>), notify)
+    /// new. The computer is kept awake meanwhile; `reason` tells the user why, where the system shows it.
+    pub fn start(sources: SoundSources, path: PathBuf, reason: &'static str, notify: impl Fn() + Send + 'static) -> Self {
+        Self::run(path, move || Ok(Box::new(Awake { capture: SoundCapture::start(&sources)?, _awake: KeepAwake::start(reason) })), notify)
     }
 
     fn run(path: PathBuf, open: impl FnOnce() -> Result<Box<dyn Capture>> + Send + 'static, notify: impl Fn() + Send + 'static) -> Self {
@@ -100,7 +102,7 @@ impl Recorder {
 
     /// Ends the recording. It is [`Phase::Done`] a moment later.
     pub fn stop(&self) {
-        self.shared.stop.store(true, Ordering::Release);
+        self.shared.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -121,17 +123,23 @@ trait Capture {
     fn finish(self: Box<Self>, out: &mut Vec<f32>);
 }
 
-impl Capture for SoundCapture {
+/// The devices, with the computer kept awake: nobody touches it during a long recording.
+struct Awake {
+    capture: SoundCapture,
+    _awake: KeepAwake,
+}
+
+impl Capture for Awake {
     fn read(&mut self, out: &mut Vec<f32>) {
-        self.read(out);
+        self.capture.read(out);
     }
 
     fn failure(&self) -> Option<String> {
-        self.failure()
+        self.capture.failure()
     }
 
     fn finish(self: Box<Self>, out: &mut Vec<f32>) {
-        (*self).finish(out);
+        self.capture.finish(out);
     }
 }
 
@@ -161,13 +169,15 @@ impl Capture for Tone {
     }
 }
 
-/// Records until it is stopped. Gives why it stopped by itself, if it did.
+/// Records until it is stopped, or ShareX closes, which waits for the file to be whole. Gives why it stopped by itself, if
+/// it did.
 fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Capture>>, notify: &dyn Fn()) -> Result<Option<String>> {
+    let _unfinished = Unfinished::new();
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).with_context(|| format!("{} can't be made", folder.display()))?;
     }
     let mut output = Output::create(path, EXTENSION)?;
-    let settings = AudioSettings { sample_rate: RATE, bit_rate: 0, channels: 2, bits: 24 };
+    let settings = AudioSettings { sample_rate: RATE, bit_rate: 0, channels: 2, bits: 24, quality: None };
     let mut writer = SoundWriter::open("flac", sys::AV_SAMPLE_FMT_S32, settings, &mut output)?;
     output.begin(&[])?;
     let result = (|| {
@@ -187,7 +197,7 @@ fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Ca
         };
         loop {
             let reason = capture.failure();
-            if capture.is_over() || shared.stop.load(Ordering::Acquire) {
+            if capture.is_over() || is_cancelled(&shared.stop) {
                 capture.finish(&mut samples);
                 keep(&mut samples)?;
                 return Ok(reason);

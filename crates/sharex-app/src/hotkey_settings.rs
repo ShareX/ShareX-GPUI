@@ -105,6 +105,7 @@ pub fn open(cx: &mut App) {
     if let Some(handle) = cx.global::<OpenWindow>().0
         && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
+        crate::platform::focus_own_window_in_compositor(tr(m::HotkeySettingsWindow_WindowTitle).to_string(), cx);
         return;
     }
     let Some(opening) = sharex_ui::single_window::begin("hotkey settings", cx) else { return };
@@ -117,7 +118,7 @@ pub fn open(cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(min_width), px(480.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {
@@ -376,8 +377,7 @@ impl HotkeySettingsWindow {
     /// being captured Escape is the capture's (`OnHotkeyKeyDown` clears the hotkey), and so is a key that just
     /// ended a capture (its default is prevented).
     ///
-    /// Without the Windows key reader, the captured keys come from the window too (letters, digits, F keys,
-    /// navigation keys).
+    /// Without the Windows key reader, the captured keys come from the window too ([`captured_key_code`]).
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.capturing.is_none() && !window.default_prevented() {
             match escape::route(&e.keystroke.key, escape::blocked(window, cx), self.task_menu.is_some(), self.confirm_reset || self.show_snippet) {
@@ -414,8 +414,10 @@ impl HotkeySettingsWindow {
         if cfg!(windows) {
             return;
         }
-        if let Some(code) = gpui_key_code(&k.key) {
-            self.apply_key(index, code, (k.modifiers.control, k.modifiers.shift, k.modifiers.alt, k.modifiers.platform), cx);
+        // GPUI leaves Shift out of a press that types a digit or symbol; the window still knows it is held.
+        let shift = k.modifiers.shift || window.modifiers().shift;
+        if let Some(code) = captured_key_code(&k.key, shift, is_us_layout(cx.keyboard_layout().id())) {
+            self.apply_key(index, code, (k.modifiers.control, shift, k.modifiers.alt, k.modifiers.platform), cx);
         }
     }
 
@@ -1106,7 +1108,7 @@ impl Render for HotkeySettingsWindow {
                                     .vertical_scroll_bar(&snippet_scroll, cx)
                                     .child(
                                         div()
-                                            .text_font(crate::main_window::monospace_font())
+                                            .text_font(sharex_ui::fonts::monospace())
                                             .text_size(px(12.0))
                                             .line_height(px(16.0))
                                             .font_weight(FontWeight::NORMAL)
@@ -1181,6 +1183,47 @@ fn gpui_key_code(key: &str) -> Option<i32> {
         _ => return None,
     };
     Some(code)
+}
+
+/// [`gpui_key_code`], and the digit and punctuation keys that GPUI names by the symbol they type: `!` is Shift+1. Which
+/// key types a symbol is only known on a US layout. On another one, the punctuation typed without Shift still works on
+/// Linux, where hotkeys register by the symbol; macOS registers the key at the symbol's place on a US keyboard.
+fn captured_key_code(key: &str, shift: bool, us_layout: bool) -> Option<i32> {
+    const SYMBOLS: [(&str, &str, i32); 21] = [
+        ("0", ")", 48),
+        ("1", "!", 49),
+        ("2", "@", 50),
+        ("3", "#", 51),
+        ("4", "$", 52),
+        ("5", "%", 53),
+        ("6", "^", 54),
+        ("7", "&", 55),
+        ("8", "*", 56),
+        ("9", "(", 57),
+        (";", ":", 186),
+        ("=", "+", 187),
+        (",", "<", 188),
+        ("-", "_", 189),
+        (".", ">", 190),
+        ("/", "?", 191),
+        ("`", "~", 192),
+        ("[", "{", 219),
+        ("\\", "|", 220),
+        ("]", "}", 221),
+        ("'", "\"", 222),
+    ];
+    gpui_key_code(key).or_else(|| {
+        if !us_layout && (shift || cfg!(target_os = "macos")) {
+            return None;
+        }
+        SYMBOLS.iter().find(|(plain, shifted, _)| key == if shift { *shifted } else { *plain }).map(|k| k.2)
+    })
+}
+
+/// Whether a keyboard layout types the symbols of a US keyboard: by its name in XKB (`English (US)` and its variants)
+/// or its id on macOS.
+fn is_us_layout(id: &str) -> bool {
+    id.starts_with("English (US") || matches!(id.strip_prefix("com.apple.keylayout."), Some("US" | "ABC" | "USExtended" | "USInternational-PC"))
 }
 
 /// The Windows key reader: the keys held now, polled, and the presses in the window's messages
@@ -1331,6 +1374,35 @@ mod tests {
     fn gpui_captures_print_screen_and_alt_print_screen() {
         for key in ["print", "sys_req"] {
             assert_eq!(super::gpui_key_code(key), Some(super::InputKey::PRINT_SCREEN));
+        }
+    }
+
+    #[test]
+    fn digits_and_punctuation_are_captured_by_the_symbol_they_type() {
+        use super::captured_key_code as code;
+        assert_eq!((code("1", false, true), code("!", true, true)), (Some(49), Some(49)));
+        assert_eq!((code(",", false, true), code("<", true, true)), (Some(188), Some(188)));
+        assert_eq!((code("\\", false, true), code("|", true, true)), (Some(220), Some(220)));
+        // A symbol a US keyboard types another way is another layout's.
+        assert_eq!((code("&", false, true), code("/", true, true)), (None, None));
+        // Shift+2 on a German keyboard, and Shift+1 on a French one, which types the digit.
+        assert_eq!(code("\"", true, false), None);
+        assert_eq!(code("1", true, false), Some(49));
+        assert_eq!(code("-", false, false), (!cfg!(target_os = "macos")).then_some(189));
+        // Every symbol's key can be registered and has a name.
+        for key in ["0", ";", "=", ",", "-", ".", "/", "`", "[", "\\", "]", "'"] {
+            let info = super::HotkeyInfo { hotkey: super::InputKey::new(code(key, false, true).unwrap(), true, false, false), win: false };
+            assert!(info.is_valid() && !info.display().is_empty(), "{key}");
+        }
+    }
+
+    #[test]
+    fn us_layouts_are_known_by_name() {
+        for id in ["English (US)", "English (US, intl., with dead keys)", "com.apple.keylayout.US", "com.apple.keylayout.ABC"] {
+            assert!(super::is_us_layout(id), "{id}");
+        }
+        for id in ["", "German", "English (UK)", "English (Dvorak)", "com.apple.keylayout.British"] {
+            assert!(!super::is_us_layout(id), "{id}");
         }
     }
 

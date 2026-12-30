@@ -7,30 +7,30 @@
 //! | GNOME, Cinnamon (Budgie and others on the GNOME schema) | `gsettings get <schema> picture-uri` (`picture-uri-dark` when `color-scheme` is `prefer-dark`), `picture-options` |
 //! | MATE | `gsettings get org.mate.background picture-filename`, `picture-options` |
 //! | Xfce | `xfconf-query -c xfce4-desktop`: the `last-image` / `image-path` properties, workspace 0 first, and `image-style` |
-//! | KDE Plasma | `~/.config/plasma-org.kde.plasma.desktop-appletsrc`, the `[...][Wallpaper][org.kde.image][General]` groups |
+//! | KDE Plasma | `~/.config/plasma-org.kde.plasma.desktop-appletsrc`, the `[...][Wallpaper][org.kde.image][General]` groups; an `Image` that is a folder (Plasma's own wallpapers, which ShareX doesn't read) has a file per screen size in `contents/images` |
 //! | LXQt, LXDE | pcmanfm-qt's and pcmanfm's profile configs under the user's and the system's (`/etc/xdg`) config folders |
 //!
 //! In a Flatpak sandbox a path that is not visible is looked for again under `/run/host` and `/var/run/host`. A JPEG XL
-//! wallpaper, which the editor cannot decode, is converted to PNG once with `ffmpeg`, `glycin-thumbnailer` or
-//! `gdk-pixbuf-thumbnailer` and kept in the temp folder.
+//! wallpaper, which the editor cannot decode, is converted to PNG once with FFmpeg's libraries and kept in the user's
+//! cache folder.
 //!
-//! The parsers take text and are tested on every system; only the commands and files they read need Linux.
+//! The parsers take text and are tested on every system, and so is the conversion; only the commands and files they read
+//! need Linux.
 
 // Everything but the tests' fixtures is reached from `lookup` and `supported`, which only Linux builds call.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
+use crate::sys::wallpaper_convert::{convert_in, dotnet_stem, file_name};
 use crate::{DesktopWallpaper, WallpaperLayout};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const SANDBOX_HOST_ROOT_PREFIXES: [&str; 2] = ["/run/host", "/var/run/host"];
 const COMMON_EXECUTABLE_DIRECTORIES: [&str; 3] = ["/usr/bin", "/bin", "/usr/local/bin"];
-const CONVERSION_CACHE_DIRECTORY_NAME: &str = "sharex-imageeditor-wallpaper-cache";
-const CONVERTER_TIMEOUT: Duration = Duration::from_millis(15000);
 /// How long a settings command may take (`WaitForExit(2000)`).
 const COMMAND_TIMEOUT: Duration = Duration::from_millis(2000);
-const THUMBNAIL_SIZE: u32 = 4096;
 
 /// Where the wallpaper setting is read from (`Provider`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,18 +197,6 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `path` as a `file://` URI (`new Uri(path).AbsoluteUri`), for `glycin-thumbnailer`'s `--input`.
-pub(crate) fn path_to_file_uri(path: &str) -> String {
-    let mut uri = String::from("file://");
-    for b in path.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=' | b':' | b'@' => uri.push(b as char),
-            _ => uri.push_str(&format!("%{b:02X}")),
-        }
-    }
-    uri
-}
-
 /// Whether `path` already points into the sandbox's view of the host (`IsSandboxHostMirrorPath`).
 pub(crate) fn is_sandbox_host_mirror_path(path: &str) -> bool {
     SANDBOX_HOST_ROOT_PREFIXES.iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')))
@@ -231,11 +219,6 @@ pub(crate) fn requires_conversion(path: &str) -> bool {
     dotnet_extension(path).eq_ignore_ascii_case(".jxl")
 }
 
-/// The file name after the last `/`.
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
 /// The extension with its dot (`Path.GetExtension`): from the file name's last dot, empty when there is none or the
 /// name ends with it. `.jxl` alone counts as an extension.
 fn dotnet_extension(path: &str) -> &str {
@@ -244,30 +227,6 @@ fn dotnet_extension(path: &str) -> &str {
         Some(i) if i + 1 < name.len() => &name[i..],
         _ => "",
     }
-}
-
-/// The file name without its extension (`Path.GetFileNameWithoutExtension`).
-fn dotnet_stem(path: &str) -> &str {
-    let name = file_name(path);
-    name.rfind('.').map_or(name, |i| &name[..i])
-}
-
-/// The converted PNG's file name for a source file (`GetWallpaperConversionCachePath`): its name without the
-/// extension and a hash of its path, size and modification time, so a changed file is converted again.
-/// `modified_ticks` is the time in 100 ns steps since 0001-01-01 UTC, as .NET counts it.
-pub(crate) fn conversion_cache_file_name(source_path: &str, length: u64, modified_ticks: i64) -> String {
-    let key = format!("{source_path}|{length}|{modified_ticks}");
-    // FNV-1a: stable across builds, which is all a cache key needs (C# uses SHA-256; the names are not shared).
-    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
-    let stem = Some(dotnet_stem(source_path)).filter(|s| !s.trim().is_empty()).unwrap_or("wallpaper");
-    format!("{stem}-{hash:016x}.png")
-}
-
-/// The temporary file a converter writes before it is moved into place (`GetTemporaryConvertedWallpaperPath`).
-pub(crate) fn temporary_converted_path(output: &Path) -> PathBuf {
-    let dir = output.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-    let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "wallpaper".into());
-    dir.join(format!("{stem}.tmp.png"))
 }
 
 /// The Xfce properties that may hold the wallpaper, in the order they are tried (`TryGetXfceWallpaper`): every
@@ -443,21 +402,21 @@ impl Probe {
         }
     }
 
-    fn wallpaper(&mut self, provider: Provider) -> Option<DesktopWallpaper> {
+    fn wallpaper(provider: Provider) -> Option<DesktopWallpaper> {
         let (path, layout) = match provider {
-            Provider::Gnome => gsettings_wallpaper(self, "org.gnome.desktop.background")?,
-            Provider::Cinnamon => gsettings_wallpaper(self, "org.cinnamon.desktop.background")?,
+            Provider::Gnome => gsettings_wallpaper("org.gnome.desktop.background")?,
+            Provider::Cinnamon => gsettings_wallpaper("org.cinnamon.desktop.background")?,
             Provider::Mate => {
-                let path = resolve_accessible_path(self, &parse_wallpaper_path(&gsettings_get("org.mate.background", "picture-filename")?)?)?;
+                let path = resolve_accessible_path(&parse_wallpaper_path(&gsettings_get("org.mate.background", "picture-filename")?)?)?;
                 (path, gsettings_get("org.mate.background", "picture-options").map_or(WallpaperLayout::Fill, |o| gsettings_layout(&o)))
             }
-            Provider::Xfce => xfce_wallpaper(self)?,
+            Provider::Xfce => xfce_wallpaper()?,
             Provider::Kde => {
                 let config = std::fs::read(kde_config_path()?).ok()?;
-                kde_wallpaper(&String::from_utf8_lossy(&config), |p| resolve_accessible_path(self, p))?
+                kde_wallpaper(&String::from_utf8_lossy(&config), |p| resolve_accessible_path(p).or_else(|| resolve_kde_package(p)))?
             }
-            Provider::Lxqt => pcmanfm_wallpaper(self, "pcmanfm-qt", &["lxqt", "default"], &["settings.conf"])?,
-            Provider::Lxde => pcmanfm_wallpaper(self, "pcmanfm", &["LXDE", "default", "lxde"], &["pcmanfm.conf", "desktop-items-0.conf"])?,
+            Provider::Lxqt => pcmanfm_wallpaper("pcmanfm-qt", &["lxqt", "default"], &["settings.conf"])?,
+            Provider::Lxde => pcmanfm_wallpaper("pcmanfm", &["LXDE", "default", "lxde"], &["pcmanfm.conf", "desktop-items-0.conf"])?,
         };
         Some(DesktopWallpaper { path: PathBuf::from(path), layout })
     }
@@ -476,7 +435,7 @@ pub(crate) fn lookup() -> Option<DesktopWallpaper> {
         if !probe.available(provider) {
             continue;
         }
-        if let Some(w) = probe.wallpaper(provider) {
+        if let Some(w) = Probe::wallpaper(provider) {
             log::debug!("desktop wallpaper from {provider:?}: {} ({:?})", w.path.display(), w.layout);
             return Some(w);
         }
@@ -500,29 +459,29 @@ fn gsettings_get(schema: &str, key: &str) -> Option<String> {
 
 /// GNOME's or Cinnamon's wallpaper (`TryGetGSettingsWallpaper`): the dark variant when the dark style is on and it is
 /// set, else `picture-uri`.
-fn gsettings_wallpaper(probe: &mut Probe, schema: &str) -> Option<(String, WallpaperLayout)> {
+fn gsettings_wallpaper(schema: &str) -> Option<(String, WallpaperLayout)> {
     let dark = gsettings_get("org.gnome.desktop.interface", "color-scheme").is_some_and(|c| c.eq_ignore_ascii_case("prefer-dark"));
     let picture = dark.then(|| gsettings_get(schema, "picture-uri-dark")).flatten().or_else(|| gsettings_get(schema, "picture-uri"))?;
-    let path = resolve_accessible_path(probe, &parse_wallpaper_path(&picture)?)?;
+    let path = resolve_accessible_path(&parse_wallpaper_path(&picture)?)?;
     Some((path, gsettings_get(schema, "picture-options").map_or(WallpaperLayout::Fill, |o| gsettings_layout(&o))))
 }
 
-fn xfce_wallpaper(probe: &mut Probe) -> Option<(String, WallpaperLayout)> {
+fn xfce_wallpaper() -> Option<(String, WallpaperLayout)> {
     let list = read_command("xfconf-query", &["-c", "xfce4-desktop", "-l"])?;
     for property in xfce_candidate_properties(&list) {
         let Some(value) = read_command("xfconf-query", &["-c", "xfce4-desktop", "-p", &property]) else { continue };
-        let Some(path) = parse_wallpaper_path(&value).and_then(|p| resolve_accessible_path(probe, &p)) else { continue };
+        let Some(path) = parse_wallpaper_path(&value).and_then(|p| resolve_accessible_path(&p)) else { continue };
         let layout = read_command("xfconf-query", &["-c", "xfce4-desktop", "-p", &xfce_style_property(&property)]).map_or(WallpaperLayout::Fill, |s| xfce_layout(&s));
         return Some((path, layout));
     }
     None
 }
 
-fn pcmanfm_wallpaper(probe: &mut Probe, app: &str, profiles: &[&str], names: &[&str]) -> Option<(String, WallpaperLayout)> {
+fn pcmanfm_wallpaper(app: &str, profiles: &[&str], names: &[&str]) -> Option<(String, WallpaperLayout)> {
     for file in pcmanfm_config_files(app, profiles, names) {
         let Ok(bytes) = std::fs::read(&file) else { continue };
         let (path, mode) = pcmanfm_values(&String::from_utf8_lossy(&bytes));
-        if let Some(path) = path.as_deref().and_then(parse_wallpaper_path).and_then(|p| resolve_accessible_path(probe, &p)) {
+        if let Some(path) = path.as_deref().and_then(parse_wallpaper_path).and_then(|p| resolve_accessible_path(&p)) {
             return Some((path, pcmanfm_layout(mode.as_deref())));
         }
     }
@@ -530,65 +489,59 @@ fn pcmanfm_wallpaper(probe: &mut Probe, app: &str, profiles: &[&str], names: &[&
 }
 
 /// The first candidate path that exists, converted when the editor cannot read it (`ResolveAccessibleWallpaperPath`).
-fn resolve_accessible_path(probe: &mut Probe, path: &str) -> Option<String> {
+fn resolve_accessible_path(path: &str) -> Option<String> {
     if path.trim().is_empty() {
         return None;
     }
     let found = accessible_path_candidates(path).into_iter().find(|c| Path::new(c).is_file())?;
     if requires_conversion(&found) {
-        convert(probe, Path::new(&found)).map(|p| p.to_string_lossy().into_owned())
+        convert(Path::new(&found)).map(|p| p.to_string_lossy().into_owned())
     } else {
         Some(found)
     }
 }
 
-/// Serialises conversions, so two lookups never write the same cache file at once (`WallpaperConversionLocks`).
-static CONVERSION: Mutex<()> = Mutex::new(());
-
-/// The wallpaper converted to PNG in the temp folder, reused while the source is unchanged (`TryConvertWallpaper`).
-fn convert(probe: &mut Probe, source: &Path) -> Option<PathBuf> {
-    let meta = std::fs::metadata(source).ok()?;
-    let ticks = meta.modified().ok().map_or(0, dotnet_ticks);
-    let dir = std::env::temp_dir().join(CONVERSION_CACHE_DIRECTORY_NAME);
-    std::fs::create_dir_all(&dir).ok()?;
-    let output = dir.join(conversion_cache_file_name(&source.to_string_lossy(), meta.len(), ticks));
-    let _guard = CONVERSION.lock().unwrap_or_else(|e| e.into_inner());
-    if output.is_file() {
-        return Some(output);
-    }
-    let temp = temporary_converted_path(&output);
-    let (src, tmp) = (source.to_string_lossy().into_owned(), temp.to_string_lossy().into_owned());
-    let size = THUMBNAIL_SIZE.to_string();
-    let uri = path_to_file_uri(&src);
-    let converters: [(&str, Vec<&str>); 3] = [
-        ("ffmpeg", vec!["-hide_banner", "-loglevel", "error", "-y", "-i", &src, "-frames:v", "1", &tmp]),
-        ("glycin-thumbnailer", vec!["--input", &uri, "--output", &tmp, "--size", &size]),
-        ("gdk-pixbuf-thumbnailer", vec!["-s", &size, &src, &tmp]),
-    ];
-    for (name, args) in converters {
-        let Some(program) = probe.resolve_command(name) else { continue };
-        if run_converter(&program, &args, &temp, &output) {
-            return Some(output);
-        }
-    }
-    None
+/// The largest image of the KDE wallpaper package (a folder) at `path`, in its light variant.
+fn resolve_kde_package(path: &str) -> Option<String> {
+    let images = accessible_path_candidates(path).into_iter().map(|c| Path::new(&c).join("contents/images")).find(|d| d.is_dir())?;
+    let names: Vec<String> = std::fs::read_dir(&images).ok()?.flatten().filter(|e| e.path().is_file()).filter_map(|e| e.file_name().into_string().ok()).collect();
+    let largest = largest_package_image(&names)?;
+    resolve_accessible_path(images.join(largest).to_str()?)
 }
 
-/// Runs one converter into `temp` and moves its PNG to `output` (`TryRunWallpaperConverter`).
-fn run_converter(program: &str, args: &[&str], temp: &Path, output: &Path) -> bool {
-    let _ = std::fs::remove_file(temp);
-    let ok = crate::sys::process::run(program, args, CONVERTER_TIMEOUT).is_some_and(|r| r.success) && temp.is_file() && std::fs::rename(temp, output).is_ok();
-    let _ = std::fs::remove_file(temp);
-    ok
+/// The file of a KDE wallpaper package for the largest screen. They are named after its size (`5120x2880.png`); one
+/// with another name is taken only when none is.
+pub(crate) fn largest_package_image(names: &[String]) -> Option<&str> {
+    let area = |name: &str| {
+        let (width, height) = dotnet_stem(name).split_once('x')?;
+        Some(u64::from(width.parse::<u32>().ok()?) * u64::from(height.parse::<u32>().ok()?))
+    };
+    names.iter().map(String::as_str).filter(|n| !n.starts_with('.')).max_by_key(|n| (area(n), std::cmp::Reverse(*n)))
 }
 
-/// A file time in .NET ticks (`DateTime.Ticks`): 100 ns steps since 0001-01-01 UTC.
-fn dotnet_ticks(t: std::time::SystemTime) -> i64 {
-    const UNIX_EPOCH_TICKS: i64 = 621_355_968_000_000_000;
-    match t.duration_since(std::time::UNIX_EPOCH) {
-        Ok(d) => UNIX_EPOCH_TICKS + (d.as_nanos() / 100) as i64,
-        Err(e) => UNIX_EPOCH_TICKS - (e.duration().as_nanos() / 100) as i64,
+/// The folder of the converted wallpapers: in the user's own cache (`$XDG_CACHE_HOME`, else `~/.cache`), as everybody
+/// shares the temporary folder, where another user could read them or put a picture of their own there first.
+fn conversion_cache_folder(cache_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let absolute = |path: Option<OsString>| path.map(PathBuf::from).filter(|p| p.is_absolute());
+    let cache = absolute(cache_home).or_else(|| absolute(home).map(|h| h.join(".cache")))?;
+    Some(cache.join("sharex").join("wallpapers"))
+}
+
+/// The wallpaper converted to PNG in the user's cache folder, reused while the source is unchanged
+/// (`TryConvertWallpaper`).
+fn convert(source: &Path) -> Option<PathBuf> {
+    convert_in(&conversion_cache_folder(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))?, source, write_png)
+}
+
+/// Writes the picture `source` to `temp` and moves it to `output`, so there is never half a PNG there.
+fn write_png(source: &Path, temp: &Path, output: &Path) -> anyhow::Result<()> {
+    let (width, height, pixels) = sharex_media::video::read_picture(source)?;
+    let saved = image::save_buffer_with_format(temp, &pixels, width, height, image::ExtendedColorType::Rgba8, image::ImageFormat::Png);
+    let done = saved.map_err(anyhow::Error::from).and_then(|()| Ok(std::fs::rename(temp, output)?));
+    if done.is_err() {
+        let _ = std::fs::remove_file(temp);
     }
+    done
 }
 
 /// A command's output when it exits with 0 (`TryReadCommandOutput`).
@@ -618,6 +571,7 @@ fn resolve_command(command: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sys::wallpaper_convert::{conversion_cache_file_name, dotnet_ticks, temporary_converted_path};
 
     #[test]
     fn the_desktop_comes_from_the_current_desktop_then_kde_then_the_session() {
@@ -713,10 +667,50 @@ mod tests {
     }
 
     #[test]
-    fn file_uris_escape_what_a_uri_cannot_hold() {
-        assert_eq!(path_to_file_uri("/home/u/My Wall #1.jxl"), "file:///home/u/My%20Wall%20%231.jxl");
-        assert_eq!(path_to_file_uri("/home/u/été.jxl"), "file:///home/u/%C3%A9t%C3%A9.jxl");
-        assert_eq!(parse_wallpaper_path(&path_to_file_uri("/a b/c%d.png")).as_deref(), Some("/a b/c%d.png"));
+    fn a_jpeg_xl_wallpaper_is_converted_once() {
+        // FFmpeg's libraries for macOS can't read it, and Intel Macs have none.
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        // 8 x 6 pixels, the left half red and the right half blue.
+        const JXL: [u8; 35] = [
+            0xff, 0x0a, 0x28, 0x30, 0x10, 0x09, 0x08, 0x00, 0x01, 0x00, 0x5c, 0x00, 0x4b, 0x18, 0x8b, 0x15, 0xc2, 0x49, 0x82, 0xe4, 0x05, 0x42, 0x00, 0xd8, 0xff, 0xfe,
+            0xb7, 0xd9, 0x1f, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let dir = sharex_test_support::temp_dir("wallpaper-jxl");
+        let source = dir.join("dü ne.jxl");
+        std::fs::write(&source, JXL).unwrap();
+        let cache = dir.join("cache").join("wallpapers");
+        let png = convert_in(&cache, &source, write_png).unwrap();
+        // A source on Windows has no `/` to take its name after.
+        #[cfg(unix)]
+        {
+            assert_eq!(png.parent(), Some(cache.as_path()));
+            assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&cache).unwrap().permissions()) & 0o777, 0o700);
+        }
+        let picture = image::open(&png).unwrap().to_rgba8();
+        assert_eq!(picture.dimensions(), (8, 6));
+        assert_eq!((picture.get_pixel(0, 0).0, picture.get_pixel(3, 5).0, picture.get_pixel(4, 0).0), ([255, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 255]));
+        assert!(!temporary_converted_path(&png).exists());
+        // The one that is there is taken, until the wallpaper changes.
+        std::fs::write(&png, "kept").unwrap();
+        assert_eq!(convert_in(&cache, &source, write_png).as_ref(), Some(&png));
+        assert_eq!(std::fs::read(&png).unwrap(), b"kept");
+        // One that is damaged gives none, and leaves nothing.
+        std::fs::write(&source, &JXL[..12]).unwrap();
+        assert_eq!(convert_in(&cache, &source, write_png), None);
+    }
+
+    #[test]
+    fn converted_wallpapers_are_kept_in_the_users_cache() {
+        let root = std::env::temp_dir();
+        let (cache, home) = (root.join("cache"), root.join("home"));
+        let folder = |cache: Option<&Path>, home: Option<&Path>| conversion_cache_folder(cache.map(|p| p.into()), home.map(|p| p.into()));
+        assert_eq!(folder(Some(&cache), Some(&home)), Some(cache.join("sharex").join("wallpapers")));
+        let in_home = Some(home.join(".cache").join("sharex").join("wallpapers"));
+        assert_eq!(folder(None, Some(&home)), in_home);
+        assert_eq!(folder(Some(Path::new("relative")), Some(&home)), in_home, "a relative path is to be ignored");
+        assert_eq!(folder(None, None), None);
     }
 
     #[test]
@@ -774,6 +768,26 @@ mod tests {
         assert_eq!(kde_wallpaper(config, exists), Some(("/home/u/Pictures/a b.jpg".to_string(), WallpaperLayout::Fit)));
         assert_eq!(kde_wallpaper("[Containments][1][General]\nImage=/a.png\n", exists), None);
         assert_eq!(kde_wallpaper(config, |_| None), None);
+    }
+
+    #[test]
+    fn a_kde_wallpaper_package_gives_its_largest_image() {
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(largest_package_image(&names(&["1920x1080.png", "5120x2880.png", "1440x2960.png", "readme.txt"])), Some("5120x2880.png"));
+        assert_eq!(largest_package_image(&names(&["b.jpg", ".hidden", "a.jpg"])), Some("a.jpg"));
+        assert_eq!(largest_package_image(&names(&[".directory"])), None);
+
+        // As Plasma saves its own wallpapers: the package's folder, with a fragment for its dark variant.
+        let package = sharex_test_support::temp_dir("kde-wallpaper").join("Next");
+        std::fs::create_dir_all(package.join("contents/images")).unwrap();
+        for name in ["1920x1080.png", "3840x2160.png"] {
+            std::fs::write(package.join("contents/images").join(name), b"x").unwrap();
+        }
+        let path = package.to_str().unwrap();
+        assert_eq!(resolve_accessible_path(path), None);
+        let image = resolve_kde_package(path).expect("an image");
+        assert_eq!(Path::new(&image), package.join("contents/images").join("3840x2160.png"));
+        assert_eq!(resolve_kde_package("/nowhere"), None);
     }
 
     #[test]

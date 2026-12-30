@@ -132,8 +132,8 @@ impl GradientEditorView {
         let (focus, selected) = (self.list_focus.clone(), self.selected);
         let rows = self.presets.iter().enumerate().map(|(i, p)| {
             let view = cx.entity().downgrade();
-            let row = div()
-                .id(SharedString::from(format!("pe-gradient-preset-{i}")))
+            let row = sharex_ui::a11y::OptionA11y::new(p.name.clone(), i, self.selected == Some(i), false)
+                .apply(div().id(SharedString::from(format!("pe-gradient-preset-{i}"))))
                 // `ListBoxItem` rounds its height up: 28 device pixels at 125%.
                 .min_h(controls::up(22.0))
                 .px(px(8.0))

@@ -1,11 +1,12 @@
 //! FFmpeg's libraries (libavformat, libavcodec, libavfilter, libswscale, libswresample), called in-process: the media
-//! layer of the Video editor. [`sys`] has the raw bindings; the other modules are small safe wrappers with only what the
-//! editor uses.
+//! layer of the Video and Audio editors and the Video thumbnailer. [`sys`] has the raw bindings; the other modules are
+//! small safe wrappers with only what those use.
 //!
 //! Call [`init`] before anything else: it loads the libraries and checks that they are the version the bindings were made
 //! for. On Windows the executable links to the DLLs but loads them only then (`crates/sharex/build.rs`), so ShareX
 //! starts as fast as without them and runs when they are missing.
 
+mod d3d11;
 mod decode;
 mod encode;
 mod error;
@@ -16,6 +17,7 @@ mod input;
 mod load;
 mod resample;
 mod scale;
+mod upload;
 
 /// The bindings, generated from FFmpeg's headers (`README.md`).
 #[allow(non_camel_case_types, non_snake_case, non_upper_case_globals, missing_docs, dead_code)]
@@ -24,15 +26,17 @@ pub mod sys {
     include!("bindings.rs");
 }
 
+pub use d3d11::D3d11Frames;
 pub use decode::{DecodeOptions, Decoder};
-pub use encode::{Encoder, Output, VideoSettings, AudioSettings};
+pub use encode::{AudioSettings, Encoder, Output, VideoSettings};
 pub use error::{Error, Result};
 pub use filter::FilterGraph;
 pub use frame::{Frame, Packet};
 pub use input::{Input, Kind, Stream};
-pub use load::init;
+pub use load::{init, OLDEST_MACOS};
 pub use resample::Resampler;
 pub use scale::Scaler;
+pub use upload::Upload;
 
 /// `AV_NOPTS_VALUE`: no timestamp.
 pub const NO_PTS: i64 = i64::MIN;

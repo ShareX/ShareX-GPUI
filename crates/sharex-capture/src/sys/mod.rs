@@ -28,6 +28,8 @@ pub(crate) fn unpremultiply_channel(c: u32, a: u32) -> u8 {
 /// Running a desktop's settings tools, for the wallpaper lookups.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) mod process;
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+pub(crate) mod wallpaper_convert;
 /// The wallpaper lookups for Linux and macOS. Their parsers are plain text handling, so they are also built for the
 /// tests on every system.
 #[cfg(any(target_os = "linux", test))]
@@ -137,6 +139,7 @@ pub(crate) fn desktop_wallpaper() -> Option<crate::DesktopWallpaper> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn desktop_wallpaper() -> Option<crate::DesktopWallpaper> {
+    macos_wallpaper::note_picture();
     WALLPAPER.get(macos_wallpaper::lookup)
 }
 
@@ -164,6 +167,7 @@ pub(crate) fn prewarm_desktop_wallpaper() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn prewarm_desktop_wallpaper() {
+    macos_wallpaper::note_picture();
     WALLPAPER.refresh(macos_wallpaper::lookup);
 }
 
@@ -273,7 +277,22 @@ pub(crate) fn compositor_all_windows() -> Option<Vec<crate::WindowInfo>> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{compositor_activate, compositor_all_windows};
+pub(crate) use linux::{compositor_activate, compositor_all_windows, focus_own_main_window_by_title, focus_own_window_by_title, hyprland_focus_available};
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn hyprland_focus_available() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn focus_own_window_by_title(_title: &str) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn focus_own_main_window_by_title(_base_title: &str) -> bool {
+    false
+}
 
 /// [`linux::xcap_unsupported`]; on the other systems xcap's monitor calls cannot panic.
 #[cfg(not(target_os = "linux"))]

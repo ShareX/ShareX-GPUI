@@ -1,15 +1,11 @@
 //! What the open and save dialogs on Linux ([`super::linux_open`], [`super::linux_save`]) share: the XDG desktop
-//! portal's name for the ShareX window a dialog opens over, the portal's filter for a file type, and the local path of
-//! the `file://` URI the portal answers with.
+//! portal's name for the ShareX window a dialog opens over, and the portal's filter for a file type.
 
 use crate::save_dialog::FileType;
 use ashpd::desktop::file_chooser::FileFilter;
 use ashpd::WindowIdentifier;
 use gpui::AppContext as _;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
 
 /// The portal's name for `owner` (the active ShareX window when the dialog was asked for), for the dialog to open over
 /// it; `None` when there is no window or its surface can't be named, and the dialog opens on its own.
@@ -56,29 +52,6 @@ fn glob(extension: &str) -> String {
     if ext == "*" || ext.is_empty() { "*".to_owned() } else { format!("*.{ext}") }
 }
 
-/// The local path of a `file://` URI (with no host or `localhost`), its `%XX` escapes decoded.
-pub(super) fn file_uri_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !path.starts_with('/') {
-        return None;
-    }
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let digit = |at: usize| bytes.get(at).and_then(|b| char::from(*b).to_digit(16));
-            out.push((digit(i + 1)? * 16 + digit(i + 2)?) as u8);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    Some(PathBuf::from(OsString::from_vec(out)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,15 +64,5 @@ mod tests {
         assert_eq!(all.pattern_filters(), vec!["*"]);
         let video = any_case_filter(&FileType::new("Video", &["mp4", ".MOV", "*"]));
         assert_eq!((video.label(), video.pattern_filters()), ("Video", vec!["*.[mM][pP]4", "*.[mM][oO][vV]", "*"]));
-    }
-
-    #[test]
-    fn a_file_uri_is_a_local_path() {
-        assert_eq!(file_uri_path("file:///home/me/shot%20one.png"), Some(PathBuf::from("/home/me/shot one.png")));
-        assert_eq!(file_uri_path("file://localhost/tmp/a.webp"), Some(PathBuf::from("/tmp/a.webp")));
-        assert_eq!(file_uri_path("file:///tmp/%C3%A9t%C3%A9.png"), Some(PathBuf::from("/tmp/été.png")));
-        assert_eq!(file_uri_path("file://server/share/a.png"), None);
-        assert_eq!(file_uri_path("https://example.com/a.png"), None);
-        assert_eq!(file_uri_path("file:///tmp/bad%2"), None);
     }
 }

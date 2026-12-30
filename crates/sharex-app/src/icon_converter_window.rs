@@ -37,7 +37,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(720.0), px(500.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -124,7 +124,7 @@ fn decode(path: PathBuf) -> Option<Loaded> {
     let preview_image = if w.max(h) > PREVIEW_MAX {
         let scale = PREVIEW_MAX as f32 / w.max(h) as f32;
         let (pw, ph) = (((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1));
-        scaled = image::imageops::resize(&source, pw, ph, image::imageops::FilterType::Triangle);
+        scaled = sharex_imaging::resize_filtered(&source, pw, ph, image::imageops::FilterType::Triangle);
         &scaled
     } else {
         &source

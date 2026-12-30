@@ -380,7 +380,7 @@ impl ToolbarCustomizationDialog {
         if k.key != "escape" && self.width_box.as_ref().is_some_and(|b| b.state.focus_handle(cx).is_focused(window)) {
             return;
         }
-        match (k.key.as_str(), k.modifiers.control, k.modifiers.shift) {
+        match (sharex_ui::keys::key_name(k), k.modifiers.control, k.modifiers.shift) {
             ("escape", false, false) => (self.on_cancel.clone())(window, cx),
             ("delete", false, false) => {
                 let index = match &self.selected {
@@ -493,8 +493,7 @@ impl ToolbarCustomizationDialog {
         };
         let drag = self.drag_slot(slot, Some(index));
         let slot_c = slot.clone();
-        div()
-            .id(("toolbar-slot", index))
+        sharex_ui::a11y::button(div().id(("toolbar-slot", index)), tip.clone())
             .group(group)
             .flex_none()
             .w(px(shrunk(width, scale)))
@@ -547,8 +546,7 @@ impl ToolbarCustomizationDialog {
         let add = drag.clone();
         let slot_c = slot.clone();
         let tip: SharedString = name.clone().into();
-        div()
-            .id(("palette-slot", index))
+        sharex_ui::a11y::button(div().id(("palette-slot", index)), tip.clone())
             .w(px(84.0))
             .h(px(72.0))
             .p(px(4.0))
@@ -902,7 +900,7 @@ impl ToolbarCustomizationDialog {
             }
         };
         let input = sharex_ui::text_menu::input(sharex_ui::a11y::text_input(sharex_ui::form::frame_input(&state), name.clone()).text_center(), &state);
-        let number_box = sharex_ui::form::number_box_spin("spacer-width", true, spin_dirs, WIDTH_BOX_WIDTH, input, press(true), press(false), &p, &density);
+        let number_box = sharex_ui::form::number_box_spin("spacer-width", true, spin_dirs, WIDTH_BOX_WIDTH, input, &state, press(true), press(false), &p, &density);
         let tip = name.clone();
         sharex_ui::a11y::RangeA11y::new(name, value, 0.0, f64::from(MAX_SPACER_WIDTH), f64::from(SPACER_STEP))
             .apply(div().id("spacer-width-number"), gpui::Role::SpinButton, on_step)

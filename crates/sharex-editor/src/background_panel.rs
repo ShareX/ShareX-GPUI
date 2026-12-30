@@ -507,11 +507,11 @@ impl EditorView {
         if !self.anim.background.visible() {
             return None;
         }
-        let panel = self.background_panel_content(p, window, cx)?;
+        let panel = self.background_panel_content(p, window, cx);
         Some(crate::transition::sidebar(&self.anim.background, false, PANEL_WIDTH, panel))
     }
 
-    fn background_panel_content(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn background_panel_content(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let o = self.editor.options.clone();
         let can_smart = self.can_smart_pad();
         let capsule = |text: String| {
@@ -536,8 +536,7 @@ impl EditorView {
         // Smart padding (`LabeledToggleSwitch`): the label on the left, the switch on the right; off and disabled
         // when the image has no uniform border.
         let smart_on = o.background_smart_padding && can_smart;
-        let smart = div()
-            .id("bg-smart")
+        let smart = sharex_ui::a11y::ControlA11y::button(tr(s::EditorView_SmartPadding)).toggled(smart_on).apply(div().id("bg-smart"))
             .mb(px(16.0))
             .h(px(32.0))
             .flex()
@@ -567,8 +566,7 @@ impl EditorView {
             };
             let r = *r;
             grid = grid.child(
-                div()
-                    .id(("bg-ratio", i))
+                sharex_ui::a11y::button(div().id(("bg-ratio", i)), label.clone())
                     .w(px(250.0 / 3.0 - 4.0))
                     .m(px(2.0))
                     .h(px(32.0))
@@ -682,8 +680,7 @@ impl EditorView {
                     let (a, b) = (Rgba8::rgb(*a), Rgba8::rgb(*b));
                     let name: SharedString = (*name).into();
                     presets = presets.child(div().w(px(62.5)).h(px(40.0)).flex().items_center().justify_center().child(
-                        div()
-                            .id(("bg-preset", i))
+                        sharex_ui::a11y::button(div().id(("bg-preset", i)), name.clone())
                             .w(px(46.0))
                             .h(px(36.0))
                             .rounded(px(5.0))
@@ -752,54 +749,52 @@ impl EditorView {
 
         // `SidebarScrollViewer`: vertical bar `Auto`, a wheel notch 50px.
         let scroll = sharex_ui::focus::keyed_scroll("background-panel", window, cx);
-        Some(
-            div()
-                .id("background-panel")
-                .occlude()
-                .absolute()
-                .left_0()
-                .top_0()
-                .bottom_0()
-                .w(px(PANEL_WIDTH))
-                .bg(hsla(p.background_panel))
-                // `.left.open`: the border shows only while it is open.
-                .when(self.anim.background.is_open(), |d| d.border_r_1())
-                .border_color(hsla(p.border))
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .child(
-                    div()
-                        .w(px(250.0))
-                        .m(px(16.0))
-                        // The panel's TextBlocks take the global style: 13px semibold.
-                        .text_size(px(13.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .mb(px(8.0))
-                                .pb(px(13.0))
-                                .child(sharex_ui::icon(sharex_icons::app::WALLPAPER, 14.0, p.text))
-                                .child(div().text_size(px(20.0)).text_color(hsla(p.accent_text)).child(tr(s::EditorView_Background))),
-                        )
-                        .child(slider("bg-margin", s::EditorView_Margin, o.background_margin, 200.0, |o, v| o.background_margin = v, cx))
-                        .child(slider("bg-padding", s::EditorView_Padding, o.background_padding, 200.0, |o, v| o.background_padding = v, cx))
-                        .child(smart)
-                        .child(slider("bg-corner", s::EditorView_RoundedCorner, o.background_rounded_corner, 50.0, |o, v| o.background_rounded_corner = v, cx))
-                        .child(slider("bg-shadow", s::EditorView_ShadowRadius, o.background_shadow_radius, 100.0, |o, v| o.background_shadow_radius = v, cx))
-                        .child(section_label(s::EditorView_Ratio).mb(px(16.0)))
-                        .child(grid)
-                        .child(section_label(s::EditorView_Background).my(px(16.0)))
-                        .child(mode_combo)
-                        .child(mode_content),
-                )
-                .vertical_scroll_bar(&scroll, cx)
-                .into_any_element(),
-        )
+        div()
+            .id("background-panel")
+            .occlude()
+            .absolute()
+            .left_0()
+            .top_0()
+            .bottom_0()
+            .w(px(PANEL_WIDTH))
+            .bg(hsla(p.background_panel))
+            // `.left.open`: the border shows only while it is open.
+            .when(self.anim.background.is_open(), |d| d.border_r_1())
+            .border_color(hsla(p.border))
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(
+                div()
+                    .w(px(250.0))
+                    .m(px(16.0))
+                    // The panel's TextBlocks take the global style: 13px semibold.
+                    .text_size(px(13.0))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .mb(px(8.0))
+                            .pb(px(13.0))
+                            .child(sharex_ui::icon(sharex_icons::app::WALLPAPER, 14.0, p.text))
+                            .child(div().text_size(px(20.0)).text_color(hsla(p.accent_text)).child(tr(s::EditorView_Background))),
+                    )
+                    .child(slider("bg-margin", s::EditorView_Margin, o.background_margin, 200.0, |o, v| o.background_margin = v, cx))
+                    .child(slider("bg-padding", s::EditorView_Padding, o.background_padding, 200.0, |o, v| o.background_padding = v, cx))
+                    .child(smart)
+                    .child(slider("bg-corner", s::EditorView_RoundedCorner, o.background_rounded_corner, 50.0, |o, v| o.background_rounded_corner = v, cx))
+                    .child(slider("bg-shadow", s::EditorView_ShadowRadius, o.background_shadow_radius, 100.0, |o, v| o.background_shadow_radius = v, cx))
+                    .child(section_label(s::EditorView_Ratio).mb(px(16.0)))
+                    .child(grid)
+                    .child(section_label(s::EditorView_Background).my(px(16.0)))
+                    .child(mode_combo)
+                    .child(mode_content),
+            )
+            .vertical_scroll_bar(&scroll, cx)
+            .into_any_element()
     }
 }
 

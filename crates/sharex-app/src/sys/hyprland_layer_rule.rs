@@ -1,6 +1,7 @@
-//! Runtime Hyprland layer rule for Region Capture (`^sharex-region$`): disables Hyprland's `layersIn` fade-in
-//! animation over `.socket.sock` at startup and whenever `configreloaded>>` arrives on `.socket2.sock`, without
-//! modifying any user files under `~/.config/hypr/` and without setting `no_screen_share`.
+//! Runtime Hyprland layer rule for ShareX's layer surfaces (Region Capture, notifications, menus): disables Hyprland's
+//! `layersIn` and `layersOut` animations, as a capture reads the screen right after they close and would have one that
+//! still fades out in it. The rule goes over `.socket.sock` at startup and whenever `configreloaded>>` arrives on
+//! `.socket2.sock`, without modifying any user files under `~/.config/hypr/` and without setting `no_screen_share`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -14,11 +15,11 @@ const EVENT_READ_TIMEOUT: Duration = Duration::from_millis(250);
 const INITIAL_RETRY_BACKOFF: Duration = Duration::from_millis(100);
 const MAX_RETRY_BACKOFF: Duration = Duration::from_secs(2);
 const SHUTDOWN_POLL_SLICE: Duration = Duration::from_millis(25);
-const LUA_LAYER_RULE: &str = "/eval hl.layer_rule({ match = { namespace = \"^sharex-region$\" }, no_anim = true, animation = \"none\" })";
-const KEYWORD_MODERN_NO_ANIM: &str = "/keyword layerrule no_anim on, match:namespace ^sharex-region$";
-const KEYWORD_MODERN_ANIM_NONE: &str = "/keyword layerrule animation none, match:namespace ^sharex-region$";
-const KEYWORD_LEGACY_NO_ANIM: &str = "/keyword layerrule noanim, ^sharex-region$";
-const KEYWORD_LEGACY_ANIM_NONE: &str = "/keyword layerrule animation none, ^sharex-region$";
+const LUA_LAYER_RULE: &str = "/eval hl.layer_rule({ match = { namespace = \"^sharex-(region|toast|menu)$\" }, no_anim = true, animation = \"none\" })";
+const KEYWORD_MODERN_NO_ANIM: &str = "/keyword layerrule no_anim on, match:namespace ^sharex-(region|toast|menu)$";
+const KEYWORD_MODERN_ANIM_NONE: &str = "/keyword layerrule animation none, match:namespace ^sharex-(region|toast|menu)$";
+const KEYWORD_LEGACY_NO_ANIM: &str = "/keyword layerrule noanim, ^sharex-(region|toast|menu)$";
+const KEYWORD_LEGACY_ANIM_NONE: &str = "/keyword layerrule animation none, ^sharex-(region|toast|menu)$";
 
 /// Guard keeping the background Hyprland layer-rule watcher stopped on app shutdown.
 pub struct WatcherHandle {
@@ -126,17 +127,17 @@ fn send_request(cmd_socket: &Path, command: &str) -> Option<String> {
 
 fn apply_layer_rule(cmd_socket: &Path) -> bool {
     if send_request(cmd_socket, LUA_LAYER_RULE).is_some_and(|r| r.trim() == "ok") {
-        log::debug!("applied Hyprland Lua layer rule for ^sharex-region$");
+        log::debug!("applied Hyprland Lua layer rule for ^sharex-(region|toast|menu)$");
         return true;
     }
     if send_request(cmd_socket, KEYWORD_MODERN_NO_ANIM).is_some_and(|r| r.trim() == "ok") {
         let _ = send_request(cmd_socket, KEYWORD_MODERN_ANIM_NONE);
-        log::debug!("applied Hyprland keyword layerrule (match:namespace) for ^sharex-region$");
+        log::debug!("applied Hyprland keyword layerrule (match:namespace) for ^sharex-(region|toast|menu)$");
         return true;
     }
     if send_request(cmd_socket, KEYWORD_LEGACY_NO_ANIM).is_some_and(|r| r.trim() == "ok") {
         let _ = send_request(cmd_socket, KEYWORD_LEGACY_ANIM_NONE);
-        log::debug!("applied Hyprland legacy keyword layerrule for ^sharex-region$");
+        log::debug!("applied Hyprland legacy keyword layerrule for ^sharex-(region|toast|menu)$");
         return true;
     }
     false

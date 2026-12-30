@@ -844,6 +844,32 @@ pub fn sanitize_file_name(name: &str) -> String {
         .collect()
 }
 
+/// How long a file or folder may be called: a name has 255 bytes on Linux and macOS, and 255 UTF-16 units on Windows.
+/// The rest is for what comes after it: an extension, ` (2)`, `-thumbnail`.
+const MAX_NAME_SIZE: usize = 230;
+
+/// `name`, cut to what a file can be called with its extension kept. The settings' limit counts characters, of which a
+/// Chinese or Japanese one takes three bytes: 100 of them are too long a name on Linux.
+pub fn shorten_file_name(name: &str) -> String {
+    shorten_name(name, if cfg!(windows) { char::len_utf16 } else { char::len_utf8 })
+}
+
+fn shorten_name(name: &str, size: fn(char) -> usize) -> String {
+    let size_of = |text: &str| text.chars().map(size).sum::<usize>();
+    if size_of(name) <= MAX_NAME_SIZE {
+        return name.to_string();
+    }
+    let extension = name.rfind('.').map_or("", |at| &name[at..]);
+    let extension = if size_of(extension) <= 20 { extension } else { "" };
+    let mut left = MAX_NAME_SIZE - size_of(extension);
+    let kept = name[..name.len() - extension.len()].chars().take_while(|&c| {
+        let fits = size(c) <= left;
+        left = left.saturating_sub(size(c));
+        fits
+    });
+    kept.chain(extension.chars()).collect()
+}
+
 /// `FileHelpers.SanitizePath`: keeps the root and separators.
 pub fn sanitize_path(path: &str) -> String {
     // `FileHelpers.GetPathRoot`: everything up to the first `:\`.
@@ -857,7 +883,19 @@ pub fn sanitize_path(path: &str) -> String {
         .chars()
         .filter(|c| matches!(c, '\\' | '/') || !invalid_file_name_char(*c))
         .collect();
-    format!("{root}{rest}")
+    if cfg!(windows) { format!("{root}{}", without_trailing_dots(&rest)) } else { format!("{root}{rest}") }
+}
+
+/// The path without the points and spaces at the end of its folders' names. Windows leaves them out of the folder it
+/// makes, but not when a file in it is opened: nothing can be saved in the folder of a window called `Loading...`.
+fn without_trailing_dots(path: &str) -> String {
+    path.split_inclusive(['\\', '/'])
+        .map(|part| {
+            let name = part.trim_end_matches(['\\', '/']);
+            let kept = if matches!(name, "." | "..") { name } else { name.trim_end_matches(['.', ' ']) };
+            format!("{kept}{}", &part[name.len()..])
+        })
+        .collect()
 }
 
 /// `HttpUtility.UrlPathEncode`: encodes spaces and non-ASCII characters.
@@ -1142,7 +1180,15 @@ impl NameParser {
         if self.max_name_length > 0 {
             s = s.chars().take(self.max_name_length).collect();
         }
-        s
+        match self.kind {
+            NameParserType::FileName => shorten_file_name(&s),
+            // Each folder's name: `\\` is a part of a name but on Windows.
+            NameParserType::FilePath => s.split_inclusive(std::path::is_separator).map(|part| {
+                let name = part.trim_end_matches(std::path::is_separator);
+                shorten_file_name(name) + &part[name.len()..]
+            }).collect(),
+            _ => s,
+        }
     }
 }
 
@@ -1160,20 +1206,34 @@ mod tests {
     /// A window's title is another program's text (a web page chooses its own), so nothing in it is an entry.
     #[test]
     fn a_window_title_is_not_read_as_entries() {
-        let dir = std::env::temp_dir().join(format!("sharex-name-parser-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("secret.txt");
+        let file = sharex_test_support::temp_dir("name-parser").join("secret.txt");
         std::fs::write(&file, "secret").unwrap();
         let mut p = NameParser::new(NameParserType::Text);
         p.window_text = Some(format!("50%discount %rf{{{}}} %i", file.display()));
         p.process_name = Some("a%yb".into());
         let name = p.parse("%pn %t %i");
-        std::fs::remove_dir_all(&dir).unwrap();
         // The title's spaces become underscores, also those of a temp folder that has some.
         assert_eq!(name, format!("a%yb 50%discount_%rf{{{}}}_%i 1", file.display().to_string().replace(' ', "_")));
         p.kind = NameParserType::Url;
         p.window_text = Some("50%d".into());
         assert_eq!(p.parse("%t"), "50%d");
+    }
+
+    #[test]
+    fn names_are_no_longer_than_a_file_can_be_called() {
+        let bytes = |name: &str| shorten_name(name, char::len_utf8);
+        assert_eq!(bytes("\u{753b}\u{9762}.png"), "\u{753b}\u{9762}.png");
+        // 76 characters of three bytes, the last that fits, and the extension.
+        let long = bytes(&("\u{753b}".repeat(100) + ".png"));
+        assert_eq!((long.len(), long.chars().count(), long.ends_with(".png")), (229, 79, true));
+        assert_eq!(shorten_name(&"a".repeat(300), char::len_utf16).len(), MAX_NAME_SIZE);
+        // A point in a sentence begins no extension.
+        assert_eq!(bytes(&("a. ".to_string() + &"b".repeat(300))).len(), MAX_NAME_SIZE);
+        let mut p = NameParser::new(NameParserType::FilePath);
+        p.window_text = Some("\u{753b}".repeat(300));
+        let path = p.parse("%y/%t/x");
+        assert!(path.ends_with("/x"));
+        assert!(path.split('/').all(|name| name.chars().map(if cfg!(windows) { char::len_utf16 } else { char::len_utf8 }).sum::<usize>() <= MAX_NAME_SIZE));
     }
 
     #[test]
@@ -1248,6 +1308,8 @@ mod tests {
         p.auto_increment_number = 9;
         assert_eq!(p.parse("%i{-1}"), "10");
         assert_eq!(p.parse("%iAa{-1}_%ib{16,-1}_%ix{-5}"), "B_b_b");
+        assert_eq!(p.parse("%rn{2000000000}").len(), MAX_NAME_SIZE);
+        p.kind = NameParserType::Text;
         assert_eq!(p.parse("%rn{2000000000}").len(), 4096);
     }
 
@@ -1259,6 +1321,20 @@ mod tests {
         p.preview = true;
         assert_eq!(p.parse("a%rf{missing.txt}"), format!("a{message}"));
         assert_eq!(p.parse("a%rf{image.png}"), format!("a{message}"));
+    }
+
+    #[test]
+    fn folder_names_do_not_end_in_points_on_windows() {
+        let cut = without_trailing_dots;
+        assert_eq!(cut("2026-12\\Loading..."), "2026-12\\Loading");
+        assert_eq!(cut("Loading... \\a.b/c. ."), "Loading\\a.b/c");
+        assert_eq!(cut(".\\..\\a"), ".\\..\\a");
+        assert_eq!(cut("\\\\server\\share\\"), "\\\\server\\share\\");
+        let mut p = NameParser::new(NameParserType::FilePath);
+        p.window_text = Some("Loading...".into());
+        let folder = crate::test_support::temp_dir("points").join(p.parse("%t"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.png"), b"x").unwrap();
     }
 
     #[test]

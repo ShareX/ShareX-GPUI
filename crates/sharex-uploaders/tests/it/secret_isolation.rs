@@ -14,11 +14,9 @@ use sharex_uploaders::oauth::secrets::{MemorySecretStore, SecretStore};
 use sharex_uploaders::oauth::{OAuth2Info, OAuth2Token};
 use sharex_uploaders::routes::{FileTypeRouteTable, RouteTarget, upload_with_routes_for_task_with_secrets};
 use sharex_uploaders::{DataKind, Destinations, Interaction, Job, NoInteraction};
-use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
+use crate::support::serve_once_watched;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 const SECRETS: &[&str] = &["S3-SECRET-VALUE", "DBX-CLIENT-SECRET", "DBX-ACCESS", "DBX-REFRESH", "Bearer CUSTOM-BEARER", "SHARED-PASS"];
 
@@ -218,37 +216,6 @@ fn saving_the_legacy_uploaders_file_keeps_every_oauth_secret_for_csharp_sharex()
 
 // ---- no dead end: an invalid instance sends nothing and offers only valid, compatible instances ----
 
-fn serve_once() -> (String, Arc<Mutex<String>>, TcpListener) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let recorded = Arc::new(Mutex::new(String::new()));
-    let rec = recorded.clone();
-    let accept = listener.try_clone().unwrap();
-    thread::spawn(move || {
-        let Ok((mut stream, _)) = accept.accept() else { return };
-        let mut buf = Vec::new();
-        let mut tmp = [0u8; 4096];
-        while let Ok(n) = stream.read(&mut tmp) {
-            if n == 0 {
-                break;
-            }
-            buf.extend_from_slice(&tmp[..n]);
-            // Up to the end of the body: closing with part of the request unread makes Windows reset the connection,
-            // and the client then fails to read the reply (os error 10054).
-            if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
-                let length = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
-                if buf.len() >= end + 4 + length {
-                    break;
-                }
-            }
-        }
-        *rec.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
-        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    });
-    (format!("http://{addr}"), recorded, listener)
-}
-
 struct Picker {
     choose: Option<String>,
     calls: AtomicUsize,
@@ -306,12 +273,12 @@ fn upload_png(
 
 #[test]
 fn an_invalid_instance_sends_nothing_and_the_picker_offers_only_valid_ones() {
-    let (endpoint, recorded, _listener) = serve_once();
+    let (endpoint, recorded, _listener) = serve_once_watched();
     let store = MemorySecretStore::new();
     let (table, broken_id, working_id) = broken_and_working(&endpoint, &store);
 
     // No UI: refused, and the error says nothing was sent.
-    let (idle_endpoint, _, idle_listener) = serve_once();
+    let (idle_endpoint, _, idle_listener) = serve_once_watched();
     let (idle_table, _, _) = broken_and_working(&idle_endpoint, &store);
     idle_listener.set_nonblocking(true).unwrap();
     let refused = upload_png(&idle_table, &store, None, &(Arc::new(NoInteraction) as Arc<dyn Interaction>));
@@ -324,8 +291,8 @@ fn an_invalid_instance_sends_nothing_and_the_picker_offers_only_valid_ones() {
     let picker = Arc::new(Picker { choose: Some(working_id.clone()), calls: AtomicUsize::new(0), seen: Mutex::new(Vec::new()) });
     let interaction: Arc<dyn Interaction> = picker.clone();
     let result = upload_png(&table, &store, None, &interaction);
-    assert!(result.is_success, "errors: {:?}", result.errors);
-    assert!(recorded.lock().unwrap().starts_with("PUT /good-bucket/"), "{}", recorded.lock().unwrap());
+    assert!(result.is_success, "the upload to the picked instance failed");
+    assert!(recorded.lock().unwrap()[0].starts_with("PUT /good-bucket/"), "{}", recorded.lock().unwrap()[0]);
     let seen = picker.seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].compatible_instances.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), vec![working_id.as_str()]);

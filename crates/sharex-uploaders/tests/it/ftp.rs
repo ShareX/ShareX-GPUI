@@ -502,6 +502,9 @@ fn extended_passive_is_tried_first_and_passive_is_the_fallback() {
     assert!(upload(&Job::default(), &account(with.port), &opts(), &UploadData::from(b"a"), "a.txt").is_success);
     let s = with.state.lock().unwrap();
     assert!(s.commands.iter().any(|c| c == "EPSV") && !s.commands.iter().any(|c| c == "PASV"), "{:?}", s.commands);
+    // Asked for before any name is sent; this server does not know it and still gets the file.
+    let sent = |c: &str| s.commands.iter().position(|x| x.starts_with(c)).unwrap();
+    assert!(sent("PASS") < sent("OPTS UTF8 ON") && sent("OPTS UTF8 ON") < sent("STOR"), "{:?}", s.commands);
     drop(s);
     let without = start(plain());
     assert!(upload(&Job::default(), &account(without.port), &opts(), &UploadData::from(b"a"), "a.txt").is_success);

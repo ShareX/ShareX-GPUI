@@ -125,8 +125,7 @@ pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, s
             let select = select.clone();
             // Fluent's focus look only once the keyboard has moved the highlight.
             let highlighted = list_keys.ring && list_keys.highlight == Some(j);
-            div()
-                .id(ElementId::named_usize(format!("{key}-item"), j))
+            sharex_ui::a11y::OptionA11y::new(item.clone(), j, Some(j) == selected, highlighted).apply(div().id(ElementId::named_usize(format!("{key}-item"), j)))
                 .min_h(px(22.0))
                 .px(px(10.0))
                 .py(px(2.0))

@@ -314,11 +314,12 @@ impl ColorPicker {
 
     /// Opens the picker as the C# control `kind` does ([`ColorPickerKind`]). Without an alpha bar every colour it reports
     /// is opaque: a translucent hex is taken at full opacity, and the transparent and translucent swatches are left out.
-    pub fn kind(mut self, kind: ColorPickerKind) -> Self {
+    pub fn kind(mut self, kind: ColorPickerKind, window: &mut Window, cx: &mut Context<Self>) -> Self {
         self.kind = kind;
         if !kind.has_alpha() {
             self.alpha = 255;
             self.original = self.original.with_alpha(255);
+            self.sync_hex(window, cx);
         }
         self
     }
@@ -521,8 +522,9 @@ impl Render for ColorPicker {
         // [`palette_tip_on`]); a recent one is a `Button` with the colour's hex (Regular).
         let palette_on = palette_tip_on(self.kind.in_button_flyout());
         let swatch = |id: SharedString, c: Rgba8, selected: bool, tip: Option<SharedString>, on: crate::tooltip::TipOn| {
-            let swatch = div()
-                .id(id)
+            let name = tip.clone().unwrap_or_else(|| format_hex(c).into());
+            let swatch = crate::a11y::ControlA11y::radio_button(name, selected)
+                .apply(div().id(id))
                 .size(px(SWATCH))
                 .flex_none()
                 .rounded(px(4.0))
@@ -578,7 +580,7 @@ impl Render for ColorPicker {
             .child(div().absolute().top_0().bottom_0().left_0().w(px(22.0)).bg(hsla(original)))
             .child(div().absolute().top_0().bottom_0().right_0().w(px(22.0)).bg(hsla(color)));
 
-        let hex = crate::form::text_box_frame_for(&gpui::Focusable::focus_handle(&self.hex, cx), true, &p).flex_1().h(px(28.0)).px(px(6.0)).flex().items_center().child(crate::text_menu::input(Input::new(&self.hex).appearance(false).px_0().text_font(crate::fonts::monospace()), &self.hex));
+        let hex = crate::form::text_box_frame_for(&gpui::Focusable::focus_handle(&self.hex, cx), true, &p).flex_1().h(px(28.0)).px(px(6.0)).flex().items_center().child(crate::text_menu::input(crate::a11y::text_input(Input::new(&self.hex), sharex_l10n::tr(sharex_l10n::helpers::ColorPickerWindow_Hex)).appearance(false).px_0().text_font(crate::fonts::monospace()), &self.hex));
 
         let tip = sharex_l10n::tr(sharex_l10n::image_editor::ColorPickerPanel_Pickcolorfromscreen);
         let eyedropper = crate::controls::IconButton::new("pick-from-screen", sharex_icons::app::SCREEN_COLOR_PICKER)
@@ -671,6 +673,24 @@ mod tests {
         ] {
             assert_eq!((kind.has_alpha(), kind.has_eyedropper(), kind.in_button_flyout()), (alpha, eyedropper, flyout), "{kind:?}");
         }
+    }
+
+    /// A picker without an alpha bar shows the opaque colour it reports from the start, not only once it is edited.
+    #[gpui::test]
+    fn an_opaque_picker_opens_with_an_opaque_hex(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+        });
+        let window = cx.add_window(|_, _| gpui::Empty);
+        window
+            .update(cx, |_, window, cx| {
+                for (kind, hex) in [(ColorPickerKind::FlyoutView, "#80102030"), (ColorPickerKind::FlyoutViewOpaque, "#102030")] {
+                    let picker = cx.new(|cx| ColorPicker::new(Rgba8::argb(0x80102030), window, cx).kind(kind, window, cx));
+                    assert_eq!(picker.read(cx).hex.read(cx).value(), hex, "{kind:?}");
+                }
+            })
+            .unwrap();
     }
 
     #[test]

@@ -540,6 +540,8 @@ fn retain_matching_bgra(
 /// `list_windows`: whether the screenshot lists the windows; a capture that only crops a rectangle out does not need them.
 fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -> Result<Screenshot> {
     profile::mark("capture: start");
+    #[cfg(target_os = "macos")]
+    sys::macos_windows::ensure_screen_access()?;
     // Hyprland lists its own windows (xcap sees none of the native Wayland ones); elsewhere they are listed first.
     let compositor_windows = if list_windows { sys::spawn_window_list() } else { None };
     // The windows listed before the grab, else the compositor's, else listed now.
@@ -788,9 +790,17 @@ pub fn find_window(title: &str) -> Option<u64> {
     #[cfg(not(target_os = "windows"))]
     {
         let list = all_windows();
-        let needle = title.to_lowercase();
-        list.iter().find(|w| w.title == title).or_else(|| list.iter().find(|w| !w.title.is_empty() && w.title.to_lowercase().contains(&needle))).map(|w| w.handle)
+        title_index(list.iter().map(|w| w.title.as_str()), title).map(|i| list[i].handle)
     }
+}
+
+/// Which of `titles` a window search for `title` finds: the same title, else the first that contains it, ignoring case
+/// in both, as `FindWindow` does on Windows.
+#[cfg(any(not(target_os = "windows"), test))]
+fn title_index<'a>(titles: impl Iterator<Item = &'a str>, title: &str) -> Option<usize> {
+    let needle = title.to_lowercase();
+    let titles: Vec<String> = titles.map(str::to_lowercase).collect();
+    titles.iter().position(|t| *t == needle).or_else(|| titles.iter().position(|t| !t.is_empty() && t.contains(&needle)))
 }
 
 /// Whether the desktop's icons are showing (`DesktopIconManager.AreDesktopIconsVisible`). Windows only: elsewhere
@@ -842,6 +852,22 @@ pub fn restore_and_activate_window(handle: u64) -> (bool, bool) {
     }
 }
 
+/// Whether the compositor supports focusing one of this process's own windows by exact title over IPC (Hyprland only).
+pub fn hyprland_focus_available() -> bool {
+    sys::hyprland_focus_available()
+}
+
+/// Focuses a mapped window owned by this process with the exact non-empty `title` over Hyprland IPC, switching to its
+/// workspace when needed. Returns `false` outside Hyprland, when no window matches, or when the IPC call fails.
+pub fn focus_own_window_by_title(title: &str) -> bool {
+    sys::focus_own_window_by_title(title)
+}
+
+/// Like [`focus_own_window_by_title`], also accepting the main window's ` - <percentage>%` upload progress suffix.
+pub fn focus_own_main_window_by_title(base_title: &str) -> bool {
+    sys::focus_own_main_window_by_title(base_title)
+}
+
 /// `rect` (desktop pixels) as the screen would show it with the window `handle` in front (#1789): the window with its
 /// sheets, popovers and menus and its shadow, over what is below it, opaque, without the cursor, at `rect`'s size.
 /// macOS only, where the Window Server keeps each window's image, so a window covered by another app's is still
@@ -887,7 +913,7 @@ pub fn pointer_state() -> Option<((i32, i32), u8)> {
     sys::pointer_state()
 }
 
-/// Moves the pointer to a desktop pixel, where the platform allows it (Region Capture's arrow keys).
+/// Moves the pointer to a desktop pixel, where the platform allows it: only Windows so far.
 pub fn set_cursor_position(x: i32, y: i32) -> bool {
     #[cfg(target_os = "windows")]
     {
@@ -898,6 +924,12 @@ pub fn set_cursor_position(x: i32, y: i32) -> bool {
         let _ = (x, y);
         false
     }
+}
+
+/// Moves the pointer by desktop pixels from where it is, where the platform allows it (the arrow keys of Region Capture
+/// and the Image Editor).
+pub fn move_cursor_by(dx: i32, dy: i32) -> bool {
+    cursor_position().is_some_and(|(x, y)| set_cursor_position(x + dx, y + dy))
 }
 
 /// Draws `cursor` (straight alpha) over `image` with its top left at (`x`, `y`) in `image`'s pixels, source over
@@ -1224,9 +1256,9 @@ pub struct DesktopWallpaper {
 
 /// The desktop wallpaper (`IDesktopWallpaperService.TryGetDesktopWallpaper`), where the platform lets it be read:
 /// on Windows the system's wallpaper file, always laid out as Fill; on Linux the running desktop's setting (GNOME,
-/// Cinnamon, MATE, Xfce, KDE Plasma, LXQt, LXDE), with a JPEG XL file converted to PNG; on macOS the current
-/// desktop's picture and its placement. On Linux and macOS this runs the desktop's command-line tools, so it can take
-/// a moment.
+/// Cinnamon, MATE, Xfce, KDE Plasma, LXQt, LXDE), with a JPEG XL file converted to PNG; on macOS the main
+/// screen's picture and its placement, with one in HEIC converted to PNG. On Linux and macOS this runs command-line tools,
+/// so it can take a moment.
 pub fn desktop_wallpaper() -> Option<DesktopWallpaper> {
     sys::desktop_wallpaper()
 }
@@ -1286,6 +1318,16 @@ impl Screenshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_found_by_its_title_in_any_case() {
+        let titles = ["", "My notes", "NOTES", "notes and more"];
+        let found = |title| title_index(titles.into_iter(), title);
+        // The same title wins over an earlier one that only contains it.
+        assert_eq!(found("notes"), Some(2));
+        assert_eq!(found("And More"), Some(3));
+        assert_eq!(found("other"), None);
+    }
 
     #[test]
     fn a_cursor_keeps_an_opaque_capture_opaque() {

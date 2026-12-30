@@ -97,7 +97,7 @@ pub(crate) struct PropertiesPanel {
     /// The text layer's content box and its change subscription, made for the layer shown.
     text_area: Option<(gpui::Entity<gpui::component::input::TextareaState>, gpui::Subscription)>,
     /// `_pendingHistory`, recorded once no change came for [`SETTLE_MS`].
-    pending: Option<(u64, String)>,
+    pub(crate) pending: Option<(u64, String)>,
     generation: u64,
     drawn: bool,
 }
@@ -598,7 +598,7 @@ impl PhotoEditorWindow {
         let (Some(handle), Some(id)) = (PhotoEditorWindow::handle(window), self.active_doc_id()) else { return };
         crate::dialogs::prompt(handle.into(), tr(s::PropertiesPanel_FeatherMask).to_string(), tr(s::PropertiesPanel_RadiusPxColon).to_string(), "5".to_string(), move |text, cx| {
             // `float.TryParse(text, out radius) && radius > 0`, up to Select > Modify > Feather's 1000.
-            let Some(radius) = text.and_then(|t| t.trim().parse::<f32>().ok()).filter(|r| *r > 0.0).map(|r| r.min(1000.0)) else { return };
+            let Some(radius) = text.and_then(|t| sharex_ui::numeric::typed_number(&t)).map(|r| r.min(1000.0) as f32).filter(|r| *r > 0.0) else { return };
             let _ = handle.update(cx, |v, _, cx| {
                 // The document the prompt was opened on (the panel's `layer` and `doc`).
                 let Some(i) = v.doc_index(id) else { return };
@@ -881,7 +881,7 @@ impl PhotoEditorWindow {
                     // The font's own line spacing (Segoe UI 12: 15.96, 16 apart on the reference at 100%), where GPUI
                     // Kit's text area spaces lines 20 apart.
                     .child(div().flex_none().w_full().child(sharex_ui::text_area::wrap_room(&state, sharex_ui::text_menu::textarea(
-                        gpui::component::Sizable::with_size(gpui::component::input::Textarea::new(&state).appearance(false), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(sharex_ui::Theme::get(cx).line_height)),
+                        gpui::component::Sizable::with_size(gpui::component::input::Textarea::new(&state).appearance(false).aria_label(tr(s::LayerNames_Text)), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(sharex_ui::Theme::get(cx).line_height)),
                         &state,
                     ), cx)))
                     .child(room()),

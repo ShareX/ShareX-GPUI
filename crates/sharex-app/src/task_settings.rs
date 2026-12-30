@@ -501,7 +501,9 @@ impl Pages {
                                 t.update(cx, |task, _| {
                                     task.job = job;
                                     task.capture_monitor = monitor;
-                                })
+                                });
+                                // A hotkey is registered only while it has a task.
+                                crate::hotkeys::register_all(cx);
                             })
                         },
                     )
@@ -549,16 +551,19 @@ impl Pages {
         )
         .enabled_when(move |cx| t.overrides("UseDefaultAfterUploadJob", cx));
         let destinations = self.destinations_card();
-        let flag_check = |label: Key, flag: &'static str| {
-            Row::check(tr(label), move |cx| t.overrides(flag, cx), move |v, cx| t.update(cx, |task, _| task.set_path(flag, Value::Bool(!v))))
-        };
         if t == Target::Default {
             cards.push(Card::new(s(m::TaskSettingsWindow_AfterCaptureTasks), vec![after_capture]));
             cards.push(Card::new(s(m::TaskSettingsWindow_AfterUploadTasks), vec![after_upload]));
             cards.push(destinations);
         } else {
-            cards.push(Card::new(s(m::TaskSettingsWindow_AfterCaptureTasks), vec![flag_check(m::TaskSettingsWindow_OverrideAfterCaptureTasks, "UseDefaultAfterCaptureJob"), after_capture]));
-            cards.push(Card::new(s(m::TaskSettingsWindow_AfterUploadTasks), vec![flag_check(m::TaskSettingsWindow_OverrideAfterUploadTasks, "UseDefaultAfterUploadJob"), after_upload]));
+            let capture_check = Row::check(tr(m::TaskSettingsWindow_OverrideAfterCaptureTasks), move |cx| t.overrides("UseDefaultAfterCaptureJob", cx), move |v, cx| {
+                t.update(cx, |task, defaults| set_after_capture_overridden(task, v, defaults))
+            });
+            let upload_check = Row::check(tr(m::TaskSettingsWindow_OverrideAfterUploadTasks), move |cx| t.overrides("UseDefaultAfterUploadJob", cx), move |v, cx| {
+                t.update(cx, |task, defaults| set_after_upload_overridden(task, v, defaults))
+            });
+            cards.push(Card::new(s(m::TaskSettingsWindow_AfterCaptureTasks), vec![capture_check, after_capture]));
+            cards.push(Card::new(s(m::TaskSettingsWindow_AfterUploadTasks), vec![upload_check, after_upload]));
             cards.push(destinations);
             cards.push(self.uploader_accounts_card(accounts));
             cards.push(Card::new(
@@ -643,11 +648,12 @@ impl Pages {
                 self.check(m::TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted, "GeneralSettings.ShowToastNotificationAfterTaskCompleted", g),
                 self.float_number(m::TaskSettingsWindow_DurationSeconds, "GeneralSettings.ToastWindowDuration", 0.0, 60.0).enabled_when(toast()),
                 self.float_number(m::TaskSettingsWindow_FadeDurationSeconds, "GeneralSettings.ToastWindowFadeDuration", 0.0, 10.0).enabled_when(toast()),
-                self.combo(
+                // C# has no texts for `ImageContentAlignment` and shows its names.
+                self.combo_labeled(
                     m::TaskSettingsWindow_Placement,
                     "GeneralSettings.ToastWindowPlacement",
-                    "ImageContentAlignment",
                     &["TopLeft", "TopCenter", "TopRight", "MiddleLeft", "MiddleCenter", "MiddleRight", "BottomLeft", "BottomCenter", "BottomRight"],
+                    crate::app_settings::alignment_names(),
                     g,
                 )
                 .enabled_when(toast()),
@@ -1999,6 +2005,23 @@ pub(crate) fn toast_screens() -> Vec<ToastScreen> {
         .collect()
 }
 
+/// "Override after capture tasks": going on starts from the default tasks, as the window showed them until then
+/// (`SetDefaultSettings` as it opens), so nothing changes before a task is picked.
+fn set_after_capture_overridden(task: &mut TaskSettings, overridden: bool, defaults: &TaskSettings) {
+    if overridden && task.use_default_after_capture_job {
+        task.after_capture_job = defaults.after_capture_job;
+    }
+    task.use_default_after_capture_job = !overridden;
+}
+
+/// [`set_after_capture_overridden`] for "Override after upload tasks".
+fn set_after_upload_overridden(task: &mut TaskSettings, overridden: bool, defaults: &TaskSettings) {
+    if overridden && task.use_default_after_upload_job {
+        task.after_upload_job = defaults.after_upload_job;
+    }
+    task.use_default_after_upload_job = !overridden;
+}
+
 /// Whether a hotkey's screenshots folder box and its "Browse..." are enabled: while "Override screenshots folder" is
 /// on (`BindEnabled(folderText, folderOverride)`, `BindEnabled(browseFolder, folderOverride)`).
 fn screenshots_folder_enabled(task: &TaskSettings) -> bool {
@@ -2224,7 +2247,7 @@ fn number_control(
     sharex_ui::focus::skip_input(&state, !enabled, cx);
     let input = sharex_ui::text_menu::input(sharex_ui::a11y::text_input(frame_input(&state), name).text_center().readonly(!enabled), &state);
     spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step)
-        .child(sharex_ui::form::number_box_spin(key, enabled, spin_dirs, spec.width, input, step_btn(true), step_btn(false), &p, &Theme::get(cx).density))
+        .child(sharex_ui::form::number_box_spin(key, enabled, spin_dirs, spec.width, input, &state, step_btn(true), step_btn(false), &p, &Theme::get(cx).density))
         .into_any_element()
 }
 
@@ -2757,6 +2780,21 @@ mod tests {
 
     fn some_hotkey() -> HotkeyId {
         sharex_core::settings::HotkeySettings::default().id().unwrap()
+    }
+
+    #[test]
+    fn overriding_the_tasks_starts_from_the_default_ones() {
+        let defaults = TaskSettings { after_capture_job: AfterCaptureTasks::PinToScreen, after_upload_job: AfterUploadTasks::OpenURL, ..Default::default() };
+        let mut task = TaskSettings { after_capture_job: AfterCaptureTasks::DeleteFile, after_upload_job: AfterUploadTasks::ShareURL, ..Default::default() };
+        set_after_capture_overridden(&mut task, true, &defaults);
+        set_after_upload_overridden(&mut task, true, &defaults);
+        assert!(!task.use_default_after_capture_job && !task.use_default_after_upload_job);
+        assert_eq!((task.after_capture_job, task.after_upload_job), (defaults.after_capture_job, defaults.after_upload_job));
+        // Its own tasks stay: overridden already, or no longer overridden.
+        task.after_capture_job = AfterCaptureTasks::DeleteFile;
+        set_after_capture_overridden(&mut task, true, &defaults);
+        set_after_capture_overridden(&mut task, false, &defaults);
+        assert_eq!((task.after_capture_job, task.use_default_after_capture_job), (AfterCaptureTasks::DeleteFile, true));
     }
 
     /// D251: both Customize toolbar... buttons open the dialog in a window of its own, not over Task settings.

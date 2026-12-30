@@ -50,8 +50,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
 
-/// How long a browser sign-in waits for the provider's redirect before it gives up.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a browser sign-in waits for the provider's redirect before it gives up: enough to look up a password and a
+/// second factor, or to make an account.
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
 /// How long a pasted-code sign-in waits for the user to paste the code before it is dropped.
 const PASTE_CODE_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -244,7 +245,7 @@ pub fn open_tab(tab: usize, cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(820.0), px(540.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {
@@ -2203,7 +2204,7 @@ impl DestinationSettingsWindow {
                                 .flex_1()
                                 .min_h(px(120.0))
                                 .relative()
-                                .text_font(crate::main_window::monospace_font())
+                                .text_font(sharex_ui::fonts::monospace())
                                 .child(
                                     // Pinned to the box's edges: the box's own height is the text box's single-line
                                     // height, grown by flex, so a percentage height here would be one line tall.

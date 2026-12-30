@@ -22,6 +22,9 @@ pub use oauth2::{OAuth2ClientConfig, google_oauth2_config};
 pub use refreshed::{OAuthAccount, RefreshedOAuth, store_refreshed_token};
 pub use secrets::{FileSecretStore, MemorySecretStore, PlatformSecretStore};
 
+/// The page on ShareX's site that shows the code of a browser sign-in, to paste into the app (`Links.Callback`).
+pub const SHAREX_CALLBACK_URL: &str = "https://getsharex.com/callback/";
+
 named_enum! {
     /// `OAuthInfo.OAuthInfoSignatureMethod`.
     pub enum OAuth1SignatureMethod {

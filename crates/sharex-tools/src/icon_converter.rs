@@ -32,7 +32,6 @@
 //! orientation is applied, unlike the image resizer's loader, so an oriented phone photo keeps the
 //! same wrong way round here that it keeps in legacy.
 
-use std::fs;
 use std::io::{Cursor, Write};
 use std::path::Path;
 
@@ -218,7 +217,7 @@ pub fn suggested_file_name(source_path: Option<&Path>) -> String {
 /// overwriting `file_path`. The folder is not created, as the save dialog hands legacy a path in
 /// an existing folder; a missing folder is an error here, as it is an exception there.
 pub fn save_icon(icon: &[u8], file_path: &Path) -> Result<()> {
-    fs::write(file_path, icon).with_context(|| format!("failed to write {}", file_path.display()))
+    sharex_imaging::write_file(file_path, icon).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
 /// One directory entry and its stored image (`IconConverterService`'s private `IconEntry`).

@@ -93,12 +93,13 @@ impl std::fmt::Display for OAuthListenerError {
 
 impl std::error::Error for OAuthListenerError {}
 
-/// Largest request head (request line and headers) read from the browser.
-pub const MAX_REQUEST_HEAD: usize = 8192;
+/// Largest request head (request line and headers) read from the browser. Cookies don't know ports, so it can hold those
+/// of every web server the user runs on 127.0.0.1 (`HttpListener` takes 16 KB).
+pub const MAX_REQUEST_HEAD: usize = 32 * 1024;
 /// Longest request line (method, target and version) that is looked at.
-pub const MAX_REQUEST_LINE: usize = 4096;
+pub const MAX_REQUEST_LINE: usize = 16 * 1024;
 /// Longest `code` accepted from a callback.
-const MAX_CODE_LEN: usize = 2048;
+const MAX_CODE_LEN: usize = 8 * 1024;
 /// Longest provider text kept from `error_description` for the user-facing error.
 const MAX_PROVIDER_TEXT: usize = 200;
 /// How long one connection may take to send its request head.
@@ -274,7 +275,7 @@ impl LoopbackListener {
     }
 
     fn handle_connection(&self, stream: &mut TcpStream, cancel: &AtomicBool, outer_deadline: Instant) -> Option<Result<OAuthCallback, OAuthListenerError>> {
-        let mut buf = [0u8; MAX_REQUEST_HEAD];
+        let mut buf = vec![0u8; MAX_REQUEST_HEAD];
         let mut total = 0usize;
         let started = Instant::now();
         let mut last_data = started;

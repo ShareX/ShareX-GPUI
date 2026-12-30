@@ -66,6 +66,25 @@ pub fn temp_dir(label: impl AsRef<str>) -> PathBuf {
     path
 }
 
+/// The controls without a name in a window's accessibility tree (`Window::debug_a11y_tree_json`), each with its element
+/// and the code that made it. A screen reader only says what kind of control such a one is.
+pub fn unnamed_controls(tree: &str) -> Vec<String> {
+    const CONTROLS: [&str; 13] =
+        ["Button", "CheckBox", "RadioButton", "Switch", "TextInput", "MultilineTextInput", "PasswordInput", "SpinButton", "Slider", "ComboBox", "ListBoxOption", "TreeItem", "MenuItem"];
+    let tree: serde_json::Value = serde_json::from_str(tree).expect("the tree is JSON");
+    let nodes = tree["nodes"].as_object().expect("the tree has nodes");
+    assert!(!nodes.is_empty(), "the tree is built");
+    let text = |node: &serde_json::Value, key: &str| node["aria"][key].as_str().unwrap_or_default().trim().to_owned();
+    let mut unnamed: Vec<String> = nodes
+        .values()
+        .filter(|n| CONTROLS.contains(&text(n, "role").as_str()) && text(n, "label").is_empty())
+        .map(|n| format!("{} {} at {}", text(n, "role"), n["element_id"], n["source_location"]))
+        .collect();
+    unnamed.sort();
+    unnamed.dedup();
+    unnamed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +141,56 @@ mod tests {
     #[test]
     fn every_path_is_its_own() {
         assert_ne!(temp_path("same"), temp_path("same"));
+    }
+}
+
+/// An X server on its own display, killed and its files removed when the guard drops, also after a failed assertion.
+#[cfg(target_os = "linux")]
+pub struct Xvfb {
+    child: std::process::Child,
+    pub display: String,
+    number: u32,
+}
+
+#[cfg(target_os = "linux")]
+impl Xvfb {
+    /// `None` when there is no `Xvfb` to run (the test is skipped).
+    pub fn start() -> Option<Self> {
+        use std::process::{Command, Stdio};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        for _ in 0..20 {
+            let number = 700 + (std::process::id() % 200) + NEXT.fetch_add(1, Ordering::Relaxed) as u32 * 7;
+            if Path::new(&format!("/tmp/.X{number}-lock")).exists() {
+                continue;
+            }
+            let display = format!(":{number}");
+            let args = [&display, "-screen", "0", "300x300x24", "-nolisten", "tcp", "-noreset"];
+            let child = match Command::new("Xvfb").args(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+                Ok(child) => child,
+                Err(e) => {
+                    eprintln!("skipped: no Xvfb ({e})");
+                    return None;
+                }
+            };
+            let server = Self { child, display, number };
+            for _ in 0..100 {
+                if std::os::unix::net::UnixStream::connect(format!("/tmp/.X11-unix/X{number}")).is_ok() {
+                    return Some(server);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        eprintln!("skipped: Xvfb did not start");
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Xvfb {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(format!("/tmp/.X{}-lock", self.number));
+        let _ = std::fs::remove_file(format!("/tmp/.X11-unix/X{}", self.number));
     }
 }

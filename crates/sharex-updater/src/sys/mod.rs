@@ -201,7 +201,7 @@ pub fn set_executable_permissions(path: &Path) -> Result<()> {
 
 /// Renames a file over another one. On Windows this replaces the old file.
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
-    std::fs::rename(from, to)
+    sharex_files::rename(from, to)
         .map_err(|error| UpdaterError::Io(format!("renaming {} to {}: {error}", from.display(), to.display())))
 }
 

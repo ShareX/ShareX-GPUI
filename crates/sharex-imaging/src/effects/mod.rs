@@ -200,6 +200,14 @@ pub fn format_dotnet(format: &str, value: f64) -> String {
     format!("{}{}{}", &format[..open], body, &format[close + 1..])
 }
 
+/// A positive `value` rounded to `decimals`, a half up, as .NET's formats round it: from its 15 significant digits, so
+/// that 1.005, a little less than that in binary, becomes 1.01.
+pub(crate) fn round_half_up(value: f64, decimals: usize) -> f64 {
+    let scale = 10f64.powi(decimals as i32);
+    let scaled = value * scale;
+    format!("{scaled:.14e}").parse().unwrap_or(scaled).round() / scale
+}
+
 /// A .NET custom numeric format such as `0`, `0.0`, `0.##` or `0%`: rounded half away from zero, `-` kept on a
 /// negative value that rounds to zero, as .NET Core does.
 pub fn format_custom(pattern: &str, value: f64) -> String {
@@ -209,8 +217,7 @@ pub fn format_custom(pattern: &str, value: f64) -> String {
     let required = decimals_part.chars().filter(|c| *c == '0').count();
     let optional = decimals_part.chars().filter(|c| *c == '#').count();
     let total = required + optional;
-    let scale = 10f64.powi(total as i32);
-    let rounded = (v.abs() * scale).round() / scale;
+    let rounded = round_half_up(v.abs(), total);
     let mut text = format!("{rounded:.total$}");
     if optional > 0 {
         let mut trimmed = 0;
@@ -554,6 +561,8 @@ mod tests {
         assert_eq!(format_dotnet("{0:0}", -0.4), "-0");
         assert_eq!(format_dotnet("{}{0:0.0}", 1.25), "1.3");
         assert_eq!(format_dotnet("{0:0.00}", 1.5), "1.50");
+        // A little less than the half in binary.
+        assert_eq!((format_custom("0.00", 144.795), format_custom("0%", 5.105)), ("144.80".into(), "511%".into()));
         assert_eq!(format_dotnet("{0:0.#}", 1.0), "1");
         assert_eq!(format_dotnet("{0:0.#}", 1.25), "1.3");
         assert_eq!(format_dotnet("{0:0}%", 40.0), "40%");

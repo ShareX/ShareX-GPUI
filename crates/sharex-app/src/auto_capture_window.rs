@@ -23,6 +23,7 @@ use sharex_ui::controls::{button_icon, button_text, ButtonContent};
 use sharex_ui::form::{check_box, radio_button, RadioContent};
 use sharex_ui::{dialog, fields, hsla, icon, Theme};
 use std::time::{Duration, Instant};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 const DODGER_BLUE: Rgba8 = Rgba8::rgb(0x1E90FF);
@@ -73,7 +74,7 @@ fn open(cx: &mut App, f: impl FnOnce(&mut AutoCaptureWindow, &mut Window, &mut C
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -134,7 +135,7 @@ fn format_repeat(value: f64) -> String {
 
 /// A typed repeat time, in range; text that is not a number keeps the last value.
 pub(crate) fn parse_repeat(text: &str) -> Option<f64> {
-    let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let v = sharex_ui::numeric::typed_number(text)?;
     Some(v.clamp(MIN_REPEAT, MAX_REPEAT))
 }
 
@@ -150,6 +151,8 @@ fn screen_bounds() -> DRect {
 /// The task an Auto capture image runs (`TakeScreenshot`): no editor, no sounds and no toast after the task.
 pub(crate) fn capture_task(task: &TaskSettings) -> TaskSettings {
     let mut task = task.clone();
+    // Beautify image opens the image editor too.
+    task.after_capture_job.set(AfterCaptureTasks::BeautifyImage, false);
     task.after_capture_job.set(AfterCaptureTasks::AnnotateImage, false);
     task.after_capture_job.set(AfterCaptureTasks::OpenInPhotoEditor, false);
     let mut general = task.general();
@@ -165,6 +168,9 @@ pub struct AutoCaptureWindow {
     running: bool,
     /// `Stop` ran: the status icon turns gray.
     stopped: bool,
+    /// A capture worked since the start: one that fails after that is only skipped, as the screen can't be read while the
+    /// computer is locked.
+    captured: bool,
     count: u32,
     delay_ms: u64,
     wait_uploads: bool,
@@ -211,6 +217,7 @@ impl AutoCaptureWindow {
             task: AppState::get(cx).default_task_settings(),
             running: false,
             stopped: false,
+            captured: false,
             count: 0,
             delay_ms: 0,
             wait_uploads: false,
@@ -249,7 +256,7 @@ impl AutoCaptureWindow {
         cx.spawn(async move |_, cx| {
             crate::sys::set_foreground(native);
             let _ = handle.update(cx, |_, window, cx| {
-                crate::platform::show_window(window, cx);
+                crate::main_window::show_on_screen(window, cx);
                 window.activate_window();
             });
         })
@@ -301,10 +308,15 @@ impl AutoCaptureWindow {
     }
 
     /// `Start`: the first capture after a second, then one every repeat time; the status every 250 ms.
+    /// Not without a region, which the hotkey gets to where the button can't.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = &AppState::get(cx).config;
+        if config.auto_capture_region.is_empty() {
+            return;
+        }
         self.running = true;
         self.stopped = false;
+        self.captured = false;
         self.delay_ms = (config.auto_capture_repeat_time.clamp(MIN_REPEAT, MAX_REPEAT) * 1000.0) as u64;
         self.wait_uploads = config.auto_capture_wait_upload;
         let minimize = config.auto_capture_minimize_to_tray;
@@ -376,13 +388,30 @@ impl AutoCaptureWindow {
             }
             anyhow::Ok(image)
         });
-        cx.spawn(async move |_, cx| match work.await {
+        cx.spawn(async move |this, cx| match work.await {
             Ok(image) => {
+                let _ = this.update(cx, |this, _| this.captured = true);
                 cx.update(|cx| crate::tasks::run_capture_task_directly(image, Default::default(), task, cx));
             }
-            Err(e) => log::error!("auto capture failed: {e:#}"),
+            Err(e) => {
+                log::error!("auto capture failed: {e:#}");
+                if this.update(cx, |this, cx| this.stop_unless_captured(cx)).unwrap_or(false) {
+                    cx.update(|cx| crate::message_box::show_over_active(crate::message_box::MessageBox::error(format!("{e:#}")), |_, _, _| {}, cx));
+                }
+            }
         })
         .detach();
+    }
+
+    /// Stops after a failed capture when none has worked since the start (`OnScreenshotTimerTick`'s `catch`): the next
+    /// ones would fail too. Whether it stopped, for the error to be shown.
+    fn stop_unless_captured(&mut self, cx: &mut Context<Self>) -> bool {
+        let stop = self.running && !self.captured;
+        if stop {
+            self.stop();
+            cx.notify();
+        }
+        stop
     }
 
     /// `SelectRegionAsync`: Region Capture with the task's options.
@@ -467,6 +496,7 @@ impl AutoCaptureWindow {
                     &state,
                 )),
             )
+            .spin_keys(&state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button("auto-repeat-up", true, can_up, p, step(true)))
@@ -664,10 +694,13 @@ mod tests {
     #[test]
     fn capture_task_drops_the_editor_sounds_and_toast() {
         let mut task = TaskSettings::default();
-        task.after_capture_job.set(AfterCaptureTasks::AnnotateImage, true);
+        let editors = [AfterCaptureTasks::BeautifyImage, AfterCaptureTasks::AnnotateImage, AfterCaptureTasks::OpenInPhotoEditor];
+        for editor in editors {
+            task.after_capture_job.set(editor, true);
+        }
         task.after_capture_job.set(AfterCaptureTasks::SaveImageToFile, true);
         let t = capture_task(&task);
-        assert!(!t.after_capture_job.contains(AfterCaptureTasks::AnnotateImage));
+        assert!(editors.iter().all(|&editor| !t.after_capture_job.contains(editor)));
         assert!(t.after_capture_job.contains(AfterCaptureTasks::SaveImageToFile));
         let g = t.general();
         assert!(!g.play_sound_after_upload && !g.play_sound_after_action && !g.show_toast_notification_after_task_completed);

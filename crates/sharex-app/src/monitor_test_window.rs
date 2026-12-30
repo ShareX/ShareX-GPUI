@@ -372,7 +372,7 @@ impl MonitorTestWindow {
             return;
         }
         let color = rgba8(self.color(target));
-        let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(picker_kind(target)));
+        let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(picker_kind(target), window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, _, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 let c = [c.r, c.g, c.b, c.a];
@@ -773,8 +773,8 @@ impl Render for MonitorTestWindow {
             // `OnSurfacePointerWheelChanged`: in Motion, the wheel changes the speed.
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                 if this.test.mode == Mode::Motion {
-                    let dy = f32::from(e.delta.pixel_delta(px(16.0)).y);
-                    this.test.motion_speed = mt::wheel_speed(this.test.motion_speed, f64::from(dy));
+                    let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+                    this.test.motion_speed = mt::wheel_speed(this.test.motion_speed, f64::from(step));
                     cx.notify();
                 }
             }))

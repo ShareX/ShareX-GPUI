@@ -331,12 +331,15 @@ fn tags(d: &[u8], c: &mut Collector) {
         let td = pay(d, &tag);
         for child in elements(td).into_iter().filter(|e| e.id == 0x67C8) {
             index += 1;
-            simple_tag(pay(td, &child), c, &format!("Tag {index}"));
+            simple_tag(pay(td, &child), c, &format!("Tag {index}"), 0);
         }
     }
 }
 
-fn simple_tag(d: &[u8], c: &mut Collector, fallback: &str) {
+fn simple_tag(d: &[u8], c: &mut Collector, fallback: &str, depth: u32) {
+    if depth > super::MAXIMUM_DEPTH {
+        return;
+    }
     let mut name = fallback.to_string();
     let mut value: Option<String> = None;
     let mut nested = Vec::new();
@@ -354,6 +357,6 @@ fn simple_tag(d: &[u8], c: &mut Collector, fallback: &str) {
         c.add("Matroska Tags", &name, v);
     }
     for n in nested {
-        simple_tag(n, c, &name);
+        simple_tag(n, c, &name, depth + 1);
     }
 }

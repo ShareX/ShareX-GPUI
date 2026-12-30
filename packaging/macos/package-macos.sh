@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Builds/stages ShareX.app for macOS and packages it as a .zip and (on macOS) a .dmg.
 #
-#   packaging/macos/package-macos.sh [--prebuilt-dir DIR] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]
+#   packaging/macos/package-macos.sh [--prebuilt-dir DIR] [--third-party-notices FILE] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]
 #
 # On macOS the bundle is signed ad hoc by default, or with Developer ID + hardened runtime when
 # MACOS_SIGN_IDENTITY is set, and optionally notarized + stapled when:
+#   MACOS_REQUIRE_NOTARIZATION=true                         fail unless both tickets are stapled
 #   MACOS_NOTARY_PROFILE                                     keychain profile name
 #   MACOS_NOTARY_KEY, MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER  App Store Connect API key (.p8)
 set -euo pipefail
 
 prebuilt_dir=""
+third_party_notices=""
 version_override=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -18,13 +20,18 @@ while [ $# -gt 0 ]; do
       prebuilt_dir="$2"
       shift 2
       ;;
+    --third-party-notices)
+      [ $# -ge 2 ] || { echo "--third-party-notices needs a file path" >&2; exit 2; }
+      third_party_notices="$2"
+      shift 2
+      ;;
     --version)
       [ $# -ge 2 ] || { echo "--version needs a version value" >&2; exit 2; }
       version_override="$2"
       shift 2
       ;;
     -h|--help)
-      echo "Usage: package-macos.sh [--prebuilt-dir DIR] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]"
+      echo "Usage: package-macos.sh [--prebuilt-dir DIR] [--third-party-notices FILE] [--version X.Y.Z] [arm64|x64] [OUTPUT_DIR]"
       exit 0
       ;;
     --)
@@ -100,54 +107,41 @@ if [ "$arch" = arm64 ]; then
   done
   cp -a "$build_out/libonnxruntime.dylib" "$app/Contents/MacOS/libonnxruntime.dylib"
 fi
+# FFmpeg's libraries for the Video and Audio editors and the Video thumbnailer, put next to the executables by
+# sharex-ffmpeg's build script, which takes them from Homebrew's packages for Apple silicon (its homebrew.rs lists them).
+# They are signed below too.
+if [ "$arch" = arm64 ]; then
+  libraries="$(sed -n 's/^ *libraries: &\[\(.*\)\],$/\1/p' "$repo/crates/sharex-ffmpeg/homebrew.rs" | tr -d '",')"
+  [ -n "$libraries" ] || { echo "No libraries found in sharex-ffmpeg's homebrew.rs" >&2; exit 1; }
+  for file in $libraries; do
+    [ -f "$build_out/$file" ] || { echo "Missing $build_out/$file (sharex-ffmpeg's build script copies it there; see its build warnings)" >&2; exit 1; }
+    cp -a "$build_out/$file" "$app/Contents/MacOS/$file"
+  done
+  [ -f "$build_out/Licenses/FFmpeg_license.txt" ] || { echo "Missing $build_out/Licenses/FFmpeg_license.txt (sharex-ffmpeg's build script writes it)" >&2; exit 1; }
+fi
 # Licences and notices: ONNX Runtime's on Apple silicon, and on both the Independent JPEG Group's acknowledgement for
 # the JPEG writer, written by sharex-tools' build script.
 [ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
 cp -a "$build_out/Licenses" "$app/Contents/Resources/Licenses"
 # Every crate's and other third-party notice, written from Cargo.lock (#1354).
-python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
-chmod 644 "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
-
-# ShareX looks beside its executable for FFmpeg. Pin the imageio-ffmpeg wheels
-# and extract only the standalone Mach-O, without installing Python packages.
-case "$arch" in
-  arm64)
-    ffmpeg_url="https://files.pythonhosted.org/packages/dc/4d/6dd3d55215c69761ffcdd5042ac761cc8b70f2777f363e0e7850336523d0/imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl"
-    ffmpeg_sha=113f7c0b6ea4bbc67005ddb0d8b63ed27a35b01c13c79ea9c459442f627aa4f3
-    ffmpeg_binary=ffmpeg-macos-aarch64-v9.0
-    ;;
-  x64)
-    ffmpeg_url="https://files.pythonhosted.org/packages/9a/ba/3fec33193ac1ac28eb1a096d753955fa1db6cb09affc9eb935f3f6abbb2f/imageio_ffmpeg-0.8.2-py3-none-macosx_10_13_x86_64.whl"
-    ffmpeg_sha=f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5
-    ffmpeg_binary=ffmpeg-macos-x86_64-v9.0.2
-    ;;
-esac
-curl -fsS --retry 3 --max-time 180 "$ffmpeg_url" -o "$staging/ffmpeg.whl"
-(cd "$staging" && echo "$ffmpeg_sha  ffmpeg.whl" | shasum -a 256 -c -)
-ffmpeg="$app/Contents/MacOS/ffmpeg"
-unzip -p "$staging/ffmpeg.whl" "imageio_ffmpeg/binaries/$ffmpeg_binary" > "$ffmpeg"
-chmod 755 "$ffmpeg"
-if command -v lipo >/dev/null; then
-  lipo "$ffmpeg" -verify_arch "${arch/x64/x86_64}"
+if [ -n "$third_party_notices" ]; then
+  [ -s "$third_party_notices" ] || { echo "Missing prebuilt third-party notices" >&2; exit 1; }
+  cp "$third_party_notices" "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
+else
+  python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 fi
-{
-  echo "FFmpeg ($ffmpeg_binary), distributed under the GNU GPL."
-  echo "Source: https://ffmpeg.org/releases/  Binary: $ffmpeg_url"
-  cat "$repo/LICENSE.txt"
-} > "$app/Contents/Resources/Licenses/FFmpeg_license.txt"
+chmod 644 "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 
 # Non-code data files belong in Contents/Resources, not Contents/MacOS, because `codesign --verify --strict` treats
 # every file in Contents/MacOS as code (#1503). `sharex-ocr` looks in `../Resources/Models` inside a `.app` bundle.
-if [ -d "$build_out/Models" ]; then
-  cp -a "$build_out/Models" "$app/Contents/Resources/Models"
-else
-  mkdir -p "$app/Contents/Resources/Models"
-  for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
-    mkdir -p "$app/Contents/Resources/Models/$model"
-    cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$app/Contents/Resources/Models/$model/"
-    cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$app/Contents/Resources/Models/$model/"
-  done
-fi
+# Only the models that ship: an old build folder can hold ones that are downloaded now.
+mkdir -p "$app/Contents/Resources/Models"
+for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
+  from="$build_out/Models/$model"
+  [ -d "$from" ] || from="$repo/crates/sharex-ocr/models/$model"
+  mkdir -p "$app/Contents/Resources/Models/$model"
+  cp -a "$from/inference.onnx" "$from/inference.yml" "$app/Contents/Resources/Models/$model/"
+done
 
 cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-chrome.json" "$app/Contents/Resources/host-manifest-chrome.json"
 cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-firefox.json" "$app/Contents/Resources/host-manifest-firefox.json"
@@ -175,13 +169,18 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <!-- The system's own panels (Open, Save, Print) are in the user's language, not in the bundle's only one. -->
+  <key>CFBundleAllowMixedLocalizations</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.4</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>ShareX records audio with screen recordings when you choose a microphone.</string>
   <key>NSCameraUsageDescription</key><string>ShareX shows your camera in screen recordings when you choose a camera.</string>
-  <key>NSAppleEventsUsageDescription</key><string>ShareX reads the active window's title for file names and window capture.</string>
+  <key>NSAppleEventsUsageDescription</key><string>An action you set up in ShareX controls another app.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>ShareX keeps its settings, history and screenshots in the Documents folder.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>ShareX uploads to servers on your network when you set one up as a destination.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -248,8 +247,8 @@ staple() {
 }
 
 notarize() {
-  local id status timeout_s="${MACOS_NOTARY_TIMEOUT:-3600}" deadline=$((SECONDS + ${MACOS_NOTARY_TIMEOUT:-3600}))
-  id="$(notarytool submit "$1" --timeout "$(( timeout_s / 60 > 0 ? timeout_s / 60 : 1 ))m" --output-format plist 2>"$staging/notary-error.txt" | plutil -extract id raw - 2>/dev/null)" || id=""
+  local id status deadline=$((SECONDS + ${MACOS_NOTARY_TIMEOUT:-3600}))
+  id="$(notarytool submit "$1" --output-format plist 2>"$staging/notary-error.txt" | plutil -extract id raw - 2>/dev/null)" || id=""
   if [ -z "$id" ]; then
     cat "$staging/notary-error.txt" >&2
     echo "::warning::Could not submit $(basename "$1") for notarization; the build is signed but not stapled"
@@ -270,6 +269,19 @@ notarize() {
 
 can_notarize() { [ -n "${MACOS_NOTARY_PROFILE:-}" ] || [ -n "${MACOS_NOTARY_KEY:-}" ]; }
 
+if [ "${MACOS_REQUIRE_NOTARIZATION:-}" = true ]; then
+  if [ -z "${MACOS_SIGN_IDENTITY:-}" ] || ! can_notarize ||
+    ! command -v codesign >/dev/null || ! command -v hdiutil >/dev/null || ! command -v ditto >/dev/null; then
+    echo "Release packaging requires Developer ID signing, notarization credentials and macOS tools" >&2
+    exit 1
+  fi
+fi
+
+signing_keychain=()
+if [ -n "${MACOS_SIGN_KEYCHAIN:-}" ]; then
+  signing_keychain=(--keychain "$MACOS_SIGN_KEYCHAIN")
+fi
+
 # Everyone can read an installed app, whatever the umask or the mode of the files copied from the build cache. Before
 # signing, once every file is in place.
 chmod -R u+rwX,go+rX "$app"
@@ -281,17 +293,17 @@ elif [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   while IFS= read -r -d '' file; do
     if file -b "$file" | grep -q '^Mach-O.*dynamically linked shared library'; then
       # A library gets no entitlements: they belong to executables, and Apple warns they can stop library code loading.
-      codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$file"
+      codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$file"
     elif file -b "$file" | grep -q '^Mach-O'; then
-      codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$file"
+      codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$file"
     else
       echo "Unexpected non-Mach-O file in Contents/MacOS: $file (data files belong in Contents/Resources)" >&2
       exit 1
     fi
   done < <(find "$app/Contents/MacOS" -type f ! -path "$app/Contents/MacOS/sharex" -print0)
-  codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$app"
+  codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MACOS_SIGN_IDENTITY" "$app"
   codesign --verify --strict --deep "$app"
-  signed="signed by $MACOS_SIGN_IDENTITY"
+  signed="Developer ID signed"
 else
   while IFS= read -r -d '' file; do
     if file -b "$file" | grep -q '^Mach-O'; then
@@ -311,8 +323,8 @@ out="$(cd "$out" && pwd)"
 
 if command -v hdiutil >/dev/null; then
   dmg_path="$out/ShareX-$version-macos-$arch.dmg"
-  mkdir "$staging/dmg"
-  cp -R "$app" "$staging/dmg/"
+  mkdir -m 755 "$staging/dmg"
+  cp -a "$app" "$staging/dmg/"
   ln -s /Applications "$staging/dmg/Applications"
   rm -f "$dmg_path"
   for attempt in 1 2 3; do
@@ -322,12 +334,18 @@ if command -v hdiutil >/dev/null; then
     sleep 10
   done
   if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
-    codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg_path"
+    codesign ${signing_keychain[@]+"${signing_keychain[@]}"} --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg_path"
     if can_notarize; then
       rc=0; notarize "$dmg_path" || rc=$?
       case $rc in
         0) staple "$dmg_path"; staple "$app"; signed="$signed, notarized" ;;
-        2) signed="$signed, notarization pending" ;;
+        2)
+          if [ "${MACOS_REQUIRE_NOTARIZATION:-}" = true ]; then
+            echo "Release packaging requires Apple to accept notarization" >&2
+            exit 1
+          fi
+          signed="$signed, notarization pending"
+          ;;
         *) exit 1 ;;
       esac
     fi

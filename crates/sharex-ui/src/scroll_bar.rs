@@ -28,7 +28,7 @@ use crate::Theme;
 use gpui::component::scroll::ScrollbarHandle;
 use gpui::{
     fill, point, px, size, AnyElement, App, AppContext as _, AvailableSpace, Bounds, Context, CursorStyle, DefiniteLength, Element, ElementId,
-    Entity, Global, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton,
+    Entity, Global, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
     Modifiers, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, ScrollDelta, ScrollEvent, Styled, Task,
     WeakEntity, Window,
 };
@@ -737,14 +737,49 @@ pub fn reserve_for<E: Styled, H: ScrollbarHandle>(mut element: E, handle: &H, al
     element
 }
 
+/// Scrolls the viewer `handle` tracks a page down or up (`ScrollViewer.PageDown`: the viewport's height), stopping at the
+/// ends. Whether there is anything to scroll.
+pub fn page<H: ScrollbarHandle>(handle: &H, down: bool) -> bool {
+    let bounds = handle.viewport_bounds();
+    let viewport = bounds.size.height;
+    let max = handle.content_size().height - viewport;
+    // Less than a pixel is left over from laying the content out. A viewer scrolled out of sight over the window's top
+    // is measured too tall: GPUI's `Div` takes 0 as the least lower edge of its content (gpui-fast 0.1.25).
+    if max < px(1.0) || bounds.bottom() <= px(0.0) {
+        return false;
+    }
+    let offset = handle.offset();
+    let y = if down { offset.y - viewport } else { offset.y + viewport };
+    handle.set_offset(gpui::point(offset.x, y.clamp(-max, px(0.0))));
+    true
+}
+
+/// Page Up and Page Down scroll the viewer `element`, which `handle` tracks, by a [`page`] while something in it has the
+/// keyboard and has no use for them itself (`ScrollViewer.OnKeyDown`). A viewer that shows all of its content leaves
+/// them to the one it is in, where Avalonia's takes them for nothing.
+pub fn page_keys<E: InteractiveElement, H: ScrollbarHandle + Clone>(element: E, handle: &H) -> E {
+    let handle = handle.clone();
+    element.on_key_down(move |e, window, cx| {
+        let down = match e.keystroke.key.as_str() {
+            "pagedown" => true,
+            "pageup" => false,
+            _ => return,
+        };
+        if !e.keystroke.modifiers.modified() && page(&handle, down) {
+            cx.stop_propagation();
+            window.refresh();
+        }
+    })
+}
+
 /// Adds the vertical scroll bar to a scroll viewer.
-pub trait ScrollBarExt: ParentElement + Styled + Sized {
-    /// Adds [`vertical`] as the last child, and space for it while it always stays expanded ([`reserve`]). Call it
-    /// after the children and the padding.
+pub trait ScrollBarExt: ParentElement + Styled + InteractiveElement + Sized {
+    /// Adds [`vertical`] as the last child, space for it while it always stays expanded ([`reserve`]), and the paging
+    /// keys ([`page_keys`]). Call it after the children and the padding.
     #[track_caller]
     fn vertical_scroll_bar<H: ScrollbarHandle + Clone>(self, handle: &H, cx: &App) -> Self {
         let bar = vertical(handle).reserved_in_layout(reserved_width(handle, cx) > 0.0);
-        reserve(self, handle, cx).child(bar)
+        page_keys(reserve(self, handle, cx), handle).child(bar)
     }
 
     /// Adds [`vertical`] with [`ScrollBar::wheel_only`] as the last child: a notch scrolls the viewer 50px, and no bar
@@ -758,11 +793,11 @@ pub trait ScrollBarExt: ParentElement + Styled + Sized {
     #[track_caller]
     fn vertical_scroll_bar_inside_border<H: ScrollbarHandle + Clone>(self, handle: &H, width: f32, cx: &App) -> Self {
         let bar = vertical(handle).inside_border(width).reserved_in_layout(reserved_width(handle, cx) > 0.0);
-        reserve(self, handle, cx).child(bar)
+        page_keys(reserve(self, handle, cx), handle).child(bar)
     }
 }
 
-impl<E: ParentElement + Styled> ScrollBarExt for E {}
+impl<E: ParentElement + Styled + InteractiveElement> ScrollBarExt for E {}
 
 /// Draws a text area's bars (GPUI Kit's `Textarea`, as Fluent's `TextBox` template has a `ScrollViewer`): both bars
 /// when it doesn't wrap (`TextBox` makes it `Auto` with `AcceptsReturn` and `NoWrap`), the vertical one when it does
@@ -1260,9 +1295,11 @@ fn listen(bar: &BarFrame, state: &Entity<BarState>, handle: Rc<dyn ScrollbarHand
             }
             let now = Instant::now();
             let hovered = hitbox.is_hovered(window);
-            if let Some(drag) = state.read(cx).axes[i].drag
-                && e.pressed_button == Some(MouseButton::Left)
-            {
+            // The left button came up where the window couldn't see it: the drag or the press is over.
+            if e.pressed_button != Some(MouseButton::Left) {
+                release(&state, i, &*handle, always, hovered, cx);
+            }
+            if let Some(drag) = state.read(cx).axes[i].drag {
                 let along = o.along_across(point(px(0.0), px(0.0)), e.position).0;
                 o.set_offset(&*handle, g.drag(drag.offset, along - drag.origin));
                 cx.notify(view);
@@ -1325,21 +1362,28 @@ fn listen(bar: &BarFrame, state: &Entity<BarState>, handle: Rc<dyn ScrollbarHand
                 return;
             }
             let hovered = hitbox.is_hovered(window);
-            state.update(cx, |s, cx| {
-                let a = &mut s.axes[i];
-                if a.drag.take().is_some() {
-                    handle.end_drag();
-                    if !always {
-                        a.expansion.drag_ended(hovered, Instant::now());
-                    }
-                    cx.notify();
-                }
-                if a.press.take().is_some() {
-                    a.repeat = None;
-                    cx.notify();
-                }
-            });
+            release(&state, i, &*handle, always, hovered, cx);
         }
+    });
+}
+
+/// Ends the thumb drag or the held track or arrow button of bar `i`, if there is one.
+fn release(state: &Entity<BarState>, i: usize, handle: &dyn ScrollbarHandle, always: bool, hovered: bool, cx: &mut App) {
+    let held = &state.read(cx).axes[i];
+    if held.drag.is_none() && held.press.is_none() {
+        return;
+    }
+    state.update(cx, |s, cx| {
+        let a = &mut s.axes[i];
+        if a.drag.take().is_some() {
+            handle.end_drag();
+            if !always {
+                a.expansion.drag_ended(hovered, Instant::now());
+            }
+        }
+        a.press = None;
+        a.repeat = None;
+        cx.notify();
     });
 }
 

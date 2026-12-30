@@ -2,18 +2,19 @@ name: Release
 
 # Builds and packages ShareX for Windows (x64, arm64), macOS (arm64) and Linux (x64, arm64).
 #
-#   push of a vX.Y.Z tag   A release: builds every platform, signs what it can and publishes a draft GitHub Release.
+#   push of a vX.Y.Z tag   A release: builds every platform, requires macOS signing and creates a draft GitHub Release.
 #   workflow_dispatch      A test build: only uploads the packages as run artifacts. It never signs or publishes.
 #
 # How the jobs fit together:
 #
 #   prepare ─┬─ windows ── windows-package ─┐
-#            ├─ macos ──────────────────────┼─ release
+#            ├─ macos-build ── macos ────────┼─ release (draft)
 #            └─ linux ──────────────────────┘
 #
 # Rules that keep a release trustworthy:
 #   - The Windows signing credential is only reachable from windows-package, which compiles nothing and runs no code of
 #     the crates, so no build script of a dependency ever runs next to it.
+#   - The macOS signing job consumes prebuilt artifacts, and removes credentials before running the packaged app.
 #   - Release builds restore no cache: any run on rust can write a cache, and what a release builds gets signed.
 #   - Every action is pinned to a commit; Dependabot moves the pins.
 #   - Values that come from the run (tag, version, inputs) reach scripts through env, never through ${{ }} inside run.
@@ -180,9 +181,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # FFmpeg: BtbN's GPL shared build of FFmpeg 9.1. Its ffmpeg.exe is small and uses the libraries that the Video editor
-        # links, which the build puts next to sharex.exe (crates/sharex-ffmpeg/build.rs, from the same archive). Pinned to
-        # the same autobuild as packaging/linux/install-linux.sh; move all three together.
+        # FFmpeg: BtbN's GPL shared build of FFmpeg 9.1, whose libraries the build puts next to sharex.exe
+        # (crates/sharex-ffmpeg/build.rs, from the same archive). Move both together.
         include:
           - arch: x64
             ffmpeg: ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1
@@ -206,9 +206,9 @@ jobs:
           name: windows-build-${{ matrix.arch }}
           path: prebuilt
 
-      # ffmpeg.exe goes next to sharex.exe, where resolve_ffmpeg_path finds it, and is signed below with ShareX's
-      # executables. The archive is checked against its pinned hash and only unpacked; nothing in it runs here.
-      - name: Download FFmpeg
+      # FFmpeg's libraries are signed below with ShareX's executables, so they have to be the ones of the pinned archive.
+      # It is checked against its hash and only unpacked; nothing in it runs here.
+      - name: Check FFmpeg's libraries
         shell: pwsh
         env:
           FFMPEG: ${{ matrix.ffmpeg }}
@@ -220,9 +220,8 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
           if ($hash -ne $env:FFMPEG_SHA256) { throw "$env:FFMPEG.zip has SHA-256 $hash, expected $env:FFMPEG_SHA256" }
           Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
-          # The build has put the other libraries there already; avdevice is only for ffmpeg.exe.
-          foreach ($name in 'ffmpeg.exe', 'avdevice-63.dll') { Copy-Item "$dir\$env:FFMPEG\bin\$name" "$env:PREBUILT\$name" -Force }
-          foreach ($file in Get-ChildItem "$dir\$env:FFMPEG\bin\*.dll") {
+          # avdevice is only for the ffmpeg program, which ShareX doesn't use.
+          foreach ($file in Get-ChildItem "$dir\$env:FFMPEG\bin\*.dll" -Exclude 'avdevice-*.dll') {
             $built = Join-Path $env:PREBUILT $file.Name
             if (-not (Test-Path $built)) { throw "$($file.Name) is missing from the build (sharex-ffmpeg's build script copies it there; see its build warnings)" }
             if ((Get-FileHash $built).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "$($file.Name) of the build is not the pinned FFmpeg's" }
@@ -269,7 +268,7 @@ jobs:
           signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ env.PREBUILT }}
-          files-folder-filter: sharex*.exe,ffmpeg.exe,av*.dll,sw*.dll
+          files-folder-filter: sharex*.exe,av*.dll,sw*.dll
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -285,6 +284,10 @@ jobs:
           ./packaging/windows/package-windows.ps1 -Arch $env:ARCH -Version $env:VERSION -PrebuiltDir $env:PREBUILT `
             -UsePrebuiltNotices -Sign:($env:SIGN -eq 'true') -OutputDir "$env:RUNNER_TEMP\package"
 
+      - name: Verify release bundle contents
+        shell: pwsh
+        run: python .github/scripts/verify-release-bundle.py windows "$env:RUNNER_TEMP/package" "$env:VERSION" "$env:ARCH"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -293,9 +296,10 @@ jobs:
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe
             ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
+          retention-days: 7
 
-  macos:
-    name: macOS (${{ matrix.arch }})
+  macos-build:
+    name: macOS build (${{ matrix.arch }})
     needs: prepare
     if: needs.prepare.outputs.macos == 'true'
     runs-on: macos-latest
@@ -306,14 +310,10 @@ jobs:
         include:
           - { arch: arm64, target: aarch64-apple-darwin }
     env:
-      ARCH: ${{ matrix.arch }}
-      VERSION: ${{ needs.prepare.outputs.version }}
       PROFILE: ${{ needs.prepare.outputs.profile }}
       TARGET: ${{ matrix.target }}
       OUT: target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}
       MACOSX_DEPLOYMENT_TARGET: "13.4"
-      MACOS_NOTARY_TIMEOUT: 14400
-      HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -333,39 +333,82 @@ jobs:
       - name: Build
         run: cargo build --locked --profile "$PROFILE" --target "$TARGET" -p sharex -p sharex-trigger -p sharex-native-messaging-host
 
-      # After the build, so no build script ever runs with the signing keychain unlocked.
-      - name: Import signing certificate
-        if: env.HAS_SIGNING_CERTIFICATE == 'true'
+      # A tar archive preserves executable permissions through the artifact service.
+      - name: Archive prebuilt files
+        run: |
+          python3 scripts/third-party-notices.py --output "$OUT/Licenses/ThirdPartyNotices.txt"
+          cd "$OUT"
+          files=(sharex sharex-trigger sharex-native-messaging-host Licenses ./*.dylib)
+          if [[ -d Models ]]; then
+            files+=(Models)
+          fi
+          tar -czf "$RUNNER_TEMP/macos-build.tar.gz" "${files[@]}"
+
+      - name: Upload prebuilt files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-build-${{ matrix.arch }}
+          path: ${{ runner.temp }}/macos-build.tar.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  macos:
+    name: macOS package (${{ matrix.arch }})
+    needs: [prepare, macos-build]
+    if: needs.prepare.outputs.macos == 'true'
+    runs-on: macos-latest
+    environment: ${{ needs.prepare.outputs.is_tag == 'true' && 'macos-signing' || '' }}
+    strategy:
+      matrix:
+        arch: [arm64]
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      MACOS_REQUIRE_NOTARIZATION: ${{ needs.prepare.outputs.is_tag }}
+      MACOS_TEAM_ID: ${{ vars.MACOS_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-build-${{ matrix.arch }}
+          path: ${{ runner.temp }}
+
+      - name: Extract prebuilt files
+        run: |
+          mkdir "$RUNNER_TEMP/prebuilt"
+          tar -xzf "$RUNNER_TEMP/macos-build.tar.gz" -C "$RUNNER_TEMP/prebuilt"
+
+      - name: Sign, notarize and package ShareX.app
+        if: needs.prepare.outputs.is_tag == 'true'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_B64: ${{ secrets.MACOS_NOTARY_KEY }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          MACOS_NOTARY_TIMEOUT: 14400
+        run: bash .github/scripts/package-macos-release.sh
+
+      - name: Remove signing material
+        if: always() && needs.prepare.outputs.is_tag == 'true'
         run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          password="$(uuidgen)"
-          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain"
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/certificate.p12"
-          echo "MACOS_SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
-          if [ -n "$MACOS_NOTARY_KEY" ]; then
-            echo "$MACOS_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
-            {
-              echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
-              echo "MACOS_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
-              echo "MACOS_NOTARY_ISSUER=$MACOS_NOTARY_ISSUER"
-            } >> "$GITHUB_ENV"
+          keychain="$RUNNER_TEMP/sharex-signing.keychain-db"
+          rm -f "$RUNNER_TEMP/sharex-certificate.p12" "$RUNNER_TEMP/sharex-notary.p8"
+          if [ -f "$keychain" ]; then
+            security delete-keychain "$keychain" || true
+            rm -f "$keychain"
           fi
 
-      - name: Package ShareX.app (.dmg and .zip)
-        run: ./packaging/macos/package-macos.sh --prebuilt-dir "$OUT" --version "$VERSION" "$ARCH" "$RUNNER_TEMP/package"
+      - name: Package ad hoc test build
+        if: needs.prepare.outputs.is_tag != 'true'
+        run: |
+          ./packaging/macos/package-macos.sh --prebuilt-dir "$RUNNER_TEMP/prebuilt" \
+            --third-party-notices "$RUNNER_TEMP/prebuilt/Licenses/ThirdPartyNotices.txt" \
+            --version "$VERSION" "$ARCH" "$RUNNER_TEMP/package"
 
       - name: Check the package
         run: |
@@ -375,11 +418,21 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --strict --deep "$app"
           hdiutil verify "$base.dmg"
-          if xcrun stapler validate -q "$app" 2> /dev/null; then
-            spctl --assess --type execute --verbose "$app"
+          if [[ "$MACOS_REQUIRE_NOTARIZATION" == true ]]; then
+            bash .github/scripts/verify-macos-release.sh "$base.dmg" "$app"
           fi
           "$app/Contents/MacOS/sharex" --version
           "$app/Contents/MacOS/sharex-trigger" --version
+          # FFmpeg's last library loads all the others, from the app's own folder.
+          python3 - "$app/Contents/MacOS" <<'PY'
+          import ctypes, sys
+          libraries = ctypes.CDLL(f"{sys.argv[1]}/libavfilter.12.dylib")
+          libraries.avfilter_version.restype = ctypes.c_uint
+          print("libavfilter", libraries.avfilter_version() >> 16)
+          PY
+
+      - name: Verify release bundle contents
+        run: python3 .github/scripts/verify-release-bundle.py macos "$RUNNER_TEMP/package" "$VERSION" "$ARCH" --app "$RUNNER_TEMP/app/ShareX.app"
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -389,14 +442,7 @@ jobs:
             ${{ runner.temp }}/package/*.dmg
             ${{ runner.temp }}/package/*.zip
           if-no-files-found: error
-
-      - name: Remove signing keychain
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then
-            security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
-          fi
-          rm -f "$RUNNER_TEMP/notary.p8"
+          retention-days: 7
 
   linux:
     name: Linux (${{ matrix.arch }})
@@ -433,7 +479,7 @@ jobs:
       NFPM_VERSION: 2.48.0
       APPIMAGETOOL_VERSION: 1.9.1
       APPIMAGE_RUNTIME_VERSION: "20251108"
-      HAS_LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY != '' }}
+      HAS_LINUX_GPG_KEY: ${{ needs.prepare.outputs.is_tag == 'true' && secrets.LINUX_GPG_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -558,6 +604,9 @@ jobs:
       - name: Smoke test the packages
         run: bash .github/scripts/linux-smoke-test.sh "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
 
+      - name: Verify release bundle contents
+        run: python3 .github/scripts/verify-release-bundle.py linux "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -568,6 +617,7 @@ jobs:
             ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.rpm
             ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
+          retention-days: 7
 
       - name: Upload RPM GPG public key
         if: env.HAS_LINUX_GPG_KEY == 'true' && matrix.arch == 'x64'
@@ -576,6 +626,7 @@ jobs:
           name: RPM-GPG-KEY-ShareX.asc
           path: ${{ runner.temp }}/package/RPM-GPG-KEY-ShareX.asc
           if-no-files-found: error
+          retention-days: 7
 
       - name: Remove GPG signing key
         if: always()
@@ -585,7 +636,7 @@ jobs:
   # release. A run by hand stops after the checksums: its packages stay attached to the run.
   release:
     name: Release
-    needs: [prepare, windows, windows-package, macos, linux]
+    needs: [prepare, windows, windows-package, macos-build, macos, linux]
     # Runs when nothing failed; platforms a run by hand left out are skipped. A tag needs every platform.
     if: >-
       always() && !cancelled() &&

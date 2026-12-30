@@ -414,7 +414,7 @@ impl Render for PromptForm {
                         // The `TextBox`'s lines are the font's own spacing (Segoe UI 12: 15.96, measured 16 apart on
                         // the reference at 100%), where GPUI Kit's `Input` sets 1.25rem (20) before the caller's style.
                         .child(div().flex_none().w_full().child(sharex_ui::text_area::wrap_room(area, sharex_ui::text_menu::textarea(
-                            gpui::component::Sizable::with_size(gpui::component::input::Textarea::new(area).appearance(false), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(Theme::get(cx).line_height)),
+                            gpui::component::Sizable::with_size(gpui::component::input::Textarea::new(area).appearance(false).aria_label(self.label.clone()), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(Theme::get(cx).line_height)),
                             area,
                         ), cx)))
                         .child(room()),
@@ -458,7 +458,7 @@ fn open_over(owner: &mut Window, title: String, width: f32, body: Spec, on_close
         titlebar: Some(TitlebarOptions { title: Some(caption.clone()), appears_transparent: false, traffic_light_position: None }),
         // `CanResize = false` for a dialog sized to its content.
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let pending: Rc<RefCell<Option<OnClosed>>> = Rc::new(RefCell::new(Some(on_closed)));

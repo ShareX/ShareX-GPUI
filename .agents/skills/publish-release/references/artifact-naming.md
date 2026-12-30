@@ -31,6 +31,8 @@ Optional store/dev channel assets (matching `ShareX/ShareX` `build.yml`):
 | `ShareX-X.Y.Z-macos-arm64.dmg` | macOS Apple Silicon disk image |
 | `ShareX-X.Y.Z-macos-arm64.zip` | macOS Apple Silicon `.app` archive |
 
+macOS ARM64 packages are built and packaged on hosted `macos-latest` inside `.github/workflows/release.yml` for both release tags and manual test builds. Tag builds require Developer ID Application signing, accepted notarization, and stapler and Gatekeeper checks. Manual test builds use ad hoc signing. When a hosted macOS runner acquisition outage interrupts the tag run, `run-release-sequence.sh --monitor` reruns failed jobs until macOS succeeds and the draft release is assembled with all platforms.
+
 Intel macOS (`ShareX-X.Y.Z-macos-x64.dmg` / `.zip`) is deferred: Microsoft's ONNX Runtime NuGet package, which `sharex-onnx`'s build ships next to the executables, has no Intel macOS library.
 
 ### Linux
@@ -65,10 +67,9 @@ A packaged Rust release folder ships:
 - `sharex-native-messaging-host` (`sharex-native-messaging-host.exe` on Windows)
 - `host-manifest-chrome.json` and `host-manifest-firefox.json` (copied by `sharex-native-messaging-host/build.rs` on Windows)
 - `ShareX_File_Icon.ico` (copied by `sharex/build.rs` on Windows)
-- `Models/` (`PP-OCRv6_small_det` and `PP-OCRv6_small_rec`, copied by `sharex-ocr/build.rs`)
+- `Models/` (`PP-OCRv6_small_det` and `PP-OCRv6_small_rec`, copied by `sharex-ocr/build.rs`; the Cyrillic and Korean models are not packaged, ShareX downloads them when the user asks)
 - ONNX Runtime for OCR and the Background remover (copied by `sharex-onnx/build.rs`): `onnxruntime.dll`, `onnxruntime_providers_shared.dll` and `DirectML.dll` on Windows, the `libonnxruntime` shared library elsewhere
-- FFmpeg's shared libraries for the Video editor on Windows and Linux (copied by `sharex-ffmpeg/build.rs`)
-- `ffmpeg` (`ffmpeg.exe` on Windows), when the release workflow provides it
+- FFmpeg's shared libraries for screen recording and the video and audio tools (copied by `sharex-ffmpeg/build.rs`)
 - `Licenses/`: `ThirdPartyNotices.txt` (written from `Cargo.lock` by `scripts/third-party-notices.py`), `libjpeg-turbo_license.txt`, `FFmpeg_license.txt` and the ONNX Runtime and DirectML licences and notices
 - `Portable` (empty marker file at the root of `ShareX-X.Y.Z-portable-<arch>.zip` so ShareX stores settings in `ShareX/` beside the executable)
 

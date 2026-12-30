@@ -20,7 +20,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+/// `SmtpClient.Timeout`. A server that scans a large attachment before it answers takes longer than half a minute, and an
+/// email reported as failed then was sent all the same.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(100);
 const MAX_REPLY_LINES: usize = 64;
 const MAX_REPLY_LINE_LEN: usize = 4096;
 const DATA_CHUNK_SIZE: usize = 16 * 1024;
@@ -47,7 +49,7 @@ pub struct SmtpConfig {
     pub password: String,
     pub security: SmtpSecurity,
     pub timeout: Duration,
-    /// Optional custom `rustls::ClientConfig` (defaults to WebPKI root certificates).
+    /// Optional custom `rustls::ClientConfig` (defaults to the web's and the system's certificate authorities).
     pub tls_config: Option<Arc<rustls::ClientConfig>>,
 }
 
@@ -642,18 +644,17 @@ impl MaybeTls {
     }
 }
 
+/// The TLS settings of every connection without its own: [`crate::http::tls_roots`] and the system decide who is trusted.
 pub(crate) fn default_tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let roots = rustls::RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
             let provider = crate::http::tls_provider();
             let config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .expect("default rustls protocol versions")
-                .with_root_certificates(roots)
+                .dangerous()
+                .with_custom_certificate_verifier(crate::tls::server_check(crate::http::tls_roots()).expect("the web's authorities"))
                 .with_no_client_auth();
             Arc::new(config)
         })

@@ -8,6 +8,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 /// The process's one clipboard handle, created on first use.
 fn clipboard_lock() -> MutexGuard<'static, Option<arboard::Clipboard>> {
@@ -15,13 +16,35 @@ fn clipboard_lock() -> MutexGuard<'static, Option<arboard::Clipboard>> {
     CLIPBOARD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn with_clipboard<T>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> anyhow::Result<T> {
+/// Lets go of the clipboard as ShareX closes. On X11 the copying program serves what it copied, so it would be gone with
+/// ShareX: arboard gives it to the desktop's clipboard manager when its handle is dropped, which a static one never is.
+pub fn hand_over() {
+    drop(clipboard_lock().take());
+}
+
+/// How often and how long to wait for another program that holds the clipboard, for example a clipboard manager reading
+/// the last copy. arboard itself gives up after 25 ms.
+pub(crate) const RETRY_COUNT: u32 = 10;
+pub(crate) const RETRY_DELAY: Duration = Duration::from_millis(50);
+
+/// Runs `f` again while another program holds the clipboard.
+fn while_occupied<T>(delay: Duration, mut f: impl FnMut() -> Result<T, arboard::Error>) -> Result<T, arboard::Error> {
+    for _ in 0..RETRY_COUNT {
+        match f() {
+            Err(arboard::Error::ClipboardOccupied) => std::thread::sleep(delay),
+            result => return result,
+        }
+    }
+    f()
+}
+
+fn with_clipboard<T>(mut f: impl FnMut(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> anyhow::Result<T> {
     let mut guard = clipboard_lock();
     if guard.is_none() {
         *guard = Some(arboard::Clipboard::new()?);
     }
     let clipboard = guard.as_mut().expect("clipboard was just created");
-    match f(clipboard) {
+    match while_occupied(RETRY_DELAY, || f(clipboard)) {
         Ok(v) => Ok(v),
         Err(e) => {
             // A broken connection (the display server restarted) is not retried here; the next call reconnects.
@@ -172,7 +195,11 @@ pub fn html_fragment(html: &str) -> String {
     format!("{header}{start_html}{start_fragment}{html}{end_fragment}{end_html}")
 }
 
+/// `CopyText`: an empty text leaves the clipboard as it is.
 pub fn copy_text(text: &str) -> anyhow::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
     with_clipboard(|c| c.set_text(text.to_string()))
 }
 
@@ -182,6 +209,11 @@ pub fn clear() -> anyhow::Result<()> {
 }
 
 pub fn copy_files(paths: &[&Path]) -> anyhow::Result<()> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    match crate::sys::copy_files(paths) {
+        Ok(()) => return Ok(()),
+        Err(e) => log::debug!("copying the files through arboard: {e:#}"),
+    }
     with_clipboard(|c| c.set().file_list(paths))
 }
 
@@ -210,8 +242,8 @@ where
 }
 
 /// The clipboard's image, read by its image MIME type where the platform's clipboard offers one arboard cannot read
-/// (a JPEG or WebP beside text, with no PNG or file list). Wayland only, through the data-control protocol; `None`
-/// elsewhere, without the protocol, or without such an image. It blocks while the clipboard's owner writes the data,
+/// (a JPEG or WebP beside text, with no PNG or file list) or whose colour profile it drops (macOS). Wayland, through the
+/// data-control protocol, and macOS only; `None` elsewhere, without the protocol, or without such an image. It blocks while the clipboard's owner writes the data,
 /// so call it through [`crate::clipboard_read::read_bounded`], off the UI thread.
 pub fn read_image_by_mime() -> Option<image::RgbaImage> {
     let bytes = crate::sys::read_clipboard_image_bytes()?;
@@ -225,6 +257,23 @@ mod tests {
     fn image() -> image::RgbaImage {
         // Opaque red, half-transparent green, transparent, on one row of 3 (9 bytes padded to 12 in 24 bpp).
         image::RgbaImage::from_raw(3, 1, vec![255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 0, 0]).unwrap()
+    }
+
+    #[test]
+    fn a_held_clipboard_is_tried_again_for_a_while() {
+        use arboard::Error::{ClipboardOccupied, ContentNotAvailable};
+        let run = |held: u32, then: fn() -> Result<u8, arboard::Error>| {
+            let mut tries = 0;
+            let result = while_occupied(Duration::ZERO, || {
+                tries += 1;
+                if tries <= held { Err(ClipboardOccupied) } else { then() }
+            });
+            (result, tries)
+        };
+        assert!(matches!(run(3, || Ok(7)), (Ok(7), 4)));
+        // Another error is no reason to wait.
+        assert!(matches!(run(0, || Err(ContentNotAvailable)), (Err(ContentNotAvailable), 1)));
+        assert!(matches!(run(u32::MAX, || Ok(7)), (Err(ClipboardOccupied), t) if t == RETRY_COUNT + 1));
     }
 
     #[test]

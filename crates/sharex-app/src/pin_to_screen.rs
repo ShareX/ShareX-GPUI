@@ -211,7 +211,7 @@ pub fn pin(image: impl Into<Arc<RgbaImage>>, location: Option<(i32, i32)>, task:
         // A popup, except on Linux, where it is a normal window the window manager moves and focuses (#1166, #1167).
         kind: sharex_ui::native::frameless_kind(),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let title = SharedString::from(tr(t::PinToScreenWindow_Pinned_image));
@@ -278,14 +278,15 @@ fn is_large(size: (i32, i32)) -> bool {
     i64::from(size.0) * i64::from(size.1) > LARGE_IMAGE
 }
 
-/// The image at `size`: smooth with `HighQualityScale`, nearest pixel without.
+/// The image at `size`: smooth with `HighQualityScale`, nearest pixel without. One that a GPU texture can't hold (a long
+/// scrolling capture) is made smaller, and stretched as it is drawn.
 fn scaled_image(original: &RgbaImage, size: (i32, i32), smooth: bool) -> Arc<RenderImage> {
-    let (w, h) = (size.0 as u32, size.1 as u32);
+    let (w, h) = crate::image_viewer::model::texture_size((size.0 as u32, size.1 as u32), (size.0 as f32, size.1 as f32));
     if (w, h) == original.dimensions() {
         return sharex_editor::surface::render_image(original, 0, 0, w, h);
     }
     let filter = if smooth { image::imageops::FilterType::CatmullRom } else { image::imageops::FilterType::Nearest };
-    sharex_editor::surface::render_image(&image::imageops::resize(original, w, h, filter), 0, 0, w, h)
+    sharex_editor::surface::render_image(&sharex_imaging::resize_filtered(original, w, h, filter), 0, 0, w, h)
 }
 
 pub struct PinnedImage {
@@ -562,15 +563,17 @@ impl PinnedImage {
         if self.minimized {
             return;
         }
-        let dy = sharex_ui::wheel::vertical(e.delta);
-        let direction = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { return };
+        cx.stop_propagation();
+        let direction = sharex_ui::wheel::step(e.delta, false);
+        if direction == 0 {
+            return;
+        }
         let m = e.modifiers;
         if sharex_ui::keys::ctrl_held(&m) {
             self.change_opacity(direction * self.options.opacity_step.max(1), cx);
         } else if !m.shift && !m.alt && !m.platform {
             self.change_scale(direction * self.options.scale_step.max(1), window, cx);
         }
-        cx.stop_propagation();
     }
 
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -826,7 +829,7 @@ pub fn show_startup(task: TaskSettings, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -1036,6 +1039,15 @@ mod tests {
         assert_eq!(clamp_scale(900), 500);
         assert_eq!(clamp_opacity(0), 10);
         assert_eq!(clamp_opacity(150), 100);
+    }
+
+    #[test]
+    fn an_image_a_texture_cannot_hold_is_made_smaller() {
+        let size = |image: &RenderImage| (i32::from(image.size(0).width), i32::from(image.size(0).height));
+        let long = RgbaImage::new(8, 20_000);
+        assert_eq!(size(&scaled_image(&long, (8, 20_000), true)), (6, 16_384));
+        assert_eq!(size(&scaled_image(&long, (4, 10_000), true)), (4, 10_000));
+        assert_eq!(size(&scaled_image(&RgbaImage::new(5, 5_000), (25, 25_000), false)), (16, 16_384));
     }
 
     #[test]

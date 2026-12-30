@@ -21,6 +21,7 @@ use sharex_l10n::{tools as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_tools::image_resizer::{self as resizer, ImageResizeMode, ImageResizeOutputFormat};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The background color's picker: Avalonia's `ColorPicker` with `IsAlphaEnabled="False" IsAlphaVisible="False"`
@@ -40,7 +41,7 @@ pub fn show(files: Vec<PathBuf>, cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(960.0), px(560.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -334,7 +335,7 @@ impl ImageResizerWindow {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(self.background, window, cx).kind(BACKGROUND_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(self.background, window, cx).kind(BACKGROUND_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 // `IsAlphaEnabled="False"`: the color is always opaque.
@@ -370,6 +371,7 @@ impl ImageResizerWindow {
                 // measured against the reference.
                 sharex_ui::text_menu::beside_text(div().flex_1().h_full().min_w_0().mr(px(6.0)).flex().items_center().justify_center()).child(div().w(px(text_width)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0(), tr(if is_width { s::ImageThumbnailerWindow_Width } else { s::ImageThumbnailerWindow_Height })), state))),
             )
+            .spin_keys(state, can_up.then(|| step(1)), can_down.then(|| step(-1)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(1)))

@@ -872,6 +872,10 @@ impl RegionCapture {
         self.cursor = Some(p);
         self.last_pointer = p;
         let desktop = (p.0 + self.origin.0 as f64, p.1 + self.origin.1 as f64);
+        // The button came up where the overlay didn't see it: the toolbar stays where it is.
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.end_toolbar_drag(cx);
+        }
         if let Some((ox, oy)) = self.toolbar_drag {
             self.toolbar_anchor = (desktop.0 - ox, desktop.1 - oy);
             cx.notify();
@@ -989,15 +993,23 @@ impl RegionCapture {
         self.set_selection(region, None);
     }
 
+    /// Ends a drag of the toolbar, if there is one, and saves where it ended up after clamping, not where the pointer was
+    /// released.
+    fn end_toolbar_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.toolbar_drag.take().is_none() {
+            return false;
+        }
+        let (x, y) = self.clamped_toolbar_anchor();
+        self.toolbar_anchor = (x, y);
+        self.options.toolbar_position = Some((x.round() as i32, y.round() as i32));
+        cx.notify();
+        true
+    }
+
     fn on_mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.to_image(window, e.position) else { return };
         self.last_pointer = p;
-        if self.toolbar_drag.take().is_some() {
-            // Save where the toolbar ended up after clamping, not where the pointer was released.
-            let (x, y) = self.clamped_toolbar_anchor();
-            self.toolbar_anchor = (x, y);
-            self.options.toolbar_position = Some((x.round() as i32, y.round() as i32));
-            cx.notify();
+        if self.end_toolbar_drag(cx) {
             return;
         }
         if self.color_pick.is_some() {
@@ -1064,11 +1076,11 @@ impl RegionCapture {
         if !self.region_tool || !self.options.show_magnifier || self.ruler {
             return;
         }
-        let dy = sharex_ui::wheel::vertical(e.delta);
-        if dy == 0.0 {
+        let step = sharex_ui::wheel::step(e.delta, false);
+        if step == 0 {
             return;
         }
-        let up = dy > 0.0;
+        let up = step > 0;
         if self.magnifier_hidden_by_wheel {
             // A magnifier scrolled away comes back on scroll up, at the zoom and size it had.
             if up {
@@ -1139,7 +1151,7 @@ impl RegionCapture {
             return;
         }
         let ctrl = k.modifiers.control || k.modifiers.platform;
-        let key = k.key.as_str();
+        let key = sharex_ui::keys::key_name(k);
 
         if key == "escape" {
             if self.popup.take().is_some() {
@@ -1196,9 +1208,7 @@ impl RegionCapture {
                         cx.notify();
                         return;
                     }
-                    if let Some((x, y)) = sharex_capture::cursor_position() {
-                        sharex_capture::set_cursor_position(x + dx, y + dy);
-                    }
+                    self.move_pointer(dx, dy, window);
                     return;
                 }
                 "delete" if self.has_any_region() => {
@@ -1519,6 +1529,11 @@ impl ToolbarHost for RegionCapture {
             self.invalidate_layers();
             cx.notify();
         }
+    }
+
+    #[cfg(test)]
+    fn move_pointer(&mut self, dx: i32, dy: i32, _window: &Window) {
+        window_click_tests::POINTER_MOVES.with_borrow_mut(|moves| moves.push((dx, dy)));
     }
 
     fn popup(&self) -> Option<Popup> {
@@ -1947,7 +1962,7 @@ impl RegionCapture {
     }
 
     /// `UpdateToolbarPosition`: the saved position when it is on a monitor, else the top centre of the monitor at
-    /// `desktop`.
+    /// `desktop`, below the camera housing of a MacBook, which would hide the middle of the toolbar.
     fn update_toolbar_position(&mut self, desktop: (i32, i32)) {
         if let Some(saved) = self.options.toolbar_position
             && self.monitor_at(saved).is_some()
@@ -1956,8 +1971,10 @@ impl RegionCapture {
             return;
         }
         if let Some(i) = self.monitor_at(desktop) {
-            let b = self.monitors[i].bounds;
-            self.toolbar_anchor = (b.x as f64 + b.width as f64 / 2.0, b.y as f64);
+            let m = &self.monitors[i];
+            let b = m.bounds;
+            let obscured = sharex_ui::native::obscured_top(m.id) * m.pixels_per_point();
+            self.toolbar_anchor = (b.x as f64 + b.width as f64 / 2.0, b.y as f64 + obscured.ceil() as f64);
         }
     }
 
@@ -1977,13 +1994,16 @@ impl RegionCapture {
 
     /// Ctrl + mouse wheel over the toolbar makes it bigger or smaller, and keeps the size for the next capture.
     fn on_toolbar_scroll(&mut self, e: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let dy = sharex_ui::wheel::vertical(e.delta);
-        if !e.modifiers.control || dy == 0.0 {
+        if !e.modifiers.control {
             return;
         }
         cx.stop_propagation();
+        let step = sharex_ui::wheel::step(e.delta, false);
+        if step == 0 {
+            return;
+        }
         let current = self.capture_toolbar_metrics().button().round() as i32;
-        let size = (current + if dy > 0.0 { TOOLBAR_BUTTON_SIZE_STEP } else { -TOOLBAR_BUTTON_SIZE_STEP }).clamp(TOOLBAR_BUTTON_SIZE_MIN as i32, TOOLBAR_BUTTON_SIZE_MAX as i32);
+        let size = (current + step * TOOLBAR_BUTTON_SIZE_STEP).clamp(TOOLBAR_BUTTON_SIZE_MIN as i32, TOOLBAR_BUTTON_SIZE_MAX as i32);
         self.options.use_custom_toolbar_button_size = true;
         self.options.toolbar_button_size = size as u32;
         cx.notify();
@@ -2010,15 +2030,16 @@ const TOOLBAR_BUTTON_SIZE_STEP: i32 = 4;
 const TOOLBAR_BUTTON_SIZE_MIN: u32 = 16;
 const TOOLBAR_BUTTON_SIZE_MAX: u32 = 96;
 
-/// Starts Region Capture on every monitor. `done` receives the result after the windows close.
-pub fn start(screenshot: Screenshot, options: RegionOptions, editor_options: EditorOptions, cx: &mut App, done: impl FnOnce(RegionResult, &RegionOptions, &mut App) + 'static) -> anyhow::Result<()> {
+/// Starts Region Capture on every monitor. `done` receives the result after the windows close, a cancelled one when they
+/// could not open.
+pub fn start(screenshot: Screenshot, options: RegionOptions, editor_options: EditorOptions, cx: &mut App, done: impl FnOnce(RegionResult, &RegionOptions, &mut App) + 'static) {
     start_with(screenshot, options, editor_options, false, cx, done)
 }
 
 /// The classic ruler over the frozen screen (`ClassicRulerWindow`, the ShareX 21 ruler), with Region Capture's
 /// options: draw, move or resize a rectangle, or click a window, to measure it. Ctrl+C copies the measurement, a right
 /// click on the rectangle removes it, and a right click elsewhere or Escape closes the ruler.
-pub fn classic_ruler(screenshot: Screenshot, options: RegionOptions, cx: &mut App) -> anyhow::Result<()> {
+pub fn classic_ruler(screenshot: Screenshot, options: RegionOptions, cx: &mut App) {
     let options = RegionOptions {
         quick_capture: false,
         multi_region_mode: false,
@@ -2075,7 +2096,7 @@ fn start_with(
     ruler: bool,
     cx: &mut App,
     done: impl FnOnce(RegionResult, &RegionOptions, &mut App) + 'static,
-) -> anyhow::Result<()> {
+) {
     // The pointer as the capture read it (Hyprland), else as the platform tells it now; read once.
     let pointer = screenshot.pointer();
     let Screenshot { image, bgra, origin, mut monitors, windows, .. } = screenshot;
@@ -2209,6 +2230,8 @@ fn start_with(
             });
             // macOS: the whole display, menu bar included, not the part below it (#1505).
             sharex_ui::native::cover_screen(window, cx);
+            // The frozen screen, which was converted to sRGB, looks as the screen under it.
+            sharex_ui::native::show_in_srgb(window);
             if overlay_takes_keys(style, focus) {
                 let handle = state_for_window.read(cx).focus.clone();
                 window.focus(&handle, cx);
@@ -2297,7 +2320,6 @@ fn start_with(
         });
     })
     .detach();
-    Ok(())
 }
 
 /// `RegionCaptureTasks.ApplyRegionMask` for an image of `bounds` (desktop pixels): keeps only the pixels inside
@@ -2559,8 +2581,7 @@ mod window_click_tests {
                     RegionResult::Captured { rect, window, window_handle, .. } => Some((rect, window.map(|w| w.title), window_handle)),
                     RegionResult::Cancelled => None,
                 });
-            })
-            .unwrap();
+            });
         });
         cx.run_until_parked();
         let overlay = cx.update(|cx| cx.windows()[0].downcast::<RegionCapture>().unwrap());
@@ -2682,6 +2703,38 @@ mod window_click_tests {
                 assert_eq!(key(s, "ctrl-z").0, 1);
                 assert_eq!(key(s, "ctrl-shift-z").0, 2);
                 assert_eq!(key(s, "shift-delete").0, 0);
+            })
+            .unwrap();
+    }
+
+    // The pointer moves asked for by the arrow keys, instead of moving the pointer of whoever runs the tests.
+    thread_local! {
+        pub(super) static POINTER_MOVES: std::cell::RefCell<Vec<(i32, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// ShareX/ShareX#9497: the arrow keys place the pointer with the annotation tools too, not only the region tool.
+    #[gpui::test]
+    fn the_arrow_keys_move_the_pointer_with_every_tool(cx: &mut TestAppContext) {
+        let (overlay, _) = open(RegionOptions::default(), cx);
+        overlay
+            .update(cx, |s, window, cx| {
+                s.keyboard_enabled = true;
+                let key = |s: &mut RegionCapture, keys: &'static str, window: &mut Window, cx: &mut Context<RegionCapture>| {
+                    let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                    s.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                    POINTER_MOVES.take()
+                };
+                assert_eq!(key(s, "shift-up", window, cx), [(0, -10)]);
+                s.editor.set_tool(EditorTool::Rectangle);
+                s.activate_annotation_tool(window, cx);
+                assert_eq!(key(s, "left", window, cx), [(-1, 0)]);
+                s.editor.press(sharex_annotate::Point::new(50.0, 50.0), Default::default());
+                s.editor.drag(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                assert_eq!(key(s, "shift-right", window, cx), [(10, 0)]);
+                s.editor.release(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                // The drawn shape is selected and moves instead.
+                assert_eq!(key(s, "down", window, cx), []);
+                assert_eq!(s.editor.selected().map(|a| a.start.y), Some(51.0));
             })
             .unwrap();
     }

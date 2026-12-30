@@ -87,7 +87,7 @@ pub fn show(providers: Vec<Provider>, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(760.0), px(480.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -531,10 +531,10 @@ impl RemoteStorageBrowserWindow {
                 if data.is_empty() {
                     return Ok(None);
                 }
-                Ok(match image::load_from_memory(&data) {
-                    Ok(image) => Some(Arc::new(image.into_rgba8())),
+                Ok(match sharex_imaging::load_image_from_memory(&data) {
+                    Ok(image) => Some(Arc::new(image)),
                     Err(e) => {
-                        log::warn!("the remote image {} could not be decoded: {e}", item.name);
+                        log::warn!("the remote image {} could not be decoded: {e:#}", item.name);
                         None
                     }
                 })
@@ -579,7 +579,12 @@ impl RemoteStorageBrowserWindow {
 
     /// `OnFileListKeyDown`: Enter opens a folder, Delete deletes.
     fn on_list_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e.keystroke.key.as_str() {
+        // As the main window's list; the C# window's menu needs the mouse.
+        if sharex_ui::keys::opens_menu(&e.keystroke) {
+            self.open_menu(sharex_ui::list_item::menu_place(&self.list_scroll, self.model.selected, self.model.items.len()), cx);
+            return cx.stop_propagation();
+        }
+        match sharex_ui::keys::key_name(&e.keystroke) {
             "enter" => {
                 if let Some(item) = self.model.selected_item().cloned().filter(|i| i.is_folder) {
                     self.open_folder(&item, window, cx);
@@ -687,7 +692,7 @@ fn download_to(target: &std::path::Path, download: impl FnOnce(&mut std::fs::Fil
     let mut file = std::fs::File::create(&partial).map_err(failed)?;
     let result = download(&mut file);
     drop(file);
-    let result = result.and_then(|()| std::fs::rename(&partial, target).map_err(failed));
+    let result = result.and_then(|()| sharex_files::rename(&partial, target).map_err(failed));
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }
@@ -866,8 +871,7 @@ impl RemoteStorageBrowserWindow {
         let arrow = if self.model.sort_descending { i::ARROW_DOWN } else { i::ARROW_UP };
         let heading = |id: &'static str, text: &'static str, column: SortColumn, cx: &mut Context<Self>| -> AnyElement {
             let sorted = self.model.sort_column == column;
-            div()
-                .id(id)
+            sharex_ui::a11y::button(div().id(id), text)
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -970,6 +974,7 @@ impl RemoteStorageBrowserWindow {
                     this.on_list_key(e, window, cx)
                 }
             }))
+            .map(|d| sharex_ui::scroll_bar::page_keys(d, &self.list_scroll))
             .size_full()
             .relative()
             .child(list)

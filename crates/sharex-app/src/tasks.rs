@@ -73,10 +73,20 @@ impl TaskItem {
 /// level and filter, JPEG quality and subsampling, GIF palette, BMP bit depth, WebP), and, with "Use JPEG when larger
 /// than" (`ImageAutoUseJPEG`), as a JPEG on white once it is larger than that many kB: at the JPEG quality, or with
 /// "Auto JPEG quality" the highest of 100, 98, ... 70 that fits.
+///
+/// A long scrolling capture can be taller than a format allows (16,383 pixels in WebP, 65,500 in JPEG): it stays a PNG then
+/// rather than being lost.
 fn prepare_image(image: &image::RgbaImage, settings: &sharex_core::settings::TaskSettingsImage) -> anyhow::Result<sharex_imaging::Encoded> {
     let format = image_format(settings.image_format);
     let options = encoder_options(settings);
-    let bytes = sharex_tools::image_converter::encode_to_vec(image, &options)?;
+    let (bytes, format) = match sharex_tools::image_converter::encode_to_vec(image, &options) {
+        Err(e) if format != image::ImageFormat::Png => {
+            log::warn!("the image becomes a PNG instead: {e:#}");
+            let options = sharex_tools::image_converter::ConvertOptions { format: sharex_tools::image_converter::ImageConverterOutputFormat::Png, ..options };
+            (sharex_tools::image_converter::encode_to_vec(image, &options)?, image::ImageFormat::Png)
+        }
+        result => (result?, format),
+    };
     let limit = u64::try_from(settings.image_auto_use_jpeg_size).unwrap_or(0) * 1000;
     if !(settings.image_auto_use_jpeg && settings.image_format != ImageFormat::JPEG && bytes.len() as u64 > limit) {
         return Ok(sharex_imaging::Encoded { bytes, format });
@@ -85,7 +95,11 @@ fn prepare_image(image: &image::RgbaImage, settings: &sharex_core::settings::Tas
         let options = sharex_tools::image_converter::ConvertOptions { format: sharex_tools::image_converter::ImageConverterOutputFormat::Jpeg, quality, ..options };
         sharex_tools::image_converter::encode_to_vec(image, &options)
     };
-    let bytes = if settings.image_auto_jpeg_quality {
+    let smaller = || -> anyhow::Result<Vec<u8>> {
+        if !settings.image_auto_jpeg_quality {
+            // `ImageJPEGQuality`, also when the format is WebP (whose quality is in `options.quality`).
+            return jpeg(settings.image_jpeg_quality.clamp(0, 100) as u8);
+        }
         // `SaveJPEGAutoQuality(image, limit, 2, 70, 100)`: the last try is kept even when it is still too large.
         let mut bytes = Vec::new();
         for quality in (70..=100u8).rev().step_by(2) {
@@ -94,12 +108,15 @@ fn prepare_image(image: &image::RgbaImage, settings: &sharex_core::settings::Tas
                 break;
             }
         }
-        bytes
-    } else {
-        // `ImageJPEGQuality`, also when the format is WebP (whose quality is in `options.quality`).
-        jpeg(settings.image_jpeg_quality.clamp(0, 100) as u8)?
+        Ok(bytes)
     };
-    Ok(sharex_imaging::Encoded { bytes, format: image::ImageFormat::Jpeg })
+    Ok(match smaller() {
+        Ok(bytes) => sharex_imaging::Encoded { bytes, format: image::ImageFormat::Jpeg },
+        Err(e) => {
+            log::warn!("the image stays as it is instead of a JPEG: {e:#}");
+            sharex_imaging::Encoded { bytes, format }
+        }
+    })
 }
 
 /// The encoder options of `SaveImageAsStream` from the task's image settings. JPEG and the 24-bit PNG and BMP are
@@ -255,7 +272,7 @@ fn open_task_editor(image: image::RgbaImage, task: &TaskSettings, background: bo
     let options = task.image_editor_options();
     let config = sharex_editor::EditorConfig {
         show_file_menu: false,
-        on_options: Some(crate::jobs::editor_options_saver(Some(task.clone()))),
+        on_options: Some(crate::jobs::editor_options_saver(Some(task.clone()), options.clone())),
         services: crate::jobs::editor_services(task),
         open_background_panel: background,
         ..Default::default()
@@ -630,9 +647,9 @@ fn after_image_saved(
             }
             let delete_path = dialog_settled(&mut item, chosen, saved_path);
             cx.update(|cx| {
-                // Cleared from the main window while the dialog was open: the task was stopped and removed
-                // (`TaskManager.Remove`), so it neither comes back nor uploads.
-                if AppState::get(cx).tasks.iter().any(|t| t.id == item.id) {
+                // Stopped, or cleared from the main window (`TaskManager.Remove`), while the dialog was open: the task
+                // neither comes back nor uploads.
+                if crate::upload::still_wanted(item.id, cx) {
                     finish_capture_task(item, encoded, delete_path, metadata, task, explicit_target, cx);
                 }
             });
@@ -1058,10 +1075,15 @@ fn install_shrunk(tasks: &mut [TaskItem], id: u64, original: &std::sync::Weak<im
     }
 }
 
-/// Whether `AnalyzeImage` should open directly from the in-memory capture because no file was written to disk
-/// (for example in `-sandbox` mode, where `SaveImageToFile` and `AnalyzeImage` disk writes are skipped).
-fn analyzes_image_in_memory(jobs: AfterCaptureTasks, has_file_path: bool) -> bool {
-    !has_file_path && jobs.contains(AfterCaptureTasks::AnalyzeImage)
+/// [`file_side_jobs`] for a capture that has no file: only the ones that work on its image. Analyze image, whose file the
+/// `-sandbox` mode does not write, and Scan QR code, which C# skips without a file, so on its own it did nothing.
+fn image_side_jobs(image: Arc<image::RgbaImage>, task: &TaskSettings, cx: &mut App) {
+    if task.after_capture_job.contains(AfterCaptureTasks::AnalyzeImage) {
+        crate::analyze_image_window::show_image(image.clone(), task, cx);
+    }
+    if task.after_capture_job.contains(AfterCaptureTasks::ScanQRCode) {
+        crate::qr_code_window::show(crate::qr_code_window::Start::Image(image), cx);
+    }
 }
 
 /// The rest of the file jobs (`DoFileJobs`), then the upload, or the history and the notification when nothing is
@@ -1077,10 +1099,8 @@ fn after_actions(
 ) {
     if let Some(path) = item.file_path.clone() {
         file_side_jobs(&path, &task, true, cx);
-    } else if analyzes_image_in_memory(task.after_capture_job, false)
-        && let Some(image) = item.image.clone()
-    {
-        crate::analyze_image_window::show_image(image, &task, cx);
+    } else if let Some(image) = item.image.clone() {
+        image_side_jobs(image, &task, cx);
     }
     // `DoOCR`: the OCR window on the task's image (or the silent OCR), which the task waits for before it uploads.
     if task.after_capture_job.contains(AfterCaptureTasks::DoOCR)
@@ -1199,11 +1219,9 @@ fn encode_as(image: &image::RgbaImage, settings: &sharex_core::settings::TaskSet
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, bytes)?;
-    Ok(())
+    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| sharex_imaging::write_file(path, bytes));
+    task_helpers::path_settled(path);
+    Ok(result?)
 }
 
 /// `TaskHelpers.CreateThumbnail`'s file: `<name>-thumbnail.jpg` beside the image, or `None` when the task makes no
@@ -1232,7 +1250,7 @@ fn write_thumbnail(image: &image::RgbaImage, path: PathBuf, task: &TaskSettings)
         (tw, th) => (tw as f32 / w).min(th as f32 / h),
     };
     let (nw, nh) = (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1));
-    let thumb = image::imageops::resize(image, nw, nh, image::imageops::FilterType::CatmullRom);
+    let thumb = sharex_imaging::resize_filtered(image, nw, nh, image::imageops::FilterType::CatmullRom);
     match sharex_imaging::encode(&thumb, image::ImageFormat::Jpeg, 90).and_then(|bytes| write_file(&path, &bytes)) {
         Ok(()) => Some(path),
         Err(e) => {
@@ -1302,10 +1320,12 @@ pub fn add_to_history_with_tags(
     // it stays one line in the tag editor.
     let ocr_image = (state.config.history_save_ocr_text && item.data_kind == sharex_uploaders::DataKind::Image).then(|| item.image.clone()).flatten();
     let path = state.paths.history_file();
+    // Downloaded script models are used when they are there; nothing is asked or downloaded here.
+    let downloaded_models = state.paths.models_folder();
     let (failed, failure) = async_channel::bounded(1);
     let write = std::thread::spawn(move || {
         if let Some(image) = ocr_image.filter(|_| !CLOSING.load(std::sync::atomic::Ordering::Relaxed)) {
-            match sharex_ocr::recognize(&image) {
+            match sharex_ocr::recognize(&image, &downloaded_models) {
                 Ok(result) => {
                     let text = result.text(true, true, " ");
                     if !text.trim().is_empty() {
@@ -1404,6 +1424,19 @@ mod tests {
     }
 
     #[test]
+    fn a_capture_too_tall_for_its_format_is_kept_as_a_png() {
+        use sharex_core::settings::TaskSettingsImage;
+        let settings = |format| TaskSettingsImage { image_format: format, image_auto_use_jpeg_size: 1, ..Default::default() };
+        // Over 1 kB, so a JPEG is wanted, which takes 65,500 rows.
+        let very_tall = noisy(2, 70_000);
+        for format in [ImageFormat::PNG, ImageFormat::JPEG, ImageFormat::WEBP] {
+            assert_eq!(prepare_image(&very_tall, &settings(format)).unwrap().format, image::ImageFormat::Png, "{format:?}");
+        }
+        // WebP takes 16,383 rows, but a JPEG still does.
+        assert_eq!(prepare_image(&noisy(2, 20_000), &settings(ImageFormat::WEBP)).unwrap().format, image::ImageFormat::Jpeg);
+    }
+
+    #[test]
     fn png_filter_flags_reach_the_encoder_as_csharp_passes_them() {
         use sharex_core::settings::TaskSettingsImage;
         use sharex_core::SKPngEncoderFilterFlags as F;
@@ -1458,9 +1491,7 @@ mod tests {
         assert_eq!(capture_save_target(&state.paths, &state.config, &task, &metadata, &file_name, true), None);
         task.after_capture_job |= AfterCaptureTasks::SaveThumbnailImageToFile | AfterCaptureTasks::AnalyzeImage | AfterCaptureTasks::UploadImageToHost;
         assert_eq!(capture_save_target(&state.paths, &state.config, &task, &metadata, &file_name, true), None);
-        assert!(analyzes_image_in_memory(task.after_capture_job, false));
-        assert!(!analyzes_image_in_memory(task.after_capture_job, true));
-        assert!(!analyzes_image_in_memory(AfterCaptureTasks::SaveImageToFile, false));
+
         assert!(!saves_thumbnail_to_file(task.after_capture_job, true));
         assert!(saves_thumbnail_to_file(task.after_capture_job, false));
         assert!(!should_record_history(&state));

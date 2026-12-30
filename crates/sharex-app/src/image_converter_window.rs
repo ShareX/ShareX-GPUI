@@ -49,7 +49,7 @@ pub fn show(files: Vec<PathBuf>, cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(960.0), px(560.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -389,7 +389,7 @@ impl ImageConverterWindow {
             return;
         }
         let [r, g, b, _] = self.options.background_color.0;
-        let picker = cx.new(|cx| ColorPicker::new(Rgba8 { r, g, b, a: 255 }, window, cx).kind(BACKGROUND_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(Rgba8 { r, g, b, a: 255 }, window, cx).kind(BACKGROUND_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 // `IsAlphaEnabled="False"`: the color is always opaque.

@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", lydkodek: {0}"
   VideoInfo_Summary: "Filnavn: {0}, længde: {1}, bithastighed: {2} kbit/s"
   VideoInfo_Video_details: ", videokodek: {0}, opløsning: {1} × {2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Privat"
-  YouTubeVideoPrivacy_Public: "Offentlig"
-  YouTubeVideoPrivacy_Unlisted: "Ikke angivet"

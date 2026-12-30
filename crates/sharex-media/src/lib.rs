@@ -1,6 +1,6 @@
 //! What ShareX's video and sound editors have in common, without any window: exact [`time`]s, the [`history`] of what is
-//! edited, [`project_file`]s, the [`sound`] of media files, writing a file whole ([`save`]), and the system's sound output
-//! ([`AudioOutput`]) with the [`clock`] of what is heard.
+//! edited, [`project_file`]s, the [`sound`] and the pictures ([`video`]) of media files, writing a file whole ([`save`]),
+//! and the system's sound output ([`AudioOutput`]) with the [`clock`] of what is heard.
 
 pub mod clock;
 pub mod files;
@@ -10,6 +10,7 @@ pub mod save;
 pub mod sound;
 mod sys;
 pub mod time;
+pub mod video;
 
 use serde::{Deserialize, Serialize};
 

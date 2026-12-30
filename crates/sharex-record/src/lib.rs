@@ -1,25 +1,31 @@
 //! Cross-platform screen recording engine (R003 §3 `sharex-record`).
 //!
 //! Provides the [`RecorderBackend`] trait, [`RecordingOptions`], [`RecordingClock`],
-//! [`AudioMixer`], adaptive [`GifWriter`], deterministic [`FakeRecorder`] for UI/pipeline
+//! [`AudioMixer`], [`GifWriter`], deterministic [`FakeRecorder`] for UI/pipeline
 //! tests, and OS-isolated native entrypoints under `src/sys/`.
 
 pub mod audio_mixer;
 mod camera_overlay;
 pub mod clock;
-pub mod ffmpeg;
 pub mod gif_writer;
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+mod mp4;
 pub mod sound;
 pub mod sys;
 
 pub use audio_mixer::AudioMixer;
 pub use clock::RecordingClock;
-pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
+pub use sys::CAN_TONE_MAP_HDR;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub use mp4::{BUILTIN_ENCODERS, usable_builtin_encoders};
 
 use anyhow::{Context, Result, bail};
 use sharex_core::drawing::DRect;
-use sharex_core::enums::{CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape};
+use sharex_core::enums::{
+    CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape, FFmpegPreset,
+    ScreenRecordVideoEncoder,
+};
 use sharex_core::settings::TaskSettingsCapture;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -84,7 +90,7 @@ pub enum RecordingTarget {
     Window(u64),
 }
 
-/// Native H.264/AAC MP4 or adaptive GIF recording options (`RecordingOptions.cs`).
+/// Native H.264/AAC MP4 or GIF recording options (`RecordingOptions.cs`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordingOptions {
     /// Output file path; `.mp4` or `.gif` selects the format.
@@ -111,12 +117,14 @@ pub struct RecordingOptions {
     pub camera_margin: u32,
     pub system_audio_gain: f32,
     pub microphone_gain: f32,
-    pub require_hardware_encoder: bool,
+    /// Built-in MP4 video encoder choice (used on Linux and Windows; macOS stays `Automatic` until Step 6).
+    pub video_encoder: ScreenRecordVideoEncoder,
+    /// Preset for explicit `libx264` / `libx265` recording.
+    pub video_preset: FFmpegPreset,
+    /// Constant rate factor (`0..=51`) for explicit `libx264` / `libx265` recording.
+    pub video_crf: u8,
     /// Fixed duration limit; `Duration::ZERO` records until stopped.
     pub duration: Duration,
-    /// The FFmpeg executable a native backend that encodes through FFmpeg runs (Linux MP4): the FFmpeg options'
-    /// path ([`ffmpeg::default_ffmpeg_path`]), as the FFmpeg backend uses.
-    pub ffmpeg_path: PathBuf,
 }
 
 impl Default for RecordingOptions {
@@ -143,9 +151,10 @@ impl Default for RecordingOptions {
             camera_margin: 16,
             system_audio_gain: 1.0,
             microphone_gain: 1.0,
-            require_hardware_encoder: true,
+            video_encoder: ScreenRecordVideoEncoder::Automatic,
+            video_preset: FFmpegPreset::veryfast,
+            video_crf: 28,
             duration: Duration::ZERO,
-            ffmpeg_path: PathBuf::from(ffmpeg::ffmpeg_binary_name(sharex_session::Os::current())),
         }
     }
 }
@@ -192,9 +201,10 @@ impl RecordingOptions {
             camera_margin: capture.screen_record_camera_margin.max(0) as u32,
             system_audio_gain: capture.screen_record_system_audio_gain,
             microphone_gain: capture.screen_record_microphone_gain,
-            require_hardware_encoder: capture.screen_record_require_hardware_encoder,
+            video_encoder: capture.screen_record_video_encoder,
+            video_preset: capture.screen_record_video_preset,
+            video_crf: capture.screen_record_video_crf.clamp(0, 51) as u8,
             duration,
-            ffmpeg_path: ffmpeg::default_ffmpeg_path(&capture.ffmpeg_options),
         }
     }
 
@@ -214,7 +224,7 @@ impl RecordingOptions {
     pub fn validate(&self) -> Result<()> {
         self.validate_output_path()?;
         if !self.is_gif() && !self.is_mp4() {
-            bail!("Native recording writes H.264/AAC MP4 or adaptive GIF files.");
+            bail!("Native recording writes H.264/AAC MP4 or GIF files.");
         }
         match self.target {
             RecordingTarget::Region(region) => {
@@ -234,6 +244,9 @@ impl RecordingOptions {
         }
         if !self.is_gif() && !(100_000..=200_000_000).contains(&self.video_bitrate) {
             bail!("VideoBitrate must be between 100_000 and 200_000_000 bps.");
+        }
+        if !self.is_gif() && self.video_crf > 51 {
+            bail!("VideoCRF must be between 0 and 51.");
         }
         if !self.is_gif()
             && !matches!(
@@ -262,7 +275,7 @@ impl RecordingOptions {
     }
 
     /// The output path is set: not empty or only spaces.
-    pub(crate) fn validate_output_path(&self) -> Result<()> {
+    fn validate_output_path(&self) -> Result<()> {
         if self.output_path.as_os_str().is_empty()
             || self
                 .output_path
@@ -275,7 +288,7 @@ impl RecordingOptions {
     }
 
     /// The frame rate is from 1 to 240.
-    pub(crate) fn validate_fps(&self) -> Result<()> {
+    fn validate_fps(&self) -> Result<()> {
         if !(1..=240).contains(&self.frames_per_second) {
             bail!("FramesPerSecond must be between 1 and 240.");
         }
@@ -298,6 +311,7 @@ impl RecordingOptions {
 }
 
 /// `v` rounded down to an even number, at least 2: 4:2:0 video encoders need even frame sizes.
+#[cfg(target_os = "linux")]
 pub(crate) const fn even_size(v: u32) -> u32 {
     if v < 2 { 2 } else { v & !1 }
 }
@@ -364,7 +378,7 @@ pub struct CameraDevice {
 pub struct RecorderCallbacks {
     /// Nonfatal diagnostic message (e.g. camera error or encoder rate adjustment).
     pub on_diagnostic: Option<Arc<dyn Fn(String) + Send + Sync>>,
-    /// Post-capture encoding progress (`0..=100`), used by adaptive GIF encoding.
+    /// Post-capture encoding progress (`0..=100`), used by GIF encoding.
     pub on_encoding_progress: Option<Arc<dyn Fn(u8) + Send + Sync>>,
 }
 
@@ -473,6 +487,17 @@ pub trait RecorderBackend: Send {
 
     fn camera(&self) -> Option<CameraCaptureInfo> {
         None
+    }
+}
+
+/// Keeps the display and the computer from going to sleep while it lives. Nobody has to touch the computer for what is
+/// recorded to go on, and a display that is off records as nothing, or ends the recording.
+pub struct KeepAwake(#[allow(dead_code)] Option<sys::KeepAwake>);
+
+impl KeepAwake {
+    /// `reason` is shown to the user where the system lists what keeps it awake.
+    pub fn start(reason: &str) -> Self {
+        Self(sys::KeepAwake::start(reason).inspect_err(|e| log::warn!("the computer can't be kept awake: {e:#}")).ok())
     }
 }
 
@@ -598,7 +623,7 @@ impl FakeRecorder {
         } else {
             VideoEncoderInfo {
                 name: "Fake H.264 encoder".into(),
-                is_hardware_accelerated: self.options.require_hardware_encoder,
+                is_hardware_accelerated: true,
                 is_gpu_surface_aware: false,
             }
         }
@@ -751,6 +776,13 @@ mod tests {
     }
 
     #[test]
+    fn the_computer_can_be_kept_awake_twice_at_once() {
+        let first = KeepAwake::start("a test");
+        let second = KeepAwake::start("another test");
+        assert!(first.0.is_some() && second.0.is_some());
+    }
+
+    #[test]
     fn recording_options_validate_accepts_valid_mp4_and_gif() {
         let mp4 = valid_mp4_options(PathBuf::from("out.mp4"));
         assert!(mp4.is_mp4());
@@ -804,6 +836,10 @@ mod tests {
 
         let mut bad = base.clone();
         bad.video_bitrate = 50_000;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.video_crf = 52;
         assert!(bad.validate().is_err());
 
         let mut bad = base.clone();
@@ -878,13 +914,42 @@ mod tests {
     }
 
     #[test]
-    fn from_task_settings_carries_the_configured_ffmpeg_path() {
-        let custom = std::env::temp_dir().join("custom-ffmpeg").join(ffmpeg::ffmpeg_binary_name(sharex_session::Os::current()));
-        let mut capture = TaskSettingsCapture::default();
-        capture.ffmpeg_options.override_cli_path = true;
-        capture.ffmpeg_options.cli_path = custom.to_string_lossy().into_owned();
-        let opts = RecordingOptions::from_task_settings(&capture, "clip.mp4", RecordingTarget::Region(PixelRect::new(0, 0, 320, 240)));
-        assert_eq!(opts.ffmpeg_path, custom);
+    fn from_task_settings_maps_encoder_choice_without_touching_inputs() {
+        let capture = TaskSettingsCapture {
+            screen_record_system_audio: false,
+            screen_record_microphone: false,
+            screen_record_camera: false,
+            screen_record_video_encoder: ScreenRecordVideoEncoder::FFmpegX265,
+            screen_record_video_preset: FFmpegPreset::slow,
+            screen_record_video_crf: 99,
+            ..TaskSettingsCapture::default()
+        };
+        let opts = RecordingOptions::from_task_settings(
+            &capture,
+            "clip.mp4",
+            RecordingTarget::Region(PixelRect::new(0, 0, 640, 480)),
+        );
+        opts.validate().unwrap();
+        assert_eq!(opts.video_encoder, ScreenRecordVideoEncoder::FFmpegX265);
+        assert_eq!(opts.video_preset, FFmpegPreset::slow);
+        assert_eq!(opts.video_crf, 51);
+        assert!(!opts.capture_system_audio);
+        assert!(!opts.capture_microphone);
+        assert!(!opts.capture_camera);
+        assert!(!opts.has_audio());
+
+        let neg_capture = TaskSettingsCapture {
+            screen_record_video_encoder: ScreenRecordVideoEncoder::FFmpegX264,
+            screen_record_video_crf: -5,
+            ..TaskSettingsCapture::default()
+        };
+        let neg_opts = RecordingOptions::from_task_settings(
+            &neg_capture,
+            "clip.mp4",
+            RecordingTarget::Region(PixelRect::new(0, 0, 640, 480)),
+        );
+        assert_eq!(neg_opts.video_encoder, ScreenRecordVideoEncoder::FFmpegX264);
+        assert_eq!(neg_opts.video_crf, 0);
     }
 
     #[test]
@@ -894,7 +959,7 @@ mod tests {
             &sharex_session::Environment::default(),
         );
         let rungs = planned_backends(&profile, &sharex_session::Overrides::default());
-        assert_eq!(rungs, vec![sharex_session::Backend::Native, sharex_session::Backend::FfmpegCli]);
+        assert_eq!(rungs, vec![sharex_session::Backend::Native]);
     }
 
     #[test]

@@ -26,6 +26,7 @@ sharex-updater.workspace = true
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 # The payload of a release for the tests: a gzipped tarball with a program in it. Both are already in
 # Cargo.lock through sharex-updater.
 flate2 = "1"

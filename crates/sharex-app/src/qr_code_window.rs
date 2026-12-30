@@ -21,6 +21,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// What the window starts with (`QRCodeWindowOptions`).
@@ -30,6 +31,8 @@ pub enum Start {
     Empty,
     Text(String),
     ImageFile(PathBuf),
+    /// A captured image that has no file.
+    Image(Arc<RgbaImage>),
     ScanScreen,
     ScanRegion,
 }
@@ -53,7 +56,7 @@ pub fn show(start: Start, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(760.0), px(520.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -117,6 +120,7 @@ impl QrCodeWindow {
         this.regenerate(cx);
         match start {
             Start::ImageFile(path) => this.scan_file(path, window, cx),
+            Start::Image(image) => this.scan_image(move || Ok(image), window, cx),
             Start::ScanScreen => this.scan_capture(Scan::Screen, window, cx),
             Start::ScanRegion => this.scan_capture(Scan::Region, window, cx),
             Start::Empty | Start::Text(_) => {}
@@ -202,7 +206,13 @@ impl QrCodeWindow {
                     .detach();
                 };
                 match mode {
-                    Scan::Screen => scan(sharex_capture::capture_all().ok().map(|s| s.image), cx),
+                    Scan::Screen => {
+                        let image = sharex_capture::capture_all().map(|s| s.image).map_err(|e| {
+                            let task = AppState::get(cx).default_task_settings();
+                            crate::jobs::capture_failed(&e, &task, cx);
+                        });
+                        scan(image.ok(), cx);
+                    }
                     Scan::Region => {
                         let task = AppState::get(cx).default_task_settings();
                         crate::jobs::capture_region_image(&task, Box::new(scan), cx);
@@ -214,8 +224,13 @@ impl QrCodeWindow {
     }
 
     fn scan_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.scan_image(move || sharex_imaging::load_image(&path).map(Arc::new), window, cx);
+    }
+
+    /// Scans the image `load` gives, which it does off the UI thread too.
+    fn scan_image(&mut self, load: impl FnOnce() -> anyhow::Result<Arc<RgbaImage>> + Send + 'static, window: &mut Window, cx: &mut Context<Self>) {
         self.scanning = true;
-        let work = sharex_ui::large_stack::spawn_fallible("qr-scan", move || anyhow::Ok(qr::scan(&sharex_imaging::load_image(&path)?)));
+        let work = sharex_ui::large_stack::spawn_fallible("qr-scan", move || anyhow::Ok(qr::scan(&*load()?)));
         cx.spawn_in(window, async move |this, cx| {
             let results = work.await;
             let _ = this.update_in(cx, |this, window, cx| match results {
@@ -306,24 +321,28 @@ impl QrCodeWindow {
 impl QrCodeWindow {
     /// `NumericUpDown Minimum="0" Maximum="2048" Increment="64"` in its 120px column: the box and two 34px spinners.
     fn size_spinner(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let spin = |up: bool, cx: &mut Context<Self>| {
-            // At its limit the `RepeatButton` is disabled: Fluent's base colour at 0x33 over the box and a
-            // `RepeatButtonForegroundDisabled` chevron, no pointer-over look and no press.
-            let on = if up { self.size < 2048 } else { self.size > 0 };
-            let id = if up { "qr-size-up" } else { "qr-size-down" };
-            sharex_ui::form::spin_button(id, up, on, p, cx.listener(move |this, _, window, cx| {
+        let step = |up: bool| {
+            cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| {
                 let next = if up { (this.size + 64).min(2048) } else { this.size.saturating_sub(64) };
                 this.size_box.set_text(next.to_string(), window, cx);
                 this.size = next;
                 this.regenerate(cx);
-            }))
+            })
+        };
+        let can = |up: bool| if up { self.size < 2048 } else { self.size > 0 };
+        let spin = |up: bool| {
+            // At its limit the `RepeatButton` is disabled: Fluent's base colour at 0x33 over the box and a
+            // `RepeatButtonForegroundDisabled` chevron, no pointer-over look and no press.
+            let id = if up { "qr-size-up" } else { "qr-size-down" };
+            sharex_ui::form::spin_button(id, up, can(up), p, step(up))
         };
         fields::text_box_for(&gpui::Focusable::focus_handle(&self.size_box, cx), true, p)
             .w(px(120.0))
             .h(px(40.0))
             .pr(px(0.0))
-            .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(fields::input(&self.size_box).text_center(), &self.size_box)))
-            .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin(true, cx)).child(spin(false, cx)))
+            .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&self.size_box), tr(t::QRCodeWindow_QR_code_size)).text_center(), &self.size_box)))
+            .spin_keys(&self.size_box, can(true).then(|| step(true)), can(false).then(|| step(false)))
+            .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin(true)).child(spin(false)))
     }
 }
 
@@ -341,7 +360,7 @@ pub(crate) fn save_qr(text: &str, size: u32, path: &std::path::Path) -> anyhow::
     if is_svg {
         std::fs::write(path, svg(&image))?;
     } else {
-        sharex_imaging::save_image(&image, path)?;
+        sharex_tools::image_converter::save_image(&image, path)?;
     }
     Ok(())
 }
@@ -419,8 +438,7 @@ impl Render for QrCodeWindow {
                 "qr-content-links",
                 &self.text,
                 sharex_ui::text_menu::textarea(
-                    sharex_ui::content_text(gpui::component::Sizable::with_size(Textarea::new(&self.text).appearance(false), gpui::component::Size::XSmall).text_size(px(14.0)))
-                        .aria_label(tr(t::QRCodeWindow_Content))
+                    sharex_ui::content_text(gpui::component::Sizable::with_size(Textarea::new(&self.text).appearance(false).aria_label(tr(t::QRCodeWindow_Content)), gpui::component::Size::XSmall).text_size(px(14.0)))
                         .h_full(),
                     &self.text,
                 ),

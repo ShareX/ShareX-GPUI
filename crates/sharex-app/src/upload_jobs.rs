@@ -116,8 +116,7 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
 /// The image of a file being uploaded, for its thumbnail in the task list, read as its content says (as the bytes
 /// were before files were streamed): a file whose extension is not its format still shows.
 pub(crate) fn thumbnail_image(path: &std::path::Path) -> Option<Arc<image::RgbaImage>> {
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    Some(Arc::new(reader.decode().ok()?.into_rgba8()))
+    sharex_imaging::load_image(path).ok().map(Arc::new)
 }
 
 /// The upload of a file that exists. `original` is the file an action replaced: the task keeps its name with the new
@@ -549,8 +548,8 @@ pub fn upload_text_with_extension(text: String, task: TaskSettings, extension: &
             cx.spawn(async move |cx| {
                 let chosen = cx.update(|cx| crate::file_exist_window::ask(path, cx)).recv().await.ok().flatten();
                 cx.update(|cx| {
-                    // Removed from the main window meanwhile: the task was stopped.
-                    if AppState::get(cx).tasks.iter().any(|t| t.id == id) {
+                    // Removed from the main window or stopped meanwhile.
+                    if crate::upload::still_wanted(id, cx) {
                         save_text_and_upload(id, text, chosen, task, cx);
                     }
                 });
@@ -581,6 +580,7 @@ fn save_text_and_upload(id: u64, text: String, path: Option<PathBuf>, task: Task
     let mut file_path = None;
     if let Some(path) = path {
         let saved = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| std::fs::write(&path, text.as_bytes()));
+        task_helpers::path_settled(&path);
         match saved {
             Ok(()) => {
                 log::info!("Text saved to file: {}", path.display());
@@ -629,7 +629,8 @@ pub fn is_supported_url(text: &str) -> bool {
         && !host.is_empty() && !host.contains(char::is_whitespace) && !host.contains(['<', '>', '"', '\\', '^', '`', '{', '|', '}'])
 }
 
-/// The file name of a URL (`URLHelpers.GetFileName` after `URLDecode(url, 10)`), sanitized.
+/// The file name of a URL (`URLHelpers.GetFileName` after `URLDecode(url, 10)`), sanitized and no longer than a file's
+/// name can be.
 fn url_file_name(url: &str) -> String {
     let mut decoded = url.to_string();
     for _ in 0..10 {
@@ -642,7 +643,7 @@ fn url_file_name(url: &str) -> String {
     let mut name = decoded.rsplit('/').next().unwrap_or_default();
     name = name.split('?').next().unwrap_or_default();
     name = name.split('#').next().unwrap_or_default();
-    sharex_core::name_parser::sanitize_file_name(name)
+    sharex_core::name_parser::shorten_file_name(&sharex_core::name_parser::sanitize_file_name(name))
 }
 
 /// `UploadManager.DownloadAndUploadFile` (`WorkerTask.CreateDownloadTask`, `DownloadFromURL`): downloads the URL into
@@ -697,13 +698,18 @@ fn download_url(url: String, upload: bool, task: TaskSettings, cx: &mut App) {
         let path = crate::file_exist_window::handle_exists_file(requested, task.image().file_exist_action, cx).await;
         cx.update(|cx| {
             let kind = find_data_type(Path::new(&file_name), &task);
+            let not_downloaded = || path.iter().for_each(|p| task_helpers::path_settled(p));
             let proceed = match AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == id) {
                 Some(t) => finish_head(t, file_name, path.clone(), kind),
                 // The row was removed while the server answered: its slot is free for a queued task.
-                None => return crate::tasks::task_completed(cx),
+                None => {
+                    not_downloaded();
+                    return crate::tasks::task_completed(cx);
+                }
             };
             crate::main_window::refresh(cx);
             if !proceed {
+                not_downloaded();
                 // Stopped before the download: the task ends here (`TaskCompleted`), so the queue moves on.
                 crate::tasks::task_completed(cx);
             } else if let Some(path) = path {
@@ -746,7 +752,8 @@ pub(crate) fn finish_head(item: &mut TaskItem, file_name: String, path: Option<P
 /// `DownloadFromURL`: the name the server gives the file, sanitized, replaces the one from the URL or the name pattern
 /// when it is not empty.
 fn downloaded_file_name(server_name: Option<String>, current: String) -> String {
-    server_name.map(|n| sharex_core::name_parser::sanitize_file_name(&n)).filter(|n| !n.is_empty()).unwrap_or(current)
+    use sharex_core::name_parser::{sanitize_file_name, shorten_file_name};
+    server_name.map(|n| shorten_file_name(&sanitize_file_name(&n))).filter(|n| !n.is_empty()).unwrap_or(current)
 }
 
 /// Handles `NativeMessagingAction::UploadImage`: decodes `data:image/...;base64,...` data URLs directly,
@@ -818,7 +825,7 @@ fn decode_data_url_image(url: &str) -> Option<image::RgbaImage> {
         return None;
     }
     let bytes = decode_base64(payload)?;
-    image::load_from_memory(&bytes).ok().map(|img| img.into_rgba8())
+    sharex_imaging::load_image_from_memory(&bytes).ok()
 }
 
 /// Base64 as a data URL carries it: line breaks in it are skipped, and the padding may be left out.
@@ -922,6 +929,9 @@ mod tests {
     fn url_file_names() {
         assert_eq!(url_file_name("https://example.com/a/My%2520File.png?x=1#y"), "My File.png");
         assert_eq!(url_file_name("https://example.com/"), "");
+        // Longer than a file can be called.
+        let long = url_file_name(&format!("https://example.com/{}.png", "a".repeat(400)));
+        assert!(long.len() < 255 && long.ends_with("a.png"));
     }
 
     #[test]

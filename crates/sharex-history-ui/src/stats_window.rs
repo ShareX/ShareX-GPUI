@@ -134,8 +134,13 @@ fn days(count: usize) -> String {
     tr(if count == 1 { s::StatsWindow_OneDay } else { s::StatsWindow_Days }).replace("{0}", &number(count))
 }
 
+/// The dates and day names of the page, which stand in translated texts.
+fn dates() -> locale::Dates {
+    locale::Dates::in_shown_language()
+}
+
 fn short_long_pattern(with_day: bool) -> String {
-    let pattern = locale::long_date_pattern().replace("MMMM", "MMM");
+    let pattern = dates().long_date_pattern().replace("MMMM", "MMM");
     if pattern.contains("dddd") {
         if with_day {
             pattern.replace("dddd", "ddd")
@@ -155,16 +160,16 @@ fn short_long_pattern(with_day: bool) -> String {
 }
 
 fn date(d: NaiveDate) -> String {
-    locale::format_date_pattern(&d, &short_long_pattern(false))
+    dates().format(&d, &short_long_pattern(false))
 }
 
 fn date_with_day(d: NaiveDate) -> String {
-    locale::format_date_pattern(&d, &short_long_pattern(true))
+    dates().format(&d, &short_long_pattern(true))
 }
 
 fn long_date_with_day(d: NaiveDate) -> String {
-    let pattern = locale::long_date_pattern();
-    locale::format_date_pattern(&d, &if pattern.contains("dddd") { pattern } else { format!("dddd {pattern}") })
+    let pattern = dates().long_date_pattern();
+    dates().format(&d, &if pattern.contains("dddd") { pattern } else { format!("dddd {pattern}") })
 }
 
 fn hour(h: usize) -> String {
@@ -303,7 +308,7 @@ fn weekday_peak(stats: &HistoryStats) -> (usize, Option<usize>) {
 }
 
 fn busiest_on(day: usize) -> String {
-    tr(s::StatsWindow_BusiestOn).replace("{0}", &locale::day_name(weekday_from_sunday(day), false))
+    tr(s::StatsWindow_BusiestOn).replace("{0}", &dates().day_name(weekday_from_sunday(day), false))
 }
 
 fn entry_name(e: &StatsEntry) -> &str {
@@ -472,7 +477,7 @@ pub fn open_stats_window(db_path: PathBuf, share: Option<ShareImage>, cx: &mut A
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(720.0), px(480.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -797,7 +802,7 @@ impl StatsView {
                         paint_text(label, o + point(px(0.0), px(top)), 11.0, text, FontWeight::SEMIBOLD, family, window, cx);
                     }
                     for row in (0..7).step_by(2) {
-                        let name = locale::day_name(weekday_from_sunday(st.first_day_of_week.num_days_from_sunday() as usize + row), true);
+                        let name = dates().day_name(weekday_from_sunday(st.first_day_of_week.num_days_from_sunday() as usize + row), true);
                         paint_text(&name, o + point(px(0.0), px(grid_top + row as f32 * layout.step + (cell_size - 13.3) / 2.0)), 10.0, muted, FontWeight::NORMAL, family, window, cx);
                     }
                     let mut last_month_x = f32::NEG_INFINITY;
@@ -806,7 +811,7 @@ impl StatsView {
                         if month >= run.from {
                             let x = layout.left + ((month - run.week_start).num_days() / 7) as f32 * layout.step;
                             if x - last_month_x >= 3.0 * layout.step {
-                                paint_text(&locale::month_name(month.month(), true), o + point(px(x), px(top)), 10.0, muted, FontWeight::NORMAL, family, window, cx);
+                                paint_text(&dates().month_name(month.month(), true), o + point(px(x), px(top)), 10.0, muted, FontWeight::NORMAL, family, window, cx);
                                 last_month_x = x;
                             }
                         }
@@ -1095,11 +1100,11 @@ impl StatsView {
             let tally = stats.weekdays[index];
             stats_row(
                 SharedString::from(format!("weekday-{index}")),
-                locale::day_name(day, true),
+                dates().day_name(day, true),
                 44.0,
                 if max > 0 { tally.total() as f32 / max as f32 } else { 0.0 },
                 share(tally.total(), total),
-                tally_tooltip(&locale::day_name(day, false), &tally),
+                tally_tooltip(&dates().day_name(day, false), &tally),
                 Some(index) == peak,
                 colors,
                 p,

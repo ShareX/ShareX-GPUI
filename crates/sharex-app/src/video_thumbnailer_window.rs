@@ -26,26 +26,15 @@ use sharex_ui::{fields, hsla, Theme};
 use std::path::PathBuf;
 use std::cell::Cell;
 use std::rc::Rc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
-/// The FFmpeg executable the task uses, found or not.
-pub(crate) fn ffmpeg_path(task: &TaskSettings, cx: &App) -> PathBuf {
-    let state = AppState::get(cx);
-    let app = sharex_core::paths::application_folder();
-    sharex_record::ffmpeg::resolve_ffmpeg_path(&task.capture().ffmpeg_options, Some(&state.paths.personal_folder), Some(&app))
-}
-
-/// `CheckFFmpeg`: the FFmpeg executable the task uses, or a message saying it is missing.
-pub(crate) fn check_ffmpeg(task: &TaskSettings, cx: &mut App) -> Option<PathBuf> {
-    let path = ffmpeg_path(task, cx);
-    if path.is_file() {
-        return Some(path);
-    }
-    let text = format!("{}\r\n{}", tr(m::FFmpegDoesNotExistAtTheFollowingPath), path.display());
+/// Says that FFmpeg's libraries could not be loaded, and why.
+pub(crate) fn show_missing_libraries(e: anyhow::Error, cx: &mut App) {
+    let text = sharex_media_ui::documents::describe_failure(std::path::Path::new(""), &e);
     let msg = crate::message_box::MessageBox::new(text, format!("ShareX - {}", tr(m::FFmpegIsMissing)), crate::message_box::Buttons::Ok)
         .icon(crate::message_box::Icon::Warning);
     crate::message_box::show_over_active(msg, |_, _, _| {}, cx);
-    None
 }
 
 fn stored_options(task: &TaskSettings, cx: &App) -> VideoThumbnailOptions {
@@ -57,10 +46,12 @@ fn save_options(task: &TaskSettings, options: &VideoThumbnailOptions, cx: &mut A
     settings.tools_settings.get_or_insert_with(Default::default).video_thumbnail_options = options.clone();
 }
 
-/// `TaskHelpers.OpenVideoThumbnailer`: FFmpeg first, then the window with the task's options, their default folder the
-/// task's screenshots folder.
+/// `TaskHelpers.OpenVideoThumbnailer`: FFmpeg's libraries first, then the window with the task's options, their default
+/// folder the task's screenshots folder.
 pub fn show(task: TaskSettings, cx: &mut App) {
-    let Some(ffmpeg) = check_ffmpeg(&task, cx) else { return };
+    if let Err(e) = thumbs::load_libraries() {
+        return show_missing_libraries(e.into(), cx);
+    }
     let mut options = stored_options(&task, cx);
     {
         let state = AppState::get(cx);
@@ -76,12 +67,12 @@ pub fn show(task: TaskSettings, cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(760.0), px(580.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(window_options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| VideoThumbnailerWindow::new(task, ffmpeg, options, window, cx))
+        cx.new(|cx| VideoThumbnailerWindow::new(task, options, window, cx))
     });
     sharex_ui::open_detached(opened, "Video thumbnailer", cx);
 }
@@ -228,7 +219,6 @@ enum OpenCombo {
 
 pub struct VideoThumbnailerWindow {
     task: TaskSettings,
-    ffmpeg: PathBuf,
     options: VideoThumbnailOptions,
     numbers: Vec<Entity<InputState>>,
     suffix: Entity<InputState>,
@@ -289,7 +279,7 @@ fn sheet_rows(available: Option<f32>, scale: f32) -> (Vec<f32>, Vec<f32>) {
 }
 
 impl VideoThumbnailerWindow {
-    fn new(task: TaskSettings, ffmpeg: PathBuf, options: VideoThumbnailOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(task: TaskSettings, options: VideoThumbnailOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let numbers: Vec<Entity<InputState>> = Number::ALL
             .iter()
             .map(|n| {
@@ -323,7 +313,6 @@ impl VideoThumbnailerWindow {
         }));
         Self {
             task,
-            ffmpeg,
             options,
             numbers,
             suffix,
@@ -353,7 +342,7 @@ impl VideoThumbnailerWindow {
 
     /// `CanStart`.
     fn can_start(&self) -> bool {
-        self.video_path().is_some_and(|p| p.is_file()) && self.ffmpeg.is_file() && !self.busy
+        self.video_path().is_some_and(|p| p.is_file()) && !self.busy
     }
 
     /// `VideoPath` set: the error goes.
@@ -410,11 +399,10 @@ impl VideoThumbnailerWindow {
         let open_directory = self.options.open_directory;
         let upload = self.options.upload_thumbnails;
         let task = self.task.clone();
-        let ffmpeg = self.ffmpeg.clone();
         let (tx, rx) = async_channel::unbounded::<(u32, u32)>();
         let (summary, video_details, audio_details) = (tr(h::VideoInfo_Summary).to_owned(), tr(h::VideoInfo_Video_details).to_owned(), tr(h::VideoInfo_Audio_details).to_owned());
         let work = sharex_ui::large_stack::spawn_fallible("video-thumbnailer", move || {
-            thumbs::take_thumbnails(&ffmpeg, &video, &options, |info| info.summary(&summary, &video_details, &audio_details), |done, total| {
+            thumbs::take_thumbnails(&video, &options, |info| info.summary(&summary, &video_details, &audio_details), |done, total| {
                 let _ = tx.try_send((done, total));
             })
         });
@@ -513,6 +501,7 @@ impl VideoThumbnailerWindow {
                     // it starts at the left and is cut at the right (#1136): auto margins, which never go below zero.
                     .children(if number == Number::MaxWidth { fields::watermark_centred(&state, tr(t::VideoThumbnailerWindow_0_keeps_original_size), cx) } else { None }),
             )
+            .spin_keys(&state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(true)))
@@ -576,7 +565,7 @@ impl VideoThumbnailerWindow {
                 this.open_combo = if this.open_combo == Some(which) { None } else { Some(which) };
                 cx.notify();
             }));
-        let mut el = div().relative().flex_none().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx));
+        let mut el = div().relative().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).min_w_0());
         if open {
             // The reference's `ItemTemplate`s set `FontWeight="Normal"`, as the box does.
             let list = combo_list_weighted(list_id, names, selected, 80.0, nav.read(cx).list(), FontWeight::NORMAL, p, move |i, w, cx| select(i, w, cx));

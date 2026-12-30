@@ -101,9 +101,10 @@ impl UploadData {
         }
     }
 
-    /// The data as text, with invalid UTF-8 replaced (`Encoding.UTF8.GetString`).
-    pub fn text_lossy(&self) -> io::Result<String> {
-        Ok(String::from_utf8_lossy(&self.read_all()?).into_owned())
+    /// The data as text (`TextUploader.UploadCoreAsync`'s `StreamReader`): UTF-8 with what is invalid replaced, or what
+    /// its byte order mark says, without the mark. Windows PowerShell writes UTF-16.
+    pub fn text(&self) -> io::Result<String> {
+        Ok(sharex_core::files::decode_text(&self.read_all()?))
     }
 
     /// Feeds the data to `f` in blocks, as it is read: a hash of a file without loading it.
@@ -183,6 +184,14 @@ mod tests {
         let mut out = Vec::new();
         r.read_to_end(&mut out).unwrap();
         out
+    }
+
+    #[test]
+    fn a_text_is_read_in_its_encoding() {
+        let text = |bytes: &[u8]| UploadData::from(bytes.to_vec()).text().unwrap();
+        assert_eq!(text(b"\xFF\xFEh\0\xE9\0"), "h\u{e9}");
+        assert_eq!(text(b"\xEF\xBB\xBFh\xC3\xA9"), "h\u{e9}");
+        assert_eq!(text(b"h\xFF"), "h\u{fffd}");
     }
 
     #[test]

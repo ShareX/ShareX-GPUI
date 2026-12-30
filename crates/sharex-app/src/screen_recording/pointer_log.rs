@@ -302,7 +302,6 @@ mod tests {
             output_path: dir.join("a.mp4"),
             target: RecordingTarget::Region(PixelRect::new(0, 0, 320, 240)),
             capture_system_audio: false,
-            require_hardware_encoder: false,
             ..Default::default()
         };
         let inner = sharex_record::create_native_recorder(options.clone(), Default::default()).unwrap();

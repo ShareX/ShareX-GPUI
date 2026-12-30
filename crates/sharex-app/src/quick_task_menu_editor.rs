@@ -127,7 +127,7 @@ pub fn open(cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(sharex_ui::window_place::centered(None, size(px(760.0), px(640.0)), cx))),
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(620.0), px(500.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {
@@ -252,7 +252,7 @@ impl QuickTaskMenuEditor {
         if e.keystroke.modifiers.modified() {
             return;
         }
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             // `OnWindowKeyDown`: the reset question, then the item editor, then the window.
             "escape" => {
                 if self.confirm_reset {
@@ -620,9 +620,11 @@ impl Render for QuickTaskMenuEditor {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(hint(tr(m::QuickTaskMenuEditorWindow_SeparatorHint), &p).flex_1())
+            // Wraps in a narrow window rather than pushing Close out of it.
+            .child(hint(tr(m::QuickTaskMenuEditorWindow_SeparatorHint), &p).flex_1().min_w_0())
             .child(
                 sharex_ui::a11y::name(text_button_frame("close", ButtonContent::Text, true, &p), tr(m::QuickTaskMenuEditorWindow_Close))
+                    .flex_none()
                     .w(px(88.0))
                     .h(px(34.0))
                     .flex()

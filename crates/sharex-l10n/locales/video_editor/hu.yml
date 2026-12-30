@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Média importálása..."
   KeepClipsTogether: "Klipek egyben tartása"
   LibrariesMissing: "A ShareX számára szükséges FFmpeg-könyvtárakat nem sikerült betölteni. Telepítse újra a ShareX-et a helyreállításukhoz. {0}"
+  LibrariesNeedMacOS: "A ShareX számára szükséges FFmpeg-könyvtárak csak macOS {0} vagy újabb rendszeren működnek."
   LockTrack: "Zárolás"
   Media: "Média"
   MediaFiles: "Médiafájlok"

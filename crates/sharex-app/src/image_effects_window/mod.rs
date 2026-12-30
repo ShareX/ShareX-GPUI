@@ -339,7 +339,7 @@ fn open_with(
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(1040.0), px(620.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     // Kept here too, so a window that fails to open still hands the presets back and the capture goes on.
@@ -859,7 +859,7 @@ impl ImageEffectsWindow {
                 path.set_file_name(name);
             }
             let target = path.clone();
-            let saved = sharex_ui::large_stack::spawn_fallible("image-effects-save", move || sharex_imaging::save_image(&image, &target)).await;
+            let saved = sharex_ui::large_stack::spawn_fallible("image-effects-save", move || sharex_tools::image_converter::save_image(&image, &target)).await;
             let _ = this.update(cx, |this, cx| {
                 match saved {
                     Ok(()) => {
@@ -929,7 +929,7 @@ impl ImageEffectsWindow {
         if e.keystroke.modifiers.modified() {
             return;
         }
-        match e.keystroke.key.as_str() {
+        match sharex_ui::keys::key_name(&e.keystroke) {
             "delete" if self.model.effect().is_some() && !self.typing(window, cx) => self.command(EffectsModel::remove_effect, window, cx),
             "f5" => self.refresh_preview(Duration::ZERO, window, cx),
             "escape" if self.open_combo.is_none() && self.picker.is_none() && self.gradient.is_none() && self.add_menu.is_none() => {

@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", קודק שמע: {0}"
   VideoInfo_Summary: "שם קובץ: {0}, משך: {1}, קצב סיביות: {2} קילוביט/שנייה"
   VideoInfo_Video_details: ", קודק וידאו: {0}, רזולוציה: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "פרטי"
-  YouTubeVideoPrivacy_Public: "ציבורי"
-  YouTubeVideoPrivacy_Unlisted: "לא רשום"

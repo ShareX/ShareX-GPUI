@@ -1,32 +1,40 @@
 [package]
 name = "sharex-record"
-description = "Screen recording engine: recorder trait, media clock, audio mixer, adaptive GIF encoder, FFmpeg runner, and platform backends."
+description = "Screen recording engine: recorder trait, media clock, audio mixer, GIF writer, MP4 writer, and platform backends."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 # Layer 1 crate (R003 §6 rule 2): no UI framework, no async runtime, no HTTP.
 [dependencies]
+sharex-files.workspace = true
 sharex-core.workspace = true
 sharex-session.workspace = true
-sharex-l10n.workspace = true
 image.workspace = true
-# The GIF writer writes partial frames with one global palette, which `image`'s encoder cannot do.
-# Same version `image` already builds; no new code.
-gif = { version = "0.14", default-features = false, features = ["std"] }
+gifski.workspace = true
 # GIF frame cache (#719): fast block compression of frame deltas. Pure Rust; block API only,
 # with bounds-checked decoding of the cache file.
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "checked-decode"] }
 anyhow.workspace = true
 log.workspace = true
 uuid.workspace = true
+# The GIF frame cache, a file that the system deletes when it is closed, also after a crash.
+tempfile = "3"
 
 [dev-dependencies]
+# Reads the recorded GIFs' frames as they are in the file. Same version `image` already builds.
+gif = { version = "0.14", default-features = false, features = ["std"] }
 sharex-test-support.workspace = true
+# The MP4 writer of the native Linux recorder, whose tests run everywhere.
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
 # Release-bench comparison for #719 against C#'s Deflate fastest (`CompressionLevel.Fastest`); already in `Cargo.lock`.
 flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
+# The MP4 writer where the graphics adapter has no video support (`mp4.rs`).
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
 windows = { version = "0.101", features = [
     "Foundation",
     "Graphics",
@@ -43,6 +51,7 @@ windows = { version = "0.101", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media",
     "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
@@ -50,7 +59,7 @@ windows = { version = "0.101", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
     "Win32_System_Performance",
-    "Win32_System_Registry",
+    "Win32_System_Power",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_System_WinRT",
@@ -62,6 +71,8 @@ windows = { version = "0.101", features = [
 windows-core = "0.101"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# What to do about a missing Screen Recording permission.
+sharex-l10n.workspace = true
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
@@ -153,6 +164,9 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "pipewire", "screencast"] }
 futures-lite = "2"
+# The MP4 writer: FFmpeg's libraries, called in-process.
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
 libc = "0.2"
 memmap2 = "0.9"
 pipewire = "0.10.1"

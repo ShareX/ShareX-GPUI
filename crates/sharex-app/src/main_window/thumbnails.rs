@@ -20,7 +20,7 @@ use gpui::{
     StyledImage, Window,
 };
 use sharex_core::drawing::DSize;
-use sharex_core::files::{is_image_file, is_text_file, is_video_file};
+use sharex_core::files::{is_audio_file, is_image_file, is_text_file, is_video_file};
 use sharex_core::{TaskStatus, ThumbnailTitleLocation, ThumbnailViewClickAction};
 use sharex_icons::app as i;
 pub(crate) use sharex_imaging::preview_size;
@@ -47,6 +47,9 @@ const TITLE_HEIGHT: f32 = 18.0;
 /// `AnimatedImagePreview`: frame delays under 20 ms play at 100 ms, as browsers do.
 const MIN_FRAME_MS: u32 = 20;
 const DEFAULT_FRAME_MS: u32 = 100;
+
+/// Thumbnails kept in memory; the ones out of view are dropped beyond this, and made again when they are scrolled to.
+const MAX_THUMBNAILS: usize = 300;
 
 /// `ShowPlayIcon`'s circle: 50 x 50, `#B8181818`, corner radius 25, with an 18px `#A9A9A9` play icon in it.
 const PLAY_ICON_SIZE: f32 = 50.0;
@@ -132,6 +135,8 @@ pub(super) fn placeholder_icon(task: &TaskItem) -> &'static str {
     let name = task.file_path.clone().unwrap_or_else(|| PathBuf::from(&task.file_name));
     if name.as_os_str().is_empty() {
         i::FILE
+    } else if is_audio_file(&name) {
+        i::AUDIO
     } else if is_video_file(&name) {
         i::FILE_VIDEO
     } else if is_text_file(&name) {
@@ -177,7 +182,7 @@ impl ClickCommand {
     pub(super) fn run(self, cx: &mut App) {
         match self {
             ClickCommand::ShowImages(path) => {
-                let tasks = AppState::get(cx).tasks.iter().rev().filter_map(|t| t.file_path.clone());
+                let tasks = super::task_bar::listed_indices(cx).into_iter().filter_map(|index| AppState::get(cx).tasks[index].file_path.clone());
                 let (images, index) = viewer_images(tasks, &path, Path::is_file);
                 crate::image_viewer::show_files(images, index, cx);
             }
@@ -190,7 +195,7 @@ impl ClickCommand {
     }
 }
 
-/// `ShowImagesInViewer`: the tasks' image files that exist, newest first as the view lists them, and where `path` is
+/// `ShowImagesInViewer`: the tasks' image files that exist, in the order the view lists them, and where `path` is
 /// among them (the first when it is not).
 pub(super) fn viewer_images(files: impl Iterator<Item = PathBuf>, path: &Path, exists: impl Fn(&Path) -> bool) -> (Vec<PathBuf>, usize) {
     let images: Vec<PathBuf> = files.filter(|p| !p.as_os_str().is_empty() && exists(p) && is_image_file(p)).collect();
@@ -260,7 +265,7 @@ fn resized(image: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
     if (w, h) == image.dimensions() {
         image.clone()
     } else {
-        image::imageops::thumbnail(image, w, h)
+        sharex_imaging::resize_thumbnail(image, w, h)
     }
 }
 
@@ -319,6 +324,8 @@ struct Entry {
 struct Thumbnails {
     entries: HashMap<u64, Entry>,
     stale: Vec<Arc<RenderImage>>,
+    /// The tasks whose cards asked for their thumbnail since the last [`Thumbnails::trim`]: the rows in view.
+    drawn: HashSet<u64>,
 }
 
 /// The state of the thumbnail view.
@@ -326,7 +333,7 @@ struct Thumbnails {
 pub(super) struct ThumbnailView {
     images: Thumbnails,
     hover: Option<Hover>,
-    scroll: gpui::UniformListScrollHandle,
+    pub(super) scroll: gpui::UniformListScrollHandle,
     /// The view's width, measured on the last frame.
     width: Option<f32>,
     columns: usize,
@@ -352,6 +359,19 @@ impl Thumbnails {
             if let Some(entry) = self.entries.remove(&id) {
                 self.release(entry);
             }
+        }
+    }
+
+    /// Drops the thumbnails the last frame did not draw when there are too many: the list grows with every capture
+    /// while ShareX runs. A video's stays, as it can't be made again once the file is gone.
+    fn trim(&mut self) {
+        let drawn = std::mem::take(&mut self.drawn);
+        if self.entries.len() <= MAX_THUMBNAILS {
+            return;
+        }
+        let hidden: Vec<Entry> = self.entries.extract_if(|id, entry| !drawn.contains(id) && !matches!(entry.source, Source::Shell(_))).map(|(_, entry)| entry).collect();
+        for entry in hidden {
+            self.release(entry);
         }
     }
 }
@@ -412,7 +432,7 @@ fn frame_duration(frame: &image::Frame) -> u32 {
 pub(crate) fn play_animation(path: PathBuf, max_size: u32, tx: async_channel::Sender<(Arc<RenderImage>, u32)>) {
     let send = |image: image::RgbaImage, ms: u32| {
         let (w, h) = preview_size(image.width(), image.height(), max_size, max_size);
-        let image = if (w, h) == image.dimensions() { image } else { image::imageops::resize(&image, w, h, image::imageops::FilterType::Triangle) };
+        let image = if (w, h) == image.dimensions() { image } else { sharex_imaging::resize_filtered(&image, w, h, image::imageops::FilterType::Triangle) };
         tx.send_blocking((to_render_image(image), ms)).is_ok()
     };
     loop {
@@ -465,6 +485,7 @@ impl MainWindow {
 
     /// The thumbnail of a task, at `pixels` device pixels, starting to decode it when there is none yet.
     fn task_thumbnail(&mut self, task: &TaskItem, pixels: (u32, u32), cx: &mut Context<Self>) -> Option<(Arc<RenderImage>, u32, u32)> {
+        self.thumbnails.images.drawn.insert(task.id);
         let exists = self.task_file_exists(task);
         let Some(source) = task_source(task, |_| exists) else {
             // A video file whose file is gone keeps the thumbnail it already decoded (`Refresh` leaves it when the
@@ -507,7 +528,7 @@ impl MainWindow {
                 }
                 // `GetFileThumbnail` at the box's pixel size, then `CreatePreview` (the shell may return a larger one).
                 (Source::Shell(path), _) => {
-                    let thumbnail = sharex_ui::file_thumbnail(path, max_w, max_h).ok_or_else(|| anyhow::anyhow!("no shell thumbnail"))?;
+                    let thumbnail = sharex_ui::file_thumbnail(path, max_w, max_h, true).ok_or_else(|| anyhow::anyhow!("no shell thumbnail"))?;
                     let (w, h) = preview_size(thumbnail.width(), thumbnail.height(), max_w, max_h);
                     resized(&thumbnail, w, h)
                 }
@@ -596,6 +617,7 @@ impl MainWindow {
             self.selection.keyboard_focus = None;
         }
         self.thumbnails.images.retain(&ids);
+        self.thumbnails.images.trim();
         self.thumbnails.exists.retain(|id, _| ids.contains(id));
         // Gone from the list, or not painted in the last frame (scrolled away).
         if self.thumbnails.hover.as_ref().is_some_and(|h| !ids.contains(&h.id) || !h.painted.replace(false)) {
@@ -678,7 +700,7 @@ impl MainWindow {
         let shown = self.shown_indices(cx);
         range
             .map(|row| {
-                // Only the tasks of the rows on screen, newest first.
+                // Only the tasks of the rows on screen.
                 let tasks = &AppState::get(cx).tasks;
                 let cards: Vec<TaskItem> = shown.iter().skip(row * columns).take(columns).map(|&index| tasks[index].clone()).collect();
                 let mut line = div().flex();
@@ -965,6 +987,26 @@ mod tests {
     }
 
     #[test]
+    fn thumbnails_out_of_view_are_dropped_beyond_the_limit() {
+        let entry = |source| Entry { source, size: (1, 1), thumb: Thumb::Ready(to_render_image(image::RgbaImage::new(1, 1)), 1, 1) };
+        let mut images = Thumbnails::default();
+        for id in 0..MAX_THUMBNAILS as u64 {
+            images.entries.insert(id, entry(Source::Image));
+        }
+        images.drawn = HashSet::from([1, 2]);
+        images.trim();
+        assert_eq!(images.entries.len(), MAX_THUMBNAILS);
+        assert!(images.stale.is_empty() && images.drawn.is_empty());
+        // One more, a video: the ones in view and the video's stay.
+        let video = MAX_THUMBNAILS as u64;
+        images.entries.insert(video, entry(Source::Shell("a.mp4".into())));
+        images.drawn = HashSet::from([1, 2]);
+        images.trim();
+        assert_eq!(images.entries.keys().copied().collect::<HashSet<_>>(), HashSet::from([1, 2, video]));
+        assert_eq!(images.stale.len(), MAX_THUMBNAILS - 2);
+    }
+
+    #[test]
     fn columns_fit_whole_cards() {
         // A 200px thumbnail takes 218px with its card.
         assert_eq!(columns(218.0 * 3.0, 200, 1.0), 3);
@@ -1006,6 +1048,8 @@ mod tests {
         assert_eq!(placeholder_icon(&t), i::FILE);
         t.file_name = "clip.mp4".into();
         assert_eq!(placeholder_icon(&t), i::FILE_VIDEO);
+        t.file_name = "sound.m4a".into();
+        assert_eq!(placeholder_icon(&t), i::AUDIO);
         t.file_path = Some(PathBuf::from("notes.txt"));
         assert_eq!(placeholder_icon(&t), i::FILE_TEXT);
         t.file_path = Some(PathBuf::from("a.PNG"));

@@ -423,6 +423,180 @@ class ManifestTest(unittest.TestCase):
         message = self.fail_to_build("--dir", str(self.directory / "nowhere"))
         self.assertIn("does not exist", message)
 
+    def write_base_manifest(self, overrides=None, drop=()):
+        """Writes a valid Windows+Linux base manifest for --base-manifest merge tests."""
+        base = {
+            "schema": 1,
+            "product": "sharex-rust",
+            "repo": "ShareX/ShareX-GPUI",
+            "seq": 12,
+            "version": "0.5.0",
+            "channel": "prerelease",
+            "issued_at": "2026-12-20T01:02:03Z",
+            "expires_at": "2027-12-20T01:02:03Z",
+            "min_updater_version": "0.1.0",
+            "artifacts": [
+                {
+                    "id": "linux-x64-appimage",
+                    "kind": "appimage",
+                    "os": "linux",
+                    "arch": "x86_64",
+                    "file": "ShareX-0.5.0-linux-x64.AppImage",
+                    "size": 100,
+                    "sha256": "a" * 64,
+                },
+                {
+                    "id": "windows-x64-setup",
+                    "kind": "installer",
+                    "os": "windows",
+                    "arch": "x86_64",
+                    "file": "ShareX-0.5.0-setup-x64.exe",
+                    "size": 200,
+                    "sha256": "b" * 64,
+                },
+            ],
+        }
+        if overrides:
+            base.update(overrides)
+        for key in drop:
+            base.pop(key, None)
+        path = self.directory / "base-sharex-release.json"
+        path.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    def run_merge(self, base_path, pkg_dir, *extra_args, version="0.5.0"):
+        command = [
+            sys.executable,
+            str(SCRIPT),
+            "--base-manifest",
+            str(base_path),
+            "--dir",
+            str(pkg_dir),
+            "--version",
+            version,
+            "--out",
+            str(self.out),
+        ]
+        command.extend(extra_args)
+        return subprocess.run(command, capture_output=True, text=True)
+
+    def test_base_manifest_merges_macos_and_preserves_metadata(self):
+        base_path = self.write_base_manifest()
+        pkg_dir = self.directory / "macos"
+        pkg_dir.mkdir()
+        write_zip(
+            pkg_dir / "ShareX-0.5.0-macos-arm64.zip",
+            {"ShareX.app/Contents/MacOS/sharex": b"macos-bin"},
+        )
+
+        result = self.run_merge(base_path, pkg_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(list(merged.keys()), FIELDS)
+        self.assertEqual(merged["seq"], 12)
+        self.assertEqual(merged["channel"], "prerelease")
+        self.assertEqual(merged["issued_at"], "2026-12-20T01:02:03Z")
+        self.assertEqual(merged["expires_at"], "2027-12-20T01:02:03Z")
+        self.assertEqual(merged["min_updater_version"], "0.1.0")
+        self.assertEqual(
+            [a["id"] for a in merged["artifacts"]],
+            ["linux-x64-appimage", "macos-arm64-app", "windows-x64-setup"],
+        )
+        macos = next(a for a in merged["artifacts"] if a["id"] == "macos-arm64-app")
+        self.assertEqual(list(macos.keys()), ARTIFACT_FIELDS)
+        self.assertEqual(
+            macos["files"],
+            [{"path": "ShareX.app/Contents/MacOS/sharex", "sha256": digest_of(b"macos-bin"), "size": len(b"macos-bin")}],
+        )
+
+    def test_base_manifest_replaces_existing_artifact_idempotently(self):
+        base_path = self.write_base_manifest()
+        pkg_dir = self.directory / "macos"
+        pkg_dir.mkdir()
+        zip_path = pkg_dir / "ShareX-0.5.0-macos-arm64.zip"
+        write_zip(zip_path, {"ShareX.app/Contents/MacOS/sharex": b"first"})
+        self.assertEqual(self.run_merge(base_path, pkg_dir).returncode, 0)
+
+        first_out = self.directory / "first.json"
+        first_out.write_bytes(self.out.read_bytes())
+        write_zip(zip_path, {"ShareX.app/Contents/MacOS/sharex": b"second"})
+        result = self.run_merge(first_out, pkg_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(self.out.read_text(encoding="utf-8"))
+        macos_entries = [a for a in merged["artifacts"] if a["id"] == "macos-arm64-app"]
+        self.assertEqual(len(macos_entries), 1)
+        self.assertEqual(macos_entries[0]["sha256"], digest_of(zip_path.read_bytes()))
+        self.assertEqual(len(merged["artifacts"]), 3)
+
+    def test_base_manifest_preserves_optional_omissions(self):
+        base_path = self.write_base_manifest(drop=("expires_at", "min_updater_version"))
+        pkg_dir = self.directory / "macos"
+        pkg_dir.mkdir()
+        write_zip(pkg_dir / "ShareX-0.5.0-macos-arm64.zip", {"ShareX.app/Contents/MacOS/sharex": b"bin"})
+        result = self.run_merge(base_path, pkg_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertNotIn("expires_at", merged)
+        self.assertNotIn("min_updater_version", merged)
+
+    def test_base_manifest_validates_explicit_seq_and_channel_and_schema(self):
+        pkg_dir = self.directory / "macos"
+        pkg_dir.mkdir()
+        write_zip(pkg_dir / "ShareX-0.5.0-macos-arm64.zip", {"ShareX.app/Contents/MacOS/sharex": b"bin"})
+
+        base_path = self.write_base_manifest()
+        self.assertEqual(self.run_merge(base_path, pkg_dir, "--seq", "12", "--channel", "prerelease").returncode, 0)
+        self.assertIn("does not match base manifest seq", self.run_merge(base_path, pkg_dir, "--seq", "99").stderr)
+        self.assertIn("does not match base manifest channel", self.run_merge(base_path, pkg_dir, "--channel", "stable").stderr)
+        self.assertIn("does not match --version", self.run_merge(base_path, pkg_dir, version="0.5.1").stderr)
+        self.assertIn("does not match --repo", self.run_merge(base_path, pkg_dir, "--repo", "ShareX/ShareX").stderr)
+
+        bad_schema = self.write_base_manifest({"schema": 2})
+        self.assertIn("schema must be 1", self.run_merge(bad_schema, pkg_dir).stderr)
+        bad_product = self.write_base_manifest({"product": "other"})
+        self.assertIn("product must be 'sharex-rust'", self.run_merge(bad_product, pkg_dir).stderr)
+        bad_artifacts = self.write_base_manifest({"artifacts": [{"id": "only-id"}]})
+        self.assertIn("missing valid 'os'", self.run_merge(bad_artifacts, pkg_dir).stderr)
+        dup_artifacts = self.write_base_manifest(
+            {
+                "artifacts": [
+                    {"id": "x", "os": "linux", "arch": "x86_64", "kind": "appimage", "file": "a"},
+                    {"id": "x", "os": "linux", "arch": "x86_64", "kind": "appimage", "file": "b"},
+                ]
+            }
+        )
+        self.assertIn("duplicate artifact id", self.run_merge(dup_artifacts, pkg_dir).stderr)
+
+    def test_base_manifest_omits_expires_at_when_issued_at_and_zero_expires_days(self):
+        base_path = self.write_base_manifest()
+        pkg_dir = self.directory / "macos"
+        pkg_dir.mkdir()
+        write_zip(pkg_dir / "ShareX-0.5.0-macos-arm64.zip", {"ShareX.app/Contents/MacOS/sharex": b"bin"})
+        result = self.run_merge(
+            base_path,
+            pkg_dir,
+            "--issued-at",
+            "2026-12-25T00:00:00Z",
+            "--expires-days",
+            "0",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(merged["issued_at"], "2026-12-25T00:00:00Z")
+        self.assertNotIn("expires_at", merged)
+
+    def test_seq_and_channel_remain_required_without_base_manifest(self):
+        pkg_dir = self.directory / "pkg"
+        pkg_dir.mkdir()
+        write_zip(pkg_dir / "ShareX-0.5.0-macos-arm64.zip", {"ShareX.app/Contents/MacOS/sharex": b"bin"})
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--dir", str(pkg_dir), "--version", "0.5.0", "--out", str(self.out)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--seq and --channel are required", result.stderr)
+
 
 class NameTest(unittest.TestCase):
     """The name of an entry, as the manifest writes it."""

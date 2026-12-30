@@ -32,8 +32,7 @@ fn oauth1_matches_rfc5849_test_vector_and_three_legged_flow() {
         "GET&http%3A%2F%2Fphotos.example.net%2Fphotos&file%3Dvacation.jpg%26oauth_consumer_key%3Ddpf43f3p2l4k3l03%26oauth_nonce%3Dkllo9940pd9333jh%26oauth_signature_method%3DHMAC-SHA1%26oauth_timestamp%3D1191242096%26oauth_token%3Dnnch734d00sl2jdk%26oauth_version%3D1.0%26size%3Doriginal"
     );
     assert_eq!(signed.signature, "tR3+Ty81lMeYAr/Fid0kMTYa/WM=");
-    assert!(signed.authorization_header.starts_with("OAuth "));
-    assert!(signed.authorization_header.contains("oauth_signature=\"tR3%2BTy81lMeYAr%2FFid0kMTYa%2FWM%3D\""));
+    assert!(signed.url.ends_with("&oauth_signature=tR3%2BTy81lMeYAr%2FFid0kMTYa%2FWM%3D"), "{}", signed.url);
 
     // 3-legged mock flow: request token -> authorize URL -> verifier exchange -> access token.
     let (base, recorded) = serve_sequence(vec![

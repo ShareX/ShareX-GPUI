@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Importer medier..."
   KeepClipsTogether: "Hold klip samlet"
   LibrariesMissing: "De FFmpeg-biblioteker, som ShareX kræver, kunne ikke indlæses. Geninstaller ShareX for at gendanne dem. {0}"
+  LibrariesNeedMacOS: "De FFmpeg-biblioteker, som ShareX kræver, fungerer kun på macOS {0} eller nyere."
   LockTrack: "Lås"
   Media: "Medier"
   MediaFiles: "Mediefiler"

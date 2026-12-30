@@ -160,7 +160,7 @@ pub fn ask(path: PathBuf, cx: &mut App) -> async_channel::Receiver<Option<PathBu
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let for_window = reply.clone();
@@ -394,7 +394,7 @@ impl Render for FileExistWindow {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_font(crate::main_window::monospace_font())
+                    .text_font(sharex_ui::fonts::monospace())
                     .font_weight(FontWeight::NORMAL)
                     .tip(path_tip)
                     .child(path.clone()),
@@ -540,6 +540,7 @@ mod tests {
         let missing = std::env::temp_dir().join("sharex-file-exist-missing").join("nothing.png");
         for action in [FileExistAction::Ask, FileExistAction::Overwrite, FileExistAction::UniqueName, FileExistAction::Cancel] {
             assert_eq!(task_helpers::handle_exists_file(missing.clone(), action), ExistingFile::Use(missing.clone()));
+            task_helpers::path_settled(&missing);
         }
     }
 

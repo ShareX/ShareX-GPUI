@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Media importeren..."
   KeepClipsTogether: "Clips bij elkaar houden"
   LibrariesMissing: "De FFmpeg-bibliotheken die ShareX nodig heeft, kunnen niet worden geladen. Installeer ShareX opnieuw om ze te herstellen. {0}"
+  LibrariesNeedMacOS: "De FFmpeg-bibliotheken die ShareX nodig heeft, werken alleen op macOS {0} of nieuwer."
   LockTrack: "Vergrendelen"
   Media: "Media"
   MediaFiles: "Mediabestanden"

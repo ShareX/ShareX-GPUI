@@ -233,7 +233,7 @@ pub(super) enum OpenCommand {
 }
 
 impl OpenCommand {
-    fn run(self, cx: &mut gpui::App) {
+    pub(super) fn run(self, cx: &mut gpui::App) {
         match self {
             OpenCommand::Url(url) => sharex_core::shell::open_url(&url),
             OpenCommand::File(path) => crate::tasks::open_file(&path, cx),
@@ -263,7 +263,7 @@ pub(super) struct TaskListView {
     /// What each task's row last showed, which the next refresh starts from.
     cells: HashMap<u64, RowCells>,
     drag: Option<ColumnDrag>,
-    scroll: gpui::UniformListScrollHandle,
+    pub(super) scroll: gpui::UniformListScrollHandle,
     /// The row under the pointer and the row a left press is held on, by task id; set at each render (#745).
     pointer: Option<gpui::Entity<sharex_ui::list_item::ListPointer>>,
 }
@@ -414,7 +414,7 @@ impl MainWindow {
             .child(line)
     }
 
-    /// The rows in `range`, newest first.
+    /// The rows in `range`.
     fn task_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let shown = self.shown_indices(cx);
         let tasks = &AppState::get(cx).tasks;

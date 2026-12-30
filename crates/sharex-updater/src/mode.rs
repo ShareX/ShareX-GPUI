@@ -1,9 +1,10 @@
 //! Which kind of install this is, and what the updater may do in it.
 //!
 //! The updater may only replace an install it owns. An install the system package manager owns is not ours to
-//! replace: a .deb, a .rpm, a Flatpak, a Snap and a macOS bundle that is not signed with Developer ID are only
-//! reported, never changed. An install under Program Files on Windows cannot be written to, so the updater
-//! downloads the installer of the release into the local data of the user and runs it there.
+//! replace: a .deb, a .rpm, a Flatpak, and a Snap are only reported, never changed. User-writable installs on
+//! Windows, Linux (user installs and writable AppImages), and macOS (writable `.app` bundles) support seamless
+//! updates; an install under Program Files on Windows cannot be written to, so the updater downloads the installer
+//! of the release into the local data of the user and runs it there.
 //!
 //! The detection is a function of what is told to it, not of what it finds on the disk, so every rule is tested.
 
@@ -24,7 +25,13 @@ pub enum InstallMode {
         /// The folder the installer is put in.
         installer_dir: PathBuf,
     },
-    /// A macOS bundle that is signed with Developer ID: the bundle is swapped as a whole.
+    /// An AppImage: one file that is swapped in place, by writing the new file next to the old one and renaming it
+    /// over it.
+    LinuxAppImage {
+        /// The file of the AppImage.
+        path: PathBuf,
+    },
+    /// A macOS bundle in a writable folder: the bundle is swapped as a whole.
     MacOsBundle {
         /// The bundle.
         bundle: PathBuf,
@@ -49,6 +56,10 @@ pub struct InstallContext {
     pub flatpak: bool,
     /// Whether the program runs inside a Snap.
     pub snap: bool,
+    /// The folder of the user on Unix.
+    pub home: Option<PathBuf>,
+    /// The folder where Linux keeps the data of the user.
+    pub xdg_data_home: Option<PathBuf>,
     /// The folder of the local data of the user on Windows.
     pub local_app_data: Option<PathBuf>,
     /// The folder Windows keeps its programs in.
@@ -57,6 +68,8 @@ pub struct InstallContext {
     pub program_files_x86: Option<PathBuf>,
     /// The Apple team the bundle is signed with, when it is signed with Developer ID.
     pub team_id: Option<String>,
+    /// The slot root passed by `sharex-launcher`, when running inside launcher-managed slots.
+    pub slot_root: Option<PathBuf>,
 }
 
 impl InstallContext {
@@ -68,12 +81,23 @@ impl InstallContext {
             appimage: sys::appimage_path(),
             flatpak: sys::is_flatpak(),
             snap: sys::is_snap(),
+            home: sys::home_dir(),
+            xdg_data_home: sys::xdg_data_home(),
             local_app_data: sys::local_app_data(),
             program_files: sys::program_files(),
             program_files_x86: sys::program_files_x86(),
             team_id: sys::macos_team_id(),
+            slot_root: parse_slot_root(std::env::var_os(sys::SLOT_ROOT_ENV)),
         }
     }
+}
+
+/// Parses `SHAREX_SLOT_ROOT`, accepting only non-empty absolute paths.
+fn parse_slot_root(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 /// What the updater may do in this install.
@@ -89,11 +113,49 @@ pub fn detect(context: &InstallContext) -> InstallMode {
             reason: "the program runs inside a Snap, which the system package manager owns".to_string(),
         };
     }
-    // Linux AppImage installs notify only: without OS-level code signing on Linux, the updater offers the release
-    // page instead of swapping the binary in place.
-    if context.appimage.is_some() {
-        return InstallMode::NotifyOnly {
-            reason: "Linux AppImage installs notify only; download the new release from the release page".to_string(),
+    // An AppImage is one file: it is swapped in place when it is not a link and its folder is user-owned, writable,
+    // not shared, and not a system folder.
+    if context.os == "linux"
+        && let Some(appimage) = &context.appimage
+    {
+        match sys::symlink_metadata_or_none(appimage) {
+            Ok(Some(metadata)) if sys::is_reparse_point(&metadata) => {
+                return InstallMode::NotifyOnly {
+                    reason: format!("the AppImage {} is a link and is not replaced", appimage.display()),
+                };
+            }
+            Err(error) => {
+                return InstallMode::NotifyOnly {
+                    reason: format!("the AppImage {} could not be checked: {error}", appimage.display()),
+                };
+            }
+            _ => {}
+        }
+        let Some(folder) = folder_of(appimage) else {
+            return InstallMode::NotifyOnly {
+                reason: "the path of the AppImage has no folder".to_string(),
+            };
+        };
+        if is_system_folder(&folder) {
+            return InstallMode::NotifyOnly {
+                reason: format!("the AppImage is in {}, which the system owns", folder.display()),
+            };
+        }
+        if !writable(&folder) {
+            return InstallMode::NotifyOnly {
+                reason: format!("the folder {} of the AppImage cannot be written", folder.display()),
+            };
+        }
+        if shared(&folder) {
+            return InstallMode::NotifyOnly {
+                reason: format!(
+                    "the folder {} of the AppImage may be written by other users",
+                    folder.display()
+                ),
+            };
+        }
+        return InstallMode::LinuxAppImage {
+            path: appimage.clone(),
         };
     }
     match context.os.as_str() {
@@ -183,6 +245,19 @@ fn detect_macos(context: &InstallContext) -> InstallMode {
             reason: "the program is not inside an application bundle".to_string(),
         };
     };
+    match sys::symlink_metadata_or_none(&bundle) {
+        Ok(Some(metadata)) if sys::is_reparse_point(&metadata) => {
+            return InstallMode::NotifyOnly {
+                reason: format!("the bundle {} is a link and is not replaced", bundle.display()),
+            };
+        }
+        Err(error) => {
+            return InstallMode::NotifyOnly {
+                reason: format!("the bundle {} could not be checked: {error}", bundle.display()),
+            };
+        }
+        _ => {}
+    }
     let Some(folder) = folder_of(&bundle) else {
         return InstallMode::NotifyOnly {
             reason: "the bundle has no folder".to_string(),
@@ -193,10 +268,9 @@ fn detect_macos(context: &InstallContext) -> InstallMode {
             reason: format!("the folder {} of the bundle cannot be written", folder.display()),
         };
     }
-    // A bundle that is not signed with Developer ID has no team to check the new one against, so it is not swapped.
-    if context.team_id.is_none() {
+    if sys::is_world_writable(&folder).unwrap_or(true) {
         return InstallMode::NotifyOnly {
-            reason: "the bundle is not signed with Developer ID".to_string(),
+            reason: format!("the folder {} of the bundle may be written by other users", folder.display()),
         };
     }
     InstallMode::MacOsBundle { bundle }
@@ -204,8 +278,8 @@ fn detect_macos(context: &InstallContext) -> InstallMode {
 
 /// A program of Linux.
 ///
-/// Linux installs (system packages, tarballs, AppImages) are notify-only: updates come from the package manager or
-/// the release page.
+/// System package installs (`/usr`, `/opt`, `/snap`, `/bin`, `/sbin`, `/var/lib/flatpak`, Flatpak, Snap) remain
+/// notify-only because the system package manager owns them. User installs use slots managed by `sharex-launcher`.
 fn detect_linux(context: &InstallContext) -> InstallMode {
     if let Some(folder) = folder_of(&context.exe_path)
         && is_system_folder(&folder)
@@ -214,9 +288,74 @@ fn detect_linux(context: &InstallContext) -> InstallMode {
             reason: format!("the program is in {}, which the system package manager owns", folder.display()),
         };
     }
-    InstallMode::NotifyOnly {
-        reason: "Linux installs notify only; update through your package manager or the release page".to_string(),
+    let root = context
+        .slot_root
+        .clone()
+        .filter(|path| path.is_absolute())
+        .or_else(|| slot_root_from_exe(&context.exe_path))
+        .or_else(|| {
+            context
+                .xdg_data_home
+                .as_ref()
+                .map(|data| data.join("sharex").join("updater"))
+        })
+        .or_else(|| {
+            context
+                .home
+                .as_ref()
+                .map(|home| home.join(".local").join("share").join("sharex").join("updater"))
+        });
+    let Some(root) = root else {
+        return InstallMode::NotifyOnly {
+            reason: "the folder of the user is not known".to_string(),
+        };
+    };
+    match sys::symlink_metadata_or_none(&root) {
+        Ok(Some(_)) => {
+            if let Err(error) = sys::assert_no_symlink_components(&root) {
+                return InstallMode::NotifyOnly {
+                    reason: format!("the folder {} of the update slots cannot be used: {error}", root.display()),
+                };
+            }
+            if !writable(&root) {
+                return InstallMode::NotifyOnly {
+                    reason: format!("the folder {} of the update slots cannot be written", root.display()),
+                };
+            }
+            if shared(&root) {
+                return InstallMode::NotifyOnly {
+                    reason: format!(
+                        "the folder {} of the update slots may be written by other users",
+                        root.display()
+                    ),
+                };
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            return InstallMode::NotifyOnly {
+                reason: format!("the folder {} of the update slots could not be checked: {error}", root.display()),
+            };
+        }
     }
+    InstallMode::AbSlot { root }
+}
+
+/// Finds the slot root when `exe_path` already runs inside `slot_a` or `slot_b`
+/// (for example `<root>/slot_a/sharex`, `<root>/slot_a/app/sharex`, or `<root>/slot_a/ShareX-*-linux-*/app/sharex`).
+fn slot_root_from_exe(exe_path: &Path) -> Option<PathBuf> {
+    let mut current = exe_path.parent()?;
+    for _ in 0..4 {
+        let is_slot = current
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("slot_a") || name.eq_ignore_ascii_case("slot_b"));
+        if is_slot {
+            return current.parent().map(Path::to_path_buf);
+        }
+        current = current.parent()?;
+    }
+    None
 }
 
 /// Whether the folder of the program is one the system owns.
@@ -231,7 +370,7 @@ fn folder_of(path: &Path) -> Option<PathBuf> {
 }
 
 /// The bundle of a program of macOS: the folder with the .app suffix that holds it.
-pub(crate) fn bundle_of(path: &Path) -> Option<PathBuf> {
+pub fn bundle_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|ancestor| {
             ancestor
@@ -270,23 +409,111 @@ mod tests {
         InstallContext {
             os: "linux".to_string(),
             exe_path: exe.to_path_buf(),
+            xdg_data_home: Some(PathBuf::from("/home/user/.local/share")),
+            home: Some(PathBuf::from("/home/user")),
             ..InstallContext::default()
         }
     }
 
     #[test]
     fn a_program_of_the_system_is_only_reported() {
-        let context = linux_context(Path::new("/usr/bin/sharex"));
-        let mode = detect(&context);
-        assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
+        for path in [
+            "/usr/bin/sharex",
+            "/opt/sharex/sharex",
+            "/snap/sharex/current/sharex",
+            "/bin/sharex",
+            "/sbin/sharex",
+            "/var/lib/flatpak/app/sharex/sharex",
+        ] {
+            let context = linux_context(Path::new(path));
+            let mode = detect(&context);
+            assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{path}: {mode:?}");
+        }
     }
 
     #[test]
-    fn a_linux_user_install_is_only_reported() {
+    fn a_linux_user_install_gets_two_slots() {
         let folder = temp_dir("linux-user");
         let context = linux_context(&folder.join("sharex"));
         let mode = detect(&context);
-        assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
+        assert_eq!(
+            mode,
+            InstallMode::AbSlot {
+                root: PathBuf::from("/home/user/.local/share/sharex/updater")
+            }
+        );
+
+        // Falls back to `$HOME/.local/share/sharex/updater` when `xdg_data_home` is absent.
+        let mut home_only = linux_context(&folder.join("sharex"));
+        home_only.xdg_data_home = None;
+        assert_eq!(
+            detect(&home_only),
+            InstallMode::AbSlot {
+                root: PathBuf::from("/home/user/.local/share/sharex/updater")
+            }
+        );
+
+        // Without any known user folder or slot root, reports NotifyOnly.
+        home_only.home = None;
+        assert!(matches!(detect(&home_only), InstallMode::NotifyOnly { .. }));
+    }
+
+    #[test]
+    fn a_linux_install_uses_launcher_slot_root_or_enclosing_slot_parent() {
+        let folder = temp_dir("linux-custom-slot");
+        let mut context = linux_context(
+            &folder
+                .join("slot_b")
+                .join("ShareX-0.7.0-linux-x64")
+                .join("app")
+                .join("sharex"),
+        );
+        assert_eq!(detect(&context), InstallMode::AbSlot { root: folder.clone() });
+
+        let explicit = temp_dir("linux-explicit-slot");
+        context.slot_root = Some(explicit.clone());
+        assert_eq!(detect(&context), InstallMode::AbSlot { root: explicit });
+    }
+
+    #[test]
+    fn slot_root_requires_an_absolute_path() {
+        let absolute = temp_dir("absolute-slot-root");
+        assert_eq!(
+            parse_slot_root(Some(absolute.as_os_str().to_os_string())),
+            Some(absolute.clone())
+        );
+        assert_eq!(parse_slot_root(Some(std::ffi::OsString::from("relative/slots"))), None);
+        assert_eq!(parse_slot_root(Some(std::ffi::OsString::from(""))), None);
+        assert_eq!(parse_slot_root(None), None);
+
+        let mut context = linux_context(&absolute.join("sharex"));
+        context.slot_root = Some(PathBuf::from("relative/slots"));
+        assert_eq!(
+            detect(&context),
+            InstallMode::AbSlot {
+                root: PathBuf::from("/home/user/.local/share/sharex/updater")
+            }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linux_slot_root_that_is_shared_or_a_symlink_is_only_reported() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let shared_root = temp_dir("linux-shared-root");
+        std::fs::set_permissions(&shared_root, std::fs::Permissions::from_mode(0o777)).expect("chmod");
+        let mut context = linux_context(&shared_root.join("slot_a").join("sharex"));
+        context.slot_root = Some(shared_root.clone());
+        assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+        std::fs::set_permissions(&shared_root, std::fs::Permissions::from_mode(0o700)).expect("restore");
+
+        let real_root = temp_dir("linux-real-root");
+        let link_root = temp_dir("linux-link-holder").join("updater-link");
+        std::os::unix::fs::symlink(&real_root, &link_root).expect("symlink");
+        let mut link_context = linux_context(&real_root.join("sharex"));
+        link_context.slot_root = Some(link_root);
+        assert!(matches!(detect(&link_context), InstallMode::NotifyOnly { .. }));
     }
 
     #[test]
@@ -302,12 +529,13 @@ mod tests {
     }
 
     #[test]
-    fn an_appimage_is_only_reported() {
+    fn an_appimage_in_a_writable_folder_is_swapped_in_place() {
         let folder = temp_dir("appimage");
         let appimage = folder.join("ShareX-x86_64.AppImage");
+        std::fs::write(&appimage, b"appimage").expect("write appimage");
         let mut context = linux_context(&appimage);
-        context.appimage = Some(appimage);
-        assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+        context.appimage = Some(appimage.clone());
+        assert_eq!(detect(&context), InstallMode::LinuxAppImage { path: appimage });
     }
 
     #[test]
@@ -315,6 +543,30 @@ mod tests {
         let mut context = linux_context(Path::new("/opt/sharex/ShareX.AppImage"));
         context.appimage = Some(PathBuf::from("/opt/sharex/ShareX.AppImage"));
         assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_or_shared_appimage_is_only_reported() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = temp_dir("appimage-link");
+        let real = folder.join("real.AppImage");
+        let link = folder.join("ShareX.AppImage");
+        std::fs::write(&real, b"appimage").expect("write real");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let mut context = linux_context(&link);
+        context.appimage = Some(link);
+        assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+
+        let shared_dir = temp_dir("appimage-shared");
+        let appimage = shared_dir.join("ShareX.AppImage");
+        std::fs::write(&appimage, b"appimage").expect("write appimage");
+        std::fs::set_permissions(&shared_dir, std::fs::Permissions::from_mode(0o777)).expect("chmod");
+        let mut shared_context = linux_context(&appimage);
+        shared_context.appimage = Some(appimage);
+        assert!(matches!(detect(&shared_context), InstallMode::NotifyOnly { .. }));
+        std::fs::set_permissions(&shared_dir, std::fs::Permissions::from_mode(0o700)).expect("restore");
     }
 
     #[test]
@@ -447,7 +699,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bundle_that_is_not_signed_with_developer_id_is_only_reported() {
+    fn an_adhoc_bundle_in_a_writable_folder_is_swapped() {
         let folder = temp_dir("adhoc-bundle");
         let bundle = folder.join("ShareX.app");
         std::fs::create_dir_all(bundle.join("Contents/MacOS")).expect("the bundle is made");
@@ -457,7 +709,39 @@ mod tests {
             team_id: None,
             ..InstallContext::default()
         };
-        assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+        assert_eq!(detect(&context), InstallMode::MacOsBundle { bundle });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_or_world_writable_macos_bundle_is_only_reported() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = temp_dir("macos-link");
+        let real_bundle = folder.join("Real.app");
+        std::fs::create_dir_all(real_bundle.join("Contents/MacOS")).expect("real bundle");
+        let link_bundle = folder.join("ShareX.app");
+        std::os::unix::fs::symlink(&real_bundle, &link_bundle).expect("symlink");
+        let link_context = InstallContext {
+            os: "macos".to_string(),
+            exe_path: link_bundle.join("Contents/MacOS/sharex"),
+            team_id: None,
+            ..InstallContext::default()
+        };
+        assert!(matches!(detect(&link_context), InstallMode::NotifyOnly { .. }));
+
+        let world_dir = temp_dir("macos-world");
+        let bundle = world_dir.join("ShareX.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).expect("bundle");
+        std::fs::set_permissions(&world_dir, std::fs::Permissions::from_mode(0o777)).expect("chmod");
+        let world_context = InstallContext {
+            os: "macos".to_string(),
+            exe_path: bundle.join("Contents/MacOS/sharex"),
+            team_id: Some("ABCDE12345".to_string()),
+            ..InstallContext::default()
+        };
+        assert!(matches!(detect(&world_context), InstallMode::NotifyOnly { .. }));
+        std::fs::set_permissions(&world_dir, std::fs::Permissions::from_mode(0o700)).expect("restore");
     }
 
     #[test]
@@ -470,5 +754,21 @@ mod tests {
             ..InstallContext::default()
         };
         assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
+    }
+
+    #[test]
+    fn a_macos_context_ignores_appimage_path() {
+        let folder = temp_dir("macos-ignores-appimage");
+        let bundle = folder.join("ShareX.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).expect("the bundle is made");
+        let appimage = folder.join("ShareX.AppImage");
+        std::fs::write(&appimage, b"appimage").expect("write appimage");
+        let context = InstallContext {
+            os: "macos".to_string(),
+            exe_path: bundle.join("Contents/MacOS/sharex"),
+            appimage: Some(appimage),
+            ..InstallContext::default()
+        };
+        assert_eq!(detect(&context), InstallMode::MacOsBundle { bundle });
     }
 }

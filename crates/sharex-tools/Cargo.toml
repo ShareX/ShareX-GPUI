@@ -6,10 +6,13 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-files.workspace = true
 image.workspace = true
 # Image converter and capture saving: lossy WebP, as Skia's encoder writes it in C#. JPEG has its own writer
 # (`image_converter::jpeg`), libjpeg-turbo's steps in Rust.
 webp.workspace = true
+# The GIF maker and the GIF trimmer.
+gifski.workspace = true
 anyhow.workspace = true
 md-5.workspace = true
 sha1.workspace = true
@@ -24,6 +27,10 @@ roxmltree = "0.21"
 tiny-skia.workspace = true
 sharex-imaging.workspace = true
 sharex-panic.workspace = true
+# The Video thumbnailer: frames read in-process with FFmpeg's libraries.
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
+log.workspace = true
 # The text of the Directory indexer's output.
 sharex-l10n.workspace = true
 # The QR code tool: ZXing's encoder and multi-format reader (`BarcodeWriter`, `BarcodeReader.DecodeMultiple`).

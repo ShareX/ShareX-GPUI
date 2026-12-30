@@ -24,7 +24,13 @@ fn browser_path() -> Option<String> {
 
 /// How [`open_url`] opens `url`: with the chosen browser, the URL its one argument, or with the system.
 fn url_opener(url: &str, browser: Option<String>) -> Option<Command> {
-    let mut command = Command::new(browser?);
+    let browser = browser?;
+    if crate::sys::is_app_bundle(Path::new(&browser)) {
+        let mut command = Command::new("/usr/bin/open");
+        command.args(["-a", &browser, url]);
+        return Some(command);
+    }
+    let mut command = Command::new(browser);
     command.arg(url);
     Some(command)
 }
@@ -213,7 +219,10 @@ pub fn open_path(path: &Path) {
         return;
     }
     #[cfg(target_os = "windows")]
-    let result = spawn(Command::new(explorer_path(&windows_folder())).arg(path));
+    let result = {
+        use std::os::windows::process::CommandExt;
+        spawn(Command::new(explorer_path(&windows_folder())).raw_arg(open_argument(path)))
+    };
     #[cfg(target_os = "macos")]
     let result = spawn(Command::new("open").arg(path));
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -236,10 +245,27 @@ pub fn show_in_explorer(path: &Path) {
     #[cfg(target_os = "macos")]
     let result = spawn(Command::new("open").arg("-R").arg(path));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let result = spawn(Command::new("xdg-open").arg(path.parent().unwrap_or(path)));
+    let result = {
+        // A thread of its own, as the file manager may have to start first. Without one that selects, the folder opens.
+        let path = path.to_path_buf();
+        std::thread::Builder::new().name("show-in-folder".into()).spawn(move || {
+            if let Err(e) = crate::sys::show_file(&path) {
+                log::debug!("the file manager can't show {}: {e:#}", path.display());
+                if let Err(e) = spawn(Command::new("xdg-open").arg(path.parent().unwrap_or(&path))) {
+                    log::error!("cannot show {}: {e}", path.display());
+                }
+            }
+        })
+    };
     if let Err(e) = result {
         log::error!("cannot show {}: {e}", path.display());
     }
+}
+
+/// The path Explorer opens, in quotes: like the one in [`select_argument`], it is one value only in them (`shot,1.png`).
+#[cfg(windows)]
+fn open_argument(path: &Path) -> String {
+    format!("\"{}\"", path.display())
 }
 
 /// Explorer's `/select,"<path>"` (`FileHelpers.OpenFolderWithFile`), passed as it is: Explorer splits its switches at
@@ -259,6 +285,7 @@ mod tests {
     fn the_file_to_select_is_one_quoted_value() {
         assert_eq!(select_argument(Path::new(r"C:\Shots\shot,1.png")), r#"/select,"C:\Shots\shot,1.png""#);
         assert_eq!(select_argument(Path::new(r"C:\My shots\a.png")), r#"/select,"C:\My shots\a.png""#);
+        assert_eq!(open_argument(Path::new(r"C:\Shots\shot,1.png")), r#""C:\Shots\shot,1.png""#);
     }
 
     #[cfg(windows)]
@@ -285,6 +312,21 @@ mod tests {
         assert_eq!(command.get_program(), "C:/Browsers/firefox.exe");
         // The URL is one argument, spaces and all.
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["https://example.com/a b"]);
+    }
+
+    #[test]
+    fn a_browser_that_is_a_mac_application_is_opened_with_open() {
+        let folder = sharex_test_support::temp_dir("shell-browser");
+        let app = folder.join("My Browser.app");
+        std::fs::create_dir(&app).unwrap();
+        let app = app.to_str().unwrap();
+        let command = url_opener("https://example.com/", Some(app.into())).expect("the browser");
+        if cfg!(target_os = "macos") {
+            assert_eq!(command.get_program(), "/usr/bin/open");
+            assert_eq!(command.get_args().collect::<Vec<_>>(), ["-a", app, "https://example.com/"]);
+        } else {
+            assert_eq!(command.get_program(), app);
+        }
     }
 
     #[test]

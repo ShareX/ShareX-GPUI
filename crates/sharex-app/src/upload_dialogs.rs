@@ -247,7 +247,7 @@ fn open_asking(kind: Kind, task: TaskSettings, show_dont_show_again: bool, done:
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(480.0), px(if resizable { 380.0 } else { 100.0 }))),
         is_resizable: resizable,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {
@@ -895,10 +895,6 @@ impl InputPromptState {
     fn display_title(&self) -> &str {
         input_box_display_title(&self.title)
     }
-
-    fn fallback(default: &str) -> Option<String> {
-        Some(default.to_string())
-    }
 }
 
 /// Pure state for a `{select:a|b|c}` prompt (`ParserSelectWindow`): a button per option, and a click on one
@@ -1111,7 +1107,7 @@ impl AppInteraction {
 impl Interaction for AppInteraction {
     fn input_box(&self, title: &str, default: &str) -> Option<String> {
         self.ask(|reply| PromptRequest::InputBox { title: title.to_string(), default: default.to_string(), buttons: None, reply })
-            .unwrap_or_else(|| InputPromptState::fallback(default))
+            .unwrap_or_else(|| Some(default.to_string()))
     }
 
     fn select(&self, values: &[String]) -> Option<String> {
@@ -1284,7 +1280,7 @@ fn open_prompt(req: PromptRequest, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(min_w), px(min_h))),
         is_resizable: resizable,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let reply_for_view = reply_handle.clone_handle();
@@ -1539,16 +1535,9 @@ impl PromptDialog {
         }
     }
 
-    fn header(&self, p: &Palette, cx: &App) -> impl IntoElement {
+    /// The destination picker's banner; the other prompts have none, as their C# windows.
+    fn picker_header(p: &Palette, cx: &App) -> impl IntoElement + use<> {
         let line_height = Theme::get(cx).line_height;
-        let (icon_key, heading): (&str, SharedString) = match &self.body {
-            PromptBody::InputBox { state, .. } => (i::EDIT, state.display_title().to_string().into()),
-            PromptBody::Select(_) => (i::CLIPBOARD_LIST, tr(u::ParserSelectWindow_ShareX_Select).into()),
-            PromptBody::OutputBox { title, .. } => (i::TERMINAL, output_box_display_title(title).to_string().into()),
-            PromptBody::Email { .. } => (i::EDIT, tr(u::EmailWindow_ShareX_Send_email).into()),
-            PromptBody::PickInstance(_) => (i::UPLOAD, tr(m::InstancePickerWindow_ChooseDestination).into()),
-            PromptBody::YouTube { .. } => (i::UPLOAD, tr(u::YouTubeVideoOptionsWindow_ShareX_YouTube_video_options).into()),
-        };
         div()
             .flex_none()
             .bg(hsla(p.background_toolbar))
@@ -1557,8 +1546,8 @@ impl PromptDialog {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(div().size(px(36.0)).flex_none().rounded(px(6.0)).bg(hsla(p.background_panel)).flex().items_center().justify_center().child(icon(icon_key, 18.0, p.accent_icon)))
-            .child(div().flex_1().min_w_0().h(line_box(17.0, line_height)).text_size(px(17.0)).text_color(hsla(p.accent_text)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(heading))
+            .child(div().size(px(36.0)).flex_none().rounded(px(6.0)).bg(hsla(p.background_panel)).flex().items_center().justify_center().child(icon(i::UPLOAD, 18.0, p.accent_icon)))
+            .child(div().flex_1().min_w_0().h(line_box(17.0, line_height)).text_size(px(17.0)).text_color(hsla(p.accent_text)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(tr(m::InstancePickerWindow_ChooseDestination)))
     }
 
     fn body(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1705,7 +1694,7 @@ impl PromptDialog {
                         // `Padding="10"`: the extra-small textarea pads its text 4 left and right and 0 above and below.
                         .px(px(6.0))
                         .py(px(10.0))
-                        .text_font(crate::main_window::monospace_font())
+                        .text_font(sharex_ui::fonts::monospace())
                         .text_size(px(12.0))
                         .font_weight(FontWeight::NORMAL)
                         // Named after the title, now only in the title bar (D034). Cascadia Mono 12 lines are 14 apart in ShareX.
@@ -1938,7 +1927,7 @@ impl Render for PromptDialog {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.header(&p, cx))
+                .child(Self::picker_header(&p, cx))
                 .child(self.body(&p, window, cx))
                 .child(self.footer(&p, cx))
         };
@@ -2020,14 +2009,12 @@ mod tests {
     }
 
     #[test]
-    fn input_prompt_titles_and_fallbacks_match_legacy() {
+    fn input_prompt_titles_match_legacy() {
         assert_eq!(input_box_display_title(""), "Input");
         assert_eq!(input_box_display_title("   "), "Input");
         assert_eq!(input_box_display_title("API Key"), "API Key");
         assert_eq!(input_box_window_title(""), "ShareX - Input");
         assert_eq!(input_box_window_title("Token"), "ShareX - Token");
-        assert_eq!(InputPromptState::fallback("abc"), Some("abc".to_string()));
-        assert_eq!(InputPromptState::fallback(""), Some(String::new()));
     }
 
     #[test]

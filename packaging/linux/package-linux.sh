@@ -58,13 +58,10 @@ DESTDIR="$staging/root" PREFIX=/usr "$staging/$name/install.sh" >/dev/null
 # Under a strict umask the extraction and install.sh leave folders and files only their owner can read.
 chmod -R u+rwX,go+rX "$staging/root"
 
-# Build the AppImage tree before stripping bundled FFmpeg from the .deb/.rpm staging root:
-# portable/AppImage builds ship FFmpeg beside sharex, while .deb/.rpm depend on the distro package.
 appdir="$staging/ShareX.AppDir"
 mkdir -p "$appdir"
 cp -a "$staging/root/usr" "$appdir/usr"
-[ -x "$appdir/usr/lib/sharex/app/ffmpeg" ] || { echo "Missing bundled ffmpeg in tarball for AppImage" >&2; exit 1; }
-[ -f "$appdir/usr/lib/sharex/app/Licenses/FFmpeg_license.txt" ] || { echo "Missing bundled FFmpeg_license.txt in tarball for AppImage" >&2; exit 1; }
+[ -f "$appdir/usr/lib/sharex/app/Licenses/FFmpeg_license.txt" ] || { echo "Missing FFmpeg_license.txt in tarball for AppImage" >&2; exit 1; }
 rm -f "$appdir/usr/bin/sharex" "$appdir/usr/bin/sharex-trigger"
 rm -rf "$appdir/usr/lib/mozilla"
 ln -s ../lib/sharex/app/sharex "$appdir/usr/bin/sharex"
@@ -87,9 +84,6 @@ exec "$here/usr/lib/sharex/app/sharex" "$@"
 APPRUN
 chmod +x "$appdir/AppRun"
 chmod -R u+rwX,go+rX "$appdir"
-
-# The licence stays: the FFmpeg libraries of the Video editor ship in every package.
-rm -f "$staging/root/usr/lib/sharex/app/ffmpeg"
 
 license_entry=""
 if [ -f "$staging/root/usr/share/licenses/sharex/LICENSE.txt" ]; then
@@ -138,6 +132,10 @@ $license_entry
     dst: /etc/opt/edge/native-messaging-hosts/com.getsharex.sharex.json
   - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
     dst: /usr/lib/mozilla/native-messaging-hosts/ShareX.json
+  # Fedora's and openSUSE's own Firefox reads the 64-bit folder; Mozilla's reads the one above everywhere.
+  - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
+    dst: /usr/lib64/mozilla/native-messaging-hosts/ShareX.json
+    packager: rpm
 overrides:
   deb:
     depends:
@@ -152,9 +150,11 @@ overrides:
       - libxkbcommon-x11-0
       - libwayland-client0
       - libvulkan1
-      - ffmpeg
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify-bin]
-    suggests: [gstreamer1.0-pipewire]
+    # What ShareX starts or opens at run time and does without when it is missing: gio (the trash) and gsettings (the
+    # wallpaper), the desktop portal, secret-tool (passwords and tokens), libpulse (sound in the editors), libva* (video
+    # on the graphics card) and GSSAPI (proxies with Kerberos).
+    recommends: [xdg-utils, xdg-desktop-portal, libglib2.0-bin, libsecret-tools, libpulse0, libva2, libva-drm2, libva-x11-2]
+    suggests: [libgssapi-krb5-2]
   rpm:
     depends:
       - fontconfig
@@ -168,9 +168,8 @@ overrides:
       - libxkbcommon-x11
       - libwayland-client
       - vulkan-loader
-      - "(ffmpeg-free or ffmpeg)"
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify]
-    suggests: [pipewire-gstreamer]
+    recommends: [xdg-utils, xdg-desktop-portal, glib2, libsecret, pulseaudio-libs, libva]
+    suggests: [krb5-libs]
 rpm:
   summary: Screenshot, screen recording and file sharing tool
 NFPM

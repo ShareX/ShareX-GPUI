@@ -9,6 +9,7 @@ mod batch;
 pub mod borderless_window;
 pub mod color_picker;
 pub mod directory_indexer;
+mod gif_encoder;
 pub mod hash_checker;
 pub mod icon_converter;
 pub mod image_comparer;
@@ -32,10 +33,6 @@ pub mod video_thumbnailer;
 pub mod video_trimmer;
 
 mod sys;
+mod transcode;
 #[cfg(test)]
 mod test_support;
-
-/// FFmpeg's input option for a video the user picked: FFmpeg may read local files and pipes for it and nothing else.
-/// A playlist or another file that names further inputs inside it, under a video's name, then can't make FFmpeg
-/// fetch a network address or open one of its other protocols. It goes before the `-i` it is for.
-pub(crate) const FFMPEG_LOCAL_INPUT: [&str; 2] = ["-protocol_whitelist", "file,pipe"];

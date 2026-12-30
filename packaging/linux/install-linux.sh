@@ -165,6 +165,18 @@ write_manifest() {
     "$source_app/host-manifest-$1.json" >"$2/$(manifest_name "$1")"
 }
 
+# What ShareX itself writes when it is turned on in its settings: the autostart entry and the file managers' menus, those
+# that start this install.
+remove_own_entries() {
+  local data_home="${XDG_DATA_HOME:-$HOME/.local/share}" file
+  for file in "$config_home/autostart/ShareX.desktop" "$data_home"/kio/servicemenus/sharex-*.desktop \
+    "$data_home"/nemo/actions/* "$data_home"/nautilus/scripts/* "$data_home"/Thunar/sendto/sharex-*.desktop "$config_home"/caja/scripts/*; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    [ "$file" = "$config_home/autostart/ShareX.desktop" ] || grep -qsx "# Created by ShareX" "$file" || continue
+    if grep -qsF "$app_dir/sharex" "$file"; then rm -f "$file"; fi
+  done
+}
+
 stop_running() {
   local pids
   pids="$(running_pids)"
@@ -186,6 +198,7 @@ if [ $do_uninstall -eq 1 ]; then
     manifest="$folder/$(manifest_name "$family")"
     if [ -f "$manifest" ] && grep -qsF "\"$browser_host\"" "$manifest"; then rm -f "$manifest"; fi
   done
+  remove_own_entries
   rmdir "$prefix/lib/sharex" "$prefix/share/licenses/sharex" 2>/dev/null || true
   command -v update-desktop-database >/dev/null && update-desktop-database "$prefix/share/applications" 2>/dev/null || true
   echo "ShareX removed. Settings and screenshots were kept."
@@ -242,7 +255,7 @@ else
   # The Independent JPEG Group's acknowledgement for the JPEG writer, written by sharex-tools' build script.
   [ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
   cp -a "$build_out/libonnxruntime.so" "$build_out/libonnxruntime_providers_shared.so" "$staging/app/"
-  # FFmpeg's libraries for the Video editor, put next to the executables by sharex-ffmpeg's build script.
+  # FFmpeg's libraries for screen recording and the Video editor, put next to the executables by sharex-ffmpeg's build script.
   for file in libavutil.so.61 libswresample.so.7 libswscale.so.10 libavcodec.so.63 libavformat.so.63 libavfilter.so.12; do
     [ -f "$build_out/$file" ] || { echo "Missing $build_out/$file (sharex-ffmpeg's build script copies it there; see its build warnings)" >&2; exit 1; }
     cp -a "$build_out/$file" "$staging/app/$file"
@@ -252,64 +265,18 @@ else
   python3 "$repo/scripts/third-party-notices.py" --output "$staging/app/Licenses/ThirdPartyNotices.txt"
   chmod 644 "$staging/app/Licenses/ThirdPartyNotices.txt"
 
-  if [ -d "$build_out/Models" ]; then
-    cp -a "$build_out/Models" "$staging/app/Models"
-  else
-    mkdir -p "$staging/app/Models"
-    for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
-      mkdir -p "$staging/app/Models/$model"
-      cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$staging/app/Models/$model/"
-      cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$staging/app/Models/$model/"
-    done
-  fi
+  # Only the models that ship: an old build folder can hold ones that are downloaded now.
+  mkdir -p "$staging/app/Models"
+  for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
+    from="$build_out/Models/$model"
+    [ -d "$from" ] || from="$repo/crates/sharex-ocr/models/$model"
+    mkdir -p "$staging/app/Models/$model"
+    cp -a "$from/inference.onnx" "$from/inference.yml" "$staging/app/Models/$model/"
+  done
 
   # Everyone can read what is installed: files copied from a build cache made under a strict umask keep its mode, and a
   # .deb or .rpm would then install them readable by root only.
   chmod -R u+rwX,go+rX "$staging/app"
-
-  if [ -n "$out" ]; then
-    # Bundle a pinned BtbN GPL build of FFmpeg 9.1 into the portable tarball (and the AppImage built from it),
-    # matching the Windows release. ShareX looks beside its executable for `ffmpeg`. The Windows package and the
-    # Video editor's libraries pin the same autobuild (.github/workflows/release.yml, windows-package, and
-    # crates/sharex-ffmpeg/build.rs); move all three together.
-    case "$rid" in
-      linux-x64)
-        ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1"
-        ffmpeg_sha="1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173"
-        ffmpeg_elf_machine=62
-        ;;
-      linux-arm64)
-        ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1"
-        ffmpeg_sha="4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f"
-        ffmpeg_elf_machine=183
-        ;;
-      *)
-        echo "Unsupported FFmpeg target: $rid" >&2
-        exit 1
-        ;;
-    esac
-    ffmpeg_url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/${ffmpeg_dir}.tar.xz"
-    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-time 300 "$ffmpeg_url" -o "$staging/ffmpeg.tar.xz"
-    (cd "$staging" && echo "$ffmpeg_sha  ffmpeg.tar.xz" | sha256sum -c -)
-    tar -xJOf "$staging/ffmpeg.tar.xz" "$ffmpeg_dir/bin/ffmpeg" > "$staging/app/ffmpeg"
-    tar -xJOf "$staging/ffmpeg.tar.xz" "$ffmpeg_dir/LICENSE.txt" > "$staging/app/Licenses/FFmpeg_license.txt"
-    rm -f "$staging/ffmpeg.tar.xz"
-    [ -s "$staging/app/ffmpeg" ] || { echo "Extracted ffmpeg binary is empty" >&2; exit 1; }
-    [ -s "$staging/app/Licenses/FFmpeg_license.txt" ] || { echo "Extracted FFmpeg license is empty" >&2; exit 1; }
-    python3 - "$staging/app/ffmpeg" "$ffmpeg_elf_machine" <<'PY'
-import struct, sys
-with open(sys.argv[1], "rb") as fh:
-    hdr = fh.read(20)
-if len(hdr) < 20 or hdr[:4] != b"\x7fELF" or hdr[4] != 2 or hdr[5] != 1:
-    raise SystemExit("Bundled ffmpeg is not a 64-bit little-endian ELF binary")
-machine = struct.unpack("<H", hdr[18:20])[0]
-expected = int(sys.argv[2])
-if machine != expected:
-    raise SystemExit(f"Bundled ffmpeg ELF machine {machine} does not match expected {expected}")
-PY
-    chmod 755 "$staging/app/ffmpeg"
-    chmod 644 "$staging/app/Licenses/FFmpeg_license.txt"
-  fi
 
   source_app="$staging/app"
   source_launcher="$build_out/sharex-launcher"
@@ -371,9 +338,6 @@ if $use_slots; then
 else
   cp -a "$source_app" "$destdir$app_dir"
   chmod +x "$destdir$app_dir/sharex" "$destdir$app_dir/sharex-trigger" "$destdir$app_dir/sharex-native-messaging-host"
-  if [ -f "$destdir$app_dir/ffmpeg" ]; then
-    chmod +x "$destdir$app_dir/ffmpeg"
-  fi
   ln -sf "$app_dir/sharex" "$destdir$bin_link"
 fi
 ln -sf "$app_dir/sharex-trigger" "$destdir$trigger_link"
@@ -389,7 +353,7 @@ Comment=Capture, annotate and share screenshots
 Exec=$bin_link %F
 Icon=sharex
 Terminal=false
-StartupWMClass=ShareX
+StartupWMClass=sharex
 Categories=Graphics;Utility;
 Actions=Region;FullScreen;Window;
 X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2

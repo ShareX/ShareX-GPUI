@@ -45,6 +45,8 @@ mod macos_drag;
 #[cfg(target_os = "macos")]
 mod macos_keypad;
 #[cfg(target_os = "macos")]
+pub(crate) mod macos_quit;
+#[cfg(target_os = "macos")]
 mod macos_window;
 mod dialog_types;
 // Used by the wrapper of GPUI's text system on Linux (`linux_platform.rs`); tested on every platform.
@@ -328,20 +330,21 @@ pub const FILE_THUMBNAILS: bool = cfg!(windows);
 /// The system's thumbnail of a file, asked for at `width` x `height` pixels, keeping its aspect ratio
 /// (`NativeMethods.GetFileThumbnail`). The shell may return it larger than asked (a portrait video asked for at 200 x
 /// 150 comes back 113 x 200), so fit the result to the box, as `CreatePreview` does after it. On Windows this is the
-/// shell's thumbnail, the picture Explorer shows for the file, or the file type's icon when it has none; its
-/// transparent parts come out black, as `FromHBitmap` makes it opaque. macOS, X11 and Wayland have none (the C# call is
+/// shell's thumbnail, the picture Explorer shows for the file, or with `or_icon` the file type's icon when it has none
+/// (no codec for it, or thumbnails turned off in Windows); its transparent parts come out black, as `FromHBitmap` makes it
+/// opaque. macOS, X11 and Wayland have none (the C# call is
 /// Windows-only), so this is `None` there.
 ///
 /// It blocks while the shell makes the thumbnail, which for a video it has not seen before means reading the file:
 /// call it off the UI thread.
-pub fn file_thumbnail(path: &std::path::Path, width: u32, height: u32) -> Option<image::RgbaImage> {
+pub fn file_thumbnail(path: &std::path::Path, width: u32, height: u32, or_icon: bool) -> Option<image::RgbaImage> {
     #[cfg(windows)]
     {
-        windows_thumbnail::file_thumbnail(path, width, height)
+        windows_thumbnail::file_thumbnail(path, width, height, or_icon)
     }
     #[cfg(not(windows))]
     {
-        let _ = (path, width, height);
+        let _ = (path, width, height, or_icon);
         None
     }
 }
@@ -643,9 +646,19 @@ mod tests {
     #[test]
     fn no_thumbnail_for_an_empty_size_or_a_missing_file() {
         let dir = std::env::temp_dir().join("sharex-ui-no-such-thumbnail.mp4");
-        assert!(file_thumbnail(&dir, 0, 100).is_none());
-        assert!(file_thumbnail(&dir, 100, 0).is_none());
-        assert!(file_thumbnail(&dir, 100, 100).is_none());
+        assert!(file_thumbnail(&dir, 0, 100, true).is_none());
+        assert!(file_thumbnail(&dir, 100, 0, true).is_none());
+        assert!(file_thumbnail(&dir, 100, 100, true).is_none());
+    }
+
+    /// A file no thumbnail can be made of has an icon, which must not pass for its picture.
+    #[cfg(windows)]
+    #[test]
+    fn an_icon_is_given_only_when_asked_for() {
+        let path = sharex_test_support::temp_path("not a picture.txt");
+        std::fs::write(&path, b"text").unwrap();
+        let (icon, picture) = (file_thumbnail(&path, 64, 64, true), file_thumbnail(&path, 64, 64, false));
+        assert!(icon.is_some() && picture.is_none());
     }
 
     /// Measures the shell call on the file in `SHAREX_THUMBNAIL_FILE` (`cargo test -p sharex-ui -- --ignored
@@ -656,7 +669,7 @@ mod tests {
         let path = std::path::PathBuf::from(std::env::var("SHAREX_THUMBNAIL_FILE").expect("SHAREX_THUMBNAIL_FILE"));
         for run in 0..3 {
             let start = std::time::Instant::now();
-            let image = file_thumbnail(&path, 200, 150);
+            let image = file_thumbnail(&path, 200, 150, true);
             println!("run {run}: {:?} in {:?}", image.as_ref().map(|i| i.dimensions()), start.elapsed());
         }
     }

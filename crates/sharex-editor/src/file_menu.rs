@@ -3,13 +3,15 @@
 
 use crate::view::{EditorView, Modal};
 use gpui::component::input::{Input, InputState};
-use gpui::{div, px, AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Subscription, Window};
+use gpui::{div, px, AnyElement, App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Subscription, Window};
 use sharex_annotate::{EditorOptions, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
 use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::dialog::footer_button;
+use sharex_ui::form::SpinKeys as _;
+use sharex_ui::text_undo::SetText as _;
 use sharex_ui::{form, hsla};
 use std::path::{Path, PathBuf};
 
@@ -168,12 +170,21 @@ impl EditorView {
     pub(crate) fn new_image_dialog(&self, p: &Palette, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(Modal::NewImage(n)) = &self.modal else { return None };
         let size_row = |label: sharex_l10n::Key, state: &Entity<InputState>| {
+            // `NumericUpDown Increment="1"`, without buttons.
+            let step = |delta: i64| {
+                let state = state.clone();
+                move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                    if let Some(size) = parse_size(&state.read(cx).value()) {
+                        state.set_text_if_changed((i64::from(size) + delta).clamp(1, 10000).to_string(), window, cx);
+                    }
+                }
+            };
             div()
                 .flex()
                 .items_center()
                 .gap(px(8.0))
                 .child(div().w(px(60.0)).child(tr(label)))
-                .child(form::text_box_frame(true, p).flex_1().h(px(32.0)).child(sharex_ui::text_menu::input(Input::new(state).appearance(false).px_0(), state)))
+                .child(form::text_box_frame(true, p).flex_1().h(px(32.0)).spin_keys(state, Some(step(1)), Some(step(-1))).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state), tr(label)).appearance(false).px_0(), state)))
                 .child(div().text_color(hsla(p.text_secondary)).child(tr(s::NewImageDialogView_Pixels)))
         };
         // A `TextBlock FontWeight="Normal"` in a `RadioButton`.

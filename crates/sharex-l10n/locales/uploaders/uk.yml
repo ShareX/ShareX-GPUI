@@ -660,7 +660,7 @@ uploaders:
   TextUploadWindow_Enter_or_paste_the_text_you_want_to_upload: "Введіть або вставте текст для вивантаження."
   TextUploadWindow_ShareX_Text_upload: "ShareX - Вивантаження тексту"
   TextUploadWindow_Text_upload: "Вивантаження тексту"
-  TextUploadWindow_Upload: "Вивантаження"
+  TextUploadWindow_Upload: "Вивантажити"
   URLSharingService_Not_available: "{0}: ця служба поширення посилань поки недоступна в цій версії."
   URLSharingServices_BingVisualSearch: "Візуальний пошук Bing"
   URLSharingServices_CustomURLSharingService: "Користувацька служба поширення посилань"

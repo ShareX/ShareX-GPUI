@@ -5,7 +5,8 @@
 //! be asked, GPUI's prompt opens instead, which reports what is missing.
 
 use super::dialog_types::{existing_directory, with_default_extension};
-use super::linux_portal::{file_uri_path, filter, owner_identifier};
+use super::linux_portal::{filter, owner_identifier};
+use crate::file_uri::file_uri_path;
 use crate::save_dialog::{initial_type, FileType, SaveReceiver};
 use ashpd::desktop::file_chooser::{FileFilter, SaveFileRequest};
 use ashpd::WindowIdentifier;

@@ -25,6 +25,7 @@ use sharex_tools::image_watermark::{
     ImageWatermarkType as WatermarkType,
 };
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The text and background colors' picker: `ColorPicker` with `IsAlphaEnabled="False" IsAlphaVisible="False"`
@@ -45,7 +46,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(1000.0), px(600.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -513,7 +514,7 @@ impl ImageWatermarkWindow {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(self.picker_color(which), window, cx).kind(COLOR_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(self.picker_color(which), window, cx).kind(COLOR_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 // `IsAlphaEnabled="False"`: the colour is always opaque.
@@ -579,6 +580,7 @@ impl ImageWatermarkWindow {
             .h(px(40.0))
             .pr(px(0.0))
             .child(div().flex_1().min_w_0().mr(px(6.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().text_center(), number.label()), &state)))
+            .spin_keys(&state, can_up.then(|| step(1)), can_down.then(|| step(-1)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(1)))

@@ -2,6 +2,49 @@
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+/// ShareX is closing: no file is written to its end any more.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// How many files are being written.
+static UNFINISHED: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts a file that is being written, until what there is of it is moved into place or removed.
+pub struct Unfinished(());
+
+impl Unfinished {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        UNFINISHED.fetch_add(1, Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        UNFINISHED.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Whether what is written is to stop: it was cancelled, or ShareX closes.
+pub fn is_cancelled(cancel: &AtomicBool) -> bool {
+    cancel.load(Ordering::Relaxed) || CLOSING.load(Ordering::Relaxed)
+}
+
+/// Has every file that is being written stop, as ShareX closes: what there is of one can be gigabytes, which nothing would
+/// remove later. Then [`wait_until_stopped`].
+pub fn stop_all() {
+    CLOSING.store(true, Ordering::Relaxed);
+}
+
+/// Waits until the unfinished files are gone, but not for long.
+pub fn wait_until_stopped() {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while UNFINISHED.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -35,10 +78,12 @@ impl std::error::Error for Refused {}
 /// Has `write` make the file `path`. It appears when it is whole: a cancelled or failed one leaves nothing, and a file
 /// that was there stays.
 pub fn whole_file(path: &Path, write: impl FnOnce(&Path) -> Result<Outcome>) -> Result<Outcome> {
+    let _unfinished = Unfinished::new();
+    let path = &sharex_files::linked(path);
     let partial = partial_path(path);
     let result = write(&partial);
     if matches!(result, Ok(Outcome::Saved)) {
-        std::fs::rename(&partial, path).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
+        sharex_files::replace(&partial, path).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
             let _ = std::fs::remove_file(&partial);
         })?;
     } else {

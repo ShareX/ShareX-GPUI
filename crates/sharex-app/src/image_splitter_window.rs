@@ -8,7 +8,7 @@ use sharex_ui::fonts::TextFont as _;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     div, prelude::FluentBuilder, px, relative, size, App, AppContext, ClickEvent, Context, Entity, ExternalPaths,
-    Focusable, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, ScrollEvent, SharedString, StatefulInteractiveElement,
+    FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement,
     Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use sharex_icons::app as i;
@@ -17,6 +17,7 @@ use sharex_theme::Palette;
 use sharex_tools::image_splitter::{self as splitter, MAX_GRID_COUNT, MIN_GRID_COUNT};
 use sharex_ui::{dialog, fields, hsla, Theme};
 use std::path::{Path, PathBuf};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// `ToolsIntegration.ShowImageSplitterWindow`: opens a new window.
@@ -30,7 +31,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(580.0), px(200.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -212,33 +213,15 @@ impl ImageSplitterWindow {
 
     /// A `NumericUpDown` with `HorizontalContentAlignment="Center"`: the number box with the two spinner buttons side
     /// by side on the right.
-    fn numeric(&self, is_columns: bool, input: &Entity<InputState>, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn numeric(&self, is_columns: bool, input: &Entity<InputState>, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let (id, value) = if is_columns { ("split-columns", self.state.columns) } else { ("split-rows", self.state.rows) };
         let step = |delta: i64| cx.listener(move |this, _: &ClickEvent, window, cx| this.step_count(is_columns, delta, window, cx));
         let (can_up, can_down) = (value < MAX_GRID_COUNT, value > MIN_GRID_COUNT);
-        let focused = input.focus_handle(cx).contains_focused(window, cx);
         fields::text_box(p)
             .w_full()
             .h(px(40.0))
             .pr(px(0.0))
-            // `ButtonSpinner`: Up and Down step the count while the box has focus, and so does the mouse wheel.
-            .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                let delta = match e.keystroke.key.as_str() {
-                    "up" => 1,
-                    "down" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                this.step_count(is_columns, delta, window, cx);
-            }))
-            .when(focused, |d| {
-                d.on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
-                    let dy = e.delta.pixel_delta(px(16.0)).y;
-                    if dy != px(0.0) {
-                        this.step_count(is_columns, if dy > px(0.0) { 1 } else { -1 }, window, cx);
-                    }
-                }))
-            })
+            .spin_keys(input, can_up.then(|| step(1)), can_down.then(|| step(-1)))
             // `TextAlignment="Center"` across the whole text area, so a click anywhere in it focuses the box. The 8px on
             // the right and 1px down put the digits where the reference has them.
             .child(div().flex_1().min_w_0().mr(px(8.0)).relative().top(px(1.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(input).appearance(false).px_0(), tr(if is_columns { s::ImageSplitterWindow_Columns } else { s::ImageSplitterWindow_Rows })).text_center(), input)))
@@ -282,7 +265,7 @@ impl ImageSplitterWindow {
                         .flex()
                         .items_center()
                         .gap(px(24.0))
-                        .child(column(tr(s::ImageSplitterWindow_Columns), self.numeric(true, &self.columns_input, p, window, cx).into_any_element()))
+                        .child(column(tr(s::ImageSplitterWindow_Columns), self.numeric(true, &self.columns_input, p, cx).into_any_element()))
                         .child(
                             div()
                                 .flex_none()
@@ -291,7 +274,7 @@ impl ImageSplitterWindow {
                                 .text_color(hsla(p.accent_text))
                                 .child(self.state.grid_size_text()),
                         )
-                        .child(column(tr(s::ImageSplitterWindow_Rows), self.numeric(false, &self.rows_input, p, window, cx).into_any_element())),
+                        .child(column(tr(s::ImageSplitterWindow_Rows), self.numeric(false, &self.rows_input, p, cx).into_any_element())),
                 ),
         )
     }

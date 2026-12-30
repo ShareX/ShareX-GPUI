@@ -7,10 +7,8 @@ use sharex_uploaders::routes::{
     describe_with_category, normalize_extension, resolve_upload_route, upload_with_routes,
 };
 use sharex_uploaders::{DataKind, Destinations, Job, NoInteraction, UploaderService};
-use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
-use std::thread;
+use crate::support::serve_sequence;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 fn default_dests() -> Destinations {
@@ -22,49 +20,6 @@ fn default_dests() -> Destinations {
         file: "AmazonS3".into(),
         url_shortener: "Isgd".into(),
     }
-}
-
-fn serve_once(body: &'static str) -> (String, Arc<Mutex<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let recorded = Arc::new(Mutex::new(String::new()));
-    let rec = recorded.clone();
-    thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = Vec::new();
-        let mut tmp = [0u8; 4096];
-        let mut content_length = None;
-        let mut header_end = None;
-        loop {
-            let n = stream.read(&mut tmp).unwrap();
-            if n == 0 {
-                break;
-            }
-            buf.extend_from_slice(&tmp[..n]);
-            if header_end.is_none()
-                && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-            {
-                header_end = Some(pos + 4);
-                let head = String::from_utf8_lossy(&buf[..pos]);
-                for line in head.lines() {
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.eq_ignore_ascii_case("content-length")
-                    {
-                        content_length = v.trim().parse::<usize>().ok();
-                    }
-                }
-            }
-            if let Some(end) = header_end
-                && buf.len() >= end + content_length.unwrap_or(0)
-            {
-                break;
-            }
-        }
-        *rec.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
-        let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-        let _ = stream.write_all(reply.as_bytes());
-    });
-    (format!("http://{addr}"), recorded)
 }
 
 #[test]
@@ -210,7 +165,7 @@ fn broken_route_stops_instead_of_silently_redirecting() {
 
 #[test]
 fn end_to_end_custom_uploader_route_and_cross_process_sync() {
-    let (server_url, recorded) = serve_once("https://docs.example/uploaded/readme.md");
+    let (server_url, recorded) = serve_sequence(vec![("200 OK", "https://docs.example/uploaded/readme.md")]);
     let mut cfg = UploadersConfig::default();
     cfg.custom_uploaders_list.push(CustomUploaderItem {
         name: "KovaForge Docs".into(),
@@ -264,7 +219,7 @@ fn end_to_end_custom_uploader_route_and_cross_process_sync() {
     );
     assert!(res.is_success, "errors: {:?}", res.errors);
     assert_eq!(res.url, "https://docs.example/uploaded/readme.md");
-    let req = recorded.lock().unwrap();
+    let req = recorded.lock().unwrap()[0].clone();
     assert!(req.starts_with("POST /docs HTTP/1.1"), "{req}");
     assert!(req.contains("# Hello Docs"), "{req}");
 

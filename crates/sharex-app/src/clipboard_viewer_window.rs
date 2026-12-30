@@ -214,6 +214,10 @@ impl ClipboardReader for SystemClipboard {
     }
 
     fn image(&mut self) -> ReadResult<RgbaImage> {
+        if let Some(image) = sharex_core::clipboard_read::image_blocking() {
+            return Ok(Some(image));
+        }
+        // None, or what kept it from being read.
         read(self.0.get_image())?.map(|d| rgba_image(d.width, d.height, d.bytes.into_owned())).transpose()
     }
 
@@ -245,7 +249,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(720.0), px(460.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -272,7 +276,7 @@ struct ClipboardRead {
 impl ClipboardRead {
     /// Runs on the worker: the BGRA copy of a large image is the slow part.
     fn new(snapshot: ClipboardSnapshot) -> Self {
-        let render = snapshot.image.as_deref().map(|image| sharex_ui::to_render_image(image.clone()));
+        let render = snapshot.image.as_deref().map(crate::image_preview::preview_texture);
         Self { snapshot, render }
     }
 }
@@ -597,7 +601,7 @@ impl ClipboardViewerWindow {
                         .items_start()
                         .px(px(PREVIEW_TEXT_PADDING_X))
                         .py(px(PREVIEW_TEXT_PADDING_Y))
-                        .text_font(crate::main_window::monospace_font())
+                        .text_font(sharex_ui::fonts::monospace())
                         .text_size(px(PREVIEW_TEXT_SIZE))
                         .child(
                             sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(&self.text)

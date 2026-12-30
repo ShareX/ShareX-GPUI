@@ -16,6 +16,7 @@ pub mod email;
 pub mod emoji;
 pub mod file_hosts;
 pub mod ftp;
+mod ftp_listing;
 pub mod ftp_client;
 pub mod gcs;
 pub mod gist;
@@ -46,9 +47,11 @@ pub mod sys;
 pub mod system_proxy;
 mod proxy_auth;
 mod proxy_relay;
+mod ssh_key;
 #[cfg(test)]
 mod test_server;
 pub mod text_hosts;
+mod tls;
 pub mod url;
 pub mod youtube;
 
@@ -295,7 +298,7 @@ pub fn upload_to_service(
     match service {
         UploaderService::Image(dest) => upload_image_to(job, config, dest, data, file_name, interaction),
         UploaderService::Text(dest) => {
-            let text = match data.text_lossy() {
+            let text = match data.text() {
                 Ok(text) => text,
                 Err(e) => return UploadResult::error(e.to_string()),
             };
@@ -334,7 +337,7 @@ pub fn upload_with_filters(
                 if destinations.text == "FileUploader" {
                     upload_file_to_kind(job, config, &destinations.text_file, kind, data, file_name, interaction)
                 } else {
-                    match data.text_lossy() {
+                    match data.text() {
                         Ok(text) => upload_text_to(job, config, &destinations.text, data, &text, file_name, interaction),
                         Err(e) => UploadResult::error(e.to_string()),
                     }

@@ -106,13 +106,13 @@ pub fn displayed_toolbar_width(
 }
 
 /// Formats a recording duration as `mm:ss:ff` (centiseconds), as `value.ToString("mm\\:ss\\:ff")` does, except that
-/// the minutes keep counting past an hour (up to 99, so the text keeps its width) where .NET's `mm` starts again at 0.
+/// the minutes keep counting past an hour where .NET's `mm` starts again at 0.
 pub fn format_timer(duration: Duration) -> String {
     let total_cs = (duration.as_millis() / 10) as u64;
     let cs = total_cs % 100;
     let total_secs = total_cs / 100;
     let secs = total_secs % 60;
-    let mins = (total_secs / 60) % 100;
+    let mins = total_secs / 60;
     format!("{mins:02}:{secs:02}:{cs:02}")
 }
 
@@ -633,7 +633,7 @@ impl ScreenRecordWindow {
                 is_resizable: false,
                 is_minimizable: false,
                 window_background: WindowBackgroundAppearance::Transparent,
-                app_id: Some("ShareX".into()),
+                app_id: sharex_ui::window_icon::app_id(),
                 ..Default::default()
             };
             let title_layer = title.clone();
@@ -683,7 +683,7 @@ impl ScreenRecordWindow {
             is_resizable: false,
             is_minimizable: false,
             window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
+            app_id: sharex_ui::window_icon::app_id(),
             ..Default::default()
         };
 
@@ -1092,8 +1092,7 @@ impl ScreenRecordWindow {
         let hover = hsla(p.control_background_hover);
         let fg = if enabled { p.text } else { p.text_disabled };
         let icon_color = if enabled { p.accent_icon } else { p.text_disabled };
-        div()
-            .id(id)
+        sharex_ui::a11y::button(div().id(id), label)
             .w(px(width))
             .min_w(px(width))
             .h(px(40.0))
@@ -1245,8 +1244,7 @@ impl Render for ScreenRecordWindow {
                         .child(tr(sc::ScreenRecordWindow_Abort_this_recording)),
                 )
                 .child(
-                    div()
-                        .id("sr-win-cancel-abort")
+                    sharex_ui::a11y::button(div().id("sr-win-cancel-abort"), tr(sc::ScreenRecordWindow_Cancel))
                         .w(px(ACTION_BUTTON_WIDTH))
                         .h(px(40.0))
                         .bg(hsla(p.control_background))
@@ -1263,8 +1261,7 @@ impl Render for ScreenRecordWindow {
                         })),
                 )
                 .child(
-                    div()
-                        .id("sr-win-confirm-abort")
+                    sharex_ui::a11y::button(div().id("sr-win-confirm-abort"), tr(sc::ScreenRecordWindow_Abort))
                         .w(px(ACTION_BUTTON_WIDTH))
                         .h(px(40.0))
                         .rounded_r(px(7.0))
@@ -1322,7 +1319,7 @@ impl Render for ScreenRecordWindow {
                     .child(div().size(px(8.0)).rounded_full().bg(hsla(dot_color)))
                     .child(
                         div()
-                            .text_font(crate::main_window::monospace_font())
+                            .text_font(sharex_ui::fonts::monospace())
                             .text_size(px(14.0))
                             .child(timer_str),
                     )
@@ -1605,6 +1602,7 @@ mod tests {
     fn timer_formatting_and_fixed_duration_countdown() {
         assert_eq!(format_timer(Duration::from_millis(0)), "00:00:00");
         assert_eq!(format_timer(Duration::from_millis(65_430)), "01:05:43");
+        assert_eq!(format_timer(Duration::from_secs(2 * 60 * 60 + 5)), "120:05:00");
 
         let mut state = RecordControlState::new(PixelRect::new(0, 0, 320, 240));
         state.duration = Duration::from_secs(10);

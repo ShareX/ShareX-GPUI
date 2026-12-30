@@ -719,6 +719,70 @@ mod tests {
         view.update(cx, |v, _| v.project().tracks.iter().map(|t| t.clips.iter().map(|c| (round(c.start), round(c.length))).collect()).collect())
     }
 
+    /// The least and most numbers a project that opens can have, far beyond what the window sets: what is selected still
+    /// shows its place on the picture and its properties, and can be dragged.
+    #[gpui::test]
+    fn a_project_with_the_strangest_numbers_can_be_edited(cx: &mut gpui::TestAppContext) {
+        use sharex_video_editor::model::{Content, Grade, Insets, Look, Placement, PointerLook, Region, Shape, Sound, Text, Transition, Zoom};
+        let (view, [a, _], cx) = editor(cx);
+        let clean = view.update(cx, |w, _| w.project().clone());
+        for v in [0.0f64, 1e-9, 1.0, 1e6] {
+            let time = Time::from_seconds(v);
+            let contents = [
+                Content::Shape(Shape { width: v, height: v, stroke: v, radius: v, ..Default::default() }),
+                Content::Region(Region { width: v, height: v, strength: v, feather: v, round: v, ..Default::default() }),
+                Content::Zoom(Zoom { amount: v, x: v, y: v, ease: time, ..Default::default() }),
+                Content::Text(Text { text: "Hello".into(), size: v, outline: v, ..Default::default() }),
+            ];
+            for content in std::iter::once(None).chain(contents.map(Some)) {
+                view.update(cx, |w, cx| {
+                    let mut id = a;
+                    w.edit(cx, |p| {
+                        p.clone_from(&clean);
+                        id = content.clone().map_or(a, |c| p.add_content(c, Time::ZERO));
+                        let clip = p.clip_mut(id).unwrap();
+                        clip.placement = Placement { x: v, y: v, scale: v, rotation: v, opacity: v, crop: Insets { left: v, top: v, right: v, bottom: v }, ..Default::default() };
+                        clip.sound = Sound { volume: v, fade_in: time, fade_out: time, ..Default::default() };
+                        clip.look = Look { radius: v, border: v, shadow: v, ..Default::default() };
+                        clip.color = Grade { exposure: v, contrast: v, saturation: v, temperature: v, vignette: v };
+                        clip.pointer = PointerLook { clicks: true, show: true, click_volume: v, size: v, smooth: v, ..Default::default() };
+                        (clip.entry, clip.exit) = (Some(Transition { length: time, ..Default::default() }), Some(Transition { length: time, ..Default::default() }));
+                    });
+                    w.selection = vec![id];
+                });
+                draw(cx);
+                for (from, to) in [((560.0, 300.0), (600.0, 340.0)), ((400.0, 200.0), (380.0, 180.0))] {
+                    let to_point = |(x, y): (f32, f32)| point(px(x), px(y));
+                    drag(cx, to_point(from), to_point(to));
+                }
+                let clip = at(&view, 0, 0.5, cx);
+                drag(cx, clip, clip + point(px(30.0), px(0.0)));
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn every_control_has_a_name(cx: &mut gpui::TestAppContext) {
+        use sharex_video_editor::model::{Content, Region, RegionKind, Shape, ShapeKind, Text, Zoom};
+        let (view, [a, _], cx) = editor(cx);
+        cx.simulate_accessibility_activation();
+        let mut contents = vec![None, Some(Content::Text(Text::default())), Some(Content::Zoom(Zoom::default()))];
+        contents.extend(ShapeKind::ALL.map(|kind| Some(Content::Shape(Shape::new(kind)))));
+        contents.extend(RegionKind::ALL.map(|kind| Some(Content::Region(Region::new(kind)))));
+        for content in contents {
+            let what = format!("{content:?}");
+            view.update(cx, |w, cx| {
+                let mut id = a;
+                w.edit(cx, |p| id = content.map_or(a, |c| p.add_content(c, Time::ZERO)));
+                w.selection = vec![id];
+                cx.notify();
+            });
+            draw(cx);
+            let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+            assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0], "{what}");
+        }
+    }
+
     #[gpui::test]
     fn the_keys_cut_and_undo(cx: &mut gpui::TestAppContext) {
         let (view, [a, _], cx) = editor(cx);

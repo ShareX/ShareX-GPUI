@@ -56,7 +56,7 @@ impl AudioEditorWindow {
         let at = self.player.position();
         let folder = self.services.recordings_folder.clone().or_else(|| self.services.default_folder.clone()).unwrap_or_else(std::env::temp_dir);
         let name = format!("{} {}", tr(mn::TaskSettingsWindow_Recording), chrono::Local::now().format("%Y-%m-%d %H-%M-%S"));
-        self.begin(Recorder::start(self.record_sources.clone(), free_path(folder, &name), || {}), at, cx);
+        self.begin(Recorder::start(self.record_sources.clone(), free_path(folder, &name), tr(mn::TaskSettingsWindow_Recording), || {}), at, cx);
     }
 
     pub(crate) fn begin(&mut self, recorder: Recorder, at: Time, cx: &mut Context<Self>) {

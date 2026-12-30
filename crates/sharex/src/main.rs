@@ -330,7 +330,7 @@ fn main() {
     let _socket_cleanup = listener.as_ref().map(sys::Listener::cleanup);
 
     let restart_args = raw_args;
-    sharex_ui::run(move |cx| {
+    sharex_ui::launch::run_with_requests(sharex_app::system_requests(), move |cx| {
         gpui::init(cx);
         if let Some(detected) = forwarded_errors {
             sharex_app::show_forwarded_startup_errors(detected, cx);
@@ -1195,19 +1195,9 @@ mod tests {
         }
     }
 
-    struct TempTestDir(PathBuf);
-    impl Drop for TempTestDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     #[test]
     fn a_forwarded_launch_shows_the_error_box_only_when_no_other_launch_shows_it() {
-        let path_dir = sharex_test_support::temp_path("fwdbox");
-        let dir = TempTestDir(path_dir);
-        std::fs::create_dir_all(&dir.0).unwrap();
-        let path = dir.0.join("k.box.lock");
+        let path = sharex_test_support::temp_dir("fwdbox").join("k.box.lock");
         // No errors: exit without even looking at the lock.
         assert!(forwarded_box(false, || panic!("no lock is taken without errors")).is_none());
         // The first launch with errors takes the lock and keeps it while its box is open.

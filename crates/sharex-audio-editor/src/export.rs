@@ -6,11 +6,11 @@ use crate::measure::Measures;
 use crate::model::Project;
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, Frame, Input, Output, Resampler};
-use sharex_media::save::{same_file, whole_file};
+use sharex_media::save::{is_cancelled, same_file, whole_file};
 use sharex_media::sound::SoundWriter;
 use sharex_media::time::Time;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub use sharex_media::save::{Outcome, Refused};
@@ -35,7 +35,12 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 6] = [Format::Mp3, Format::M4a, Format::Wav, Format::Flac, Format::Ogg, Format::Opus];
+    /// The ones FFmpeg's libraries can write: those for macOS have no Vorbis encoder.
+    pub const ALL: &[Format] = if cfg!(target_os = "macos") {
+        &[Format::Mp3, Format::M4a, Format::Wav, Format::Flac, Format::Opus]
+    } else {
+        &[Format::Mp3, Format::M4a, Format::Wav, Format::Flac, Format::Ogg, Format::Opus]
+    };
 
     pub fn extension(self) -> &'static str {
         match self {
@@ -162,7 +167,7 @@ fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measu
     };
     let rate = settings.sample_rate(project);
     let bits = if encoder == "flac" { if settings.sample_depth() == Depth::Bits16 { 16 } else { 24 } } else { 0 };
-    let audio = AudioSettings { sample_rate: rate, bit_rate: settings.bit_rate(), channels: if settings.mono { 1 } else { 2 }, bits };
+    let audio = AudioSettings { sample_rate: rate, bit_rate: settings.bit_rate(), channels: if settings.mono { 1 } else { 2 }, bits, quality: None };
     let mut output = Output::create(path, container)?;
     let mut writer = SoundWriter::open(encoder, format, audio, &mut output)?;
     // A single file that was cut keeps its title and artist.
@@ -180,7 +185,7 @@ fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measu
 
     let (from, to) = settings.range.unwrap_or((Time::ZERO, project.heard_duration()));
     let (first, last) = (project.sample_at(from), project.sample_at(to));
-    let wanted = || !cancel.load(Ordering::Relaxed);
+    let wanted = || !is_cancelled(cancel);
     let mut engine = Engine::exact(library.clone(), measures.clone(), &wanted);
     let mut resampler = (rate != project.rate).then(|| Resampler::new(rate));
     let mut converted = Vec::new();

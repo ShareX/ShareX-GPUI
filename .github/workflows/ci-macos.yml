@@ -1,0 +1,41 @@
+name: CI (optional macOS)
+
+# Keep these triggers in sync with ci.yml. The separate run keeps Mac cancellations out of main CI.
+on:
+  push:
+    branches: [rust]
+    paths: &paths
+      - "crates/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/ci.yml
+      - .github/workflows/ci-macos.yml
+      - .github/workflows/release.yml
+      - .github/scripts/release-meta.sh
+      - .github/scripts/affected-packages.py
+      - scripts/api-keys-env.ps1
+      - scripts/third-party-notices.py
+      - "packaging/licenses/**"
+      - packaging/macos/package-macos.sh
+      - scripts/build-release-manifest.py
+      - scripts/test-build-release-manifest.py
+      - scripts/build-release-body.py
+      - scripts/test-build-release-body.py
+      - CHANGELOG.md
+  pull_request:
+    branches: [rust]
+    types: [opened, synchronize, reopened, labeled]
+    paths: *paths
+  schedule:
+    - cron: "0 15 * * *" # 01:00 in Brisbane
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: macOS
+    uses: ./.github/workflows/ci.yml
+    with:
+      macos_only: true

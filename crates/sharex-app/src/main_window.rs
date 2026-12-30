@@ -29,7 +29,9 @@ use sharex_ui::dismiss::Kind as DismissKind;
 use sharex_ui::flyout::{dismiss_layer, FlyoutMenu};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::tool_grid::ToolGrid;
+use sharex_ui::{hsla, icon, Theme};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The open navigation flyout: a menu, or the Tools grid.
 enum NavFlyout {
@@ -45,8 +47,6 @@ impl NavFlyout {
         }
     }
 }
-use sharex_ui::{hsla, icon, Theme};
-use std::sync::Arc;
 
 const TITLE_BAR_HEIGHT: f32 = 38.0;
 const WINDOW_WIDTH: f32 = 900.0;
@@ -383,7 +383,7 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(crate::progress_ui::shown_title(cx).into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_WIDTH), px(height))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     sharex_ui::own_frame::apply(&mut options);
@@ -470,8 +470,8 @@ fn closing(window: &mut Window, cx: &mut App) -> bool {
             cx.defer(|cx| crate::notification::show_tip(tr(m::ShareXIsMinimizedToTheSystemTray), "ShareX", Some(8000), cx));
         }
         false
-    } else if crate::screen_recording::manager::is_recording_active(cx) {
-        // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording.
+    } else if crate::screen_recording::manager::is_recording_active(cx) || crate::unsaved::any(cx) {
+        // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording and unsaved changes.
         cx.defer(crate::force_close);
         false
     } else {
@@ -614,6 +614,26 @@ pub fn show(cx: &mut App) -> anyhow::Result<()> {
     show_with_activation_token(None, cx)
 }
 
+/// Shows the main window when it is hidden in the tray, without taking the keyboard, or opens it when there is none. A
+/// minimized one stays minimized.
+pub fn show_if_hidden(cx: &mut App) {
+    match main_window(cx) {
+        Some(handle) => {
+            if native_handle(cx).is_some_and(|h| !crate::sys::is_visible(h)) {
+                let _ = handle.update(cx, |_, window, cx| {
+                    recentre_if_off_screen(window, cx);
+                    crate::platform::set_window_visible(window, true, cx)
+                });
+            }
+        }
+        None => {
+            if let Err(e) = open(cx) {
+                log::error!("opening the main window failed: {e:#}");
+            }
+        }
+    }
+}
+
 // The activation tokens `show_with_activation_token` was asked with, in order, for the tests of the forwarding path.
 #[cfg(test)]
 thread_local! {
@@ -628,28 +648,56 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
     #[cfg(test)]
     SHOWN_WITH_TOKEN.with_borrow_mut(|shown| shown.push(activation_token.map(str::to_string)));
     if let Some(handle) = main_window(cx) {
-        let shown = handle.update(cx, |_, window, cx| {
-            recentre_if_off_screen(window, cx);
-            crate::platform::show_window(window, cx);
-            if let Some(token) = activation_token {
+        let base_title = title(cx);
+        let token_sent = handle.update(cx, |_, window, cx| {
+            show_on_screen(window, cx);
+            let sent = if let Some(token) = activation_token {
                 // After the window is shown, so a window hidden to the tray does not spend the token unmapped. Never the
                 // token itself in the log: it is the compositor's.
                 let sent = sharex_ui::native::activate_with_token(window, token);
                 log::debug!("main window: activation with the second launch's token {}", if sent { "sent" } else { "not sent" });
-            }
+                sent
+            } else {
+                false
+            };
             window.activate_window();
+            sent
         });
-        if shown.is_ok() {
+        if let Ok(token_sent) = token_sent {
+            if !token_sent {
+                // Tray menu clicks and tokenless launches have no xdg-activation token on Wayland, so Hyprland can
+                // ignore activate_window when the window is on another workspace or behind other windows.
+                crate::platform::focus_own_main_window_in_compositor(base_title, cx);
+            }
             return Ok(());
         }
     }
     open(cx)
 }
 
+/// Shows a window hidden in the tray again, restored when it is minimized ([`crate::platform::show_window`]), on a screen
+/// ([`recentre_if_off_screen`]).
+pub(crate) fn show_on_screen(window: &mut Window, cx: &mut App) {
+    if !sharex_ui::native::is_minimized(window) {
+        recentre_if_off_screen(window, cx);
+        return crate::platform::show_window(window, cx);
+    }
+    // Windows says where a minimized window goes only once it is back, which happens right after this update.
+    crate::platform::show_window(window, cx);
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let _ = handle.update(cx, |_, window, cx| recentre_if_off_screen(window, cx));
+    })
+    .detach();
+}
+
 /// `ShowAndActivate`: a window that is on no screen any more (sleep or a display change can leave a hidden window
 /// where no monitor is) is centred on the work area of the monitor under the pointer first (`CenterOnActiveScreen`).
-/// Where a window's place can't be read (Wayland) it stays where it is.
+/// Where a window's place can't be read (Wayland, and on Windows while it is minimized) it stays where it is.
 fn recentre_if_off_screen(window: &mut Window, cx: &mut App) {
+    if sharex_ui::native::is_minimized(window) {
+        return;
+    }
     let Some(rect) = crate::platform::placed_window_rect(window) else { return };
     let monitors = sharex_capture::monitors().unwrap_or_default();
     let work_areas = crate::sys::monitor_work_areas();
@@ -937,7 +985,7 @@ impl MainWindow {
         let p = Theme::get(cx).palette.clone();
         let state = AppState::get(cx);
         // The hotkey column is as wide as the widest hotkey (`SharedSizeGroup="HotkeyTipHotkey"`), at least 155px.
-        let font = gpui::Font { family: monospace_font().into(), weight: FontWeight::SEMIBOLD, ..sharex_ui::fonts::font(monospace_font()) };
+        let font = gpui::Font { weight: FontWeight::SEMIBOLD, ..sharex_ui::fonts::font(sharex_ui::fonts::monospace()) };
         let hotkey_width = state
             .hotkeys
             .hotkeys
@@ -974,7 +1022,7 @@ impl MainWindow {
                     .child(
                         div()
                             .w(px(hotkey_width))
-                            .text_font(monospace_font())
+                            .text_font(sharex_ui::fonts::monospace())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(hsla(p.text_secondary))
                             .child(h.hotkey_info.display()),
@@ -1095,7 +1143,7 @@ impl MainWindow {
         if k.modifiers.control || k.modifiers.alt || k.modifiers.platform || self.task_area_menu.is_some() || crate::message_box::blocks(window.window_handle(), cx) {
             return;
         }
-        if task_menu::is_menu_key(&k.key, k.modifiers.shift) {
+        if sharex_ui::keys::opens_menu(k) {
             // Handled, so Windows doesn't also start its menu mode for F10.
             self.open_menu_from_key(window, cx);
             cx.stop_propagation();
@@ -1235,6 +1283,8 @@ impl Render for MainWindow {
         self.sync_tasks(window, cx);
         let task_bar = self.task_bar(window, cx);
         let content = self.task_area(window, cx);
+        // After the thumbnail view has set how many cards fit in a row.
+        self.follow_new_task(cx);
         let task_area_menu = self.task_area_menu.clone();
         // The drag ended (dropped, or left the window): GPUI clears it and redraws.
         if self.dragged_files.is_some() && !cx.has_active_drag() {
@@ -1411,11 +1461,6 @@ impl Render for MainWindow {
             .children(crate::message_box::owner_blocker(window.window_handle(), cx));
         sharex_ui::own_frame::frame(window, resizable, main)
     }
-}
-
-/// `ShareX.FontFamily.Monospace` ([`sharex_ui::fonts::monospace`]).
-pub(crate) fn monospace_font() -> &'static str {
-    sharex_ui::fonts::monospace()
 }
 
 #[cfg(test)]

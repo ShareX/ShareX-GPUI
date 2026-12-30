@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 fn stored_options(task: &TaskSettings, cx: &App) -> VideoConverterOptions {
@@ -49,9 +50,11 @@ fn setting_of(c: Codec) -> ConverterVideoCodecs {
     ConverterVideoCodecs::ALL[index]
 }
 
-/// `TaskHelpers.OpenVideoConverter(filePath)`: FFmpeg first, then the window, with `file` loaded when given.
+/// `TaskHelpers.OpenVideoConverter(filePath)`: FFmpeg's libraries first, then the window, with `file` loaded when given.
 pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
-    let Some(ffmpeg) = crate::video_thumbnailer_window::check_ffmpeg(&task, cx) else { return };
+    if let Err(e) = vc::load_libraries() {
+        return crate::video_thumbnailer_window::show_missing_libraries(e.into(), cx);
+    }
     let options = stored_options(&task, cx);
     // Width 850, Height 550, MinWidth 700, MinHeight 550, CenterScreen.
     let bounds = sharex_ui::window_place::centered(None, size(px(850.0), px(550.0)), cx);
@@ -61,13 +64,13 @@ pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(700.0), px(550.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(window_options, move |window, cx| {
         window.set_window_title(&title);
         cx.new(|cx| {
-            let mut view = VideoConverterWindow::new(task, ffmpeg, options, window, cx);
+            let mut view = VideoConverterWindow::new(task, options, window, cx);
             if let Some(file) = file {
                 view.load_input(file, window, cx);
             }
@@ -79,7 +82,8 @@ pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
 
 pub struct VideoConverterWindow {
     task: TaskSettings,
-    ffmpeg: PathBuf,
+    /// The encoders FFmpeg has here.
+    codecs: Vec<Codec>,
     options: VideoConverterOptions,
     folder: Entity<InputState>,
     name: Entity<InputState>,
@@ -103,7 +107,7 @@ pub(crate) fn parse_bitrate(text: &str) -> Option<i32> {
 }
 
 impl VideoConverterWindow {
-    fn new(task: TaskSettings, ffmpeg: PathBuf, options: VideoConverterOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(task: TaskSettings, options: VideoConverterOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let folder = cx.new(|cx| InputState::new(window, cx).default_value(options.output_folder_path.clone()));
         let name = cx.new(|cx| InputState::new(window, cx).default_value(options.output_file_name.clone()));
         let bitrate = cx.new(|cx| InputState::new(window, cx).default_value(options.video_quality_bitrate.clamp(BITRATE_RANGE.0, BITRATE_RANGE.1).to_string()));
@@ -149,7 +153,7 @@ impl VideoConverterWindow {
         });
         Self {
             task,
-            ffmpeg,
+            codecs: Codec::available(),
             options,
             folder,
             name,
@@ -172,8 +176,10 @@ impl VideoConverterWindow {
         cx.notify();
     }
 
+    /// The one that is chosen. Settings from another system can have one that isn't here.
     fn codec(&self) -> Codec {
-        codec_of(self.options.video_codec)
+        let codec = codec_of(self.options.video_codec);
+        if self.codecs.contains(&codec) { codec } else { Codec::X264 }
     }
 
     fn output_path(&self) -> Option<PathBuf> {
@@ -264,7 +270,6 @@ impl VideoConverterWindow {
             quality: self.options.video_quality,
             bitrate: self.options.video_quality_bitrate,
         };
-        let args = vc::build_args(&settings, &output);
         self.encoding = true;
         self.progress = 0.0;
         self.output_info = None;
@@ -273,16 +278,14 @@ impl VideoConverterWindow {
         let stop = Arc::new(AtomicBool::new(false));
         self.stop = Some(stop.clone());
         cx.notify();
-        let ffmpeg = self.ffmpeg.clone();
         let auto_open = self.options.auto_open_folder;
         let (tx, rx) = async_channel::unbounded::<f64>();
         let target = output.clone();
         let work = sharex_ui::large_stack::spawn_fallible("video-converter", move || {
             vc::convert(
-                &ffmpeg,
-                &args,
+                &settings,
                 &target,
-                stop,
+                &stop,
                 |p| {
                     let _ = tx.try_send(p);
                 },
@@ -358,13 +361,12 @@ impl VideoConverterWindow {
 
     fn codec_combo(&self, enabled: bool, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = "vc-codec";
-        let names: Vec<SharedString> = Codec::ALL.iter().map(|c| SharedString::from(c.display_name())).collect();
-        let selected = self.options.video_codec.index();
+        let names: Vec<SharedString> = self.codecs.iter().map(|c| SharedString::from(c.display_name())).collect();
+        let selected = self.codecs.iter().position(|&c| c == self.codec()).unwrap_or(0);
         let open = self.codec_open;
         let select = Rc::new(fields::by_value(cx, |this: &mut Self, index: usize, _, cx| {
             this.codec_open = false;
-            if let Some(c) = Codec::ALL.get(index) {
-                let codec = *c;
+            if let Some(&codec) = this.codecs.get(index) {
                 // `OnSelectedCodecChanged`: the quality kept inside the new encoder's range.
                 let (min, max) = codec.quality_range();
                 this.update(cx, |o| {
@@ -417,6 +419,7 @@ impl VideoConverterWindow {
             .pr(px(0.0))
             .when(!enabled, |d| d.opacity(0.5))
             .child(div().flex_1().min_w_0().mr(px(8.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().disabled(!enabled), tr(t::VideoConverterWindow_Target_bitrate)).text_center(), &state)))
+            .spin_keys(&state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button("vc-bitrate-up", true, can_up, p, step(true)))
@@ -482,9 +485,9 @@ impl Render for VideoConverterWindow {
             let on = o.video_quality_use_bitrate;
             quality_section = quality_section.child(
                 div().flex().mb(px(10.0)).child(
-                    check_box_with("vc-use-bitrate", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(tr(t::VideoConverterWindow_Use_a_target_bitrate)), on, idle, &p, move |v, _, cx| {
+                    sharex_ui::a11y::name(check_box_with("vc-use-bitrate", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(tr(t::VideoConverterWindow_Use_a_target_bitrate)), on, idle, &p, move |v, _, cx| {
                         let _ = view.update(cx, |this, cx| this.update(cx, |o| o.video_quality_use_bitrate = v));
-                    }),
+                    }), tr(t::VideoConverterWindow_Use_a_target_bitrate)),
                 ),
             );
         }
@@ -537,9 +540,9 @@ impl Render for VideoConverterWindow {
         let auto_open = {
             let view = cx.entity().downgrade();
             // A `TextBlock` label: ShareX's font at Normal weight.
-            check_box_with("vc-auto-open", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(t::VideoConverterWindow_Open_the_output_folder_when_finished))), o.auto_open_folder, idle, &p, move |v, _, cx| {
+            sharex_ui::a11y::name(check_box_with("vc-auto-open", div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(t::VideoConverterWindow_Open_the_output_folder_when_finished))), o.auto_open_folder, idle, &p, move |v, _, cx| {
                 let _ = view.update(cx, |this, cx| this.update(cx, |o| o.auto_open_folder = v));
-            })
+            }), tr(t::VideoConverterWindow_Open_the_output_folder_when_finished))
         };
         let browse_folder = sharex_ui::a11y::name(dialog::button_for("vc-browse-folder", ButtonContent::TextBlock, idle, &p), tr(t::VideoConverterWindow_Choose_an_output_folder))
             .flex_none()

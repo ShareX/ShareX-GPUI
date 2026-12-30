@@ -382,7 +382,9 @@ impl PhotoDocument {
         let reference = if self.has_selection() {
             self.selection_bounds().to_rect()
         } else if layers.len() > 1 {
-            layers.iter().map(|&id| bounds_of(self, id)).reduce(Rect::union).expect("layers")
+            // An empty layer has no place, and would pull the others to the corner of the canvas.
+            let placed = layers.iter().map(|&id| bounds_of(self, id)).filter(|b| !b.is_empty());
+            placed.reduce(Rect::union).unwrap_or_else(|| self.bounds().to_rect())
         } else {
             self.bounds().to_rect()
         };
@@ -690,5 +692,27 @@ impl PhotoDocument {
             }
         }
         self.committed(s::EditorCommands_HideLayers)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_layer_does_not_count_when_layers_are_aligned() {
+        let mut doc = PhotoDocument::new(100, 100);
+        let square = |at: i32| {
+            let mut pixels = Surface::new(10, 10);
+            pixels.make_mut().fill(tiny_skia::Color::BLACK);
+            Layer::raster("", pixels, PointI::new(at, at))
+        };
+        let layers = [square(20), square(50), Layer::raster("", Surface::new(100, 100), PointI::default())];
+        let ids = layers.each_ref().map(Layer::id);
+        layers.into_iter().for_each(|l| doc.add_layer(l, None));
+        doc.selected_layer_ids.extend(ids);
+        doc.align_layers(LayerAlignment::Left);
+        let lefts = [ids[0], ids[1]].map(|id| doc.find_layer(id).and_then(Layer::as_raster).map(|r| r.opaque_bounds().left));
+        assert_eq!(lefts, [Some(20), Some(20)]);
     }
 }

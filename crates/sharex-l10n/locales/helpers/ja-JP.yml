@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: "、音声コーデック: {0}"
   VideoInfo_Summary: "ファイル名: {0}、長さ: {1}、ビットレート: {2} kb/s"
   VideoInfo_Video_details: "、動画コーデック: {0}、解像度: {1}x{2}、FPS: {3}"
-  YouTubeVideoPrivacy_Private: "非公開"
-  YouTubeVideoPrivacy_Public: "公開"
-  YouTubeVideoPrivacy_Unlisted: "限定公開"

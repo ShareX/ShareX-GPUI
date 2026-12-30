@@ -212,6 +212,8 @@ pub struct EditorView {
     pub(crate) stale: Vec<Arc<RenderImage>>,
     pub(crate) popup: Option<Popup>,
     pointer_down: bool,
+    /// Where the pointer was last while it was down, in image pixels.
+    pressed_at: sharex_annotate::Point,
     /// The pointer over the canvas, in image pixels, for the hover outline; `None` once it leaves or while dragging.
     hover_point: Option<sharex_annotate::Point>,
     panning: Option<(Point<Pixels>, Point<f32>)>,
@@ -378,6 +380,7 @@ impl EditorView {
             top_toolbar,
             capturing: false,
             pointer_down: false,
+            pressed_at: Default::default(),
             hover_point: None,
             panning: None,
             toolbars_hidden: false,
@@ -671,7 +674,7 @@ impl EditorView {
                 }
                 // A handle of the pending crop resizes it.
                 if let Some(h) = crop_handle_at(&self.editor.crop_handles(), e.position, self.placement) {
-                    self.pointer_down = true;
+                    (self.pointer_down, self.pressed_at) = (true, p);
                     self.editor.press_crop_handle(h, p);
                     self.layer_dirty = true;
                     cx.notify();
@@ -683,7 +686,7 @@ impl EditorView {
                     self.apply(changes, window, cx);
                     return;
                 }
-                self.pointer_down = true;
+                (self.pointer_down, self.pressed_at) = (true, p);
                 let pl = self.placement;
                 if annotation_canvas::press(&mut self.editor, e.position, p, annotation_canvas::modifiers(&e.modifiers), |ip| pl.to_window(ip)) == Some(PressResult::None) {
                     self.apply(Changes::SELECTION, window, cx);
@@ -696,6 +699,15 @@ impl EditorView {
     }
 
     fn on_mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let left_down = e.pressed_button == Some(MouseButton::Left);
+        // Released where the editor didn't see it (outside the window, or while another program had the mouse): what was
+        // dragged ends where it was last.
+        if !left_down {
+            self.end_toolbar_drag(cx);
+            if self.pointer_down {
+                self.end_press(self.pressed_at, annotation_canvas::modifiers(&e.modifiers), window, cx);
+            }
+        }
         if self.top_toolbar.mouse_move(e.position) {
             cx.notify();
             return;
@@ -703,7 +715,7 @@ impl EditorView {
         if self.scroll_bar_mouse_move(e, cx) {
             return;
         }
-        // Released where the editor didn't see it (outside the window): the pan ends.
+        // The pan ends the same way.
         if self.panning.is_some() && e.pressed_button.is_none() {
             self.panning = None;
             cx.notify();
@@ -717,8 +729,9 @@ impl EditorView {
             cx.notify();
             return;
         }
-        if self.pointer_down && e.pressed_button == Some(MouseButton::Left) {
+        if self.pointer_down {
             let p = self.placement.to_image(e.position);
+            self.pressed_at = p;
             let changes = self.editor.drag(p, annotation_canvas::modifiers(&e.modifiers));
             self.apply(changes, window, cx);
             return;
@@ -753,11 +766,7 @@ impl EditorView {
     }
 
     fn on_mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.top_toolbar.is_dragging() {
-            if self.top_toolbar.mouse_up() {
-                self.save_top_toolbar_offset();
-            }
-            cx.notify();
+        if self.end_toolbar_drag(cx) {
             return;
         }
         if e.button == MouseButton::Left && self.scroll_press.take().is_some() {
@@ -773,22 +782,38 @@ impl EditorView {
             return;
         }
         if e.button == MouseButton::Left && self.pointer_down {
-            self.pointer_down = false;
-            let p = self.placement.to_image(e.position);
-            let tool = self.editor.tool;
-            let changes = self.editor.release(p, annotation_canvas::modifiers(&e.modifiers));
-            self.apply(changes | Changes::SELECTION, window, cx);
-            if changes.image {
-                match tool {
-                    EditorTool::Crop => self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx),
-                    EditorTool::CutOut => self.notify_size(sharex_icons::image_editor::CUT_OUT, tr(s::MainViewModel_ImageCutOut), cx),
-                    _ => {}
-                }
+            self.end_press(self.placement.to_image(e.position), annotation_canvas::modifiers(&e.modifiers), window, cx);
+        }
+    }
+
+    /// Ends a drag of the floating toolbar, if there is one.
+    fn end_toolbar_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.top_toolbar.is_dragging() {
+            return false;
+        }
+        if self.top_toolbar.mouse_up() {
+            self.save_top_toolbar_offset();
+        }
+        cx.notify();
+        true
+    }
+
+    /// The left button of a press on the canvas came up at `p` in the image.
+    fn end_press(&mut self, p: sharex_annotate::Point, modifiers: sharex_annotate::Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+        self.pointer_down = false;
+        let tool = self.editor.tool;
+        let changes = self.editor.release(p, modifiers);
+        self.apply(changes | Changes::SELECTION, window, cx);
+        if changes.image {
+            match tool {
+                EditorTool::Crop => self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx),
+                EditorTool::CutOut => self.notify_size(sharex_icons::image_editor::CUT_OUT, tr(s::MainViewModel_ImageCutOut), cx),
+                _ => {}
             }
-            // A shape drawn, moved or resized past the image edge grows the canvas (`ScheduleAutoExpandCanvas`).
-            if changes.content && !changes.image && self.editor.editing_text().is_none() {
-                self.auto_expand_selected(window, cx);
-            }
+        }
+        // A shape drawn, moved or resized past the image edge grows the canvas (`ScheduleAutoExpandCanvas`).
+        if changes.content && !changes.image && self.editor.editing_text().is_none() {
+            self.auto_expand_selected(window, cx);
         }
     }
 
@@ -900,8 +925,9 @@ impl EditorView {
             ScrollDelta::Pages(p) => (p.x * 144.0, p.y * 144.0),
         };
         if e.modifiers.control || e.modifiers.platform {
-            if dy != 0.0 {
-                self.step_zoom(dy > 0.0, Some(e.position), cx);
+            match sharex_ui::wheel::step(e.delta, e.modifiers.shift) {
+                0 => {}
+                step => self.step_zoom(step > 0, Some(e.position), cx),
             }
             return;
         }
@@ -1009,7 +1035,7 @@ impl EditorView {
         let k = &e.keystroke;
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
-        let key = k.key.as_str();
+        let key = sharex_ui::keys::key_name(k);
         if key == "escape" && self.popup.is_none() && std::mem::take(&mut self.tool_options.open) {
             cx.notify();
             return;
@@ -1509,6 +1535,7 @@ impl EditorView {
         if self.modal.is_some() {
             return;
         }
+        self.commit_text(window, cx);
         if self.editor.options.show_exit_confirmation && self.is_dirty() {
             self.open_exit_confirmation(window, cx);
         } else {
@@ -1531,9 +1558,16 @@ impl EditorView {
         cx.notify();
     }
 
+    /// Whether closing the window asks about unsaved changes first. A text being typed is one before it is committed.
+    pub fn asks_to_close(&self) -> bool {
+        !self.close_confirmed && self.editor.options.show_exit_confirmation && (self.is_dirty() || self.text_box.is_some())
+    }
+
     /// Whether the window may close now (its close button); otherwise the exit confirmation opens.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.close_confirmed || !self.editor.options.show_exit_confirmation || !self.is_dirty() {
+        // The title bar's button doesn't take the keyboard from the text box, which would commit it.
+        self.commit_text(window, cx);
+        if !self.asks_to_close() {
             self.hand_back_options(window, cx);
             return true;
         }
@@ -1865,8 +1899,7 @@ impl EditorView {
             let entity = cx.entity();
             let hover = hsla(p.control_background_disabled);
             let item = |id: gpui::ElementId, text: String| {
-                div()
-                    .id(id)
+                sharex_ui::a11y::button(div().id(id), text.clone())
                     .h(px(32.0))
                     .min_w(px(60.0))
                     .px(px(10.0))
@@ -1982,6 +2015,20 @@ impl ToolbarHost for EditorView {
             }
             cx.notify();
         }
+    }
+
+    /// Only over the canvas or during a drag: with the pointer on a toolbar or in another window, the arrow keys leave
+    /// it alone.
+    fn move_pointer(&mut self, dx: i32, dy: i32, window: &Window) {
+        // The test platform's windows are never hovered.
+        let over_canvas = self.hover_point.is_some() && (cfg!(test) || window.is_window_hovered());
+        if self.context_menu.is_some() || !(over_canvas || self.editor.is_interacting()) {
+            return;
+        }
+        #[cfg(test)]
+        tests::POINTER_MOVES.with_borrow_mut(|moves| moves.push((dx, dy)));
+        #[cfg(not(test))]
+        sharex_capture::move_cursor_by(dx, dy);
     }
 
     fn popup(&self) -> Option<Popup> {
@@ -2378,8 +2425,7 @@ impl EditorView {
         let hover = hsla(p.control_background_hover);
         out.push(
             // `Button.crop-confirm-button`: the standard button on the popup background.
-            div()
-                .id("crop-confirm")
+            sharex_ui::a11y::button(div().id("crop-confirm"), tr(s::EditorView_Crop))
                 .occlude()
                 .rounded(px(4.0))
                 .border_1()
@@ -2462,8 +2508,7 @@ fn task_buttons(continue_workflow: bool, compact: bool, cx: &mut Context<EditorV
         .ml(sized(4.0, 2.0))
         .mr(sized(10.0, 4.0))
         .child(
-            div()
-                .id("task-cancel")
+            sharex_ui::a11y::button(div().id("task-cancel"), tr(s::EditorView_CancelEsc))
                 .absolute()
                 .right_0()
                 .top_0()
@@ -2485,8 +2530,7 @@ fn task_buttons(continue_workflow: bool, compact: bool, cx: &mut Context<EditorV
                 .on_click(cx.listener(|v, _, window, cx| v.request_close(window, cx))),
         )
         .child(
-            div()
-                .id("task-continue")
+            sharex_ui::a11y::button(div().id("task-continue"), tr(continue_tip))
                 .absolute()
                 .left_0()
                 .bottom(sized(-8.0, -2.0))
@@ -2768,6 +2812,11 @@ mod tests {
     use sharex_annotate::{Modifiers, Point as P};
     use std::time::Duration;
 
+    // The pointer moves asked for by the arrow keys, instead of moving the pointer of whoever runs the tests.
+    thread_local! {
+        pub(super) static POINTER_MOVES: std::cell::RefCell<Vec<(i32, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     #[test]
     fn task_buttons_draw_white_modern_icons_in_every_pack() {
         use sharex_icons::{app, svg_source, IconPack};
@@ -2779,6 +2828,32 @@ mod tests {
             assert!(std::str::from_utf8(modern).unwrap().contains("currentColor"), "{key} follows the white foreground");
             assert_ne!(svg_source(key, IconPack::Legacy, true), Some(modern), "{key} has a Legacy icon to leave out");
         }
+    }
+
+    #[gpui::test]
+    fn every_control_has_a_name(cx: &mut gpui::TestAppContext) {
+        use EditorTool as T;
+        let (view, cx) = editor(false, cx);
+        cx.simulate_resize(gpui::size(px(1600.0), px(1000.0)));
+        cx.simulate_accessibility_activation();
+        let tools = [
+            T::Select, T::Rectangle, T::Ellipse, T::Line, T::Arrow, T::Freehand, T::Text, T::SpeechBalloon, T::Step, T::Image, T::Clone, T::Emoji, T::Cursor, T::Highlight, T::SmartEraser,
+            T::Blur, T::Pixelate, T::Magnify, T::Spotlight, T::Crop, T::CutOut,
+        ];
+        let mut unnamed = std::collections::BTreeMap::new();
+        for tool in tools {
+            view.update(cx, |v, cx| {
+                v.editor.set_tool(tool);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            draw_frame(cx);
+            let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+            for control in sharex_test_support::unnamed_controls(&tree) {
+                unnamed.entry(control).or_insert(tool);
+            }
+        }
+        assert!(unnamed.is_empty(), "each with the first tool that shows it: {unnamed:#?}");
     }
 
     fn draw_frame(cx: &mut VisualTestContext) {
@@ -2828,6 +2903,26 @@ mod tests {
         });
     }
 
+    /// The text box still has the keyboard when the title bar's close button is pressed.
+    #[gpui::test]
+    fn a_text_being_typed_is_asked_about_when_the_window_closes(cx: &mut gpui::TestAppContext) {
+        for text in ["", "typed"] {
+            let (view, cx) = editor(true, cx);
+            view.update_in(cx, |v, window, cx| {
+                v.editor.options.show_exit_confirmation = true;
+                // Only what is typed is not saved.
+                v.saved_edits = v.editor.edit_count();
+                crate::text_box::sync_text_box(v, window, cx);
+                let state = v.text_box.as_ref().unwrap().state.clone();
+                state.update(cx, |s, cx| s.set_value(text, window, cx));
+                assert!(v.asks_to_close());
+                assert_eq!(v.should_close(window, cx), text.is_empty(), "{text:?}");
+                assert_eq!(v.modal.is_some(), !text.is_empty());
+                assert!(v.text_box.is_none());
+            });
+        }
+    }
+
     #[gpui::test]
     fn a_shadow_setting_changes_only_itself(cx: &mut gpui::TestAppContext) {
         let (view, cx) = editor(false, cx);
@@ -2860,6 +2955,52 @@ mod tests {
             assert_eq!(key(v, "shift-delete").0, 0);
             v.paste_annotation(window, cx);
             assert_eq!(v.editor.selected().map(|a| a.start.x), Some(80.0));
+        });
+    }
+
+    /// ShareX/ShareX#9497: the arrow keys place the pointer before a crop or shape is started and while it is dragged.
+    #[gpui::test]
+    fn the_arrow_keys_move_the_pointer_without_a_selection_and_during_a_drag(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            let mut key = |v: &mut EditorView, keys: &'static str| {
+                let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                v.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                POINTER_MOVES.take()
+            };
+            let start = |v: &EditorView| v.editor.document.annotations[0].start.x;
+            v.hover_point = Some(P::new(200.0, 200.0));
+            // The selected rectangle moves, not the pointer.
+            assert_eq!((key(v, "right"), start(v)), (vec![], 51.0));
+
+            // Nothing selected: the pointer moves, over the canvas and with nothing open over it.
+            v.editor.set_tool(EditorTool::Crop);
+            v.editor.select(None);
+            assert_eq!(key(v, "left"), [(-1, 0)]);
+            assert_eq!(key(v, "shift-down"), [(0, 10)]);
+            v.popup = Some(Popup::TextColor);
+            assert_eq!(key(v, "up"), []);
+            v.popup = None;
+            v.context_menu = Some(Point::default());
+            assert_eq!(key(v, "up"), []);
+            v.context_menu = None;
+            v.hover_point = None;
+            assert_eq!(key(v, "up"), []);
+
+            // A crop being dragged follows the pointer, wherever it is.
+            v.editor.press(P::new(200.0, 100.0), Modifiers::default());
+            v.editor.drag(P::new(300.0, 200.0), Modifiers::default());
+            assert_eq!(key(v, "up"), [(0, -1)]);
+            assert!(v.editor.is_interacting());
+            v.editor.cancel_interaction();
+
+            // So does a shape being dragged, though it is selected.
+            v.editor.set_tool(EditorTool::Rectangle);
+            v.editor.press(P::new(200.0, 200.0), Modifiers::default());
+            v.editor.drag(P::new(250.0, 250.0), Modifiers::default());
+            assert!(v.editor.selected().is_some());
+            assert_eq!(key(v, "shift-right"), [(10, 0)]);
+            assert_eq!(start(v), 51.0);
         });
     }
 
@@ -3087,6 +3228,27 @@ mod tests {
         cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
         cx.simulate_mouse_move(at + point(px(5.0), px(0.0)), None, Default::default());
         assert!(view.read_with(cx, |v, _| v.panning.is_none()), "a move without the button ends the pan");
+    }
+
+    /// A shape whose release the window never saw, as another program had the mouse, is finished as it was last drawn, in
+    /// one undo step.
+    #[gpui::test]
+    fn a_shape_let_go_out_of_sight_is_finished(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update(cx, |v, _| v.editor.tool = EditorTool::Rectangle);
+        draw_frame(cx);
+        let at = |x: f32, y: f32| view.read_with(cx, |v, _| v.placement.to_window(sharex_annotate::Point::new(x, y)));
+        let (from, to, back) = (at(200.0, 200.0), at(260.0, 240.0), at(210.0, 280.0));
+        cx.simulate_mouse_down(from, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(to, MouseButton::Left, Default::default());
+        assert!(view.read_with(cx, |v, _| v.editor.is_interacting()));
+        cx.simulate_mouse_move(back, None, Default::default());
+        view.update(cx, |v, _| {
+            assert!(!v.pointer_down && !v.editor.is_interacting());
+            let bounds = v.editor.document.annotations.last().expect("the rectangle").bounds(|_| 0.0);
+            assert_eq!((bounds.width().round(), bounds.height().round()), (60.0, 40.0));
+            assert!(v.editor.can_undo());
+        });
     }
 
     /// An image opened while the last one is still being saved doesn't take that one's file, which the next save would

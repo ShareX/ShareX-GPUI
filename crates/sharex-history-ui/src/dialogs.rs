@@ -1,7 +1,7 @@
 //! The History window's in-window dialogs (`ModalOverlay`): statistics, import folder, settings, edit item and
 //! the prompts (edit tag, rename file, delete).
 
-use sharex_core::files::{file_name, file_stem};
+use sharex_core::files::{comparable_path, file_name, file_stem};
 use sharex_ui::border::ScaledBorder;
 use crate::history_window::{HistoryView, WindowSettings};
 use sharex_core::settings::history::ImageHistoryThumbnailHeaderPosition as HeaderPosition;
@@ -10,10 +10,11 @@ use crate::{is_image, is_text};
 use chrono::{DateTime, Local};
 use gpui::component::Sizable as _;
 use gpui::component::input::{InputState, Textarea, TextareaState};
-use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
+use gpui::{div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_history::{History, HistoryItem};
 use sharex_l10n::{history as s, tr};
 use sharex_ui::form::{check_box, toggle_switch};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
@@ -246,7 +247,7 @@ impl HistoryView {
         *busy = true;
         *status = tr(s::HistoryWindow_ImportingFiles).into();
         let existing: HashSet<String> =
-            if *skip_duplicates { self.items.iter().filter(|i| !i.file_path.trim().is_empty()).map(|i| i.file_path.to_lowercase()).collect() } else { HashSet::new() };
+            if *skip_duplicates { self.items.iter().filter(|i| !i.file_path.trim().is_empty()).map(|i| comparable_path(&i.file_path).into_owned()).collect() } else { HashSet::new() };
         let images_only = *images_only;
         let db = self.db_path.clone();
         // The dialog can be closed, and opened again, while the files are read: the result is this one's.
@@ -319,7 +320,7 @@ impl HistoryView {
                     .flex_col()
                     .gap(px(12.0))
                     .child(heading(tr(s::HistoryWindows_History_statistics)))
-                    .child(text_area_box(state, VerticalContent::Top, gpui::component::Size::Size(px(16.0)), false, true, &p, sharex_ui::text_menu::textarea(Textarea::new(state).appearance(false).readonly(true).with_size(gpui::component::Size::Size(px(16.0))).h_full(), state), cx).flex_1().min_h_0().px(px(DIALOG_TEXT_FRAME_PX)).py(px(DIALOG_TEXT_FRAME_PY)))
+                    .child(text_area_box(state, VerticalContent::Top, gpui::component::Size::Size(px(16.0)), false, true, &p, sharex_ui::text_menu::textarea(Textarea::new(state).appearance(false).aria_label(tr(s::HistoryWindows_History_statistics)).readonly(true).with_size(gpui::component::Size::Size(px(16.0))).h_full(), state), cx).flex_1().min_h_0().px(px(DIALOG_TEXT_FRAME_PX)).py(px(DIALOG_TEXT_FRAME_PY)))
                     .child(buttons().child(text_button("stats-close", tr(s::HistoryWindows_Close), true, &p).on_click(cx.listener(|this, _, w, cx| this.close_modal(w, cx)))))
                     .into_any_element(),
             ),
@@ -473,7 +474,7 @@ impl HistoryView {
                     .gap(px(12.0))
                     .child(heading(title))
                     .child(div().font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(message.clone())))
-                    .children(input.as_ref().map(|i| sharex_ui::fields::text_box_for(&gpui::Focusable::focus_handle(i, cx), true, &p).child(div().flex_1().child(sharex_ui::text_menu::input(crate::widgets::input(i), i)))))
+                    .children(input.as_ref().map(|i| sharex_ui::fields::text_box_for(&gpui::Focusable::focus_handle(i, cx), true, &p).child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(crate::widgets::input(i), message.clone()), i)))))
                     .child(
                         buttons()
                             .child(text_button("prompt-confirm", *confirm, true, &p).on_click(cx.listener(|this, _, w, cx| this.confirm_prompt(w, cx))))
@@ -546,7 +547,7 @@ fn import_folder(db: &Path, folder: &Path, images_only: bool, existing: &HashSet
     let mut items: Vec<(std::time::SystemTime, HistoryItem)> = Vec::new();
     for file in files {
         let path = file.to_string_lossy().into_owned();
-        if existing.contains(&path.to_lowercase()) {
+        if existing.contains(&*comparable_path(&path)) {
             continue;
         }
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
@@ -723,25 +724,23 @@ fn number_box(id: &'static str, name: &'static str, state: &Entity<InputState>, 
     sharex_ui::text_undo::number_box(state, cx);
     let spin = |delta: i32| {
         let state = state.clone();
-        move |_: &mut HistoryView, _: &gpui::ClickEvent, window: &mut Window, cx: &mut Context<HistoryView>| {
+        move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
             let v = state.read(cx).value().trim().parse::<i32>().unwrap_or(min);
             state.set_text((v + delta).clamp(min, max).to_string(), window, cx);
         }
     };
     // A button stops at its end of the range (`SetValidSpinDirection`); with no number in the box both step.
     let value = state.read(cx).value().trim().parse::<i32>().ok();
-    let button = |suffix: &str, up: bool, click| {
-        let on = value.is_none_or(|v| if up { v < max } else { v > min });
-        sharex_ui::form::spin_button(SharedString::from(format!("{id}-{suffix}")), up, on, p, click)
-    };
+    let (can_up, can_down) = (value.is_none_or(|v| v < max), value.is_none_or(|v| v > min));
     text_box(p)
         .h(px(40.0))
         .pr_0()
+        .spin_keys(state, can_up.then(|| spin(step)), can_down.then(|| spin(-step)))
         .child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(crate::widgets::input(state), name), state)))
         .child(
             sharex_ui::text_menu::keeps_press(div().h_full().flex())
-                .child(button("up", true, cx.listener(spin(step))))
-                .child(button("down", false, cx.listener(spin(-step)))),
+                .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, spin(step)))
+                .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-down")), false, can_down, p, spin(-step))),
         )
         .into_any_element()
 }

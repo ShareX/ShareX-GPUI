@@ -304,8 +304,7 @@ pub fn sign_in_method_for(instance: &DestinationInstance) -> SignInMethod {
 /// Box then use the one registered with the app, as ShareX 18 does); Imgur uses a PIN, not a redirect.
 pub fn pasted_redirect_uri(uploader: &str) -> Option<&'static str> {
     match uploader {
-        "OneDrive" => Some(onedrive::CALLBACK_URL),
-        "Gist" => Some(gist::SHAREX_CALLBACK_URL),
+        "OneDrive" | "Gist" => Some(crate::oauth::SHAREX_CALLBACK_URL),
         _ => None,
     }
 }

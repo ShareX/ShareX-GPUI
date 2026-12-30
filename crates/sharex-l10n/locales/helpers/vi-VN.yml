@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", Codec âm thanh: {0}"
   VideoInfo_Summary: "Tên tệp: {0}, Thời lượng: {1}, Tốc độ bit: {2} kb/s"
   VideoInfo_Video_details: ", Codec video: {0}, Độ phân giải: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Riêng tư"
-  YouTubeVideoPrivacy_Public: "Công khai"
-  YouTubeVideoPrivacy_Unlisted: "Không công khai"

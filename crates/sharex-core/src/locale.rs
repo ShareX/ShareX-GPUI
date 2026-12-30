@@ -26,8 +26,8 @@ pub fn short_time(dt: &NaiveDateTime) -> String {
 
 /// The short date (`d`).
 fn short_date(date: &NaiveDate) -> String {
-    sys::format_date(date, None)
-        .or_else(|| sys::locale_info(LocaleItem::ShortDatePattern).map(|p| format_date_picture(date, &p)))
+    sys::format_date(date, None, None)
+        .or_else(|| sys::locale_info(LocaleItem::ShortDatePattern).map(|p| Dates::REGION.format_picture(date, &p)))
         .unwrap_or_else(|| date.format("%Y-%m-%d").to_string())
 }
 
@@ -66,16 +66,80 @@ pub fn first_day_of_week() -> chrono::Weekday {
 
 /// The name of a day of the week, abbreviated or full.
 pub fn day_name(day: chrono::Weekday, abbreviated: bool) -> String {
-    let i = day.num_days_from_monday() as u8;
-    let item = if abbreviated { LocaleItem::AbbreviatedDayName(i) } else { LocaleItem::DayName(i) };
-    sys::locale_info(item).unwrap_or_else(|| english_name(ENGLISH_DAYS[i as usize], abbreviated))
+    Dates::REGION.day_name(day, abbreviated)
 }
 
 /// The name of a month (1 to 12), abbreviated or full.
 pub fn month_name(month: u32, abbreviated: bool) -> String {
-    let i = (month.clamp(1, 12) - 1) as u8;
-    let item = if abbreviated { LocaleItem::AbbreviatedMonthName(i) } else { LocaleItem::MonthName(i) };
-    sys::locale_info(item).unwrap_or_else(|| english_name(ENGLISH_MONTHS[i as usize], abbreviated))
+    Dates::REGION.month_name(month, abbreviated)
+}
+
+/// The language and the formats dates are written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dates(Option<&'static str>);
+
+impl Dates {
+    /// Those of the user's region (`CultureInfo.CurrentCulture`).
+    pub const REGION: Self = Self(None);
+
+    /// Those for dates and day names in ShareX's own texts (`StatsFormat.DateCulture`): of the language ShareX is shown
+    /// in, or of the user's region when it speaks that language too.
+    pub fn in_shown_language() -> Self {
+        Self::of(sharex_l10n::language(), sys::region_language().as_deref())
+    }
+
+    fn of(shown: &'static str, region: Option<&str>) -> Self {
+        if region.is_some_and(|region| primary(region).eq_ignore_ascii_case(primary(shown))) { Self::REGION } else { Self(Some(shown)) }
+    }
+
+    fn is_english(self) -> bool {
+        self.0.is_some_and(|language| primary(language) == "en")
+    }
+
+    fn info(self, item: LocaleItem) -> Option<String> {
+        let Some(language) = self.0 else { return sys::locale_info(item) };
+        // A language the system doesn't have (on Linux) leaves the region's, except for English, which is below.
+        sys::language_info(language, item).or_else(|| if self.is_english() { None } else { sys::locale_info(item) })
+    }
+
+    /// The name of a day of the week, abbreviated or full.
+    pub fn day_name(self, day: chrono::Weekday, abbreviated: bool) -> String {
+        let i = day.num_days_from_monday() as u8;
+        let item = if abbreviated { LocaleItem::AbbreviatedDayName(i) } else { LocaleItem::DayName(i) };
+        self.info(item).unwrap_or_else(|| english_name(ENGLISH_DAYS[i as usize], abbreviated))
+    }
+
+    /// The name of a month (1 to 12), abbreviated or full.
+    pub fn month_name(self, month: u32, abbreviated: bool) -> String {
+        let i = (month.clamp(1, 12) - 1) as u8;
+        let item = if abbreviated { LocaleItem::AbbreviatedMonthName(i) } else { LocaleItem::MonthName(i) };
+        self.info(item).unwrap_or_else(|| english_name(ENGLISH_MONTHS[i as usize], abbreviated))
+    }
+
+    /// The long date pattern (`LongDatePattern`), in .NET/Win32 picture syntax. POSIX locales have none, so there it
+    /// follows the short date's order: month first (`dddd, MMMM d, yyyy`) or day first.
+    pub fn long_date_pattern(self) -> String {
+        self.info(LocaleItem::LongDatePattern).unwrap_or_else(|| {
+            let month_first = self.info(LocaleItem::ShortDatePattern).map_or(self.is_english(), |p| {
+                let fields = parse_picture(&p, DATE_FIELDS);
+                fields.iter().find_map(|f| match f {
+                    Part::Field(c @ ('d' | 'M' | 'y'), _) => Some(*c),
+                    _ => None,
+                }) == Some('M')
+            });
+            if month_first { "dddd, MMMM d, yyyy" } else { "dddd, d MMMM yyyy" }.into()
+        })
+    }
+
+    /// Formats a date with a Win32 date picture (`d`, `dd`, `ddd`, `dddd`, `M` .. `MMMM`, `y` .. `yyyy`, quoted text).
+    pub fn format(self, date: &NaiveDate, pattern: &str) -> String {
+        sys::format_date(date, Some(pattern), self.0).unwrap_or_else(|| self.format_picture(date, pattern))
+    }
+}
+
+/// The language of a culture's name: `es` of `es-MX`.
+fn primary(culture: &str) -> &str {
+    culture.split(['-', '_']).next().unwrap_or_default()
 }
 
 fn english_name(name: &str, abbreviated: bool) -> String {
@@ -86,26 +150,6 @@ fn english_name(name: &str, abbreviated: bool) -> String {
 /// is the ISO order the short dates above fall back to.
 pub fn short_date_pattern() -> String {
     sys::locale_info(LocaleItem::ShortDatePattern).unwrap_or_else(|| "yyyy-MM-dd".into())
-}
-
-/// The long date pattern of the user's region (`LongDatePattern`), in .NET/Win32 picture syntax. POSIX locales have
-/// none, so there it follows the short date's order: month first (`dddd, MMMM d, yyyy`) or day first.
-pub fn long_date_pattern() -> String {
-    sys::locale_info(LocaleItem::LongDatePattern).unwrap_or_else(|| {
-        let month_first = sys::locale_info(LocaleItem::ShortDatePattern).is_some_and(|p| {
-            let fields = parse_picture(&p, DATE_FIELDS);
-            fields.iter().find_map(|f| match f {
-                Part::Field(c @ ('d' | 'M' | 'y'), _) => Some(*c),
-                _ => None,
-            }) == Some('M')
-        });
-        if month_first { "dddd, MMMM d, yyyy" } else { "dddd, d MMMM yyyy" }.into()
-    })
-}
-
-/// Formats a date with a Win32 date picture (`d`, `dd`, `ddd`, `dddd`, `M` .. `MMMM`, `y` .. `yyyy`, quoted text).
-pub fn format_date_pattern(date: &NaiveDate, pattern: &str) -> String {
-    sys::format_date(date, Some(pattern)).unwrap_or_else(|| format_date_picture(date, pattern))
 }
 
 // --- Pictures (.NET/Win32 custom date and time formats) ---
@@ -228,33 +272,36 @@ pub(crate) fn without_seconds(pattern: &str) -> String {
     render_picture(&parts)
 }
 
-fn format_date_picture(date: &NaiveDate, pattern: &str) -> String {
-    let mut out = String::new();
-    for part in parse_picture(pattern, DATE_FIELDS) {
-        match part {
-            Part::Field('d', n) => out.push_str(&match n {
-                1 => date.day().to_string(),
-                2 => format!("{:02}", date.day()),
-                3 => day_name(date.weekday(), true),
-                _ => day_name(date.weekday(), false),
-            }),
-            Part::Field('M', n) => out.push_str(&match n {
-                1 => date.month().to_string(),
-                2 => format!("{:02}", date.month()),
-                3 => month_name(date.month(), true),
-                _ => month_name(date.month(), false),
-            }),
-            Part::Field('y', n) => out.push_str(&match n {
-                1 => (date.year() % 100).to_string(),
-                2 => format!("{:02}", date.year() % 100),
-                n => format!("{:0w$}", date.year(), w = n.min(4)),
-            }),
-            // The era (`g`) is left out, as Gregorian dates show none.
-            Part::Field(..) => {}
-            Part::Text(t) => out.push_str(&t),
+impl Dates {
+    /// Formats a date with a picture, by the names in [`LocaleItem`] rather than by the system.
+    fn format_picture(self, date: &NaiveDate, pattern: &str) -> String {
+        let mut out = String::new();
+        for part in parse_picture(pattern, DATE_FIELDS) {
+            match part {
+                Part::Field('d', n) => out.push_str(&match n {
+                    1 => date.day().to_string(),
+                    2 => format!("{:02}", date.day()),
+                    3 => self.day_name(date.weekday(), true),
+                    _ => self.day_name(date.weekday(), false),
+                }),
+                Part::Field('M', n) => out.push_str(&match n {
+                    1 => date.month().to_string(),
+                    2 => format!("{:02}", date.month()),
+                    3 => self.month_name(date.month(), true),
+                    _ => self.month_name(date.month(), false),
+                }),
+                Part::Field('y', n) => out.push_str(&match n {
+                    1 => (date.year() % 100).to_string(),
+                    2 => format!("{:02}", date.year() % 100),
+                    n => format!("{:0w$}", date.year(), w = n.min(4)),
+                }),
+                // The era (`g`) is left out, as Gregorian dates show none.
+                Part::Field(..) => {}
+                Part::Text(t) => out.push_str(&t),
+            }
         }
+        out
     }
-    out
 }
 
 fn format_time_picture(time: &NaiveTime, pattern: &str) -> String {
@@ -485,13 +532,13 @@ mod tests {
     #[test]
     fn date_pictures_format_every_field() {
         let date = NaiveDate::from_ymd_opt(2026, 3, 7).unwrap();
-        assert_eq!(format_date_picture(&date, "yyyy-MM-dd"), "2026-03-07");
-        assert_eq!(format_date_picture(&date, "d/M/yy"), "7/3/26");
-        assert_eq!(format_date_picture(&date, "dd.MM.yyyy"), "07.03.2026");
-        assert_eq!(format_date_picture(&date, "yyyy'年'MM'月'dd'日'"), "2026年03月07日");
-        assert_eq!(format_date_picture(&date, "y"), "26");
-        assert_eq!(format_date_picture(&date, "'It''s' d"), "It's 7");
-        let named = format_date_picture(&date, "ddd dddd MMM MMMM");
+        assert_eq!(Dates::REGION.format_picture(&date, "yyyy-MM-dd"), "2026-03-07");
+        assert_eq!(Dates::REGION.format_picture(&date, "d/M/yy"), "7/3/26");
+        assert_eq!(Dates::REGION.format_picture(&date, "dd.MM.yyyy"), "07.03.2026");
+        assert_eq!(Dates::REGION.format_picture(&date, "yyyy'年'MM'月'dd'日'"), "2026年03月07日");
+        assert_eq!(Dates::REGION.format_picture(&date, "y"), "26");
+        assert_eq!(Dates::REGION.format_picture(&date, "'It''s' d"), "It's 7");
+        let named = Dates::REGION.format_picture(&date, "ddd dddd MMM MMMM");
         let expected = format!(
             "{} {} {} {}",
             day_name(chrono::Weekday::Sat, true),
@@ -536,5 +583,31 @@ mod tests {
         assert_eq!(english_name("September", false), "September");
         assert!(!day_name(chrono::Weekday::Mon, false).is_empty());
         assert!(!month_name(13, true).is_empty());
+    }
+
+    #[test]
+    fn dates_in_a_text_follow_the_language_it_is_in() {
+        // The region's own formats where it speaks the language, another language's elsewhere.
+        assert_eq!(Dates::of("de", Some("de")), Dates::REGION);
+        assert_eq!(Dates::of("es-MX", Some("es")), Dates::REGION);
+        assert_eq!(Dates::of("de", Some("en")), Dates(Some("de")));
+        assert_eq!(Dates::of("de", None), Dates(Some("de")));
+
+        // English is there on every system.
+        let day = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap();
+        let english = Dates(Some("en"));
+        assert_eq!(english.day_name(chrono::Weekday::Thu, false), "Thursday");
+        assert_eq!(english.format(&day, &english.long_date_pattern()), "Thursday, December 17, 2026");
+        // Windows has every language ShareX has.
+        #[cfg(windows)]
+        {
+            let german = Dates(Some("de"));
+            assert_eq!(german.day_name(chrono::Weekday::Thu, false), "Donnerstag");
+            assert_eq!(german.month_name(3, false), "März");
+            assert_eq!(german.format(&day, &german.long_date_pattern()), "Donnerstag, 17. Dezember 2026");
+            for language in sharex_l10n::LANGUAGES {
+                assert!(sys::language_info(language, LocaleItem::DayName(0)).is_some(), "{language}");
+            }
+        }
     }
 }

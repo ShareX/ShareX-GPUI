@@ -788,24 +788,11 @@ pub fn number_spinner_look(enabled: bool, p: &Palette) -> NumberSpinnerLook {
 /// on its text: give it a read-only `input` rather than a disabled one, as ShareX's `NumericUpDown` style keeps a
 /// disabled box's text in `ShareX.Brush.Text` (its template's `TextPresenter` foreground outranks `TextBox:disabled`'s),
 /// where a disabled input draws its text at half opacity.
-#[allow(clippy::too_many_arguments)]
-pub fn number_box(
-    id: &str,
-    enabled: bool,
-    width: f32,
-    input: impl IntoElement,
-    up: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-    down: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-    p: &Palette,
-    d: &sharex_theme::Density,
-) -> gpui::Div {
-    number_box_spin(id, enabled, (true, true), width, input, up, down, p, d)
-}
-
-/// [`number_box`] whose spinner buttons can be disabled on their own (`spin`: up, down), as `NumericUpDown` disables
-/// a button at its end of the range and both while the typed text isn't a number it takes (`SetValidSpinDirection`):
-/// such a button is filled and its chevron dimmed as in a disabled box (measured on the C# app, dark: 88 fill over
-/// 46, chevrons about 151), and takes no press.
+///
+/// Its spinner buttons can be disabled on their own (`spin`: up, down), as `NumericUpDown` disables a button at its end
+/// of the range and both while the typed text isn't a number it takes (`SetValidSpinDirection`): such a button is
+/// filled and its chevron dimmed as in a disabled box (measured on the C# app, dark: 88 fill over 46, chevrons about
+/// 151), and takes no press. `state` is the text of `input`, for the keyboard and the wheel ([`SpinKeys`]).
 #[allow(clippy::too_many_arguments)]
 pub fn number_box_spin(
     id: &str,
@@ -813,6 +800,7 @@ pub fn number_box_spin(
     spin: (bool, bool),
     width: f32,
     input: impl IntoElement,
+    state: &gpui::Entity<gpui::component::input::InputState>,
     up: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
     down: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
     p: &Palette,
@@ -832,6 +820,10 @@ pub fn number_box_spin(
     let text = div().flex_1().pt(px(2.0)).when(!enabled, |t| t.capture_any_mouse_down(|_, _, cx| cx.stop_propagation()));
     let spinner = crate::text_menu::keeps_press(div().h_full().flex());
     if look.text_border {
+        let (up, down) = (Rc::new(up), Rc::new(down));
+        let key = |click: Rc<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)>| move |e: &gpui::ClickEvent, window: &mut Window, cx: &mut App| click(e, window, cx);
+        let frame = frame.spin_keys(state, up_on.then(|| key(up.clone())), down_on.then(|| key(down.clone())));
+        let (up, down) = (key(up), key(down));
         let up_button = spin_button(SharedString::from(format!("{id}-up")), true, up_on, p, up);
         let down_button = spin_button(SharedString::from(format!("{id}-down")), false, down_on, p, down);
         return frame.child(text.child(input)).child(spinner.child(up_button).child(down_button));
@@ -867,7 +859,7 @@ pub fn number_box_spin(
 
 /// The name of a `NumericUpDown`'s spinner button for screen readers: Avalonia's `RepeatButton`s show only a chevron and
 /// have no name, so these have one (#511).
-fn spin_button_name(up: bool) -> SharedString {
+pub fn spin_button_name(up: bool) -> SharedString {
     sharex_l10n::tr(if up { sharex_l10n::main::AccessibleName_Increase } else { sharex_l10n::main::AccessibleName_Decrease }).into()
 }
 
@@ -880,7 +872,8 @@ fn spin_button_node(id: impl Into<gpui::ElementId>, up: bool) -> gpui::Stateful<
 /// 34px wide behind a 1px left border in [`Palette::border`], the down button (`up` false) with the box's rounded right
 /// corners, and Fluent's 16x8 chevron ([`spinner_glyph`]). `on` is whether it steps: false at its end of the range,
 /// while the box's text isn't a number it takes (`SetValidSpinDirection`) or when the box is disabled. An enabled
-/// button shows the box's fill with a `RepeatButtonForeground` chevron and Fluent's pointer-over fill, and runs `click`;
+/// button shows the box's fill with a `RepeatButtonForeground` chevron and Fluent's pointer-over fill, and runs `click`,
+/// again and again while it is held ([`crate::hold_repeat`]);
 /// one that isn't is filled and dimmed as [`number_spinner_look`] draws a disabled box's buttons and takes no press.
 /// Put both in a [`crate::text_menu::keeps_press`] row at the frame's right end, the frame without right padding.
 pub fn spin_button(
@@ -892,6 +885,8 @@ pub fn spin_button(
 ) -> gpui::Stateful<gpui::Div> {
     let look = number_spinner_look(on, p);
     let hover = hsla(p.control_background_hover);
+    let click = Rc::new(click);
+    let held = crate::hold_repeat::hold_repeat(on.then(|| click.clone() as _));
     // The 16px chevron is centred in the 33px after the button's left border, 8.5px in, which Avalonia's layout
     // rounding puts at 9 (measured: 10px from the border's left edge) and GPUI's at 8: start it a pixel in.
     spin_button_node(id, up)
@@ -906,9 +901,58 @@ pub fn spin_button(
         .items_center()
         .justify_center()
         .when_some(look.fill, |b, fill| b.bg(hsla(fill)))
+        .relative()
         .child(spinner_glyph(up, look.glyph))
-        .when(on, |b| b.hover(move |s| s.bg(hover)).on_click(click))
+        .child(held)
+        .when(on, |b| b.hover(move |s| s.bg(hover)).on_click(move |e, window, cx| click(e, window, cx)))
 }
+
+/// The keyboard and the wheel of a `NumericUpDown`, for the frame around its input ([`spin_button`] has its buttons).
+pub trait SpinKeys: InteractiveElement + Sized {
+    /// Up and Down step the box while `input` has the keyboard, and so does the wheel over it, as Avalonia's
+    /// `ButtonSpinner` does with or without its buttons shown (`ShowButtonSpinner`). `up` and `down` are the clicks of
+    /// those buttons, `None` where the button is disabled: the key and the wheel then do nothing, but stay the box's.
+    fn spin_keys(
+        self,
+        input: &gpui::Entity<gpui::component::input::InputState>,
+        up: Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static>,
+        down: Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static>,
+    ) -> Self {
+        let step = Rc::new(move |increase: bool, window: &mut Window, cx: &mut App| {
+            let click = gpui::ClickEvent::default();
+            match (increase, &up, &down) {
+                (true, Some(up), _) => up(&click, window, cx),
+                (false, _, Some(down)) => down(&click, window, cx),
+                _ => {}
+            }
+        });
+        let wheel = step.clone();
+        let input = input.clone();
+        self.capture_key_down(move |e, window, cx| {
+            let increase = match e.keystroke.key.as_str() {
+                "up" => true,
+                "down" => false,
+                _ => return,
+            };
+            // Shift and the arrows select the box's text.
+            if !e.keystroke.modifiers.modified() {
+                cx.stop_propagation();
+                step(increase, window, cx);
+            }
+        })
+        .on_scroll(move |e, window, cx| {
+            if gpui::Focusable::focus_handle(&input, cx).is_focused(window) {
+                cx.stop_propagation();
+                match crate::wheel::step(e.delta, e.modifiers.shift) {
+                    0 => {}
+                    steps => wheel(steps > 0, window, cx),
+                }
+            }
+        })
+    }
+}
+
+impl<E: InteractiveElement> SpinKeys for E {}
 
 /// Fluent's `ButtonSpinnerIncreaseButtonIcon` (`M0,9 L10,0 20,9 19,10 10,2 1,10 z`) and its decrease twin.
 const SPINNER_UP_PATH: [(f32, f32); 6] = [(0.0, 9.0), (10.0, 0.0), (20.0, 9.0), (19.0, 10.0), (10.0, 2.0), (1.0, 10.0)];
@@ -1722,7 +1766,7 @@ pub fn switch_row(
     div()
         .flex()
         .items_center()
-        .child(div().flex_1().font_weight(FontWeight::NORMAL).child(label.clone()))
+        .child(div().flex_1().min_w_0().font_weight(FontWeight::NORMAL).child(label.clone()))
         .child(switch(id, label, on, enabled, p, on_click))
 }
 

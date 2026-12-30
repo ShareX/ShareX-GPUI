@@ -23,7 +23,7 @@ fn trimmer(cx: &mut TestAppContext) -> (Entity<VideoTrimmerWindow>, &mut VisualT
         gpui::component::init(cx);
         Theme::init(cx, sharex_theme::ThemeKind::Dark);
     });
-    let services = VideoTrimmerServices { ffmpeg: Rc::new(|_| None), export: Default::default(), title_icon: None, screen: None };
+    let services = VideoTrimmerServices { export: Default::default(), title_icon: None, screen: None };
     let (view, cx) = cx.add_window_view(|window, cx| VideoTrimmerWindow::new(services, window, cx));
     cx.simulate_resize(size(px(1100.0), px(760.0)));
     draw(cx);
@@ -212,4 +212,13 @@ fn another_video_starts_over(cx: &mut TestAppContext) {
         let (width, end) = (f32::from(v.timeline.bounds.get().size.width), v.timeline.view.x(seconds(20.0)));
         assert!(end > width * 0.9 && end < width, "all of it shows: {end} of {width}");
     });
+}
+
+#[gpui::test]
+fn every_control_has_a_name(cx: &mut TestAppContext) {
+    let (_, cx) = trimmer(cx);
+    cx.simulate_accessibility_activation();
+    draw(cx);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0]);
 }

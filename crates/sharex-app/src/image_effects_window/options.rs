@@ -15,6 +15,7 @@ use sharex_core::image_effects::{self as fx, Font, Gradient, GradientMode, Gradi
 use sharex_l10n::{image_effects as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The color buttons' picker: `ColorView IsAlphaVisible="True"` in a `Button.Flyout`
@@ -58,13 +59,13 @@ pub(super) fn format_float(v: f32) -> String {
 
 /// A typed whole number, clamped to the editors' range; text that isn't a number gives `None`.
 pub(super) fn parse_int(text: &str) -> Option<i32> {
-    let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let v = sharex_ui::numeric::typed_number(text)?;
     Some(v.round().clamp(-NUMBER_LIMIT, NUMBER_LIMIT) as i32)
 }
 
 /// A typed decimal number, clamped to the editors' range.
 pub(super) fn parse_float(text: &str) -> Option<f32> {
-    let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let v = sharex_ui::numeric::typed_number(text)?;
     Some(v.clamp(-NUMBER_LIMIT, NUMBER_LIMIT) as f32)
 }
 
@@ -207,6 +208,25 @@ impl ImageEffectsWindow {
         self.options_changed(window, cx);
     }
 
+    /// Up, Down and the wheel in box `index` of a point, size or margin (`Increment = 1`).
+    fn step_part(&mut self, row: usize, index: usize, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prop) = self.editors.get(row).map(|e| e.prop) else { return };
+        let Some(effect) = self.model.effect_mut() else { return };
+        let step = |v: &mut i32| *v = v.saturating_add(if up { 1 } else { -1 }).clamp(-NUMBER_LIMIT as i32, NUMBER_LIMIT as i32);
+        if prop.kind == PropKind::Margins {
+            let mut m = effect.margins(prop.name);
+            step([&mut m.left, &mut m.top, &mut m.right, &mut m.bottom][index.min(3)]);
+            effect.set_margins(prop.name, m);
+        } else {
+            let mut pair = effect.pair(prop.name);
+            step(if index == 0 { &mut pair.0 } else { &mut pair.1 });
+            effect.set_pair(prop.name, pair);
+        }
+        self.validation.clear();
+        self.show_values(row, window, cx);
+        self.options_changed(window, cx);
+    }
+
     fn toggle_combo(&mut self, combo: ComboId, e: &ClickEvent, cx: &mut Context<Self>) {
         if sharex_ui::dismiss::just_closed(&combo.id(), e) {
             return;
@@ -301,7 +321,7 @@ impl ImageEffectsWindow {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(self.picked_color(row, stop), window, cx).kind(COLOR_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(self.picked_color(row, stop), window, cx).kind(COLOR_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, window, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 let Some(prop) = this.editors.get(row).map(|e| e.prop) else { return };
@@ -414,6 +434,34 @@ impl ImageEffectsWindow {
         changed
     }
 
+    /// Up, Down and the wheel in the location box of stop `index`: a percent up or down, and the box follows its stop
+    /// where that passes another one.
+    fn step_location(&mut self, index: usize, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_locations(cx);
+        let Some(edit) = &self.gradient else { return };
+        let locations = edit.locations.clone();
+        let Some(prop) = self.editors.get(edit.row).map(|e| e.prop) else { return };
+        let Some(effect) = self.model.effect_mut() else { return };
+        let mut gradient = effect.gradient(prop.name);
+        let mut stops = sorted_stops(&gradient);
+        let Some(to) = step_stop(&mut stops, index, up) else { return };
+        gradient.stops = stops;
+        effect.set_gradient(prop.name, &gradient);
+        for (state, stop) in locations.iter().zip(&gradient.stops) {
+            state.set_text_if_changed((stop.location.round() as i32).to_string(), window, cx);
+        }
+        if to != index {
+            // The stops moved: a stop's colour picker would now point at another stop.
+            if self.picker.as_ref().is_some_and(|p| p.stop.is_some()) {
+                self.picker = None;
+            }
+            if let Some(state) = locations.get(to) {
+                state.update(cx, |s, cx| s.focus(window, cx));
+            }
+        }
+        self.options_changed(window, cx);
+    }
+
     /// `RebuildStops`: a location box per stop, in location order.
     fn rebuild_gradient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.gradient.as_ref().map(|g| g.row) else { return };
@@ -522,7 +570,8 @@ impl ImageEffectsWindow {
                     .gap(px(8.0))
                     .child(color)
                     .child(div().flex_1().when_some(location, |d, state| {
-                        d.child(fields::text_box(p).flex().items_center().child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&state), "%"), &state))).child(div().pr(px(8.0)).child("%")))
+                        let step = |up: bool| cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| this.step_location(index, up, window, cx));
+                        d.child(fields::text_box(p).flex().items_center().spin_keys(&state, Some(step(true)), Some(step(false))).child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&state), "%"), &state))).child(div().pr(px(8.0)).child("%")))
                     }))
                     .child(
                         sharex_ui::a11y::name(dialog::button(SharedString::from(format!("effects-stop-remove-{index}")), p), tr(s::GradientOptionsPanel_Remove))
@@ -574,12 +623,15 @@ impl ImageEffectsWindow {
         // `CreateIntegerInput`: a `NumericUpDown` without its spinner, the text centred. Fluent gives it a `MinWidth`
         // of 64, which `ArrangeCore` keeps in a narrower column: the box overflows it on both sides, centred on it, and
         // a box to its right covers the overflow (the C# Margin row's four boxes look joined; UIA: 64 x 40 each).
-        let integer_box = |state: &Entity<InputState>, label: &str| {
+        let integer_box = |index: usize, label: &str| {
+            let state = &editor.inputs[index];
+            let step = |up: bool| cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| this.step_part(row, index, up, window, cx));
             div().flex_1().min_w_0().flex().justify_center().child(
                 fields::text_box(p)
                     .flex_none()
                     .w_full()
                     .min_w(px(64.0))
+                    .spin_keys(state, Some(step(true)), Some(step(false)))
                     .child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(state).text_center(), label.to_string()), state)),
             )
         };
@@ -639,17 +691,20 @@ impl ImageEffectsWindow {
                 // `NumericUpDown` with its spinner.
                 // A button stops at its end of the range (`SetValidSpinDirection`, -1,000,000 to 1,000,000).
                 let value = if matches!(prop.kind, PropKind::Float { .. }) { f64::from(effect.float(prop.name)) } else { f64::from(effect.int(prop.name)) };
-                let spin = |suffix: &'static str, up: bool| {
-                    let on = if up { value < NUMBER_LIMIT } else { value > -NUMBER_LIMIT };
-                    sharex_ui::form::spin_button(SharedString::from(format!("effects-num-{row}-{suffix}")), up, on, p, cx.listener(move |this, _, window, cx| this.step(row, up, window, cx)))
-                };
+                let (can_up, can_down) = (value < NUMBER_LIMIT, value > -NUMBER_LIMIT);
+                let step = |up: bool| cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| this.step(row, up, window, cx));
                 // `MinHeight="40"`: a definite height, which the spinner's buttons fill.
                 fields::text_box(p)
                     .flex_1()
                     .h(px(40.0))
                     .pr(px(0.0))
                     .child(div().flex_1().min_w_0().mr(px(6.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&editor.inputs[0]), name), &editor.inputs[0])))
-                    .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(spin("up", true)).child(spin("down", false)))
+                    .spin_keys(&editor.inputs[0], can_up.then(|| step(true)), can_down.then(|| step(false)))
+                    .child(
+                        sharex_ui::text_menu::keeps_press(div().h_full().flex())
+                            .child(sharex_ui::form::spin_button(SharedString::from(format!("effects-num-{row}-up")), true, can_up, p, step(true)))
+                            .child(sharex_ui::form::spin_button(SharedString::from(format!("effects-num-{row}-down")), false, can_down, p, step(false))),
+                    )
                     .into_any_element()
             }
             PropKind::Point | PropKind::Size => {
@@ -664,9 +719,9 @@ impl ImageEffectsWindow {
                     .items_center()
                     .gap(px(6.0))
                     .child(div().font_weight(FontWeight::NORMAL).child(a))
-                    .child(integer_box(&editor.inputs[0], &format!("{name} {a}")))
+                    .child(integer_box(0, &format!("{name} {a}")))
                     .child(div().font_weight(FontWeight::NORMAL).child(b))
-                    .child(integer_box(&editor.inputs[1], &format!("{name} {b}")))
+                    .child(integer_box(1, &format!("{name} {b}")))
                     .into_any_element()
             }
             PropKind::Margins => {
@@ -692,7 +747,7 @@ impl ImageEffectsWindow {
                             .flex_col()
                             .gap(px(gap))
                             .child(div().h(px(line)).flex().justify_center().font_weight(FontWeight::NORMAL).child(label))
-                            .child(integer_box(&editor.inputs[index], &format!("{name} {label}"))),
+                            .child(integer_box(index, &format!("{name} {label}"))),
                     );
                 }
                 grid.into_any_element()
@@ -832,6 +887,22 @@ fn sorted_stops(g: &Gradient) -> Vec<GradientStop> {
     stops
 }
 
+/// Moves the stop at `index` of the sorted `stops` a percent up or down, keeping them sorted (`ReorderStops`); where it
+/// is now, or `None` at that end of the range.
+fn step_stop(stops: &mut Vec<GradientStop>, index: usize, up: bool) -> Option<usize> {
+    let location = stops.get(index)?.location;
+    let stepped = (location + if up { 1.0 } else { -1.0 }).clamp(0.0, 100.0);
+    if stepped == location {
+        return None;
+    }
+    let mut stop = stops.remove(index);
+    stop.location = stepped;
+    // Past the stops it is now beyond, and before one it only reached going up, as a stable sort leaves them.
+    let to = stops.iter().enumerate().filter(|(i, other)| other.location < stepped || (other.location == stepped && *i < index)).count();
+    stops.insert(to, stop);
+    Some(to)
+}
+
 /// A colour swatch: a `Border` filled with the colour alone (a `SolidColorBrush`, no checkerboard), so a translucent
 /// colour shows the button under it. `CreateColorButton`'s has a 1px #707070 border; the gradient editor's stops have
 /// none.
@@ -853,6 +924,18 @@ mod tests {
     fn color_picker_has_alpha_and_no_eyedropper() {
         // #1069: `ColorView` has no eyedropper, and this window ignores `PickFromScreen`.
         assert!(COLOR_PICKER.has_alpha() && !COLOR_PICKER.has_eyedropper() && COLOR_PICKER.in_button_flyout());
+    }
+
+    #[test]
+    fn a_stepped_stop_stays_in_order() {
+        let stop = |location: f32, red: u8| GradientStop { location, color: Rgba8::rgb(u32::from(red) << 16) };
+        let mut stops = vec![stop(0.0, 1), stop(50.0, 2), stop(50.0, 3), stop(100.0, 4)];
+        assert_eq!(step_stop(&mut stops, 0, false), None);
+        assert_eq!(step_stop(&mut stops, 3, true), None);
+        assert_eq!(step_stop(&mut stops, 1, true), Some(2), "past the stop it shared its place with");
+        assert_eq!(stops.iter().map(|s| (s.location, s.color.r)).collect::<Vec<_>>(), [(0.0, 1), (50.0, 3), (51.0, 2), (100.0, 4)]);
+        assert_eq!(step_stop(&mut stops, 2, false), Some(2));
+        assert_eq!(stops.iter().map(|s| (s.location, s.color.r)).collect::<Vec<_>>(), [(0.0, 1), (50.0, 3), (50.0, 2), (100.0, 4)]);
     }
 
     #[test]

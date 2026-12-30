@@ -24,7 +24,7 @@ unicode-bidi = { version = "0.3.18", default-features = false, features = ["std"
 [target.'cfg(windows)'.dependencies]
 # ShareX's cursors (`sys/windows.rs`): GPUI's platform is wrapped, so its trait's types and the window handle are named.
 # The same wrapper gives the title bars ShareX's light or dark theme (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `Win32_Graphics_Dwm`).
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 raw-window-handle = "0.6"
 smallvec = "1"
 serde_json.workspace = true
@@ -57,7 +57,7 @@ serde_json.workspace = true
 # (`sys/linux_drag.rs`, #422): the hooks of ShareX's copy of GPUI Fast's Linux platform (`external_drop`, `file_drag`; the
 # copy is pinned in the root `Cargo.toml`). The version GPUI builds, so nothing new is built; move it with GPUI, as
 # another version would be a second copy that GPUI's platform never calls (`startup_log`'s test fails then).
-gpui-fast-linux = { version = "=0.1.24", default-features = false, features = ["x11"] }
+gpui-fast-linux = { version = "=0.1.25", default-features = false, features = ["x11"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Open and save dialogs with C# titles, start folders, and file types (`open_dialog`, `save_dialog`, #852, #1046):
@@ -89,6 +89,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSView",
     "NSWindow",
 ] }
+# The colour space of a window that shows the frozen screen (`sys/macos_window.rs`).
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CGColorSpace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
     "alloc",
@@ -107,6 +109,7 @@ objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, 
 raw-window-handle = "0.6"
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 # GPUI's headless test windows (`tests/text_box_colour.rs`).
 gpui = { workspace = true, features = ["test-support"] }
 

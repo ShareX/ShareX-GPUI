@@ -99,7 +99,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(650.0), px(500.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let product_name = crate::main_window::title(cx);
@@ -136,7 +136,7 @@ pub(crate) fn logo(size: u32) -> Option<Arc<RenderImage>> {
     let resized = if image.dimensions() == (size, size) {
         image
     } else {
-        image::imageops::resize(&image, size, size, image::imageops::FilterType::Lanczos3)
+        sharex_imaging::resize_filtered(&image, size, size, image::imageops::FilterType::Lanczos3)
     };
     Some(sharex_editor::surface::render_image(&resized, 0, 0, size, size))
 }
@@ -197,8 +197,7 @@ impl AboutWindow {
         // The line rounded as the section links' is ([`Self::sections_view`]), and the 1px transparent border scaled.
         let scale = window.scale_factor();
         let about_link = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
+            sharex_ui::a11y::button(div().id(id), label)
                 .text_font(theme.content_font_family)
                 .line_height(px(sharex_ui::layout_round::round_up(LINK_FONT_SIZE * theme.content_line_height, scale)))
                 .text_size(px(LINK_FONT_SIZE))
@@ -348,8 +347,8 @@ impl AboutWindow {
                         .my(px(round(2.0, scale)))
                         .child(div().w(px(180.0)).flex_none().font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(item.label)))
                         .child(
-                            div()
-                                .id(("about-link", si * 100 + ii))
+                            // Read with the label beside it, which is no node of its own.
+                            sharex_ui::a11y::help_text(sharex_ui::a11y::button(div().id(("about-link", si * 100 + ii)), url), item.label)
                                 // `ColumnDefinitions="180,*"`: in a narrow window the URL is cut off on the right.
                                 .min_w_0()
                                 .overflow_hidden()
@@ -388,6 +387,7 @@ impl AboutWindow {
                         .justify_center()
                         .child(div().mx_auto().max_w_full().flex().flex_col().children(sections)),
                 )
+                .map(|d| sharex_ui::scroll_bar::page_keys(d, &scroll))
                 .child(sharex_ui::scroll_bar::vertical(&scroll)),
         )
     }

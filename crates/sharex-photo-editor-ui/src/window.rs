@@ -197,7 +197,7 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
         window_bounds: Some(if placement.maximized { sharex_ui::window_place::maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         display_id,
         ..Default::default()
     };
@@ -767,7 +767,7 @@ impl PhotoEditorWindow {
         // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed. None
         // is left then, so there is no `_closingConfirmed` to keep: were that close refused, it would let the next one
         // drop changes without asking.
-        if self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
+        if self.has_unsaved_changes() {
             self.close_all(
                 Box::new(|v, closed, window, cx| {
                     if closed {
@@ -796,6 +796,13 @@ impl PhotoEditorWindow {
             cx.defer(move |cx| crate::window_closed(handle, cx));
         }
         true
+    }
+
+    /// Whether a document has changes that closing the window asks about; a task's goes back to its task. A text being
+    /// typed and a property being changed are some, though their document hears of them only once they are done.
+    pub fn has_unsaved_changes(&self) -> bool {
+        let unfinished = self.text_editing.is_some() || self.properties.pending.is_some();
+        self.docs.iter().enumerate().any(|(i, e)| (e.doc.is_dirty || (unfinished && self.active == Some(i))) && !e.task)
     }
 
     /// The caption's close button: closes as the system's close does.
@@ -1094,12 +1101,6 @@ pub fn access_text(text: &str) -> (String, Option<usize>) {
     (shown, key)
 }
 
-/// The toolbar's width (`ApplyColumns`): two 34px columns plus 8, or one column wide enough for the color widget.
-fn toolbar_width(two_columns: bool) -> f32 {
-    const COLOR_WIDGET_WIDTH: f32 = 46.0;
-    if two_columns { m::TOOLBAR_BUTTON_WIDTH * 2.0 + 8.0 } else { (m::TOOLBAR_BUTTON_WIDTH + 6.0).max(COLOR_WIDGET_WIDTH + 2.0) }
-}
-
 /// `EditorSettings.ParseColor(GuideColor, (0, 200, 255))`: `#AARRGGBB` or `#RRGGBB`.
 fn guide_color(text: &str) -> Rgba8 {
     match sharex_photo_editor::Color::parse_hex(text) {
@@ -1273,8 +1274,7 @@ impl PhotoEditorWindow {
         for (i, entry) in self.docs.iter().enumerate() {
             let active = self.active == Some(i);
             let tip = entry.doc.file_path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| entry.doc.title.clone());
-            let close = div()
-                .id(("pe-tab-close", i))
+            let close = sharex_ui::a11y::button(div().id(("pe-tab-close", i)), tr(s::EditorCommands_Close))
                 .flex_none()
                 .size(px(16.0))
                 .rounded(px(3.0))
@@ -1291,8 +1291,16 @@ impl PhotoEditorWindow {
                 }))
                 .child(sharex_ui::icon(sharex_icons::photo_editor::CLOSE, 10.0, c::TEXT));
             out.push(
-                div()
-                    .id(("pe-tab", i))
+                sharex_ui::a11y::on_press_request(sharex_ui::a11y::ControlA11y::radio_button(entry.doc.title.clone(), active).apply(div().id(("pe-tab", i))), {
+                    let view = cx.entity().downgrade();
+                    move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            if !v.tools.busy {
+                                v.activate(i, cx);
+                            }
+                        });
+                    }
+                })
                     .flex_none()
                     .h(px(m::TAB_STRIP_HEIGHT))
                     .mr(px(1.0))
@@ -1747,7 +1755,7 @@ impl Render for PhotoEditorWindow {
         }
         // The bars know whether a popup of theirs is open while they are built.
         BAR_TIPS_HIDDEN.with(|h| h.set(self.options_popup_open() || self.toolbar_flyout_open()));
-        let toolbar = vis.toolbar.then(|| self.toolbar(toolbar_width(self.settings.toolbar_two_columns), window, cx));
+        let toolbar = vis.toolbar.then(|| self.toolbar(crate::toolbar::toolbar_width(self.settings.toolbar_two_columns), window, cx));
         let options_bar = vis.options.then(|| self.options_bar(window, cx));
         let body = div()
             .flex_1()
@@ -1945,12 +1953,6 @@ mod tests {
         assert!(!super::is_tool_shortcut(&key("x"), &[]), "no tool has X");
         let hidden = ["CloneStamp".to_string(), "PatternStamp".to_string()];
         assert!(!super::is_tool_shortcut(&key("s"), &hidden));
-    }
-
-    #[test]
-    fn toolbar_width_follows_the_columns() {
-        assert_eq!(super::toolbar_width(true), 76.0);
-        assert_eq!(super::toolbar_width(false), 48.0);
     }
 
     #[test]

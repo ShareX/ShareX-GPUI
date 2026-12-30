@@ -19,7 +19,6 @@ pub const FLICKR_AUTHORIZE_URL: &str = "https://www.flickr.com/services/oauth/au
 pub const FLICKR_ACCESS_TOKEN_URL: &str = "https://www.flickr.com/services/oauth/access_token";
 pub const FLICKR_UPLOAD_URL: &str = "https://up.flickr.com/services/upload/";
 pub const FLICKR_REST_URL: &str = "https://api.flickr.com/services/rest";
-pub const SHAREX_CALLBACK_URL: &str = "https://getsharex.com/callback/";
 
 use crate::config::de_null_default;
 
@@ -464,7 +463,7 @@ pub fn flickr_authorization_url_at(
         oauth,
         request_token_url,
         authorize_url,
-        Some(SHAREX_CALLBACK_URL),
+        Some(crate::oauth::SHAREX_CALLBACK_URL),
         Method::Get,
     )?;
     Some(format!("{url}&perms=write"))

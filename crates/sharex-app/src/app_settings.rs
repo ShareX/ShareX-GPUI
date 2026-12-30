@@ -48,6 +48,24 @@ fn enum_names(type_name: &str, names: &[&'static str]) -> Vec<SharedString> {
     names.iter().map(|n| SharedString::from(enum_description(type_name, n))).collect()
 }
 
+/// The names of [`ContentAlignment::ALL`].
+pub(crate) fn alignment_names() -> Vec<SharedString> {
+    [
+        m::ApplicationSettingsWindow_TopLeft,
+        m::ApplicationSettingsWindow_TopCenter,
+        m::ApplicationSettingsWindow_TopRight,
+        m::ApplicationSettingsWindow_MiddleLeft,
+        m::ApplicationSettingsWindow_MiddleCenter,
+        m::ApplicationSettingsWindow_MiddleRight,
+        m::ApplicationSettingsWindow_BottomLeft,
+        m::ApplicationSettingsWindow_BottomCenter,
+        m::ApplicationSettingsWindow_BottomRight,
+    ]
+    .into_iter()
+    .map(|k| SharedString::from(tr(k)))
+    .collect()
+}
+
 /// A combo box over a `named_enum!` field.
 macro_rules! enum_combo {
     ($label:expr, $ty:ident, $($field:ident).+) => {{
@@ -480,7 +498,9 @@ pub fn pages(cx: &App) -> Vec<Page> {
             title: tr(m::ApplicationSettingsWindow_Upload).into(),
             cards: vec![Card::untitled(vec![
                 number(tr(m::ApplicationSettingsWindow_SimultaneousUploadLimitLabel), 0.0, 25.0, |cx| AppState::get(cx).config.upload_limit as f64, |v, cx| {
-                    AppState::get_mut(cx).config.upload_limit = v as i32
+                    AppState::get_mut(cx).config.upload_limit = v as i32;
+                    // What waits starts now if there is room, not only when another upload ends.
+                    cx.defer(crate::upload::start_queued);
                 })
                 .suffix(tr(m::ApplicationSettingsWindow_ZeroDisablesTheLimit)),
                 Row::combo(
@@ -578,9 +598,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                     tr(m::ApplicationSettingsWindow_AdvancedApplication),
                     vec![
                         check!(m::ApplicationSettingsWindow_BinaryUnits, binary_units),
-                        // Kept for round-tripping only: the main window shows the most recent task first with it on or off,
-                        // as the C# app does.
-                        check!(m::ApplicationSettingsWindow_ShowMostRecentTaskFirst, show_most_recent_task_first),
+                        check!(m::ApplicationSettingsWindow_ShowMostRecentTaskFirst, show_newest_task_first),
                         check!(m::ApplicationSettingsWindow_WorkflowsOnlyShowEdited, workflows_only_show_edited),
                         check!(m::ApplicationSettingsWindow_TrayAutoExpandCaptureMenu, tray_auto_expand_capture_menu),
                         check!(m::ApplicationSettingsWindow_ShowFileDeleteConfirmation, show_file_delete_confirmation),
@@ -592,7 +610,9 @@ pub fn pages(cx: &App) -> Vec<Page> {
                 Card::new(
                     tr(m::ApplicationSettingsWindow_AdvancedHotkeys),
                     vec![
-                        check!(m::ApplicationSettingsWindow_DisableHotkeys, disable_hotkeys),
+                        // As the menus' Disable hotkeys: the keys are given back to other programs, or taken again. The C#
+                        // app only notes it here, and takes no key until it is started again.
+                        Row::check(tr(m::ApplicationSettingsWindow_DisableHotkeys), |cx| AppState::get(cx).config.disable_hotkeys, crate::hotkeys::set_disabled),
                         check!(m::ApplicationSettingsWindow_DisableHotkeysOnFullscreen, disable_hotkeys_on_fullscreen),
                         number(tr(m::ApplicationSettingsWindow_HotkeyRepeatLimit), 200.0, i32::MAX as f64, |cx| AppState::get(cx).config.hotkey_repeat_limit as f64, |v, cx| {
                             AppState::get_mut(cx).config.hotkey_repeat_limit = v as i32
@@ -605,19 +625,12 @@ pub fn pages(cx: &App) -> Vec<Page> {
                         check!(m::ApplicationSettingsWindow_ShowClipboardContentViewer, show_clipboard_content_viewer),
                         other_check(m::ApplicationSettingsWindow_DefaultClipboardCopyImageFillBackground, "DefaultClipboardCopyImageFillBackground", true),
                         other_check(m::ApplicationSettingsWindow_UseAlternativeClipboardCopyImage, "UseAlternativeClipboardCopyImage", false),
-                        // Kept for round-tripping only (#1765): 22.5's `ClipboardHelpers.GetImageAlternative2` is
-                        // `GetImage`, so `ClipboardUpload` reads the clipboard the same way with it on or off, as
-                        // `clipboard_read` does on every platform.
-                        other_check(m::ApplicationSettingsWindow_UseAlternativeClipboardGetImage, "UseAlternativeClipboardGetImage", false),
                     ],
                 ),
                 Card::new(
                     tr(m::ApplicationSettingsWindow_AdvancedImage),
                     vec![
                         other_check(m::ApplicationSettingsWindow_RotateImageByExifOrientationData, "RotateImageByExifOrientationData", true),
-                        // Kept for round-tripping only (#1765): our PNG encoder writes no gAMA, cHRM, sRGB or iCCP
-                        // chunk, so there is nothing to strip.
-                        other_check(m::ApplicationSettingsWindow_PNGStripColorSpaceInformation, "PNGStripColorSpaceInformation", false),
                     ],
                 ),
                 Card::new(
@@ -653,20 +666,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                         other_number(m::ApplicationSettingsWindow_DropOffset, "DropOffset", i32::MIN as f64, i32::MAX as f64, 5),
                         Row::combo(
                             tr(m::ApplicationSettingsWindow_DropAlignment),
-                            [
-                                m::ApplicationSettingsWindow_TopLeft,
-                                m::ApplicationSettingsWindow_TopCenter,
-                                m::ApplicationSettingsWindow_TopRight,
-                                m::ApplicationSettingsWindow_MiddleLeft,
-                                m::ApplicationSettingsWindow_MiddleCenter,
-                                m::ApplicationSettingsWindow_MiddleRight,
-                                m::ApplicationSettingsWindow_BottomLeft,
-                                m::ApplicationSettingsWindow_BottomCenter,
-                                m::ApplicationSettingsWindow_BottomRight,
-                            ]
-                            .into_iter()
-                            .map(|k| SharedString::from(tr(k)))
-                            .collect(),
+                            alignment_names(),
                             |cx| ContentAlignment::from_name(&AppState::get(cx).config.other_str("DropAlignment")).unwrap_or(ContentAlignment::BottomRight).index(),
                             |i, cx| AppState::get_mut(cx).config.set_other("DropAlignment", Value::String(ContentAlignment::ALL[i].name().into())),
                         ),
@@ -728,6 +728,7 @@ pub fn open(cx: &mut App) {
     if let Some(handle) = cx.default_global::<OpenWindow>().0
         && handle.update(cx, |_, window, _| window.activate_window()).is_ok()
     {
+        crate::platform::focus_own_window_in_compositor(tr(m::ApplicationSettingsWindow_WindowTitle).to_string(), cx);
         return;
     }
     let Some(opening) = sharex_ui::single_window::begin("application settings", cx) else { return };

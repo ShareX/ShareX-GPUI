@@ -166,8 +166,10 @@ async fn run(connection: &zbus::Connection, file: &Path, plugin: &str) -> anyhow
         .body()
         .deserialize()?;
     ensure!(id >= 0, "KWin did not load the script");
+    // Not `run` on `/Scripting/Script<id>`: the id is the number of scripts loaded, so after an unload it can be the one
+    // of a script that is still there, and ours would never run. `start` runs every loaded script that isn't running yet.
     connection
-        .call_method(Some("org.kde.KWin"), format!("/Scripting/Script{id}").as_str(), Some("org.kde.kwin.Script"), "run", &())
+        .call_method(Some("org.kde.KWin"), "/Scripting", Some(SCRIPTING), "start", &())
         .await
         .context("running the KWin script")?;
     while let Some(message) = messages.next().await {

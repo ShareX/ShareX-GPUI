@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Nhập phương tiện..."
   KeepClipsTogether: "Giữ các clip liền nhau"
   LibrariesMissing: "Không thể tải các thư viện FFmpeg mà ShareX cần. Hãy cài đặt lại ShareX để khôi phục. {0}"
+  LibrariesNeedMacOS: "Các thư viện FFmpeg mà ShareX cần chỉ hoạt động trên macOS {0} trở lên."
   LockTrack: "Khóa"
   Media: "Phương tiện"
   MediaFiles: "Tệp phương tiện"

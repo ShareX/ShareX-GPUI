@@ -39,7 +39,7 @@ dependencies = [
 [[package]]
 name = "accesskit_atspi_common"
 version = "0.21.2+sharex.1"
-source = "git+https://github.com/ShareX/gpui-fast?rev=d64755ab415eb8f4893b2d69779e2a77fb7cbbdf#d64755ab415eb8f4893b2d69779e2a77fb7cbbdf"
+source = "git+https://github.com/ShareX/gpui-fast?rev=366c657edb893c8b0535fb9530b1870813b2e6f7#366c657edb893c8b0535fb9530b1870813b2e6f7"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_consumer 0.39.3",
@@ -500,7 +500,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "zbus 6.6.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -1330,9 +1330,9 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clipboard-win"
-version = "5.5.0"
+version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
+checksum = "6972a9d60fcd316c19fb3fd476a164a844692b6941f705552e4787a66217f44c"
 dependencies = [
  "error-code",
 ]
@@ -2831,12 +2831,52 @@ dependencies = [
 
 [[package]]
 name = "gif"
+version = "0.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ae047235e33e2829703574b54fdec96bfbad892062d97fed2f76022287de61b"
+dependencies = [
+ "weezl",
+]
+
+[[package]]
+name = "gif"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
 dependencies = [
  "color_quant",
  "weezl",
+]
+
+[[package]]
+name = "gif-dispose"
+version = "5.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1aa07391f3d9c279f388cea6faf291555dd891df59bed01d4378583df946ac"
+dependencies = [
+ "gif 0.13.3",
+ "imgref",
+ "rgb",
+]
+
+[[package]]
+name = "gifski"
+version = "1.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c246c795a61d4a2476fb1c8ab70bedfaa825c734882adc40e117fc837df81190"
+dependencies = [
+ "crossbeam-channel",
+ "crossbeam-utils",
+ "gif 0.13.3",
+ "gif-dispose",
+ "imagequant",
+ "imgref",
+ "loop9",
+ "num-traits",
+ "ordered-channel",
+ "quick-error 2.0.1",
+ "resize",
+ "rgb",
 ]
 
 [[package]]
@@ -3034,8 +3074,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-base"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3078,8 +3118,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "anyhow",
  "core-text",
@@ -3126,8 +3166,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component-macros"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3137,8 +3177,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast"
-version = "0.1.24+sharex.2"
-source = "git+https://github.com/ShareX/gpui-fast?rev=d64755ab415eb8f4893b2d69779e2a77fb7cbbdf#d64755ab415eb8f4893b2d69779e2a77fb7cbbdf"
+version = "0.1.25+sharex.1"
+source = "git+https://github.com/ShareX/gpui-fast?rev=366c657edb893c8b0535fb9530b1870813b2e6f7#366c657edb893c8b0535fb9530b1870813b2e6f7"
 dependencies = [
  "accesskit 0.25.2",
  "anyhow",
@@ -3206,9 +3246,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-apple"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b5d220867f350a7c9c2360efb2029d02e5e0db20dacd6a8581e2e839a74c63b"
+checksum = "e9b2940649e2f73f0df13d6fd3be6e308b392656b9dc79e7653d297fb2e687de"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3245,9 +3285,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-d3d11"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa510f3e9f7fab0440928a7e65b9e41547fc415a99ab2b195e1eb5161a9f5393"
+checksum = "82bafa37c5c8b160b36bb65a8ac33faf623461cb2bf68f4cd637ae0536236ca3"
 dependencies = [
  "anyhow",
  "etagere 0.3.1",
@@ -3264,9 +3304,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-ios"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97c61f80d2d65e07388e69cb8e3cd85cb8da92740f46523bdbd0c10616d37e26"
+checksum = "f67a16036d5d0264e231a99730a432b0d08b8dffe5d22c13843c611747ce0d1c"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -3286,8 +3326,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-linux"
-version = "0.1.24+sharex.1"
-source = "git+https://github.com/ShareX/gpui-fast?rev=d64755ab415eb8f4893b2d69779e2a77fb7cbbdf#d64755ab415eb8f4893b2d69779e2a77fb7cbbdf"
+version = "0.1.25+sharex.1"
+source = "git+https://github.com/ShareX/gpui-fast?rev=366c657edb893c8b0535fb9530b1870813b2e6f7#366c657edb893c8b0535fb9530b1870813b2e6f7"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_unix 0.24.2",
@@ -3329,8 +3369,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-macos"
-version = "0.1.24+sharex.1"
-source = "git+https://github.com/ShareX/gpui-fast?rev=d64755ab415eb8f4893b2d69779e2a77fb7cbbdf#d64755ab415eb8f4893b2d69779e2a77fb7cbbdf"
+version = "0.1.25+sharex.1"
+source = "git+https://github.com/ShareX/gpui-fast?rev=366c657edb893c8b0535fb9530b1870813b2e6f7#366c657edb893c8b0535fb9530b1870813b2e6f7"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_macos 0.27.3",
@@ -3368,9 +3408,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-macros"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f2827bfd92abc7d10017522ed5cc37a687fc6cad7b35692cd0d222754c0cf3c"
+checksum = "d81af53afa0c40ff58e5eb4cbddb4c1285a60d4f044f7917adb7438a38752882"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3380,9 +3420,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-platform"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a53b139b48bb16be453ca55c592533226a985eaa88fcfed084dc37da3be7e63"
+checksum = "44829bc2e57325cfcb3edb0314ed7d1345ed621b95ec47783a2f3d1dff9f786a"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3397,9 +3437,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-scheduler"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a973a9a7b4d5636358692691f50fb5026ef2660a2882cd929687bd50d30fad08"
+checksum = "db7cfafa898039f2b047c773ef513f6e9b3870c0e549c8156bd5fd56bcfb2efc"
 dependencies = [
  "async-task",
  "backtrace",
@@ -3412,9 +3452,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-web"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a553913edb933c7d371ff63894e5785b844b90d2280e5d27737241962bf482d2"
+checksum = "211590ebcf4bf3d81fe6dcab6fb7dc94ab17d6689d7a30fa83bf08e6c611d7bf"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3442,9 +3482,9 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-wgpu"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7df1e27a9689cb0d26b5107473baacd1210dae6ef12913b98f5f253a683731e9"
+checksum = "036b7d51df29b6e61e51d9bc15ddf6bbbad5554f360170c100fc4acc31782c79"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3472,8 +3512,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-fast-windows"
-version = "0.1.24+sharex.1"
-source = "git+https://github.com/ShareX/gpui-fast?rev=d64755ab415eb8f4893b2d69779e2a77fb7cbbdf#d64755ab415eb8f4893b2d69779e2a77fb7cbbdf"
+version = "0.1.25+sharex.2"
+source = "git+https://github.com/ShareX/gpui-fast?rev=366c657edb893c8b0535fb9530b1870813b2e6f7#366c657edb893c8b0535fb9530b1870813b2e6f7"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_windows 0.35.3",
@@ -3502,8 +3542,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -3518,8 +3558,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit-assets"
-version = "1.1.0+sharex.1"
-source = "git+https://github.com/ShareX/gpui-kit?rev=2f58079df947f47a26af6aa95460750d55febe6d#2f58079df947f47a26af6aa95460750d55febe6d"
+version = "1.2.0+sharex.1"
+source = "git+https://github.com/ShareX/gpui-kit?rev=814ac6a9b6e09e328672f793ca4a5668e81c0259#814ac6a9b6e09e328672f793ca4a5668e81c0259"
 dependencies = [
  "gpui-fast",
 ]
@@ -4370,7 +4410,7 @@ dependencies = [
  "byteorder-lite",
  "color_quant",
  "exr",
- "gif",
+ "gif 0.14.2",
  "image-webp",
  "moxcms",
  "num-traits",
@@ -4391,6 +4431,19 @@ checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
 dependencies = [
  "byteorder-lite",
  "quick-error 2.0.1",
+]
+
+[[package]]
+name = "imagequant"
+version = "4.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "caf5d73b959dfbe5d6b5cd3ca8de5265c7bc58297f20560a60a1d2ba6a19991f"
+dependencies = [
+ "arrayvec",
+ "once_cell",
+ "rayon",
+ "rgb",
+ "thread_local",
 ]
 
 [[package]]
@@ -4631,6 +4684,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
 dependencies = [
  "jiff-tzdb 1.0.0",
+]
+
+[[package]]
+name = "jni"
+version = "0.22.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4248e6ad2d64f22d2571c2797765524dd5b54edb4fa77179bdee2130d85baf34"
+dependencies = [
+ "android_system_properties",
+ "cfg-if",
+ "jni-macros",
+ "jni-sys 0.4.1",
+ "log",
+ "simd_cesu8",
+ "thiserror 2.0.21",
+ "windows-link 0.100.0",
+]
+
+[[package]]
+name = "jni-macros"
+version = "0.22.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "672258ce91341391d5c8d2cea722d54890592df5f63c388d8316d01814fb38f9"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "simd_cesu8",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5509,9 +5591,9 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "9.0.0"
+version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
+checksum = "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
 dependencies = [
  "bitflags 2.13.2",
  "inotify",
@@ -5523,7 +5605,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-services",
  "walkdir",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "xxhash-rust",
 ]
 
@@ -5538,7 +5620,7 @@ dependencies = [
  "mac-notification-sys",
  "serde",
  "tauri-winrt-notification",
- "zbus 6.6.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -6136,7 +6218,7 @@ dependencies = [
  "serde_bytes",
  "sha2",
  "subtle",
- "zbus 6.6.0",
+ "zbus 6.9.0",
  "zeroize",
  "zgvariant",
 ]
@@ -6158,10 +6240,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "ordered-channel"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95be4d57809897b5a7539fc15a7dfe0e84141bc3dfaa2e9b1b27caa90acf61ab"
+dependencies = [
+ "crossbeam-channel",
+]
 
 [[package]]
 name = "ordered-float"
@@ -7343,13 +7440,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
+name = "resize"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71725ecd5e0197b54fe859055b108688472ab6a358f8fbe5cee4a556b1b5bfea"
+dependencies = [
+ "rayon",
+ "rgb",
+]
+
+[[package]]
 name = "resvg"
 version = "0.49.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1572844b6727a1bf842190e9947641a68ac44bed83f50afb4bd1407a2564bee8"
 dependencies = [
  "bytemuck",
- "gif",
+ "gif 0.14.2",
  "image-webp",
  "log",
  "pico-args",
@@ -7694,6 +7801,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7701,6 +7820,33 @@ checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
 dependencies = [
  "zeroize",
 ]
+
+[[package]]
+name = "rustls-platform-verifier"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1167586491e2b18b8bfbb293e8180ec17c201c4f076d7cb3070ca964e7598f98"
+dependencies = [
+ "core-foundation",
+ "core-foundation-sys",
+ "jni",
+ "log",
+ "once_cell",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-platform-verifier-android",
+ "rustls-webpki",
+ "security-framework",
+ "security-framework-sys",
+ "webpki-root-certs",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustls-platform-verifier-android"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
 
 [[package]]
 name = "rustls-webpki"
@@ -7784,6 +7930,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "schannel"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
+
+[[package]]
 name = "schemars"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7851,6 +8003,29 @@ dependencies = [
  "hybrid-array",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags 2.13.2",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
 ]
 
 [[package]]
@@ -8069,7 +8244,7 @@ dependencies = [
 
 [[package]]
 name = "sharex"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "env_logger",
  "gpui-kit",
@@ -8092,7 +8267,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-annotate"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "image",
  "serde",
@@ -8103,7 +8278,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -8130,18 +8305,21 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "raw-window-handle",
  "serde_json",
+ "sha2",
  "sharex-annotate",
  "sharex-audio-editor-ui",
  "sharex-background-remover",
  "sharex-capture",
  "sharex-core",
  "sharex-editor",
+ "sharex-files",
  "sharex-history",
  "sharex-history-ui",
  "sharex-icons",
  "sharex-image-effects",
  "sharex-imaging",
  "sharex-l10n",
+ "sharex-media",
  "sharex-media-ui",
  "sharex-ocr",
  "sharex-panic",
@@ -8170,7 +8348,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-audio-editor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -8186,7 +8364,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-audio-editor-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -8195,6 +8373,7 @@ dependencies = [
  "image",
  "log",
  "sharex-audio-editor",
+ "sharex-core",
  "sharex-icons",
  "sharex-l10n",
  "sharex-media-ui",
@@ -8207,7 +8386,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-background-remover"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "image",
@@ -8221,7 +8400,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-capture"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ashpd 0.14.3",
@@ -8241,6 +8420,8 @@ dependencies = [
  "objc2-screen-capture-kit",
  "rayon",
  "serde_json",
+ "sharex-l10n",
+ "sharex-media",
  "sharex-panic",
  "sharex-test-support",
  "wayland-client",
@@ -8254,21 +8435,27 @@ dependencies = [
 
 [[package]]
 name = "sharex-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "ashpd 0.14.3",
  "async-channel",
  "chrono",
  "chrono-tz",
  "dirs 7.0.0",
  "fastrand",
+ "futures-lite",
  "image",
  "libc",
  "log",
+ "moxcms",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
  "sharex-annotate",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
@@ -8276,12 +8463,13 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "wl-clipboard-rs",
+ "x11rb",
  "zip",
 ]
 
 [[package]]
 name = "sharex-editor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -8297,6 +8485,7 @@ dependencies = [
  "sharex-imaging",
  "sharex-l10n",
  "sharex-render",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-ui",
  "tiny-skia",
@@ -8305,7 +8494,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-ffmpeg"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "sha2",
  "sharex-test-support",
@@ -8315,8 +8504,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharex-files"
+version = "0.6.0"
+dependencies = [
+ "sharex-test-support",
+]
+
+[[package]]
 name = "sharex-history"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8329,7 +8525,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-history-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8350,14 +8546,14 @@ dependencies = [
 
 [[package]]
 name = "sharex-icons"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "resvg",
 ]
 
 [[package]]
 name = "sharex-image-effects"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "image",
  "serde_json",
@@ -8371,7 +8567,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-imaging"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8387,7 +8583,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-ipc"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "log",
  "serde_json",
@@ -8396,16 +8592,17 @@ dependencies = [
 
 [[package]]
 name = "sharex-l10n"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde-saphyr 3.1.0",
 ]
 
 [[package]]
 name = "sharex-launcher"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
+ "sharex-test-support",
  "sharex-updater",
  "tar",
  "windows-sys 0.101.0",
@@ -8413,20 +8610,21 @@ dependencies = [
 
 [[package]]
 name = "sharex-media"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "log",
  "serde",
  "serde_json",
  "sharex-ffmpeg",
+ "sharex-files",
  "sharex-test-support",
  "windows 0.101.0",
 ]
 
 [[package]]
 name = "sharex-media-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -8444,7 +8642,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-native-messaging-host"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "sharex-test-support",
@@ -8453,19 +8651,22 @@ dependencies = [
 
 [[package]]
 name = "sharex-ocr"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "image",
+ "log",
  "ort",
+ "sha2",
  "sharex-l10n",
  "sharex-onnx",
  "sharex-test-support",
+ "ureq",
 ]
 
 [[package]]
 name = "sharex-onnx"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ort",
@@ -8479,11 +8680,11 @@ dependencies = [
 
 [[package]]
 name = "sharex-panic"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "sharex-photo-editor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "cosmic-text",
@@ -8491,7 +8692,9 @@ dependencies = [
  "image",
  "kurbo",
  "linesweeper",
+ "moxcms",
  "png",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
@@ -8509,15 +8712,17 @@ dependencies = [
 
 [[package]]
 name = "sharex-photo-editor-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
  "gpui-kit",
  "image",
  "log",
+ "serde_json",
  "sharex-core",
  "sharex-icons",
+ "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
  "sharex-photo-editor",
@@ -8531,7 +8736,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-record"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ashpd 0.14.3",
@@ -8539,7 +8744,8 @@ dependencies = [
  "dispatch2",
  "flate2",
  "futures-lite",
- "gif",
+ "gif 0.14.2",
+ "gifski",
  "image",
  "libc",
  "log",
@@ -8558,9 +8764,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sharex-core",
+ "sharex-ffmpeg",
+ "sharex-files",
  "sharex-l10n",
+ "sharex-media",
  "sharex-session",
  "sharex-test-support",
+ "tempfile",
  "uuid",
  "wayland-client",
  "wayland-protocols",
@@ -8572,7 +8782,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-region"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -8593,7 +8803,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-render"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cosmic-text",
  "image",
@@ -8607,7 +8817,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-session"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -8616,23 +8826,28 @@ dependencies = [
 
 [[package]]
 name = "sharex-test-support"
-version = "0.5.0"
+version = "0.6.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "sharex-theme"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "sharex-tools"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "chrono",
  "crc32fast",
  "flate2",
+ "gifski",
  "icu_collator",
  "image",
+ "log",
  "md-5",
  "roxmltree",
  "rxing",
@@ -8640,8 +8855,11 @@ dependencies = [
  "sha1",
  "sha2",
  "sharex-capture",
+ "sharex-ffmpeg",
+ "sharex-files",
  "sharex-imaging",
  "sharex-l10n",
+ "sharex-media",
  "sharex-panic",
  "sharex-test-support",
  "socket2",
@@ -8653,7 +8871,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-trigger"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "sharex-core",
  "sharex-ipc",
@@ -8662,7 +8880,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ashpd 0.14.3",
@@ -8674,6 +8892,7 @@ dependencies = [
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers",
  "raw-window-handle",
@@ -8682,6 +8901,7 @@ dependencies = [
  "sharex-icons",
  "sharex-l10n",
  "sharex-panic",
+ "sharex-test-support",
  "sharex-theme",
  "smallvec",
  "unicode-bidi",
@@ -8693,13 +8913,14 @@ dependencies = [
 
 [[package]]
 name = "sharex-updater"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "libc",
  "serde",
  "serde_json",
  "sha2",
+ "sharex-files",
  "sharex-session",
  "sharex-test-support",
  "tar",
@@ -8709,11 +8930,14 @@ dependencies = [
 
 [[package]]
 name = "sharex-uploaders"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "aes",
  "anyhow",
  "base64 0.23.1",
+ "cbc",
  "chrono",
+ "des",
  "fancy-regex",
  "fastrand",
  "getrandom 0.4.4",
@@ -8726,11 +8950,14 @@ dependencies = [
  "russh",
  "russh-sftp",
  "rustls",
+ "rustls-native-certs",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha1",
  "sha2",
  "sharex-core",
+ "sharex-files",
  "sharex-l10n",
  "sharex-test-support",
  "suppaftp",
@@ -8742,7 +8969,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-video-editor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -8764,7 +8991,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-video-editor-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -8820,6 +9047,15 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "simd_cesu8"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "51d61a816cde498a2e06c57cadc42c3f2f149eadcaf9e18ab388d4190d683873"
+dependencies = [
+ "simdutf8",
+]
 
 [[package]]
 name = "simd_helpers"
@@ -9403,6 +9639,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "thread_local"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]
@@ -10249,6 +10494,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "webpki-root-certs"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
 name = "webpki-roots"
 version = "0.26.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10777,6 +11031,12 @@ checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
 name = "windows-link"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
+
+[[package]]
+name = "windows-link"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
@@ -11260,9 +11520,9 @@ dependencies = [
 
 [[package]]
 name = "xcap"
-version = "0.10.1"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f61753f8af449c539cc17a8af3808a041e7a2f619d403d8ae136c380e3d0646b"
+checksum = "644846c2224dba19aceea68bd1c6dc60bb1381a583540851adb1642315aafd99"
 dependencies = [
  "ashpd 0.14.3",
  "block2 0.6.2",
@@ -11461,9 +11721,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.6.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e0ea2f1a9da0558d47969ca08a4bb5397aa0a2d1e700e599c72f2064b2c0abe"
+checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -11472,19 +11732,19 @@ dependencies = [
  "hex",
  "libc",
  "ordered-stream",
- "rustix 1.1.6",
  "serde",
  "serde_repr",
- "socket2",
  "tokio",
  "tracing",
  "uds_windows",
  "uuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "winnow 1.0.5",
- "zbus_macros 6.6.0",
+ "zbus_macros 6.9.0",
  "zbus_utils",
  "zcheapstr",
+ "zocket",
+ "zoter",
  "zruntime",
 ]
 
@@ -11529,9 +11789,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.6.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6101224e3a5ff01f23f19510837e30aae926060869781b79f7b230203420c26"
+checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -11843,17 +12103,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
-name = "zruntime"
-version = "0.2.4"
+name = "zocket"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac67096b97c00742108c4674db6bb6178adb78c4b66a506b0e4a7a9593aa5d9e"
+checksum = "17f93525a9098423fbb5e6106aec63a65c00ef72ead7e25b8c494b68ba6ce66c"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zoter"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f443372a23cd604c033c0ada0ac496fab76f72d77bc994ab6a25b71a293bb71b"
+dependencies = [
+ "libc",
+ "tracing",
+ "zocket",
+]
+
+[[package]]
+name = "zruntime"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
 dependencies = [
  "futures-core",
  "futures-io",
- "rustix 1.1.6",
- "socket2",
+ "libc",
  "tracing",
  "windows-sys 0.61.2",
+ "zocket",
 ]
 
 [[package]]

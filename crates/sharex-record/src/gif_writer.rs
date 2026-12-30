@@ -1,54 +1,46 @@
-//! Lossless BGRA frame cache + post-capture adaptive GIF encoder (`GifWriter.cs`).
+//! GIF recording: a lossless frame cache while recording, encoded with gifski afterwards.
 //!
 //! During capture, [`GifWriter::try_write_bgra`] copies raw BGRA rows into a bounded
-//! queue drained by a background caching thread so zero quantization runs on the capture
-//! loop; that thread stores each frame as an LZ4-compressed delta from the previous one
-//! (`CacheEncoder`). After capture stops, [`GifWriter::finish`] reads the cache twice, as the
-//! C# writer does: once to build one adaptive palette for the whole recording ([`quantizer`]),
-//! then to map each frame to it, skip frames whose indices did not change (their time goes to the
-//! previous frame), and write only the changed rectangle, with unchanged pixels transparent
-//! and the canvas kept between frames. Several frames are mapped and compressed at once, each on
-//! its own thread; the file is the same as from one thread. Delays are cumulative centiseconds (>= 10 ms), and
-//! progress is reported `0..=100` (20% analysis, 80% encoding) with abort support.
-
-mod quantizer;
+//! queue drained by a background caching thread so no encoding runs on the capture
+//! loop; that thread stores each frame that differs from the one before it as an LZ4-compressed
+//! delta (`CacheEncoder`). After capture stops, [`GifWriter::finish`] reads the cache once and hands the
+//! frames to gifski, which gives each its own palette and writes only what changed. Progress is reported
+//! `0..=100` with abort support.
 
 use crate::VideoEncoderInfo;
-use quantizer::{AdaptiveGifQuantizer, DitherRows, GifPaletteMapper};
 use anyhow::{Context, Result, bail};
-use std::borrow::Cow;
-use std::fs::{File, OpenOptions};
+use gifski::collector::{Collector, ImgVec, RGBA8};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
-const NS_PER_CENTISECOND: i64 = 10_000_000;
+/// gifski's quality, 1 to 100. Below 100 it also blurs small changes between frames and compresses with losses.
+const QUALITY: u8 = 100;
+/// The shortest time gifski shows a frame. Browsers slow down anything shorter.
+const MIN_FRAME_NS: i64 = 20_000_000;
+/// How often an encode that has nothing to report looks whether it was aborted.
+const ABORT_POLL: Duration = Duration::from_millis(50);
 
 struct CachedFrame {
     pixels: Vec<u8>,
     timestamp_ns: i64,
 }
 
-struct TempCachePath {
-    path: PathBuf,
-}
-
-impl Drop for TempCachePath {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 struct CacheThreadOutput {
     file: File,
+    /// The frames in `file`, without those that repeat the one before them.
     frame_count: u64,
+    /// When the last of them was captured.
+    last_timestamp_ns: i64,
 }
 
 /// Captures lossless BGRA frames to a temporary delete-on-close disk cache, then encodes
-/// an adaptive looping GIF when [`GifWriter::finish`] is called.
+/// a looping GIF when [`GifWriter::finish`] is called.
 pub struct GifWriter {
     output_path: PathBuf,
     width: u16,
@@ -59,13 +51,12 @@ pub struct GifWriter {
     pool: Arc<Mutex<Vec<Vec<u8>>>>,
     cache_failed: Arc<AtomicBool>,
     worker: Option<JoinHandle<Result<CacheThreadOutput>>>,
-    _temp_guard: TempCachePath,
 }
 
 impl GifWriter {
     pub fn encoder_info() -> VideoEncoderInfo {
         VideoEncoderInfo {
-            name: "ShareX adaptive GIF encoder".into(),
+            name: "gifski".into(),
             is_hardware_accelerated: false,
             is_gpu_surface_aware: false,
         }
@@ -85,14 +76,10 @@ impl GifWriter {
         let queue_capacity = (64 * 1024 * 1024 / frame_bytes).clamp(1, 8);
 
         crate::create_parent_dir(&output_path)?;
-        let cache_path = temp_cache_path(&output_path);
-        let cache_file = OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .open(&cache_path)
-            .with_context(|| format!("creating GIF frame cache {}", cache_path.display()))?;
-        let temp_guard = TempCachePath { path: cache_path };
+        // The system deletes it when it is closed (`FileOptions.DeleteOnClose`), also when ShareX crashes or is ended: it can
+        // be gigabytes. It is beside the GIF, as the drive with the temporary folder may not have that much room.
+        let folder = output_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let cache_file = tempfile::tempfile_in(folder).with_context(|| format!("creating GIF frame cache in {}", folder.display()))?;
 
         let (sender, receiver) = mpsc::sync_channel::<CachedFrame>(queue_capacity);
         let pool: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::with_capacity(queue_capacity)));
@@ -121,7 +108,6 @@ impl GifWriter {
             pool,
             cache_failed,
             worker: Some(worker),
-            _temp_guard: temp_guard,
         })
     }
 
@@ -212,132 +198,123 @@ impl GifWriter {
             bail!("GIF recording aborted.");
         }
 
-        let CacheThreadOutput { mut file, frame_count } = worker_result?;
-        if frame_count == 0 {
+        let cache = worker_result?;
+        if cache.frame_count == 0 {
             let _ = std::fs::remove_file(&self.output_path);
             bail!("No video frames were captured for GIF encoding.");
         }
 
-        let mut last_progress: u8 = 0;
         progress(0);
-        let mut report = |pct: u8| {
-            let pct = pct.min(100);
-            if pct > last_progress {
-                last_progress = pct;
-                progress(pct);
-            }
-        };
+        // Free the capture buffers before encoding starts.
+        self.pool.lock().unwrap_or_else(|e| e.into_inner()).clear();
 
-        // Reuse pooled capture buffers for decoding and free the rest before encoding starts.
-        let mut buffers = std::mem::take(&mut *self.pool.lock().unwrap_or_else(|e| e.into_inner()));
-        buffers.truncate(frames_at_once(self.width as usize * self.height as usize));
-        let mut bgra = buffers.pop().unwrap_or_default();
-        bgra.resize(self.frame_bytes, 0);
-
-        let encode_result = (|| -> Result<()> {
-            let (width, height) = (self.width as usize, self.height as usize);
-
-            // Analyze the lossless cache once to build a stable palette for the whole recording.
-            file.seek(SeekFrom::Start(0))?;
-            let mut reader = BufReader::with_capacity(256 * 1024, &mut file);
-            let mut quantizer = AdaptiveGifQuantizer::new();
-            let mut decoder = CacheDecoder::new(self.frame_bytes);
-            for index in 0..frame_count {
-                if aborted() {
-                    bail!("GIF encoding aborted.");
-                }
-                decoder.read_frame(&mut reader, &mut bgra)?;
-                quantizer.add_frame(&bgra, width, height)?;
-                report((((index + 1) as u128 * 20) / frame_count as u128) as u8);
-            }
-            drop(reader);
-            drop(decoder);
-            let mapper = quantizer.build();
-
-            file.seek(SeekFrom::Start(0))?;
-            let mut reader = BufReader::with_capacity(256 * 1024, &mut file);
-            let mut decoder = CacheDecoder::new(self.frame_bytes);
-            let out_file = File::create(&self.output_path)
-                .with_context(|| format!("creating GIF output {}", self.output_path.display()))?;
-            let mut encoder = gif::Encoder::new(
-                BufWriter::with_capacity(256 * 1024, out_file),
-                self.width,
-                self.height,
-                &mapper.palette_rgb(),
-            )?;
-            encoder.set_repeat(gif::Repeat::Infinite)?;
-
-            let pixel_count = width * height;
-            let at_once = (frames_at_once(pixel_count) as u64).min(frame_count) as usize;
-            let mut batch: Vec<MappedFrame> = std::iter::once(bgra)
-                .chain(buffers)
-                .chain(std::iter::repeat_with(Vec::new))
-                .take(at_once)
-                .map(|bgra| MappedFrame::new(bgra, pixel_count))
-                .collect();
-            // The indices of the frame before the batch.
-            let mut previous: Option<Vec<u8>> = None;
-            let mut pending: Option<PatchFrame> = None;
-            let mut written_cs: i64 = 0;
-            let mut done: u64 = 0;
-            while done < frame_count {
-                let count = (frame_count - done).min(at_once as u64) as usize;
-                for frame in &mut batch[..count] {
-                    if aborted() {
-                        bail!("GIF encoding aborted.");
-                    }
-                    frame.timestamp_ns = decoder.read_frame(&mut reader, &mut frame.bgra)?;
-                }
-                run_strips(batch[..count].iter_mut().collect(), |frame| frame.map(&mapper, width, height));
-                for frame in &mut batch[..count] {
-                    std::mem::replace(&mut frame.mapped, Ok(()))?;
-                }
-                if aborted() {
-                    bail!("GIF encoding aborted.");
-                }
-                let mut patches: Vec<Option<PatchFrame>> = (0..count).map(|_| None).collect();
-                run_strips(patches.iter_mut().enumerate().collect(), |(i, patch)| {
-                    let before = if i == 0 { previous.as_deref() } else { Some(&batch[i - 1].image[..]) };
-                    *patch = PatchFrame::new(&batch[i].image, before, width, height, mapper.palette_len());
-                });
-                for (frame, patch) in batch.iter().zip(patches) {
-                    if let Some(patch) = patch
-                        && let Some(frame_before) = pending.replace(patch)
-                    {
-                        write_patch(&mut encoder, &frame_before, frame.timestamp_ns, &mut written_cs)?;
-                    }
-                    done += 1;
-                    if done < frame_count {
-                        report((20 + (done as u128 * 80) / frame_count as u128) as u8);
-                    }
-                }
-                std::mem::swap(previous.get_or_insert_with(|| vec![0u8; pixel_count]), &mut batch[count - 1].image);
-            }
-            // Free the mapper (and its nearest-color table) and frame buffers before final flush.
-            drop(mapper);
-            drop(reader);
-            drop(decoder);
-            drop(batch);
-            drop(previous);
-
-            if aborted() {
-                bail!("GIF encoding aborted.");
-            }
-            if let Some(frame) = pending.take() {
-                write_patch(&mut encoder, &frame, duration_ns, &mut written_cs)?;
-            }
-            encoder.into_inner()?.flush()?;
-            if aborted() {
-                bail!("GIF encoding aborted.");
-            }
-            report(100);
-            Ok(())
-        })();
-
-        if encode_result.is_err() {
+        let encoded = self.encode(cache, duration_ns, &mut progress, &aborted);
+        if encoded.is_err() {
             let _ = std::fs::remove_file(&self.output_path);
         }
-        encode_result
+        encoded
+    }
+
+    /// Reads the cache on one thread and runs gifski on another (it starts more of its own), while this one reports
+    /// progress and watches for an abort.
+    fn encode(&self, cache: CacheThreadOutput, duration_ns: i64, progress: &mut impl FnMut(u8), aborted: &impl Fn() -> bool) -> Result<()> {
+        let frame_count = cache.frame_count;
+        let (collector, writer) = gifski::new(gifski::Settings {
+            width: Some(self.width.into()),
+            height: Some(self.height.into()),
+            quality: QUALITY,
+            fast: false,
+            repeat: gifski::Repeat::Infinite,
+        })?;
+        let output = File::create(&self.output_path).with_context(|| format!("creating GIF output {}", self.output_path.display()))?;
+        let cancelled = &AtomicBool::new(false);
+        let (written, frames_written) = mpsc::channel();
+
+        let (fed, encoded) = thread::scope(|scope| -> Result<_> {
+            let feeder = thread::Builder::new()
+                .name("sharex-gif-frames".into())
+                .spawn_scoped(scope, move || self.feed(cache, duration_ns, collector, cancelled))
+                .context("spawning GIF frame reader thread")?;
+            let encoder = thread::Builder::new()
+                .name("sharex-gif-encoder".into())
+                .spawn_scoped(scope, move || -> Result<()> {
+                    let mut output = BufWriter::with_capacity(256 * 1024, output);
+                    writer.write(&mut output, &mut FrameReporter { written, cancelled })?;
+                    output.flush()?;
+                    Ok(())
+                })
+                .context("spawning GIF encoder thread")?;
+
+            let (mut done, mut last_progress) = (0u64, 0u8);
+            loop {
+                match frames_written.recv_timeout(ABORT_POLL) {
+                    Ok(()) => {
+                        done += 1;
+                        // 100 is for the finished file.
+                        let pct = (done as u128 * 100 / frame_count as u128).min(99) as u8;
+                        if pct > last_progress {
+                            last_progress = pct;
+                            progress(pct);
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+                if aborted() {
+                    cancelled.store(true, Ordering::Relaxed);
+                }
+            }
+            let panicked = |_| anyhow::anyhow!("GIF encoding panicked");
+            Ok((feeder.join().map_err(panicked)?, encoder.join().map_err(panicked)?))
+        })?;
+
+        if cancelled.load(Ordering::Relaxed) || aborted() {
+            bail!("GIF encoding aborted.");
+        }
+        // A cache that cannot be read ends the GIF early without an error from gifski.
+        fed?;
+        encoded.context("encoding the GIF")?;
+        progress(100);
+        Ok(())
+    }
+
+    /// Hands every cached frame to gifski, with the time it is shown at.
+    fn feed(&self, cache: CacheThreadOutput, duration_ns: i64, collector: Collector, cancelled: &AtomicBool) -> Result<()> {
+        let CacheThreadOutput { mut file, frame_count, last_timestamp_ns } = cache;
+        file.seek(SeekFrom::Start(0))?;
+        let mut reader = BufReader::with_capacity(256 * 1024, file);
+        let mut decoder = CacheDecoder::new(self.frame_bytes);
+        let (width, height) = (self.width as usize, self.height as usize);
+        // gifski takes the first frame's time off every frame's and shows the last frame for that long.
+        let last_frame_ns = duration_ns.saturating_sub(last_timestamp_ns).max(MIN_FRAME_NS);
+        for index in 0..frame_count {
+            if cancelled.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let mut pixels = vec![RGBA8::default(); width * height];
+            let timestamp_ns = decoder.read_frame(&mut reader, &mut pixels)?;
+            // The first frame is shown from the start, whenever it was captured.
+            let shown_ns = if index == 0 { 0 } else { timestamp_ns };
+            let shown_s = shown_ns.saturating_add(last_frame_ns) as f64 / 1e9;
+            if collector.add_frame_rgba(index as usize, ImgVec::new(pixels, width, height), shown_s).is_err() {
+                // gifski has stopped, and its own error says why.
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Tells the thread in [`GifWriter::encode`] about every frame gifski is done with, and gifski about an abort.
+struct FrameReporter<'a> {
+    written: mpsc::Sender<()>,
+    cancelled: &'a AtomicBool,
+}
+
+impl gifski::progress::ProgressReporter for FrameReporter<'_> {
+    fn increase(&mut self) -> bool {
+        let _ = self.written.send(());
+        !self.cancelled.load(Ordering::Relaxed)
     }
 }
 
@@ -347,17 +324,8 @@ impl Drop for GifWriter {
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
-        // `_temp_guard` removes the temp cache file right after `worker` closes its `File`.
+        // The cache file goes as `worker` closes it.
     }
-}
-
-fn temp_cache_path(output_path: &Path) -> PathBuf {
-    let dir = output_path.parent().unwrap_or_else(|| Path::new("."));
-    let name = output_path
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_else(|| "recording.gif".into());
-    dir.join(format!(".{name}.{}.frames", uuid::Uuid::new_v4().simple()))
 }
 
 fn run_cache_writer(
@@ -369,11 +337,18 @@ fn run_cache_writer(
     let mut writer = BufWriter::with_capacity(512 * 1024, file);
     let mut encoder: Option<CacheEncoder> = None;
     let mut frame_count: u64 = 0;
+    let mut last_timestamp_ns: i64 = 0;
 
     for frame in receiver {
         let encoder = encoder.get_or_insert_with(|| CacheEncoder::new(frame.pixels.len()));
-        let recycled = encoder.encode(frame.pixels, frame.timestamp_ns, &mut writer)?;
-        frame_count += 1;
+        let recycled = if frame_count > 0 && frame.pixels == encoder.previous {
+            // The frame before it just stays longer.
+            frame.pixels
+        } else {
+            frame_count += 1;
+            last_timestamp_ns = frame.timestamp_ns;
+            encoder.encode(frame.pixels, frame.timestamp_ns, &mut writer)?
+        };
 
         let mut guard = pool.lock().unwrap_or_else(|e| e.into_inner());
         if guard.len() < pool_limit {
@@ -383,7 +358,7 @@ fn run_cache_writer(
 
     writer.flush()?;
     let file = writer.into_inner().map_err(|e| e.into_error())?;
-    Ok(CacheThreadOutput { file, frame_count })
+    Ok(CacheThreadOutput { file, frame_count, last_timestamp_ns })
 }
 
 /// Most strips a cached frame is split into; each is compressed on its own thread.
@@ -394,23 +369,6 @@ const MIN_CACHE_STRIP_PIXELS: usize = 512 * 1024;
 /// Pixels `index` of `strips` covers in a frame of `pixel_count` pixels.
 fn cache_strip(index: usize, strips: usize, pixel_count: usize) -> std::ops::Range<usize> {
     index * pixel_count / strips..(index + 1) * pixel_count / strips
-}
-
-/// Most frames mapped and compressed at once.
-const MAX_FRAMES_AT_ONCE: usize = 8;
-/// The memory the frames mapped at once may take.
-const MAX_BATCH_BYTES: usize = 256 * 1024 * 1024;
-/// Frames of fewer pixels are mapped one after another: starting threads would take longer.
-const MIN_PARALLEL_PIXELS: usize = 32 * 1024;
-
-/// How many frames of `pixel_count` pixels are mapped and compressed at once.
-fn frames_at_once(pixel_count: usize) -> usize {
-    if pixel_count < MIN_PARALLEL_PIXELS {
-        return 1;
-    }
-    let cores = thread::available_parallelism().map_or(1, |n| n.get());
-    // The BGRA pixels, their indices and those of the changed rectangle.
-    (MAX_BATCH_BYTES / (pixel_count * 6)).clamp(1, MAX_FRAMES_AT_ONCE.min(cores))
 }
 
 /// Runs `job` on every item, on scoped threads when there is more than one.
@@ -530,11 +488,11 @@ impl CacheDecoder {
         }
     }
 
-    /// Reads the next frame into `dst` (tightly packed BGRA, alpha 255) and returns its timestamp.
-    fn read_frame<R: Read>(&mut self, reader: &mut R, dst: &mut [u8]) -> Result<i64> {
+    /// Reads the next frame into `dst` (opaque) and returns its timestamp.
+    fn read_frame<R: Read>(&mut self, reader: &mut R, dst: &mut [RGBA8]) -> Result<i64> {
         let pixel_count = self.packed.len() / 3;
-        if dst.len() != pixel_count * 4 {
-            bail!("GIF frame cache holds {pixel_count} pixels, expected {}.", dst.len() / 4);
+        if dst.len() != pixel_count {
+            bail!("GIF frame cache holds {pixel_count} pixels, expected {}.", dst.len());
         }
         let mut header = [0u8; 16];
         reader.read_exact(&mut header)?;
@@ -575,7 +533,7 @@ impl CacheDecoder {
             packed = rest;
             let (p, rest) = std::mem::take(&mut previous).split_at_mut(count * 3);
             previous = rest;
-            let (o, rest) = std::mem::take(&mut out).split_at_mut(count * 4);
+            let (o, rest) = std::mem::take(&mut out).split_at_mut(count);
             out = rest;
             jobs.push((block, k, p, o));
         }
@@ -590,10 +548,9 @@ impl CacheDecoder {
             }
             let (delta, _) = packed.as_chunks::<3>();
             let (previous, _) = previous.as_chunks_mut::<3>();
-            let (out, _) = out.as_chunks_mut::<4>();
             for ((o, p), d) in out.iter_mut().zip(previous.iter_mut()).zip(delta) {
                 *p = [p[0] ^ d[0], p[1] ^ d[1], p[2] ^ d[2]];
-                *o = [p[0], p[1], p[2], 255];
+                *o = RGBA8::new(p[2], p[1], p[0], 255);
             }
         });
         if failed.into_inner() {
@@ -603,163 +560,9 @@ impl CacheDecoder {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Rect {
-    x: usize,
-    y: usize,
-    width: usize,
-    height: usize,
-}
-
-/// A frame read from the cache and its palette indices.
-struct MappedFrame {
-    bgra: Vec<u8>,
-    timestamp_ns: i64,
-    image: Vec<u8>,
-    rows: DitherRows,
-    /// Whether [`Self::map`] worked.
-    mapped: Result<()>,
-}
-
-impl MappedFrame {
-    fn new(mut bgra: Vec<u8>, pixel_count: usize) -> Self {
-        bgra.resize(pixel_count * 4, 0);
-        Self { bgra, timestamp_ns: 0, image: vec![0; pixel_count], rows: DitherRows::default(), mapped: Ok(()) }
-    }
-
-    fn map(&mut self, mapper: &GifPaletteMapper, width: usize, height: usize) {
-        self.mapped = mapper.quantize(&self.bgra, width, height, &mut self.rows, &mut self.image);
-    }
-}
-
-/// A frame's changed rectangle, with the index that marks unchanged pixels.
-struct PatchFrame {
-    bounds: Rect,
-    /// The palette indices, LZW compressed.
-    data: Vec<u8>,
-    transparent: Option<u8>,
-}
-
-impl PatchFrame {
-    /// What `image` changes in the frame before it, `None` when that is nothing. Shared palette indices identify all
-    /// changed pixels, including restored background.
-    fn new(image: &[u8], previous: Option<&[u8]>, width: usize, height: usize, palette_len: usize) -> Option<Self> {
-        let bounds = match previous {
-            None => Rect { x: 0, y: 0, width, height },
-            Some(previous) => changed_bounds(previous, image, width)?,
-        };
-        let (pixels, transparent) = crop_frame(image, previous, width, bounds, palette_len);
-        let mut frame = gif::Frame { buffer: Cow::Owned(pixels), ..gif::Frame::default() };
-        frame.make_lzw_pre_encoded();
-        Some(Self { bounds, data: frame.buffer.into_owned(), transparent })
-    }
-}
-
-/// The rectangle containing every index that differs from `previous` (`GetChangedBounds`).
-fn changed_bounds(previous: &[u8], image: &[u8], width: usize) -> Option<Rect> {
-    if width == 0 {
-        return None;
-    }
-    let (mut left, mut top, mut right, mut bottom) = (width, usize::MAX, 0usize, None::<usize>);
-    for (y, (current, before)) in image.chunks_exact(width).zip(previous.chunks_exact(width)).enumerate() {
-        let Some(first) = current.iter().zip(before).position(|(a, b)| a != b) else {
-            continue;
-        };
-        // Only search for a new right edge when pixels beyond the known edge differ.
-        let edge = if bottom.is_some() { right + 1 } else { 0 };
-        if current[edge..] != before[edge..] {
-            let mut last = width - 1;
-            while last > first && current[last] == before[last] {
-                last -= 1;
-            }
-            right = last;
-        }
-        left = left.min(first);
-        top = top.min(y);
-        bottom = Some(y);
-    }
-    bottom.map(|bottom| Rect { x: left, y: top, width: right + 1 - left, height: bottom + 1 - top })
-}
-
-/// Crops `image` to `bounds`; pixels equal to `previous` become a borrowed transparent index (`CropFrame`).
-fn crop_frame(image: &[u8], previous: Option<&[u8]>, width: usize, bounds: Rect, palette_len: usize) -> (Vec<u8>, Option<u8>) {
-    let palette_len = palette_len.min(256);
-    let rows = bounds.y..bounds.y + bounds.height;
-    let span = |y: usize| y * width + bounds.x..y * width + bounds.x + bounds.width;
-    let mut transparent = None;
-    if let Some(previous) = previous {
-        let mut used = [false; 256];
-        let mut used_count = 0usize;
-        let mut has_unchanged = false;
-        for y in rows.clone() {
-            if used_count >= palette_len {
-                break;
-            }
-            for (&color, &before) in image[span(y)].iter().zip(&previous[span(y)]) {
-                if color == before {
-                    has_unchanged = true;
-                } else if !used[color as usize] {
-                    used[color as usize] = true;
-                    used_count += 1;
-                }
-            }
-        }
-        // Transparency is per frame. Borrow a palette index unused by changed pixels;
-        // never remove a color or make pixels restoring old content transparent.
-        if has_unchanged && used_count < palette_len {
-            transparent = (0..palette_len).find(|&c| !used[c]).map(|c| c as u8);
-        }
-    }
-    let mut pixels = Vec::with_capacity(bounds.width * bounds.height);
-    for y in rows {
-        match (transparent, previous) {
-            (Some(t), Some(previous)) => pixels.extend(
-                image[span(y)].iter().zip(&previous[span(y)]).map(|(&c, &b)| if c == b { t } else { c }),
-            ),
-            _ => pixels.extend_from_slice(&image[span(y)]),
-        }
-    }
-    (pixels, transparent)
-}
-
-/// Writes `frame` until `until_ns`, keeping the composed canvas for the next partial frame (`WriteFrame`).
-fn write_patch<W: Write>(
-    encoder: &mut gif::Encoder<W>,
-    frame: &PatchFrame,
-    until_ns: i64,
-    written_cs: &mut i64,
-) -> Result<()> {
-    let left = u16::try_from(frame.bounds.x).context("GIF frame left exceeds u16::MAX")?;
-    let top = u16::try_from(frame.bounds.y).context("GIF frame top exceeds u16::MAX")?;
-    let width = u16::try_from(frame.bounds.width).context("GIF frame width exceeds u16::MAX")?;
-    let height = u16::try_from(frame.bounds.height).context("GIF frame height exceeds u16::MAX")?;
-    // Round cumulative timestamps to avoid drift at rates such as 15 FPS, enforcing >= 10 ms.
-    let target_cs = (until_ns.saturating_add(NS_PER_CENTISECOND / 2)) / NS_PER_CENTISECOND;
-    let end_cs = written_cs.saturating_add(1).max(target_cs);
-    while *written_cs < end_cs {
-        let delay_cs = (end_cs - *written_cs).min(u16::MAX as i64);
-        let gif_frame = gif::Frame {
-            delay: delay_cs as u16,
-            dispose: gif::DisposalMethod::Keep,
-            transparent: frame.transparent,
-            left,
-            top,
-            width,
-            height,
-            buffer: Cow::Borrowed(&frame.data),
-            ..gif::Frame::default()
-        };
-        encoder.write_lzw_pre_encoded_frame(&gif_frame)?;
-        *written_cs += delay_cs;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::AnimationDecoder;
-    use image::codecs::gif::GifDecoder;
 
     /// A new folder under the temp folder for one test, named after `label`.
     fn test_dir(label: &str) -> std::path::PathBuf {
@@ -780,12 +583,52 @@ mod tests {
         buf
     }
 
+    struct DecodedFrame {
+        width: u16,
+        height: u16,
+        delay_cs: u16,
+        /// The composed canvas after this frame, RGB.
+        canvas: Vec<[u8; 3]>,
+    }
+
+    /// Decodes with the `gif` crate and composes the frames as a viewer does.
+    fn decode(path: &Path) -> (u16, u16, Vec<DecodedFrame>) {
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = options.read_info(BufReader::new(File::open(path).unwrap())).unwrap();
+        let (w, h) = (decoder.width(), decoder.height());
+        let mut canvas = vec![[0u8; 3]; w as usize * h as usize];
+        let mut frames = Vec::new();
+        while let Some(f) = decoder.read_next_frame().unwrap() {
+            assert_eq!(f.dispose, gif::DisposalMethod::Keep);
+            for (i, px) in f.buffer.as_chunks::<4>().0.iter().enumerate() {
+                if px[3] > 0 {
+                    let (x, y) = (i % f.width as usize, i / f.width as usize);
+                    canvas[(f.top as usize + y) * w as usize + f.left as usize + x] = [px[0], px[1], px[2]];
+                }
+            }
+            frames.push(DecodedFrame { width: f.width, height: f.height, delay_cs: f.delay, canvas: canvas.clone() });
+        }
+        assert_eq!(decoder.repeat(), gif::Repeat::Infinite);
+        (w, h, frames)
+    }
+
+    /// The mean difference per channel.
+    fn mean_error(got: &[[u8; 3]], want: &[[u8; 3]]) -> f64 {
+        assert_eq!(got.len(), want.len());
+        let total: u64 = got.iter().flatten().zip(want.iter().flatten()).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+        total as f64 / (got.len() * 3) as f64
+    }
+
+    fn folder_is_empty(dir: &Path) -> bool {
+        std::fs::read_dir(dir).unwrap().next().is_none()
+    }
+
     #[test]
     fn encodes_variable_delays_deduplicates_and_reports_progress() {
         let dir = test_dir("test");
         let output = dir.join("recorded.gif");
-        let w = 16;
-        let h = 12;
+        let (w, h) = (16, 12);
         // Include stride padding (72 bytes vs 64 bytes per row).
         let stride = (w as usize) * 4 + 8;
 
@@ -794,96 +637,27 @@ mod tests {
         let green = solid_bgra(w, h, stride, 0, 255, 0, 128);
         let blue = solid_bgra(w, h, stride, 255, 0, 0, 255);
 
-        // Frame 0: red at 0 ms
         assert!(writer.try_write_bgra(&red, stride, 0).unwrap());
-        // Frame 1: duplicate red at 50 ms (should collapse into Frame 0)
+        // The same picture again only keeps the first one longer.
         assert!(writer.try_write_bgra(&red, stride, 50_000_000).unwrap());
-        // Frame 2: green at 120 ms (gives red 120 ms = 12 cs)
         assert!(writer.try_write_bgra(&green, stride, 120_000_000).unwrap());
-        // Frame 3: blue at 122 ms (2 ms gap -> clamped to >= 10 ms minimum GIF delay!)
+        // Shown for 2 ms, which becomes the shortest time there is.
         assert!(writer.try_write_bgra(&blue, stride, 122_000_000).unwrap());
 
-        let mut progress_values = Vec::new();
-        writer
-            .finish(300_000_000, |p| progress_values.push(p), || false)
-            .unwrap();
+        let mut progress = Vec::new();
+        writer.finish(300_000_000, |p| progress.push(p), || false).unwrap();
+        assert_eq!((progress.first(), progress.last()), (Some(&0), Some(&100)));
+        assert!(progress.windows(2).all(|w| w[0] < w[1]), "progress rises: {progress:?}");
 
-        assert_eq!(progress_values.first(), Some(&0));
-        assert_eq!(progress_values.last(), Some(&100));
-        assert!(progress_values.windows(2).all(|w| w[0] < w[1]));
+        // Only the GIF is left, not the cache.
+        let remaining: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(remaining, ["recorded.gif"]);
 
-        // Verify temporary cache file was deleted.
-        let remaining: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(remaining, vec!["recorded.gif".to_string()]);
-
-        // Decode with `image::codecs::gif::GifDecoder` and verify frames & delays.
-        let decoder = GifDecoder::new(BufReader::new(File::open(&output).unwrap())).unwrap();
-        let frames: Vec<_> = decoder.into_frames().collect_frames().unwrap();
-        assert_eq!(frames.len(), 3, "duplicate red frame should have been collapsed");
-
-        let delays_ms: Vec<u32> = frames
-            .iter()
-            .map(|f| {
-                let (num, den) = f.delay().numer_denom_ms();
-                num / den
-            })
-            .collect();
-        assert_eq!(delays_ms, vec![120, 10, 170]);
-
-        // Check BGRA->RGBA swap and opaque alpha on every frame.
-        assert_eq!(frames[0].buffer().get_pixel(0, 0).0, [255, 0, 0, 255]);
-        assert_eq!(frames[1].buffer().get_pixel(0, 0).0, [0, 255, 0, 255]);
-        assert_eq!(frames[2].buffer().get_pixel(0, 0).0, [0, 0, 255, 255]);
-    }
-
-    struct DecodedFrame {
-        left: u16,
-        top: u16,
-        width: u16,
-        height: u16,
-        transparent: Option<u8>,
-        dispose: gif::DisposalMethod,
-        delay_cs: u16,
-        /// The composed canvas after this frame, RGB.
-        canvas: Vec<[u8; 3]>,
-    }
-
-    /// Decodes with the `gif` crate in indexed mode and composes the frames as a viewer does.
-    fn decode(path: &Path) -> (u16, u16, Vec<DecodedFrame>) {
-        let mut options = gif::DecodeOptions::new();
-        options.set_color_output(gif::ColorOutput::Indexed);
-        let mut decoder = options.read_info(BufReader::new(File::open(path).unwrap())).unwrap();
-        let (w, h) = (decoder.width(), decoder.height());
-        let palette = decoder.global_palette().expect("global palette").to_vec();
-        let mut canvas = vec![[0u8; 3]; w as usize * h as usize];
-        let mut frames = Vec::new();
-        while let Some(f) = decoder.read_next_frame().unwrap() {
-            assert!(f.palette.is_none(), "frames use the global palette");
-            for y in 0..f.height as usize {
-                for x in 0..f.width as usize {
-                    let i = f.buffer[y * f.width as usize + x];
-                    if Some(i) == f.transparent {
-                        continue;
-                    }
-                    let c = &palette[i as usize * 3..i as usize * 3 + 3];
-                    canvas[(f.top as usize + y) * w as usize + f.left as usize + x] = [c[0], c[1], c[2]];
-                }
-            }
-            frames.push(DecodedFrame {
-                left: f.left,
-                top: f.top,
-                width: f.width,
-                height: f.height,
-                transparent: f.transparent,
-                dispose: f.dispose,
-                delay_cs: f.delay,
-                canvas: canvas.clone(),
-            });
+        let (_, _, frames) = decode(&output);
+        assert_eq!(frames.iter().map(|f| f.delay_cs).collect::<Vec<_>>(), [12, 2, 16]);
+        for (frame, want) in frames.iter().zip([[255, 0, 0], [0, 255, 0], [0, 0, 255]]) {
+            assert_eq!(frame.canvas, vec![want; (w * h) as usize]);
         }
-        (w, h, frames)
     }
 
     /// A BGRA frame with a gradient (well over 256 colors), a flat panel and an optional box.
@@ -910,6 +684,10 @@ mod tests {
         px
     }
 
+    fn rgba(bgra: &[u8]) -> Vec<RGBA8> {
+        bgra.as_chunks::<4>().0.iter().map(|p| RGBA8::new(p[2], p[1], p[0], p[3])).collect()
+    }
+
     fn source_rgb(bgra: &[u8]) -> Vec<[u8; 3]> {
         bgra.as_chunks::<4>().0.iter().map(|p| [p[2], p[1], p[0]]).collect()
     }
@@ -928,84 +706,56 @@ mod tests {
     }
 
     #[test]
-    fn round_trips_frames_with_a_global_palette_and_changed_rectangles() {
+    fn keeps_the_colours_and_order_of_the_frames() {
         let dir = test_dir("rt");
         let (w, h) = (96u32, 64u32);
-        let red = [220, 30, 30];
-        let frames: Vec<(Vec<u8>, i64)> = (0..4)
-            .map(|i| (scene(w, h, &[(56 + i * 6, 10 + i * 4, 8, red)]), i as i64 * 100_000_000))
-            .collect();
-        let (output, progress) = encode(&dir, w, h, &frames, 400_000_000);
-        assert_eq!(progress.first(), Some(&0));
-        assert_eq!(progress.last(), Some(&100));
-        assert!(progress.windows(2).all(|p| p[0] < p[1]), "progress rises: {progress:?}");
+        let frames: Vec<(Vec<u8>, i64)> =
+            (0..20).map(|i| (scene(w, h, &[(48 + i * 2, 10 + i, 8, [220, 30, 30])]), i as i64 * 100_000_000)).collect();
+        let (output, progress) = encode(&dir, w, h, &frames, 2_000_000_000);
+        assert_eq!((progress.first(), progress.last()), (Some(&0), Some(&100)));
+        assert!(progress.len() > 10 && progress.windows(2).all(|p| p[0] < p[1]), "progress rises: {progress:?}");
 
         let (dw, dh, decoded) = decode(&output);
         assert_eq!((dw, dh), (w as u16, h as u16));
-        assert_eq!(decoded.len(), 4);
-        assert_eq!((decoded[0].left, decoded[0].top, decoded[0].width, decoded[0].height), (0, 0, 96, 64));
-        for (i, frame) in decoded.iter().enumerate() {
-            assert_eq!(frame.dispose, gif::DisposalMethod::Keep);
+        assert_eq!(decoded.len(), frames.len());
+        for (i, (frame, (bgra, _))) in decoded.iter().zip(&frames).enumerate() {
             assert_eq!(frame.delay_cs, 10);
-            let source = source_rgb(&frames[i].0);
-            let mut total = 0u64;
-            for (j, (got, want)) in frame.canvas.iter().zip(&source).enumerate() {
-                let x = j % w as usize;
-                if x >= w as usize / 2 {
-                    // The flat panel and the box are exact palette colors: never dithered.
-                    assert_eq!(got, want, "frame {i} pixel {j}");
-                }
-                total += (0..3).map(|c| (got[c] as i64 - want[c] as i64).unsigned_abs()).sum::<u64>();
-            }
-            let mean = total / source.len() as u64;
-            assert!(mean <= 8, "frame {i} mean channel error {mean}");
+            let error = mean_error(&frame.canvas, &source_rgb(bgra));
+            assert!(error <= 4.0, "frame {i} mean channel error {error}");
         }
-        // Later frames hold only the box's old and new place, on the flat panel.
-        for frame in &decoded[1..] {
-            assert!(frame.left >= 48, "patch starts in the flat panel: {}", frame.left);
-            assert_eq!((frame.width, frame.height), (14, 12));
-            assert!(frame.transparent.is_some(), "unchanged pixels inside the patch are transparent");
+        // Later frames hold only the part that changed. gifski writes the last one whole.
+        for frame in &decoded[1..decoded.len() - 1] {
+            assert!((frame.width as u32) * (frame.height as u32) < w * h, "{}x{}", frame.width, frame.height);
         }
     }
 
     #[test]
-    fn identical_frames_merge_into_the_previous_delay() {
+    fn repeated_frames_are_not_cached() {
+        let (sender, receiver) = mpsc::channel();
+        for (value, timestamp_ns) in [(1u8, 0), (1, 10), (2, 20), (2, 30), (1, 40), (1, 50)] {
+            sender.send(CachedFrame { pixels: vec![value; 4 * 6], timestamp_ns }).unwrap();
+        }
+        drop(sender);
+        let mut cache = run_cache_writer(tempfile::tempfile().unwrap(), receiver, &Mutex::new(Vec::new()), 1).unwrap();
+        assert_eq!((cache.frame_count, cache.last_timestamp_ns), (3, 40));
+        cache.file.seek(SeekFrom::Start(0)).unwrap();
+        let (mut decoder, mut pixels) = (CacheDecoder::new(4 * 6), vec![RGBA8::default(); 6]);
+        for (value, timestamp_ns) in [(1u8, 0), (2, 20), (1, 40)] {
+            assert_eq!(decoder.read_frame(&mut cache.file, &mut pixels).unwrap(), timestamp_ns);
+            assert_eq!(pixels, [RGBA8::new(value, value, value, 255); 6]);
+        }
+    }
+
+    #[test]
+    fn a_still_end_is_shown_until_the_recording_stopped() {
         let dir = test_dir("dup");
         let (w, h) = (64u32, 48u32);
         let a = scene(w, h, &[]);
         let b = scene(w, h, &[(40, 20, 4, [0, 90, 200])]);
-        let frames = vec![(a.clone(), 0), (a.clone(), 100_000_000), (a, 200_000_000), (b, 300_000_000)];
-        let (output, progress) = encode(&dir, w, h, &frames, 450_000_000);
-        assert_eq!(progress.last(), Some(&100));
+        let frames = vec![(a.clone(), 0), (a.clone(), 100_000_000), (a, 200_000_000), (b.clone(), 300_000_000), (b, 400_000_000)];
+        let (output, _) = encode(&dir, w, h, &frames, 550_000_000);
         let (_, _, decoded) = decode(&output);
-        assert_eq!(decoded.len(), 2, "two duplicates add no frames");
-        assert_eq!(decoded[0].delay_cs, 30, "duplicate time goes to the previous frame");
-        assert_eq!(decoded[1].delay_cs, 15);
-        // A solid box with no unchanged pixels inside needs no transparency.
-        assert_eq!((decoded[1].left, decoded[1].top, decoded[1].width, decoded[1].height), (40, 20, 4, 4));
-        assert_eq!(decoded[1].transparent, None);
-        let size = std::fs::metadata(&output).unwrap().len();
-        assert!(size < 4096, "a 4x4 change keeps the file small: {size} bytes");
-    }
-
-    #[test]
-    fn unchanged_frames_after_a_still_screen_cost_only_their_changes() {
-        let dir = test_dir("small");
-        let (w, h) = (320u32, 200u32);
-        let frames: Vec<(Vec<u8>, i64)> = (0..10)
-            .map(|i| (scene(w, h, &[(170 + i * 10, 20, 6, [10, 160, 60])]), i as i64 * 66_666_667))
-            .collect();
-        let (output, _) = encode(&dir, w, h, &frames, 700_000_000);
-        let (_, _, decoded) = decode(&output);
-        assert_eq!(decoded.len(), 10);
-        for frame in &decoded[1..] {
-            assert!(
-                (frame.width as u32) * (frame.height as u32) <= 16 * 6,
-                "patch {}x{} covers only the moved box",
-                frame.width,
-                frame.height
-            );
-        }
+        assert_eq!(decoded.iter().map(|f| f.delay_cs).collect::<Vec<_>>(), [30, 25]);
     }
 
     #[test]
@@ -1019,53 +769,53 @@ mod tests {
         let res = writer.finish(100_000_000, |_| {}, || true);
         assert!(res.is_err());
         assert!(!output.exists(), "aborted GIF must not leave an output file");
-        let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
-        assert!(entries.is_empty(), "aborted GIF must delete its frame cache");
+        assert!(folder_is_empty(&dir), "aborted GIF must delete its frame cache");
     }
 
     #[test]
-    fn abort_during_encoding_stops_between_frames_and_removes_partial_output() {
+    fn abort_during_encoding_stops_and_removes_partial_output() {
         let dir = test_dir("abort-mid");
         let output = dir.join("aborted.gif");
         let writer = GifWriter::new(&output, 16, 16).unwrap();
-        let frames = 40u8;
+        let frames = 200u8;
         for i in 0..frames {
             // Every frame differs, so each one is encoded.
-            let frame = solid_bgra(16, 16, 64, i * 5, 255 - i * 5, 128, 255);
+            let frame = solid_bgra(16, 16, 64, i, 255 - i, 128, 255);
             while !writer.try_write_bgra(&frame, 64, i as i64 * 50_000_000).unwrap() {
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
 
-        // The flag is raised from the progress callback once the encoding pass (20%..100%) is
-        // under way and the output file exists, as the recording manager does from another thread.
+        // Raised from the progress callback once the output file exists, as the recording manager does from another thread.
         let cancel = AtomicBool::new(false);
-        let checks_after_cancel = std::sync::atomic::AtomicUsize::new(0);
         let mut last_progress = 0;
         let res = writer.finish(
             frames as i64 * 50_000_000,
             |pct| {
                 last_progress = pct;
-                if pct >= 40 {
-                    assert!(output.exists(), "the encoding pass has started writing the GIF");
+                if pct >= 10 {
+                    assert!(output.exists(), "the GIF is being written");
                     cancel.store(true, Ordering::SeqCst);
                 }
             },
-            || {
-                let cancelled = cancel.load(Ordering::SeqCst);
-                if cancelled {
-                    checks_after_cancel.fetch_add(1, Ordering::SeqCst);
-                }
-                cancelled
-            },
+            || cancel.load(Ordering::SeqCst),
         );
         let err = res.expect_err("a cancelled encode returns an error");
         assert!(err.to_string().contains("aborted"), "{err:#}");
-        assert!((40..100).contains(&last_progress), "stopped part way, at {last_progress}%");
-        assert_eq!(checks_after_cancel.load(Ordering::SeqCst), 1, "stops at the next frame");
-        assert!(!output.exists(), "a cancelled encode removes its partial GIF");
-        let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
-        assert!(entries.is_empty(), "a cancelled encode deletes its frame cache: {entries:?}");
+        assert!((10..100).contains(&last_progress), "stopped part way, at {last_progress}%");
+        assert!(folder_is_empty(&dir), "a cancelled encode deletes its partial GIF and its frame cache");
+    }
+
+    #[test]
+    fn a_cache_that_cannot_be_read_is_an_error() {
+        let dir = test_dir("broken-cache");
+        let output = dir.join("broken.gif");
+        let writer = GifWriter::new(&output, 8, 8).unwrap();
+        let mut file = tempfile::tempfile().unwrap();
+        CacheEncoder::new(8 * 8 * 4).encode(vec![7; 8 * 8 * 4], 0, &mut file).unwrap();
+        // It says it holds one more frame than it does.
+        let cache = CacheThreadOutput { file, frame_count: 2, last_timestamp_ns: 10_000_000 };
+        assert!(writer.encode(cache, 20_000_000, &mut |pct| assert!(pct < 100), &|| false).is_err());
     }
 
     #[test]
@@ -1077,8 +827,7 @@ mod tests {
             let frame = solid_bgra(8, 8, 32, 1, 2, 3, 255);
             assert!(writer.try_write_bgra(&frame, 32, 0).unwrap());
         }
-        let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
-        assert!(entries.is_empty(), "dropping GifWriter must delete temp cache");
+        assert!(folder_is_empty(&dir), "dropping GifWriter must delete temp cache");
     }
 
     #[test]
@@ -1117,10 +866,10 @@ mod tests {
 
             let mut decoder = CacheDecoder::new(w * h * 4);
             let mut reader = std::io::Cursor::new(file);
-            let mut dst = vec![0u8; w * h * 4];
+            let mut dst = vec![RGBA8::default(); w * h];
             for (i, frame) in frames.iter().enumerate() {
                 assert_eq!(decoder.read_frame(&mut reader, &mut dst).unwrap(), i as i64 * 7);
-                assert!(&dst == frame, "{w} x {h} frame {i} round-trips");
+                assert!(dst == rgba(frame), "{w} x {h} frame {i} round-trips");
             }
             assert!(decoder.read_frame(&mut reader, &mut dst).is_err(), "no frame past the end");
         }
@@ -1135,8 +884,6 @@ mod tests {
         assert!(GifWriter::new(&output, 16, 0).is_err());
         assert!(GifWriter::new(&output, 65_536, 16).is_err());
         assert!(GifWriter::new(&output, 16, 65_536).is_err());
-        assert_eq!(changed_bounds(&[], &[], 0), None);
-        assert_eq!(changed_bounds(&[1, 2], &[3, 4], 0), None);
 
         // Zero frames captured returns an error and leaves no output or cache file.
         let writer = GifWriter::new(&output, 8, 8).unwrap();
@@ -1146,217 +893,48 @@ mod tests {
         assert!(writer.try_write_bgra(&tiny, 32, 0).is_err());
         assert!(writer.finish(100_000_000, |_| {}, || false).is_err());
         assert!(!output.exists());
-        let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
-        assert!(entries.is_empty(), "zero-frame failure must delete temp cache");
+        assert!(folder_is_empty(&dir), "zero-frame failure must delete temp cache");
     }
 
     #[test]
-    fn encodes_odd_and_one_by_one_and_single_color_gifs() {
+    fn encodes_odd_and_tiny_sizes() {
         let dir = test_dir("odd");
-
-        // 1x1 single-color single-frame GIF: tests minimal palette, odd size, and last-frame delay.
-        let one_px = solid_bgra(1, 1, 4, 40, 80, 120, 0);
-        let (out_1x1, progress_1) = encode(&dir, 1, 1, &[(one_px, 0)], 250_000_000);
-        assert_eq!(progress_1, vec![0, 20, 100]);
-        let raw = std::fs::read(&out_1x1).unwrap();
-        assert!(raw.starts_with(b"GIF89a"));
-        assert_eq!(raw.last(), Some(&0x3B), "GIF must end with 0x3B trailer");
-        let (w1, h1, f1) = decode(&out_1x1);
-        assert_eq!((w1, h1), (1, 1));
-        assert_eq!(f1.len(), 1);
-        assert_eq!((f1[0].left, f1[0].top, f1[0].width, f1[0].height), (0, 0, 1, 1));
-        assert_eq!(f1[0].dispose, gif::DisposalMethod::Keep);
-        assert_eq!(f1[0].delay_cs, 25);
-        assert_eq!(f1[0].canvas, vec![[120, 80, 40]]);
-
-        // 13x17 odd dimensions with 2 frames and a partial update.
-        let odd_dir = dir.join("odd");
-        let (w, h) = (13u32, 17u32);
-        let a = solid_bgra(w, h, w as usize * 4, 10, 20, 30, 255);
-        let mut b = a.clone();
-        // Change two non-adjacent pixels at (1, 2) and (12, 16).
-        let set_px = |buf: &mut [u8], x: usize, y: usize, rgb: [u8; 3]| {
-            let o = (y * w as usize + x) * 4;
-            buf[o..o + 4].copy_from_slice(&[rgb[2], rgb[1], rgb[0], 255]);
-        };
-        set_px(&mut b, 1, 2, [200, 10, 50]);
-        set_px(&mut b, 12, 16, [10, 220, 90]);
-        let (out_odd, progress_odd) = encode(&odd_dir, w, h, &[(a.clone(), 0), (b.clone(), 100_000_000)], 220_000_000);
-        assert_eq!(progress_odd.first(), Some(&0));
-        assert_eq!(progress_odd.last(), Some(&100));
-        assert!(progress_odd.windows(2).all(|p| p[0] < p[1]));
-        let (dw, dh, decoded) = decode(&out_odd);
-        assert_eq!((dw, dh), (13, 17));
-        assert_eq!(decoded.len(), 2);
-        assert_eq!((decoded[0].left, decoded[0].top, decoded[0].width, decoded[0].height), (0, 0, 13, 17));
-        assert_eq!((decoded[1].left, decoded[1].top, decoded[1].width, decoded[1].height), (1, 2, 12, 15));
-        assert!(decoded[1].transparent.is_some());
-        assert_eq!(decoded[0].delay_cs, 10);
-        assert_eq!(decoded[1].delay_cs, 12);
-        assert_eq!(decoded[0].canvas, source_rgb(&a));
-        assert_eq!(decoded[1].canvas, source_rgb(&b));
-    }
-
-    #[test]
-    fn full_256_color_palette_never_collides_transparency_with_real_colors() {
-        let dir = test_dir("256");
-        // 17x16 = 272 pixels, using all 256 exact grayscale values 0..=255.
-        let (w, h) = (17u32, 16u32);
-        let make_frame = |f: &dyn Fn(usize, usize) -> u8| -> Vec<u8> {
-            let mut buf = vec![0u8; w as usize * h as usize * 4];
-            for y in 0..h as usize {
-                for x in 0..w as usize {
-                    let v = f(x, y);
-                    let o = (y * w as usize + x) * 4;
-                    buf[o..o + 4].copy_from_slice(&[v, v, v, 255]);
+        for (w, h) in [(1u32, 1u32), (1, 9), (9, 1), (2, 2), (13, 17)] {
+            let folder = dir.join(format!("{w}x{h}"));
+            let a = solid_bgra(w, h, w as usize * 4, 40, 80, 120, 0);
+            let mut b = a.clone();
+            let last = b.len() - 4;
+            b[last..last + 3].copy_from_slice(&[50, 10, 200]);
+            let mut c = a.clone();
+            c[..3].copy_from_slice(&[90, 220, 10]);
+            for count in 1..=3 {
+                let frames: Vec<_> = [&a, &b, &c][..count].iter().enumerate().map(|(i, f)| (f.to_vec(), i as i64 * 100_000_000)).collect();
+                let (output, _) = encode(&folder, w, h, &frames, count as i64 * 100_000_000 + 50_000_000);
+                let (dw, dh, decoded) = decode(&output);
+                assert_eq!((dw as u32, dh as u32, decoded.len()), (w, h, count));
+                assert_eq!(decoded.last().unwrap().delay_cs, 15);
+                for (frame, (bgra, _)) in decoded.iter().zip(&frames) {
+                    assert!(mean_error(&frame.canvas, &source_rgb(bgra)) <= 1.0, "{w}x{h}: {:?}", frame.canvas);
                 }
             }
-            buf
-        };
-
-        // Frame 0: columns 0..16 hold 0..=255, column 16 holds 0.
-        let f0 = make_frame(&|x, y| if x < 16 { (y * 16 + x) as u8 } else { 0 });
-        // Frame 1: shift every pixel in columns 0..16 by +1 (all 256 colors changed!) while column 16 stays 0 (unchanged).
-        // Because all 256 palette entries are used by changed pixels, transparent MUST be None.
-        let f1 = make_frame(&|x, y| if x < 16 { ((y * 16 + x + 1) & 255) as u8 } else { 0 });
-        // Frame 2: only change two corners (0,0) and (2,2) to color 5, leaving (1,1) unchanged (which has color 18,
-        // and index 0 is unused by changed pixels so index 0 is borrowed as transparent while (0,0) had color 1).
-        let mut f2 = f1.clone();
-        for (x, y) in [(0usize, 0usize), (2, 2)] {
-            let o = (y * w as usize + x) * 4;
-            f2[o..o + 4].copy_from_slice(&[5, 5, 5, 255]);
         }
-        // Frame 3: draw color 0 (the previously borrowed transparent index!) at (1, 1).
-        let mut f3 = f2.clone();
-        let o = (w as usize + 1) * 4;
-        f3[o..o + 4].copy_from_slice(&[0, 0, 0, 255]);
-
-        let frames = vec![
-            (f0.clone(), 0),
-            (f1.clone(), 100_000_000),
-            (f2.clone(), 200_000_000),
-            (f3.clone(), 300_000_000),
-        ];
-        let (output, _) = encode(&dir, w, h, &frames, 400_000_000);
-        let (_, _, decoded) = decode(&output);
-        assert_eq!(decoded.len(), 4);
-        assert_eq!(decoded[0].transparent, None);
-        assert_eq!(
-            decoded[1].transparent, None,
-            "when all 256 colors appear in changed pixels, no transparent index may collide"
-        );
-        assert!(decoded[2].transparent.is_some());
-        assert_eq!(decoded[0].canvas, source_rgb(&f0));
-        assert_eq!(decoded[1].canvas, source_rgb(&f1));
-        assert_eq!(decoded[2].canvas, source_rgb(&f2));
-        assert_eq!(decoded[3].canvas, source_rgb(&f3));
     }
 
     #[test]
-    fn cumulative_centisecond_delays_do_not_drift_and_preserve_last_and_long_frames() {
+    fn delays_do_not_drift() {
         let dir = test_dir("delay");
         let (w, h) = (8u32, 8u32);
-
-        // 15 FPS over 1.000 s (15 distinct frames): must sum to exactly 100 cs with no drift.
-        let frames_15fps: Vec<(Vec<u8>, i64)> = (0..15)
+        // 15 FPS over a second must sum to exactly 100 cs.
+        let frames: Vec<(Vec<u8>, i64)> = (0..15)
             .map(|i| {
                 let c = (i * 15) as u8;
                 (solid_bgra(w, h, w as usize * 4, c, c, c, 255), (i as i64) * 1_000_000_000 / 15)
             })
             .collect();
-        let (out_15, progress_15) = encode(&dir, w, h, &frames_15fps, 1_000_000_000);
-        assert!(progress_15.contains(&20), "palette phase reaches 20: {progress_15:?}");
-        assert_eq!(progress_15.last(), Some(&100));
-        assert!(progress_15.windows(2).all(|p| p[0] < p[1]));
-
-        let (_, _, decoded_15) = decode(&out_15);
-        assert_eq!(decoded_15.len(), 15);
-        let delays: Vec<u16> = decoded_15.iter().map(|f| f.delay_cs).collect();
-        // Matches C# `(i * 100_000_000 / 15 + 5_000_000) / 10_000_000` diffs.
-        assert_eq!(delays, vec![7, 6, 7, 7, 6, 7, 7, 6, 7, 7, 6, 7, 7, 6, 7]);
-        assert_eq!(delays.iter().map(|&d| d as u32).sum::<u32>(), 100);
-
-        // Long delay (> u16::MAX centiseconds = 655.35 s) splits cleanly across GIF frames.
-        let long_dir = dir.join("long");
-        let a = solid_bgra(w, h, w as usize * 4, 20, 40, 60, 255);
-        let b = solid_bgra(w, h, w as usize * 4, 60, 40, 20, 255);
-        let (out_long, _) = encode(
-            &long_dir,
-            w,
-            h,
-            &[(a, 0), (b.clone(), 100_000_000), (b.clone(), 200_000_000)],
-            700_000_000_000,
-        );
-        let (_, _, decoded_long) = decode(&out_long);
-        assert_eq!(decoded_long.len(), 3);
-        assert_eq!(decoded_long[0].delay_cs, 10);
-        assert_eq!(decoded_long[1].delay_cs, u16::MAX);
-        assert_eq!(decoded_long[2].delay_cs, (70_000 - 10 - u16::MAX as u32) as u16);
-        assert_eq!(decoded_long[2].dispose, gif::DisposalMethod::Keep);
-        assert_eq!(decoded_long[2].canvas, source_rgb(&b));
-    }
-
-    #[test]
-    fn frames_mapped_at_once_keep_their_order_and_what_they_change() {
-        let dir = test_dir("batches");
-        let (w, h) = (256u32, 160u32);
-        assert!((w * h) as usize >= MIN_PARALLEL_PIXELS);
-        // At least three batches, with frames that repeat the one before them on both sides of a batch's end.
-        let places: Vec<usize> = (0..MAX_FRAMES_AT_ONCE * 2 + 3).map(|i| if matches!(i, 7 | 8 | 12) { 6 } else { i }).collect();
-        let picture = |i: usize| {
-            let mut px = solid_bgra(w, h, w as usize * 4, 30, 20, 10, 255);
-            for y in 40..60 {
-                for x in i * 9..i * 9 + 20 {
-                    px[(y * w as usize + x) * 4..][..3].copy_from_slice(&[0, 200, i as u8 * 5]);
-                }
-            }
-            px
-        };
-        let frames: Vec<_> = places.iter().enumerate().map(|(i, &place)| (picture(place), i as i64 * 100_000_000)).collect();
-        let (output, _) = encode(&dir, w, h, &frames, places.len() as i64 * 100_000_000);
+        let (output, _) = encode(&dir, w, h, &frames, 1_000_000_000);
         let (_, _, decoded) = decode(&output);
-
-        let mut shown = Vec::new();
-        for frame in &decoded {
-            assert_eq!(frame.delay_cs % 10, 0);
-            shown.extend(std::iter::repeat_n(&frame.canvas, frame.delay_cs as usize / 10));
-        }
-        assert_eq!(shown.len(), frames.len());
-        for (i, (canvas, (bgra, _))) in shown.iter().zip(&frames).enumerate() {
-            assert!(**canvas == source_rgb(bgra), "frame {i}");
-        }
-        // 7 and 8 repeat 6, and 12 moves the box back there.
-        assert_eq!(decoded.len(), frames.len() - 2);
-    }
-
-    #[test]
-    fn changed_bounds_covers_corners_and_varying_right_edges() {
-        let base = vec![0u8; 5 * 4];
-        // Identical -> None.
-        assert_eq!(changed_bounds(&base, &base, 5), None);
-
-        // Single pixel at bottom-right corner (4, 3).
-        let mut br = base.clone();
-        br[3 * 5 + 4] = 1;
-        assert_eq!(changed_bounds(&base, &br, 5), Some(Rect { x: 4, y: 3, width: 1, height: 1 }));
-
-        // Row 0 differs at x=3, row 2 differs at x=1 -> x=1..=3, y=0..=2.
-        let mut shrink_right = base.clone();
-        shrink_right[3] = 2;
-        shrink_right[2 * 5 + 1] = 2;
-        assert_eq!(
-            changed_bounds(&base, &shrink_right, 5),
-            Some(Rect { x: 1, y: 0, width: 3, height: 3 })
-        );
-
-        // Row 0 differs at x=4 (right edge), row 1 also differs at x=4 -> no out-of-bounds slice.
-        let mut right_edge = base.clone();
-        right_edge[4] = 3;
-        right_edge[5 + 4] = 3;
-        assert_eq!(
-            changed_bounds(&base, &right_edge, 5),
-            Some(Rect { x: 4, y: 0, width: 1, height: 2 })
-        );
+        let delays: Vec<u16> = decoded.iter().map(|f| f.delay_cs).collect();
+        assert_eq!(delays, [7, 6, 7, 7, 6, 7, 7, 6, 7, 7, 6, 7, 7, 6, 7]);
     }
 
     #[test]
@@ -1366,7 +944,7 @@ mod tests {
         bad.extend_from_slice(&u64::MAX.to_le_bytes());
         let mut reader = std::io::Cursor::new(bad);
         let mut decoder = CacheDecoder::new(64);
-        let mut dst = vec![0u8; 64];
+        let mut dst = vec![RGBA8::default(); 16];
         assert!(decoder.read_frame(&mut reader, &mut dst).is_err());
         assert!(decoder.compressed.is_empty());
 
@@ -1398,7 +976,7 @@ mod tests {
         }
         let mut reader = std::io::Cursor::new(record(1, &[whole.len() as u32], &whole));
         CacheDecoder::new(64).read_frame(&mut reader, &mut dst).unwrap();
-        assert_eq!(dst, [0, 0, 0, 255].repeat(16), "a well-formed record decodes");
+        assert_eq!(dst, [RGBA8::new(0, 0, 0, 255); 16], "a well-formed record decodes");
     }
 
     #[test]
@@ -1553,12 +1131,13 @@ mod bench {
     fn bench_cache_read(sources: &[Vec<u8>], frames: usize, file: &[u8], frame_bytes: usize, secs: &mut f64) {
         let mut reader = std::io::Cursor::new(file);
         let mut decoder = CacheDecoder::new(frame_bytes);
-        let mut dst = vec![0u8; frame_bytes];
+        let mut dst = vec![RGBA8::default(); frame_bytes / 4];
         for i in 0..frames {
             let t = Instant::now();
             decoder.read_frame(&mut reader, &mut dst).unwrap();
             *secs += t.elapsed().as_secs_f64();
-            assert!(dst == sources[i % sources.len()]);
+            let source = sources[i % sources.len()].as_chunks::<4>().0;
+            assert!(dst.iter().zip(source).all(|(d, s)| *d == RGBA8::new(s[2], s[1], s[0], s[3])));
         }
     }
 

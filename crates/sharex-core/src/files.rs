@@ -24,16 +24,20 @@ fn has_extension(path: &Path, list: &[&str]) -> bool {
 /// `File.ReadAllText`: the file's text, UTF-8 or what its byte order mark says (UTF-16 in either order), without the
 /// mark. Bytes that are no text in that encoding become replacement characters.
 pub fn read_text(path: &Path) -> std::io::Result<String> {
-    let bytes = std::fs::read(path)?;
+    Ok(decode_text(&std::fs::read(path)?))
+}
+
+/// The text of `bytes`, as [`read_text`] reads a file's.
+pub fn decode_text(bytes: &[u8]) -> String {
     let utf16 = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
         String::from_utf16_lossy(&bytes.chunks_exact(2).map(|b| unit([b[0], b[1]])).collect::<Vec<_>>())
     };
-    Ok(match bytes.as_slice() {
+    match bytes {
         [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
         [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
         text => String::from_utf8_lossy(text).into_owned(),
-    })
+    }
 }
 
 /// `path` with `suffix` added to the end of its last part (`settings.json` + `.temp` is `settings.json.temp`).
@@ -63,6 +67,11 @@ pub fn is_audio_file(path: &Path) -> bool {
 /// replacement characters.
 pub fn file_name(path: impl AsRef<Path>) -> String {
     path.as_ref().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// `path` for comparing it with others: in lower case where file names ignore case, which they don't on Linux.
+pub fn comparable_path(path: &str) -> std::borrow::Cow<'_, str> {
+    if crate::sys::FILE_NAMES_IGNORE_CASE { path.to_lowercase().into() } else { path.into() }
 }
 
 /// `Path.GetFileNameWithoutExtension`, as text: the file name without its last extension, or empty when the path has

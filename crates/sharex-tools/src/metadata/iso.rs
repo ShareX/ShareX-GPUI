@@ -549,8 +549,8 @@ fn add_item(name: &str, d: &[u8], c: &mut Collector) {
     c.add("Metadata", name, text);
 }
 
-fn spatial_extents(d: &[u8], c: &mut Collector, depth: i32) {
-    if depth > 8 {
+fn spatial_extents(d: &[u8], c: &mut Collector, depth: u32) {
+    if depth > super::MAXIMUM_DEPTH {
         return;
     }
     for b in boxes(d) {

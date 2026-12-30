@@ -311,8 +311,20 @@ fn group_view<V: DockHost>(v: &mut V, index: usize, window: &mut Window, cx: &mu
     let tabs = group.panels.iter().enumerate().map(|(t, id)| {
         let selected = group.selected.as_deref() == Some(id.as_str()) && !group.collapsed;
         let (pressed, menu_id) = (id.clone(), id.clone());
-        div()
-            .id(("pe-dock-tab", index * 64 + t))
+        let tab = sharex_ui::a11y::ControlA11y::radio_button(v.panel_title(id).to_string(), selected).apply(div().id(("pe-dock-tab", index * 64 + t)));
+        sharex_ui::a11y::on_press_request(tab, {
+            let (view, pressed) = (cx.entity().downgrade(), id.clone());
+            move |_, cx| {
+                let _ = view.update(cx, |v: &mut V, cx| {
+                    let dock = v.dock();
+                    if let Some(g) = dock.layout.get_mut(index) {
+                        dock::press_tab(g, &pressed, false);
+                    }
+                    dock.changed();
+                    cx.notify();
+                });
+            }
+        })
             .h(up(26.0))
             .px(px(10.0))
             .flex()
@@ -339,8 +351,7 @@ fn group_view<V: DockHost>(v: &mut V, index: usize, window: &mut Window, cx: &mu
     });
     let tabs: Vec<_> = tabs.collect();
     let menu_target = group.selected.clone();
-    let menu_button = div()
-        .id(("pe-dock-menu", index))
+    let menu_button = sharex_ui::a11y::button(div().id(("pe-dock-menu", index)), texts.menu_tip)
         .h(up(22.0))
         .px(round(6.0))
         .mr(px(4.0))

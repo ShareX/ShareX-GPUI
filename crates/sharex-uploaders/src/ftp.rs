@@ -267,7 +267,8 @@ impl FtpAccount {
             // Host, port, path and query of the home path.
             let first_slash = home.find('/');
             let http_home = first_slash.map_or(home.as_str(), |i| &home[..i]);
-            let port_at = http_home.rfind(':');
+            // A colon inside the brackets of an IPv6 address is not a port's.
+            let port_at = http_home.rfind(':').filter(|i| !http_home[*i..].contains(']'));
             let host = port_at.map_or(http_home, |i| &http_home[..i]);
             let path_and_query = first_slash.map_or("", |i| &home[i + 1..]);
             let query_at = path_and_query.rfind('?');

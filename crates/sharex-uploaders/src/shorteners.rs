@@ -11,12 +11,11 @@ use serde::{Deserialize, Serialize};
 
 pub const BITLY_AUTHORIZE_URL: &str = "https://bitly.com/oauth/authorize";
 pub const BITLY_API_BASE: &str = "https://api-ssl.bitly.com";
-pub const SHAREX_CALLBACK_URL: &str = "https://getsharex.com/callback/";
 pub const FIREBASE_SHORT_LINKS_URL: &str = "https://firebasedynamiclinks.googleapis.com/v1/shortLinks";
 
 /// Builds bit.ly's OAuth 2.0 authorization URL (`BitlyURLShortener.GetAuthorizationURLAsync`).
 pub fn bitly_authorization_url(client_id: &str) -> String {
-    bitly_authorization_url_with(client_id, BITLY_AUTHORIZE_URL, SHAREX_CALLBACK_URL)
+    bitly_authorization_url_with(client_id, BITLY_AUTHORIZE_URL, crate::oauth::SHAREX_CALLBACK_URL)
 }
 
 pub fn bitly_authorization_url_with(client_id: &str, authorize_url: &str, redirect_uri: &str) -> String {
@@ -28,7 +27,7 @@ pub fn bitly_authorization_url_with(client_id: &str, authorize_url: &str, redire
 
 /// Exchanges a bit.ly OAuth authorization `code` for an access token (`BitlyURLShortener.GetAccessTokenAsync`).
 pub fn bitly_exchange_code(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str) -> bool {
-    bitly_exchange_code_at(job, errors, info, code, &format!("{BITLY_API_BASE}/oauth/access_token"), SHAREX_CALLBACK_URL)
+    bitly_exchange_code_at(job, errors, info, code, &format!("{BITLY_API_BASE}/oauth/access_token"), crate::oauth::SHAREX_CALLBACK_URL)
 }
 
 pub fn bitly_exchange_code_at(

@@ -6,6 +6,9 @@
 //!
 //! A window's own pixels (#1789, #1794): the Window Server keeps each window's image, so a window is drawn alone, with
 //! nothing that covers it, its rounded corners transparent and, when asked, its shadow.
+//!
+//! These images are in the colours of the display (Display P3 on most Macs), and what ShareX saves has no profile, which
+//! says sRGB: they are converted to it, or every colour came out duller.
 
 use crate::PixelRect;
 use image::RgbaImage;
@@ -126,9 +129,17 @@ fn rgba(cg_image: &objc2_core_graphics::CGImage) -> Option<RgbaImage> {
         log::debug!("window image in an unexpected format: {} bits per pixel, byte order {order:?}, alpha {alpha:?}", CGImage::bits_per_pixel(image));
         return None;
     }
-    let provider = CGImage::data_provider(image);
-    let data = CGDataProvider::data(provider.as_deref())?.to_vec();
-    let mut rgba = to_rgba(&data, CGImage::width(image), CGImage::height(image), CGImage::bytes_per_row(image))?;
+    // Drawn in sRGB, any colour with alpha is premultiplied.
+    let converted = if in_srgb(cg_image) { None } else { drawn_in_srgb(cg_image) };
+    let alpha = if converted.is_some() && alpha == CGImageAlphaInfo::First { CGImageAlphaInfo::PremultipliedFirst } else { alpha };
+    let mut rgba = match converted {
+        Some(rgba) => rgba,
+        None => {
+            let provider = CGImage::data_provider(image);
+            let data = CGDataProvider::data(provider.as_deref())?.to_vec();
+            to_rgba(&data, CGImage::width(image), CGImage::height(image), CGImage::bytes_per_row(image))?
+        }
+    };
     if alpha == CGImageAlphaInfo::PremultipliedFirst {
         unpremultiply(&mut rgba);
     } else if alpha == CGImageAlphaInfo::NoneSkipFirst {
@@ -137,6 +148,35 @@ fn rgba(cg_image: &objc2_core_graphics::CGImage) -> Option<RgbaImage> {
         }
     }
     Some(rgba)
+}
+
+/// Whether the image's colours are sRGB, or say nothing of what they are.
+#[cfg(target_os = "macos")]
+fn in_srgb(image: &objc2_core_graphics::CGImage) -> bool {
+    use objc2_core_graphics::{CGColorSpace, CGImage, kCGColorSpaceSRGB};
+    let Some(space) = CGImage::color_space(Some(image)) else { return true };
+    // SAFETY: a constant of Core Graphics.
+    CGColorSpace::name(Some(&space)).is_some_and(|name| *name == *unsafe { kCGColorSpaceSRGB })
+}
+
+/// The image's pixels as RGBA in sRGB, premultiplied; `None` when they can't be drawn.
+#[cfg(target_os = "macos")]
+fn drawn_in_srgb(image: &objc2_core_graphics::CGImage) -> Option<RgbaImage> {
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB};
+
+    let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
+    if width == 0 || height == 0 {
+        return None;
+    }
+    // SAFETY: a constant of Core Graphics.
+    let srgb = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+    let mut rgba = vec![0u8; width * height * 4];
+    // SAFETY: `rgba` holds `height` rows of `width * 4` bytes and outlives the context, which is dropped below.
+    let context = unsafe { CGBitmapContextCreate(rgba.as_mut_ptr().cast(), width, height, 8, width * 4, Some(&srgb), CGImageAlphaInfo::PremultipliedLast.0) }?;
+    CGContext::draw_image(Some(&context), CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(width as f64, height as f64)), Some(image));
+    drop(context);
+    RgbaImage::from_raw(width as u32, height as u32, rgba)
 }
 
 /// Whether an image of `dimensions` covers `rect` (desktop pixels, `scale` per point): its size, or its size in
@@ -229,6 +269,28 @@ mod tests {
         // Opaque stays; half covered doubles (64 * 255 / 128 = 127.5, rounded up); transparent is transparent black; a
         // colour over its alpha (noise from rounding) is kept at white.
         assert_eq!(image.as_raw(), &[10, 20, 30, 255, 128, 64, 0, 128, 0, 0, 0, 0, 255, 255, 255, 1]);
+    }
+
+    /// Colours as a Display P3 screen has them come out as the sRGB ones they show; sRGB ones stay as they are.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn colours_of_the_display_become_srgb() {
+        use objc2_core_graphics::{CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceDisplayP3, kCGColorSpaceSRGB};
+        // B, G, R, A: what sRGB red is on a Display P3 screen, a gray and white, over a row of black.
+        let mut pixels = [35u8, 51, 234, 255, 128, 128, 128, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+        let mut image = |name| {
+            let space = CGColorSpace::with_name(Some(name)).unwrap();
+            let info = CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0;
+            let context = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), 3, 2, 8, 12, Some(&space), info) }.unwrap();
+            rgba(&CGBitmapContextCreateImage(Some(&context)).unwrap()).unwrap()
+        };
+        let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 4);
+        let p3 = image(unsafe { kCGColorSpaceDisplayP3 });
+        for (x, y, colour) in [(0, 0, [255, 0, 0, 255]), (1, 0, [128, 128, 128, 255]), (2, 0, [255, 255, 255, 255]), (0, 1, [0, 0, 0, 255])] {
+            assert!(near(p3.get_pixel(x, y).0, colour), "{:?} at {x},{y}", p3.get_pixel(x, y));
+        }
+        let srgb = image(unsafe { kCGColorSpaceSRGB });
+        assert_eq!((srgb.get_pixel(0, 0).0, srgb.get_pixel(1, 0).0), ([234, 51, 35, 255], [128, 128, 128, 255]));
     }
 
     #[test]

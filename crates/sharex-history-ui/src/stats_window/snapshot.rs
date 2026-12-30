@@ -454,7 +454,7 @@ fn calendar_card(page: &mut Page, snap: &Snapshot, colors: &StatsColors, x: f32,
             page.chart_text(ox, oy + top, label, 11.0, SEMIBOLD, p.text);
         }
         for row in (0..7).step_by(2) {
-            let name = locale::day_name(weekday_from_sunday(stats.first_day_of_week.num_days_from_sunday() as usize + row), true);
+            let name = dates().day_name(weekday_from_sunday(stats.first_day_of_week.num_days_from_sunday() as usize + row), true);
             page.chart_text(ox, oy + grid_top + row as f32 * layout.step + (cell_size - 13.3) / 2.0, &name, 10.0, NORMAL, muted);
         }
         let mut last_month_x = f32::NEG_INFINITY;
@@ -463,7 +463,7 @@ fn calendar_card(page: &mut Page, snap: &Snapshot, colors: &StatsColors, x: f32,
             if month >= run.from {
                 let mx = layout.left + ((month - run.week_start).num_days() / 7) as f32 * layout.step;
                 if mx - last_month_x >= 3.0 * layout.step {
-                    page.chart_text(ox + mx, oy + top, &locale::month_name(month.month(), true), 10.0, NORMAL, muted);
+                    page.chart_text(ox + mx, oy + top, &dates().month_name(month.month(), true), 10.0, NORMAL, muted);
                     last_month_x = mx;
                 }
             }
@@ -599,7 +599,7 @@ fn weekdays_card(page: &mut Page, stats: &HistoryStats, colors: &StatsColors, p:
         let index = (first + n) % 7;
         let tally = stats.weekdays[index];
         let fraction = if max > 0 { tally.total() as f32 / max as f32 } else { 0.0 };
-        stats_row(page, ix, ry, iw, &locale::day_name(weekday_from_sunday(index), true), 44.0, fraction, &share(tally.total(), total), Some(index) == peak, colors, p);
+        stats_row(page, ix, ry, iw, &dates().day_name(weekday_from_sunday(index), true), 44.0, fraction, &share(tally.total(), total), Some(index) == peak, colors, p);
         ry += 26.0;
     }
     natural

@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "Impor media..."
   KeepClipsTogether: "Rapatkan klip"
   LibrariesMissing: "Pustaka FFmpeg yang dibutuhkan ShareX tidak dapat dimuat. Instal ulang ShareX untuk memulihkannya. {0}"
+  LibrariesNeedMacOS: "Pustaka FFmpeg yang dibutuhkan ShareX hanya berfungsi di macOS {0} atau yang lebih baru."
   LockTrack: "Kunci"
   Media: "Media"
   MediaFiles: "File media"

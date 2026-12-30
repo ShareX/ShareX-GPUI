@@ -262,7 +262,7 @@ pub fn show(task: TaskItem, upload_ms: Option<u128>, auto_close: bool, cx: &mut 
         // `ShowActivated="False"`.
         focus: false,
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -349,7 +349,7 @@ impl AfterUploadWindow {
                     }
                     let job = sharex_uploaders::Job { proxy, ..Default::default() };
                     let bytes = sharex_uploaders::http::download_bytes(&job, &url, MAX_PREVIEW_BYTES).map_err(|e| log::warn!("downloading the After upload preview failed: {}", sharex_uploaders::http::log_line(&format!("{e:#}")))).ok()?;
-                    image::load_from_memory(&bytes).ok().map(|i| Arc::new(i.into_rgba8()))
+                    sharex_imaging::load_image_from_memory(&bytes).ok().map(Arc::new)
                 });
                 image.map(PreviewImage::new)
             })
@@ -509,7 +509,7 @@ impl AfterUploadWindow {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_font(crate::main_window::monospace_font())
+                            .text_font(sharex_ui::fonts::monospace())
                             .text_size(px(12.0))
                             .tip(text)
                             .child(item.text.clone()),

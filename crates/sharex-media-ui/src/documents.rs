@@ -35,6 +35,9 @@ pub trait HasDocument: Render + Sized {
     fn write(&mut self, path: &Path) -> anyhow::Result<()>;
     /// The file that a project without a file of its own is named after.
     fn first_file(&self) -> Option<&Path>;
+    /// Keeps what is typed in a box that hears of it only when it loses the keyboard, which the title bar's close button
+    /// doesn't take.
+    fn finish_typing(&mut self, _: &mut Window, _: &mut Context<Self>) {}
     /// Where the dialogs start.
     fn default_folder(&self) -> Option<PathBuf>;
 
@@ -88,6 +91,7 @@ pub trait HasDocument: Render + Sized {
         if message_box::blocks(window.window_handle(), cx) {
             return false;
         }
+        self.finish_typing(window, cx);
         if self.document().closing || self.is_saved() {
             return true;
         }
@@ -142,8 +146,11 @@ fn file_name(path: &Path) -> String {
 
 /// Why a file could not be opened, for the user.
 pub fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
-    let missing = e.chain().any(|c| c.downcast_ref::<sharex_ffmpeg::Error>().is_some_and(sharex_ffmpeg::Error::is_missing_library));
-    if missing {
+    let missing = e.chain().filter_map(|c| c.downcast_ref::<sharex_ffmpeg::Error>()).find(|e| e.is_missing_library());
+    if missing.is_some_and(sharex_ffmpeg::Error::is_old_system) {
+        return tr(v::LibrariesNeedMacOS).replace("{0}", &sharex_ffmpeg::OLDEST_MACOS.to_string());
+    }
+    if missing.is_some() {
         return tr(v::LibrariesMissing).replace("{0}", &format!("{e:#}"));
     }
     if e.is::<Newer>() {

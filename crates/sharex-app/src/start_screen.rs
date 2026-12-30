@@ -317,7 +317,7 @@ pub fn show(on_closed: impl FnOnce(&mut App) + 'static, cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let close_hook = on_closed.clone();
@@ -1125,6 +1125,8 @@ fn check_box(label: &'static str, checked: bool, lh: f32, p: &Palette) -> gpui::
     };
     sharex_ui::a11y::check_box(div().id("start-follow-accent"), label, checked)
         .group("start-check")
+        // Narrow enough for its text to wrap (French, Ukrainian).
+        .min_w_0()
         .min_h(px(32.0))
         .flex()
         .items_center()

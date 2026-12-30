@@ -22,6 +22,7 @@ use sharex_theme::photo_editor::colors as c;
 use sharex_ui::{hsla, icon};
 
 use crate::controls;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 const FIELD_SIZE: usize = 256;
@@ -588,37 +589,38 @@ impl ColorPickerView {
         Some(Arc::new(RenderImage::new([image::Frame::new(image)])))
     }
 
-    fn number_box(&self, id: BoxId, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn number_box(&self, id: BoxId, name: &'static str, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let input = self.boxes.iter().find(|(b, _, _)| *b == id).map(|(_, i, _)| i.clone()).expect("a box");
         // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
         sharex_ui::text_undo::number_box(&input, cx);
         let focus = input.read(cx).focus_handle(cx);
         let keys = input.clone();
+        // `Increment` 1.
+        let step = |delta: i32| {
+            let input = input.clone();
+            cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| {
+                let (min, max) = id.range();
+                let next = (v.box_values[id as usize] + delta).clamp(min, max);
+                input.set_text(next.to_string(), window, cx);
+                v.box_changed(id, next, cx);
+            })
+        };
+        let (up, down) = (step(1), step(-1));
         controls::field(&focus, window, cx)
             .flex_none()
             .w(px(width))
             .h(px(22.0))
             .overflow_hidden()
-            // Up and Down step by 1 (`Increment`); Enter over text that isn't a value puts the value back and goes no
+            .spin_keys(&input, Some(up), Some(down))
+            // Enter over text that isn't a value puts the value back and goes no
             // further, as `NumericUpDown` handles it when its commit fails, so the dialog's OK doesn't take it.
             .capture_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-                let value = v.box_values[id as usize];
-                match e.keystroke.key.as_str() {
-                    "up" | "down" => {
-                        cx.stop_propagation();
-                        let (min, max) = id.range();
-                        let next = (value + if e.keystroke.key == "up" { 1 } else { -1 }).clamp(min, max);
-                        keys.set_text(next.to_string(), window, cx);
-                        v.box_changed(id, next, cx);
-                    }
-                    "enter" if id.parse(keys.read(cx).value().trim()).is_none() => {
-                        cx.stop_propagation();
-                        keys.set_text(value.to_string(), window, cx);
-                    }
-                    _ => {}
+                if e.keystroke.key == "enter" && id.parse(keys.read(cx).value().trim()).is_none() {
+                    cx.stop_propagation();
+                    keys.set_text(v.box_values[id as usize].to_string(), window, cx);
                 }
             }))
-            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::fields::input(&input), gpui::component::Size::XSmall), &input))
+            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&input), name.trim_end_matches(':')), gpui::component::Size::XSmall), &input))
             .into_any_element()
     }
 
@@ -789,7 +791,7 @@ impl Render for ColorPickerView {
             .gap(px(6.0))
             .child(tr(s::EditorCommands_OpacityColon))
             .child(div().flex_1().child(slider))
-            .child(self.number_box(BoxId::Alpha, 48.0, window, cx))
+            .child(self.number_box(BoxId::Alpha, tr(s::EditorCommands_OpacityColon), 48.0, window, cx))
             .child("%");
         let web_focus = self.web_focus.clone();
         let web_row = div()
@@ -824,8 +826,16 @@ impl Render for ColorPickerView {
                     .border_color(hsla(FRAME))
                     .child(div().w(px(70.0)).h(px(34.0)).bg(to_hsla(color)))
                     .child(
-                        div()
-                            .id("pe-picker-current")
+                        sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id("pe-picker-current"), tr(s::ColorPickerDialog_RestoreCurrentTip)), {
+                            let view = cx.entity().downgrade();
+                            move |_, cx| {
+                                let _ = view.update(cx, |v, cx| {
+                                    v.apply_pending_hex();
+                                    v.picker.borrow_mut().set_color(current);
+                                    v.refresh_all(cx);
+                                });
+                            }
+                        })
                             .w(px(70.0))
                             .h(px(34.0))
                             .bg(to_hsla(current))
@@ -849,8 +859,16 @@ impl Render for ColorPickerView {
                 .tip_styled(tr(s::ColorPickerDialog_NotWebColorTip), crate::window::tooltip_style())
                 .child(icon(sharex_icons::photo_editor::WEB_COLOR, 16.0, c::TEXT))
                 .child(
-                    div()
-                        .id("pe-picker-web-swatch")
+                    sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id("pe-picker-web-swatch"), tr(s::ColorPickerDialog_NotWebColorTip)), {
+                        let view = cx.entity().downgrade();
+                        move |_, cx| {
+                            let _ = view.update(cx, |v, cx| {
+                                v.apply_pending_hex();
+                                v.picker.borrow_mut().from_rgb(web.r as f32, web.g as f32, web.b as f32);
+                                v.refresh_all(cx);
+                            });
+                        }
+                    })
                         .size(px(14.0))
                         .scaled_border(1.0)
                         .border_color(hsla(Rgba8::rgb(0x808080)))
@@ -905,10 +923,10 @@ impl Render for ColorPickerView {
         // The grid's columns (`Auto,Auto,18,12,Auto,Auto,Auto`, 3 apart), the auto ones as wide as they measure on the
         // reference at 100%: the first 34, the fifth 32, the last ("%") 10. The window is as wide as the content.
         let mode_cell = |v: &Self, label: &'static str, mode: PickMode, id: BoxId, u: &'static str, width: f32, window: &mut Window, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            vec![div().flex_none().w(px(width)).pl(px(4.0)).child(v.radio(label, mode, cx)).into_any_element(), v.number_box(id, 48.0, window, cx), unit(u, 18.0)]
+            vec![div().flex_none().w(px(width)).pl(px(4.0)).child(v.radio(label, mode, cx)).into_any_element(), v.number_box(id, label, 48.0, window, cx), unit(u, 18.0)]
         };
         let ink_cell = |v: &Self, label: &'static str, id: BoxId, window: &mut Window, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            vec![div().flex_none().w(px(32.0)).flex().justify_end().pr(px(4.0)).child(label).into_any_element(), v.number_box(id, 48.0, window, cx), unit("%", 10.0)]
+            vec![div().flex_none().w(px(32.0)).flex().justify_end().pr(px(4.0)).child(label).into_any_element(), v.number_box(id, label, 48.0, window, cx), unit("%", 10.0)]
         };
         let gap = || div().flex_none().w(px(12.0)).into_any_element();
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -946,7 +964,7 @@ impl Render for ColorPickerView {
             .w(px(80.0))
             .h(px(22.0))
             .overflow_hidden()
-            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::fields::input(&self.hex), gpui::component::Size::XSmall), &self.hex));
+            .child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&self.hex), tr(sharex_l10n::helpers::ColorPickerWindow_Hex)), gpui::component::Size::XSmall), &self.hex));
         let mut last = vec![
             div().flex_none().w(px(34.0)).flex().justify_end().pr(px(4.0)).child("#").into_any_element(),
             div().flex_none().w(px(48.0 + 3.0 + 18.0 + 3.0 + 12.0)).child(hex).into_any_element(),

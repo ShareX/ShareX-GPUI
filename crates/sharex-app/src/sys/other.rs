@@ -8,6 +8,25 @@ pub use super::xdg_desktop_portal::{system_accent_color, watch_system_colors, Co
 #[cfg(target_os = "macos")]
 pub use super::appkit::{system_accent_color, watch_system_colors, ColorWatch};
 
+/// Hotkeys by a Windows key code, for keys without a name: on Windows only.
+pub struct RawHotkeys;
+
+impl RawHotkeys {
+    pub fn new(_events: async_channel::Sender<global_hotkey::GlobalHotKeyEvent>) -> Self {
+        Self
+    }
+
+    pub fn id(_key: i32, _modifiers: global_hotkey::hotkey::Modifiers) -> Option<u32> {
+        None
+    }
+
+    pub fn register(&mut self, _key: i32, _modifiers: global_hotkey::hotkey::Modifiers) -> Result<u32, crate::hotkeys::HotkeyFailureReason> {
+        Err(crate::hotkeys::HotkeyFailureReason::UnsupportedKey)
+    }
+
+    pub fn unregister_all(&mut self) {}
+}
+
 /// Asks the system to start ShareX again after an update or a restart closed it: Windows only, as in the reference.
 pub fn register_restart_after_update_or_reboot() {}
 

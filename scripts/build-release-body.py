@@ -16,6 +16,7 @@ generate-notes API) are embedded instead.
 
 import argparse
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -41,9 +42,6 @@ def heading_matches_version(line: str, version: str) -> bool:
     if not ver:
         return False
     escaped = re.escape(ver)
-    # Exact anchor match, e.g. `{#v0.5.0}` or `{#0.5.0}`
-    if re.search(rf"\{{#v?{escaped}\}}(?![0-9A-Za-z._-])", title):
-        return True
     # Heading match: `ShareX 0.5.0`, `[ShareX 0.5.0](...)`, `[v0.5.0](...)`, `v0.5.0`, `0.5.0`
     # Never match a pre-release suffix like `0.5.0-rc1` when looking for `0.5.0`.
     pattern = re.compile(
@@ -112,6 +110,42 @@ def build_checksums_from_dir(asset_dir: Path) -> str:
     return CHECKSUM_HEADER
 
 
+def build_checksums_from_json(checksums_path: Path) -> str:
+    data = json.loads(checksums_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{checksums_path} must contain a JSON object mapping filenames to SHA-256 hex strings")
+
+    entries: list[tuple[str, str]] = []
+    for name, value in data.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"invalid filename key in {checksums_path}: {name!r}")
+        if name.endswith(".sha256"):
+            continue
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9A-Fa-f]{64}", value):
+            raise ValueError(f"invalid SHA-256 digest for {name!r} in {checksums_path}: {value!r}")
+        entries.append((name, value.upper()))
+
+    entries.sort(key=lambda item: item[0].encode("utf-8"))
+    rows = [f"| {name} | `{digest}` |" for name, digest in entries]
+    if rows:
+        return CHECKSUM_HEADER + "\n" + "\n".join(rows)
+    return CHECKSUM_HEADER
+
+
+def extract_notes_from_body(body_text: str) -> str:
+    """Extract existing release notes above the checksums section/table from a release body."""
+    lines = body_text.splitlines()
+    collected: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if re.match(r"^###\s+Checksums\s*\(SHA-256\)\s*$", stripped, re.IGNORECASE):
+            break
+        if re.match(r"^\|\s*File\s*\|\s*SHA256\s*\|$", stripped, re.IGNORECASE):
+            break
+        collected.append(line)
+    return "\n".join(collected).strip()
+
+
 def extract_checksum_rows_from_body(body_text: str) -> str:
     """Extract existing `| File | SHA256 |` markdown rows from an existing GitHub release body."""
     lines = body_text.splitlines()
@@ -141,9 +175,15 @@ def build_release_body(
     version: str = "",
     changelog_path: Path | None = None,
     generated_notes_path: Path | None = None,
+    fallback_notes_from: Path | None = None,
     asset_dir: Path | None = None,
     checksums_from: Path | None = None,
+    checksums_json: Path | None = None,
 ) -> str:
+    checksum_sources = sum(source is not None for source in (asset_dir, checksums_from, checksums_json))
+    if checksum_sources > 1:
+        raise ValueError("pass at most one of asset_dir, checksums_from, or checksums_json")
+
     notes_block = ""
     if version:
         if changelog_path is not None and changelog_path.is_file():
@@ -156,11 +196,18 @@ def build_release_body(
             if generated:
                 notes_block = format_notes_block(generated, from_generated=True)
 
+    if not notes_block and fallback_notes_from is not None and fallback_notes_from.is_file():
+        preserved = extract_notes_from_body(fallback_notes_from.read_text(encoding="utf-8"))
+        if preserved:
+            notes_block = preserved
+
     checksums_block = ""
     if asset_dir is not None:
         checksums_block = build_checksums_from_dir(asset_dir)
     elif checksums_from is not None and checksums_from.is_file():
         checksums_block = extract_checksum_rows_from_body(checksums_from.read_text(encoding="utf-8"))
+    elif checksums_json is not None:
+        checksums_block = build_checksums_from_json(checksums_json)
 
     parts = [part for part in (notes_block, checksums_block) if part]
     if not parts:
@@ -170,11 +217,17 @@ def build_release_body(
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build RELEASE_BODY.md with inline changelog and SHA-256 checksums.")
-    parser.add_argument("--dir", dest="asset_dir", type=Path, help="Directory of release assets to hash.")
-    parser.add_argument(
+    checksum_group = parser.add_mutually_exclusive_group()
+    checksum_group.add_argument("--dir", dest="asset_dir", type=Path, help="Directory of release assets to hash.")
+    checksum_group.add_argument(
         "--checksums-from",
         type=Path,
         help="Existing release body markdown file to preserve the SHA-256 table from.",
+    )
+    checksum_group.add_argument(
+        "--checksums-json",
+        type=Path,
+        help="JSON file mapping asset filenames to SHA-256 hex digests.",
     )
     parser.add_argument("--version", default="", help="Release version (e.g. 0.5.1 or 0.5.1-rc1).")
     parser.add_argument("--tag", default="", help="Release tag (e.g. v0.5.1); used if --version is omitted.")
@@ -183,6 +236,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--generated-notes-file",
         type=Path,
         help="Optional fallback markdown file (e.g. from GitHub releases/generate-notes).",
+    )
+    parser.add_argument(
+        "--fallback-notes-from",
+        type=Path,
+        help="Existing release body markdown file to preserve notes above the checksums table from.",
     )
     parser.add_argument("--out", type=Path, help="Output file path (defaults to stdout).")
     parser.add_argument(
@@ -203,13 +261,19 @@ def main(argv: list[str] | None = None) -> int:
         section = extract_changelog_section(args.changelog.read_text(encoding="utf-8"), version)
         return 0 if section else 1
 
-    body = build_release_body(
-        version=version,
-        changelog_path=args.changelog,
-        generated_notes_path=args.generated_notes_file,
-        asset_dir=args.asset_dir,
-        checksums_from=args.checksums_from,
-    )
+    try:
+        body = build_release_body(
+            version=version,
+            changelog_path=args.changelog,
+            generated_notes_path=args.generated_notes_file,
+            fallback_notes_from=args.fallback_notes_from,
+            asset_dir=args.asset_dir,
+            checksums_from=args.checksums_from,
+            checksums_json=args.checksums_json,
+        )
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
 
     if args.out is not None:
         args.out.write_text(body, encoding="utf-8")

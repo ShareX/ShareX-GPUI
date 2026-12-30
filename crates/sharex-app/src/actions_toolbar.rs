@@ -3,7 +3,7 @@
 //! button runs its job (`TaskHelpers.ExecuteJob`). The handle moves the bar (unless the position is locked), closes it
 //! on a middle click and opens the toolbar menu on a right click: Close, Lock position, Stay on top, Open at ShareX
 //! startup and Edit... (`ActionsToolbarEditorWindow`, in `actions_toolbar_editor`). Files, images and text dropped on
-//! it are uploaded (images on Windows only so far, text on Windows, X11 and Wayland, `sharex_ui::drop_target`). It
+//! it are uploaded (`sharex_ui::drop_target` says what each system reads). It
 //! opens from the tray menu, the `ToggleActionsToolbar` hotkey and at startup (`ActionsToolbarRunAtStartup`), at its
 //! saved position when that is in a work area, otherwise in the bottom right corner of the work area under the pointer,
 //! and it is kept inside the work area of its monitor.
@@ -523,7 +523,7 @@ fn open(cx: &mut App) {
         // a popup is override-redirect, which the window manager doesn't stack, so it stayed above every window and
         // above its own editor whatever Stay on top said (#1413).
         kind: sharex_ui::native::frameless_kind(),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -776,7 +776,7 @@ impl ActionsToolbarWindow {
             is_resizable: false,
             is_minimizable: false,
             window_background: gpui::WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
+            app_id: sharex_ui::window_icon::app_id(),
             ..Default::default()
         };
         // Showing from now on, so a close before the window has opened takes it away again.
@@ -1086,8 +1086,7 @@ impl Render for ActionsToolbarWindow {
             let item_height = bar.button();
             let tip: SharedString = sharex_core::text::hotkey_type_description(job).into();
             row = row.child(
-                div()
-                    .id(("toolbar-action", index))
+                sharex_ui::a11y::button(div().id(("toolbar-action", index)), tip.clone())
                     .map(|d| place(d, index + 1, bar.button))
                     .rounded(px(4.0))
                     // Icons sit on the toolbar surface, so they use the accent icon color. `IconPresenter` measures 17

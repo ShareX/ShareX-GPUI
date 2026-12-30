@@ -102,11 +102,6 @@ pub(crate) fn get_capture_targets(
     }
 }
 
-/// The desktop's monitors in desktop pixels, and whether each is the primary one (the one at the origin).
-pub(crate) fn desktop_screens() -> Vec<(PixelRect, bool)> {
-    enumerate_monitors().unwrap_or_default().into_iter().map(|m| (m.bounds, m.bounds.x == 0 && m.bounds.y == 0)).collect()
-}
-
 fn enumerate_monitors() -> Result<Vec<MonitorRect>> {
     unsafe extern "system" fn collect(
         monitor: HMONITOR,
@@ -335,12 +330,14 @@ impl GraphicsCapture {
         self.latest_timestamp_ns
     }
 
-    /// Drains up to 2 pending frames per WGC source and composites the latest frame onto the GPU canvas.
+    /// Drains up to 2 pending frames per WGC source and composites the latest frame onto the GPU canvas. False when there
+    /// was none, as Windows only gives one when something changed.
     pub(crate) fn update(
         &mut self,
         graphics: &GraphicsDevice,
         processor: &GpuVideoProcessor,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let mut changed = false;
         let single_origin = self.sources.len() == 1
             && self.sources[0].target.source.x == 0
             && self.sources[0].target.source.y == 0;
@@ -451,6 +448,7 @@ impl GraphicsCapture {
                 }
 
                 src.has_frame = true;
+                changed = true;
                 let rel_time = frame.SystemRelativeTime()?.duration;
                 let ts_ns = qpc_hns_to_clock_ns(rel_time);
                 if ts_ns > self.latest_timestamp_ns {
@@ -462,7 +460,7 @@ impl GraphicsCapture {
             let _ = frame.Close();
             result?;
         }
-        Ok(())
+        Ok(changed)
     }
 }
 

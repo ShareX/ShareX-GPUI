@@ -374,6 +374,8 @@ pub struct ScreenTarget {
     pub rect: PixelRect,
     /// The window's native handle (`WindowInfo.handle`).
     pub window: u64,
+    /// `HDRScreenshotColorCorrection`: every capture is corrected on HDR displays ([`crate::correct_hdr`]).
+    pub hdr: bool,
 }
 
 impl ScrollTarget for ScreenTarget {
@@ -410,7 +412,12 @@ impl ScrollTarget for ScreenTarget {
 
     fn capture(&mut self) -> Option<RgbaImage> {
         match crate::capture_rect(self.rect) {
-            Ok(image) => Some(image),
+            Ok(mut image) => {
+                if self.hdr {
+                    crate::correct_hdr(&mut image, (self.rect.x, self.rect.y));
+                }
+                Some(image)
+            }
             Err(e) => {
                 log::warn!("scrolling capture: {e:#}");
                 None

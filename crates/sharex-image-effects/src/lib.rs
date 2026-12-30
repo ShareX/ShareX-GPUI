@@ -40,31 +40,12 @@ fn run_effect(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
     let Some(def) = effect.def() else {
         return Some(image);
     };
-    match dispatch(def.group, effect, image) {
-        Applied::Done(result) => result,
-        Applied::NotPorted(image) => Some(image),
-    }
-}
-
-/// Applies `effect` through its group's module.
-fn dispatch(group: EffectGroup, effect: &PresetEffect, image: RgbaImage) -> Applied {
-    match group {
-        EffectGroup::Adjustments => adjustments::apply(effect, image),
-        EffectGroup::Drawings => drawings::apply(effect, image),
-        EffectGroup::Filters => filters::apply(effect, image),
+    match def.group {
+        EffectGroup::Adjustments => Some(adjustments::apply(effect, image)),
+        EffectGroup::Drawings => Some(drawings::apply(effect, image)),
+        EffectGroup::Filters => Some(filters::apply(effect, image)),
         EffectGroup::Manipulations => manipulations::apply(effect, image),
     }
-}
-
-/// Whether an effect type is ported yet; until then [`apply_effect`] leaves the image as it is.
-#[cfg(test)]
-fn is_ported(type_name: &str) -> bool {
-    let Some(def) = sharex_core::image_effects::effect_def(type_name) else {
-        return false;
-    };
-    let probe = RgbaImage::new(1, 1);
-    let effect = PresetEffect::new(def);
-    !matches!(dispatch(def.group, &effect, probe), Applied::NotPorted(_))
 }
 
 /// The size checks of the effects: 1 GiB of pixels at most, checked before allocating, since a failed allocation aborts
@@ -108,23 +89,16 @@ pub(crate) fn next_inclusive(random: &mut DotNetRandom, min: i32, max: i32) -> i
     random.next_range(min, max.saturating_add(1))
 }
 
-/// What a group module did with an effect.
-pub(crate) enum Applied {
-    /// The effect ran: the new image, or `None` when the C# effect returns null.
-    Done(Option<RgbaImage>),
-    /// The module has no port of this type yet; the image comes back untouched.
-    NotPorted(RgbaImage),
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_effect_is_ported() {
-        let missing: Vec<&str> =
-            sharex_core::image_effects::EFFECTS.iter().map(|d| d.type_name).filter(|t| !is_ported(t)).collect();
-        assert!(missing.is_empty(), "not ported: {missing:?}");
+    fn every_effect_is_its_groups() {
+        for def in sharex_core::image_effects::EFFECTS {
+            // Panics for a type its group's module doesn't know.
+            run_effect(&PresetEffect::new(def), RgbaImage::new(8, 8));
+        }
     }
 
     #[test]

@@ -52,7 +52,7 @@ pub fn show(options: AIOptions, owner: &mut Window, on_closed: impl Fn(Option<AI
         window_min_size: Some(size(px(580.0), px(540.0))),
         is_resizable: true,
         display_id: display,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let owner_handle = crate::platform::owner(owner);
@@ -350,8 +350,7 @@ impl OptionsDialog {
             .pr_0()
             .child(div().flex_1().min_w_0().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(fields::input(&input), label), &input)))
             .child(
-                div()
-                    .id("analyze-model-drop")
+                sharex_ui::a11y::button(div().id("analyze-model-drop"), label)
                     .w(px(30.0))
                     .h_full()
                     .flex()

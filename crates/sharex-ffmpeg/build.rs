@@ -1,14 +1,15 @@
 //! Puts FFmpeg's shared libraries next to the executables, where `src/load.rs` loads them the first time they are used.
-//! They are from the GPL shared build of the FFmpeg release whose `ffmpeg` executable the packages ship
-//! (`.github/workflows/release.yml`, `packaging/linux/install-linux.sh`): move them together, and generate the bindings
-//! again for a new major version (`README.md`).
+//! They are from BtbN's GPL shared build, which `.github/workflows/release.yml` compares them with: move both together, and
+//! generate the bindings again for a new major version (`README.md`). BtbN has none for macOS, where they are Homebrew's
+//! (`homebrew.rs`).
 //!
-//! The archive is downloaded once into the user's cache folder and checked against its SHA-256 hash every time the script
-//! runs. When the download is not possible (offline, `CARGO_NET_OFFLINE`, `SHAREX_FFMPEG_SKIP_DOWNLOAD`), the build still
+//! The archives are downloaded once into the user's cache folder and checked against their SHA-256 hashes every time the
+//! script runs. When the download is not possible (offline, `CARGO_NET_OFFLINE`, `SHAREX_FFMPEG_SKIP_DOWNLOAD`), the build still
 //! succeeds with a warning; the Video editor then says that the libraries are missing.
 
 include!("../profile_dirs.rs");
 include!("../pinned_download.rs");
+include!("homebrew.rs");
 
 const RELEASE: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45";
 const BUILD: &str = "ffmpeg-n9.1-7-gb19b76de55";
@@ -18,6 +19,7 @@ const LIBRARIES: [(&str, u32); 6] = [("avutil", 61), ("swresample", 7), ("swscal
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=homebrew.rs");
     println!("cargo:rerun-if-changed=../pinned_download.rs");
     println!("cargo:rerun-if-changed=../profile_dirs.rs");
     for var in ["CARGO_NET_OFFLINE", "SHAREX_FFMPEG_SKIP_DOWNLOAD"] {
@@ -25,7 +27,10 @@ fn main() {
     }
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let macos = os == "macos";
+    // On macOS each package has a name and a hash of its own.
     let (target, extension, sha256) = match (os.as_str(), arch.as_str()) {
+        ("macos", "aarch64") => ("", "", ""),
         ("windows", "x86_64") => ("win64", "zip", "65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4"),
         ("windows", "aarch64") => ("winarm64", "zip", "5345e39b2db418beea68b6a89786510136075ab01c2ac4907d2fca0a5279197a"),
         ("linux", "x86_64") => ("linux64", "tar.xz", "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"),
@@ -40,19 +45,25 @@ fn main() {
     }
     let windows = os == "windows";
     let file_name = |(name, major): (&str, u32)| if windows { format!("{name}-{major}.dll") } else { format!("lib{name}.so.{major}") };
+    let names: Vec<String> = if macos { bottled_libraries().map(str::to_owned).collect() } else { LIBRARIES.map(file_name).to_vec() };
     // While one is missing the script runs again on every build, so it fills them in once the download works.
     for dir in &profile_dirs {
-        for library in LIBRARIES {
-            println!("cargo:rerun-if-changed={}", dir.join(file_name(library)).display());
+        for name in &names {
+            println!("cargo:rerun-if-changed={}", dir.join(name).display());
         }
     }
     let offline = std::env::var_os("CARGO_NET_OFFLINE").is_some_and(|v| v == "true")
         || std::env::var_os("SHAREX_FFMPEG_SKIP_DOWNLOAD").is_some_and(|v| !v.is_empty());
     let folder = format!("{BUILD}-{target}-gpl-shared-9.1");
     let archive_name = format!("{folder}.{extension}");
-    let archive = cache_dir("ffmpeg", "SHAREX_FFMPEG_CACHE").join(&archive_name);
-    let result = checked_download("the FFmpeg libraries", &format!("{RELEASE}/{archive_name}"), sha256, &archive, offline)
-        .and_then(|file| if windows { read_zip(file, &folder, &file_name) } else { read_tar(&archive, &folder, &file_name) });
+    let cache = cache_dir("ffmpeg", "SHAREX_FFMPEG_CACHE");
+    let archive = cache.join(&archive_name);
+    let result = if macos {
+        read_bottles(&cache, offline)
+    } else {
+        checked_download("the FFmpeg libraries", &format!("{RELEASE}/{archive_name}"), sha256, &archive, offline)
+            .and_then(|file| if windows { read_zip(file, &folder, &file_name) } else { read_tar(&archive, &folder, &file_name) })
+    };
     let files = match result {
         Ok(files) => files,
         Err(e) => {
@@ -113,21 +124,20 @@ fn read_zip(file: fs::File, folder: &str, file_name: &dyn Fn((&str, u32)) -> Str
     Ok(files)
 }
 
+/// Unpacks `members` of an archive, or all of it, in `folder`.
+fn unpack(archive: &Path, folder: &Path, members: &[String]) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let status = std::process::Command::new("tar").arg("-xf").arg(archive).arg("-C").arg(folder).args(members).status();
+    if !status.map_err(|e| format!("tar: {e}"))?.success() {
+        return Err(format!("tar could not unpack {}", archive.display()));
+    }
+    Ok(())
+}
+
 /// The Linux archives are read with the system's `tar`, as the packaging script reads them.
 fn read_tar(archive: &Path, folder: &str, file_name: &dyn Fn((&str, u32)) -> String) -> Result<Files, String> {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("ffmpeg");
-    fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let status = std::process::Command::new("tar")
-        .arg("-xJf")
-        .arg(archive)
-        .arg("-C")
-        .arg(&out)
-        .args([format!("{folder}/lib"), format!("{folder}/LICENSE.txt")])
-        .status()
-        .map_err(|e| format!("tar: {e}"))?;
-    if !status.success() {
-        return Err(format!("tar could not unpack {}", archive.display()));
-    }
+    unpack(archive, &out, &[format!("{folder}/lib"), format!("{folder}/LICENSE.txt")])?;
     let read = |path: PathBuf| fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
     let root = out.join(folder);
     let mut files = vec![(LICENSE.to_owned(), read(root.join("LICENSE.txt"))?)];

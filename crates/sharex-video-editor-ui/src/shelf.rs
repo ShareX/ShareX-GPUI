@@ -54,8 +54,7 @@ impl VideoEditorWindow {
             rows.push(self.media_row(m, broken.contains_key(&m.path), p, cx));
         }
         let list: AnyElement = if media.is_empty() {
-            div()
-                .id("ve-shelf-empty")
+            sharex_ui::a11y::button(div().id("ve-shelf-empty"), tr(v::ImportMedia))
                 .flex_1()
                 .m(px(8.0))
                 .rounded(px(3.0))

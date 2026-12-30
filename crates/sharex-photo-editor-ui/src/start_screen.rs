@@ -77,13 +77,13 @@ impl Thumbnails {
 
 fn decode(path: &Path, width: u32) -> Option<Arc<RenderImage>> {
     // By what the file holds, as opening it does: a PNG saved as `.jpg` has a thumbnail too.
-    let image = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.into_rgba8();
+    let image = sharex_imaging::decode_oriented(image::ImageReader::open(path).ok()?.with_guessed_format().ok()?, true).ok()?;
     let (w, h) = image.dimensions();
     if w == 0 || h == 0 {
         return None;
     }
     let height = ((h as u64 * width as u64 + w as u64 / 2) / w as u64).max(1) as u32;
-    let scaled = image::imageops::resize(&image, width, height, image::imageops::FilterType::Triangle);
+    let scaled = sharex_imaging::resize_filtered(&image, width, height, image::imageops::FilterType::Triangle);
     Some(sharex_ui::to_render_image(scaled))
 }
 
@@ -206,8 +206,12 @@ fn thumb_box(image: Option<Arc<RenderImage>>, w: f32, h: f32) -> impl IntoElemen
 /// `Clickable`: opens its file on a left press, highlights on hover, shows the path as its tooltip.
 fn clickable(id: (&'static str, usize), path: &Path, cx: &mut Context<PhotoEditorWindow>) -> gpui::Stateful<gpui::Div> {
     let open = path.to_path_buf();
-    div()
-        .id(id)
+    sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id(id), path.display().to_string()), {
+        let (view, open) = (cx.entity().downgrade(), open.clone());
+        move |window, cx| {
+            let _ = view.update(cx, |v, cx| v.open_file(&open, window, cx));
+        }
+    })
         .p(px(6.0))
         .rounded(px(3.0))
         .cursor_pointer()

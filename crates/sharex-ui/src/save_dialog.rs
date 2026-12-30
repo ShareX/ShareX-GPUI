@@ -39,6 +39,23 @@ impl FileType {
     }
 }
 
+/// `path` with the extension `extension` added when it was typed without one (`DefaultExtension`). A name with points in it,
+/// such as a date or a version ("Screen 03.12.2026", "v1.2"), has none and keeps all of it.
+pub fn with_default_extension(path: PathBuf, extension: &str) -> PathBuf {
+    if has_extension(&path) {
+        return path;
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return path };
+    path.with_file_name(format!("{}.{}", name.trim_end_matches('.'), extension.trim_start_matches('.')))
+}
+
+/// Whether the end of the name is a file extension: up to ten letters and digits, not only digits.
+fn has_extension(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()) && e.bytes().any(|b| b.is_ascii_alphabetic())
+    })
+}
+
 /// `SkiaImageHelpers.SaveImageFilter`: the image formats ShareX saves, PNG first.
 pub fn image_types() -> Vec<FileType> {
     vec![

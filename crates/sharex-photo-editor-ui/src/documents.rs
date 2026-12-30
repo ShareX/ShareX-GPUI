@@ -3,6 +3,7 @@
 //! tabs' text.
 
 use crate::display::{Display, DisplayOptions};
+use crate::options_bar::format_number;
 use crate::view::ViewState;
 use sharex_l10n::{photo_editor as s, tr};
 use sharex_photo_editor::geometry::RectI;
@@ -110,10 +111,10 @@ pub(crate) fn tab_text_for(doc: &PhotoDocument, zoom: f64, active: Option<sharex
     format!("{name} @ {}% ({layer}, {mode}){}", format_zoom(zoom * 100.0, 1), if doc.is_dirty { " *" } else { "" })
 }
 
-/// A percentage as .NET's `0.#` or `0.##` formats it: at most `decimals` decimals, no trailing zeros.
+/// A percentage as .NET's `0`, `0.#` or `0.##` formats it: at most `decimals` decimals, no trailing zeros, halves
+/// rounded away from zero (the 6.25% zoom step is 6.3%).
 pub fn format_zoom(percent: f64, decimals: usize) -> String {
-    let text = format!("{percent:.decimals$}");
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text }
+    format_number(percent, ["0", "0.#", "0.##"][decimals.min(2)])
 }
 
 /// `RefreshStatus`'s document info: size, resolution and the memory its raster layers take, and the view rotation.
@@ -123,9 +124,9 @@ pub fn document_info(doc: &PhotoDocument, rotation: f64) -> String {
     let info = tr(s::PhotoEditorWindow_DocumentInfo)
         .replace("{0}", &doc.width().to_string())
         .replace("{1}", &doc.height().to_string())
-        .replace("{2:0}", &format!("{:.0}", doc.resolution))
-        .replace("{3:0.0}", &format!("{megabytes:.1}"));
-    if rotation != 0.0 { format!("{info}   {}", tr(s::PhotoEditorWindow_ViewRotation).replace("{0:0}", &format!("{rotation:.0}"))) } else { info }
+        .replace("{2:0}", &format_number(doc.resolution as f64, "0"))
+        .replace("{3:0.0}", &format_number(megabytes, "0.0"));
+    if rotation != 0.0 { format!("{info}   {}", tr(s::PhotoEditorWindow_ViewRotation).replace("{0:0}", &format_number(rotation, "0"))) } else { info }
 }
 
 /// `UpdateStatusForPointer`: `X: 12  Y: 34`.
@@ -177,6 +178,9 @@ mod tests {
         assert_eq!(format_zoom(8.33, 2), "8.33");
         assert_eq!(format_zoom(25.0, 2), "25");
         assert_eq!(format_zoom(12.5, 1), "12.5");
+        assert_eq!(format_zoom(6.25, 1), "6.3");
+        assert_eq!(format_zoom(6.25, 2), "6.25");
+        assert_eq!(format_zoom(2.5, 0), "3");
     }
 
     #[test]

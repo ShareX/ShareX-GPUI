@@ -6,11 +6,11 @@ use crate::model::{Backdrop, Canvas, Clip, Project, Track, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, DecodeOptions, Encoder, FilterGraph, Frame, Output, VideoSettings};
-use sharex_media::save::{same_file, whole_file};
+use sharex_media::save::{is_cancelled, same_file, whole_file};
 use sharex_media::sound::SoundWriter;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 
 pub use sharex_media::save::{Outcome, Refused};
@@ -160,7 +160,7 @@ fn write(project: &Project, settings: &ExportSettings, path: &Path, cancel: &Ato
         std::thread::Builder::new().name("video-editor-export".into()).stack_size(8 << 20).spawn_scoped(scope, move || {
             let mut compositor = Compositor::new(DecodeOptions::default());
             for n in 0..frames {
-                if cancel.load(Ordering::Relaxed) {
+                if is_cancelled(cancel) {
                     return;
                 }
                 let frame = match &mut compositor {
@@ -196,7 +196,7 @@ fn write(project: &Project, settings: &ExportSettings, path: &Path, cancel: &Ato
                     sound.write_until(project, sample_at(rate.time_of(n + 1).min(end)), &mut output)?;
                 }
                 progress((n + 1) as f64 / frames as f64);
-                if cancel.load(Ordering::Relaxed) {
+                if is_cancelled(cancel) {
                     return Ok(Outcome::Cancelled);
                 }
             }

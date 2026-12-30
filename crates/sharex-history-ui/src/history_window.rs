@@ -137,7 +137,7 @@ pub struct HistoryView {
     /// The width of the Host combo's column, which holds the combo to it; its list is at least as wide as the combo
     /// (`MinWidth="{Binding Bounds.Width}"`).
     host_box_width: Rc<std::cell::Cell<f32>>,
-    menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
+    pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
     pub(crate) modal: Option<Modal>,
     preview: Preview,
     pub(crate) stale_images: Vec<Arc<RenderImage>>,
@@ -234,6 +234,16 @@ pub fn open_image_history_window(
     open_window(db_path, WindowSettings::Images(settings), services, Rc::new(move |s, cx| if let WindowSettings::Images(s) = s { on_save(s, cx) }), cx)
 }
 
+/// Hands the settings of the open history windows to the application, as each does when it closes: for its exit, which
+/// closes the windows without asking them.
+pub fn save_open_settings(cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(history) = window.downcast::<HistoryView>() {
+            let _ = history.update(cx, |v, window, cx| v.save_settings(window, cx));
+        }
+    }
+}
+
 fn open_window(
     db_path: PathBuf,
     settings: WindowSettings,
@@ -267,7 +277,7 @@ fn open_window(
         window_bounds: Some(window_bounds),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(min_size),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
@@ -714,33 +724,27 @@ impl HistoryView {
         cx.notify();
     }
 
+    /// Deletes items, with their files when `delete_files`, off the UI thread: there can be thousands, and on a slow
+    /// network drive. The items go from the window once they are gone.
     pub(crate) fn delete_items(&mut self, ids: Vec<i64>, delete_files: bool, cx: &mut Context<Self>) {
-        let asked: std::collections::HashSet<i64> = ids.iter().copied().collect();
-        let mut set = asked.clone();
-        let mut errors = Vec::new();
+        let mut files = Vec::new();
         if delete_files {
-            for item in self.items.iter().filter(|i| asked.contains(&i.id)) {
-                if file_exists(&item.file_path)
-                    && let Err(e) = std::fs::remove_file(&item.file_path)
-                {
-                    log::error!("cannot delete {}: {e}", item.file_path);
-                    // A file that is still there keeps its item, or nothing would lead to it any more.
-                    set.remove(&item.id);
-                    errors.push(format!("{}\n{e}", item.file_path));
-                }
-            }
+            let asked: std::collections::HashSet<i64> = ids.iter().copied().collect();
+            files.extend(self.items.iter().filter(|i| asked.contains(&i.id)).map(|i| (i.id, i.file_path.clone())));
         }
-        let ids: Vec<i64> = ids.into_iter().filter(|id| set.contains(id)).collect();
-        if let Err(e) = History::open(&self.db_path).and_then(|mut h| h.delete(&ids)) {
-            log::error!("deleting from the history failed: {e:#}");
-            set.clear();
-            errors.push(format!("{e:#}"));
-        }
-        show_errors(&errors, cx);
-        Arc::make_mut(&mut self.items).retain(|i| !set.contains(&i.id));
-        self.clear_filtered();
-        self.update_filter_lists();
-        self.apply_filter(cx);
+        let db = self.db_path.clone();
+        let work = sharex_ui::large_stack::spawn("history-delete", move || delete_from_history(&db, ids, &files));
+        cx.spawn(async move |this, cx| {
+            let (deleted, errors) = work.await.unwrap_or_else(|e| (Default::default(), vec![e.to_string()]));
+            cx.update(|cx| show_errors(&errors, cx));
+            let _ = this.update(cx, |this, cx| {
+                Arc::make_mut(&mut this.items).retain(|i| !deleted.contains(&i.id));
+                this.clear_filtered();
+                this.update_filter_lists();
+                this.apply_filter(cx);
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn toggle_favorite(&mut self, cx: &mut Context<Self>) {
@@ -934,6 +938,14 @@ impl HistoryView {
         cx.notify();
     }
 
+    /// The selected items' menu, at the item with the keyboard while it is selected, or else at the first selected one.
+    fn open_menu_from_key(&mut self, cx: &mut Context<Self>) {
+        let is_selected = |row: usize| self.filtered.get(row).is_some_and(|&i| self.selection.contains(&self.items[i].id));
+        let Some(item) = self.cursor.filter(|&row| is_selected(row)).or_else(|| (0..self.filtered.len()).find(|&row| is_selected(row))) else { return };
+        let place = self.card_menu_place(item).unwrap_or_else(|| sharex_ui::list_item::menu_place(&self.scroll, Some(item), self.filtered.len()));
+        self.open_context_menu(place, cx);
+    }
+
     fn open_columns_menu(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         let mut entries = Vec::new();
@@ -1000,6 +1012,11 @@ impl HistoryView {
         // The list's shortcuts (`OnHistoryListKeyDown`) work while it has the keyboard focus.
         if !(self.focus.is_focused(window) || self.list_focus.is_focused(window)) || self.modal.is_some() {
             return;
+        }
+        // As the main window's list; the C# window's menu needs the mouse.
+        if sharex_ui::keys::opens_menu(&e.keystroke) {
+            self.open_menu_from_key(cx);
+            return cx.stop_propagation();
         }
         // The arrow keys move the keyboard into the list, without the focus adorner (`ListBox` focuses with `Focus()`).
         let nav = !(m.control || m.alt || m.platform) && matches!(key, "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown");
@@ -1072,6 +1089,12 @@ impl HistoryView {
                 self.move_cursor(row + page, m.shift, cx);
                 true
             }
+            // `ThumbnailRows`' scroll viewer.
+            "pageup" | "pagedown" => {
+                sharex_ui::scroll_bar::page(&self.scroll, key == "pagedown");
+                cx.notify();
+                true
+            }
             "home" => {
                 self.move_cursor(0, m.shift, cx);
                 true
@@ -1135,6 +1158,30 @@ pub(crate) fn preview_source(item: &HistoryItem) -> Option<PreviewSource> {
     }
 }
 
+/// Deletes the `files` (each with its item's id) and then the items `ids` from the history at `db`. Gives the items that
+/// are gone, and what went wrong.
+fn delete_from_history(db: &std::path::Path, mut ids: Vec<i64>, files: &[(i64, String)]) -> (std::collections::HashSet<i64>, Vec<String>) {
+    let mut errors = Vec::new();
+    let mut kept = std::collections::HashSet::new();
+    for (id, path) in files {
+        if file_exists(path)
+            && let Err(e) = std::fs::remove_file(path)
+        {
+            log::error!("cannot delete {path}: {e}");
+            // A file that is still there keeps its item, or nothing would lead to it any more.
+            kept.insert(*id);
+            errors.push(format!("{path}\n{e}"));
+        }
+    }
+    ids.retain(|id| !kept.contains(id));
+    if let Err(e) = History::open(db).and_then(|mut h| h.delete(&ids)) {
+        log::error!("deleting from the history failed: {e:#}");
+        ids.clear();
+        errors.push(format!("{e:#}"));
+    }
+    (ids.into_iter().collect(), errors)
+}
+
 /// Tells the user what could not be done, the first few of many.
 pub(crate) fn show_errors(errors: &[String], cx: &mut gpui::App) {
     use sharex_ui::message_box::{Buttons, Icon, MessageBox};
@@ -1150,28 +1197,24 @@ pub(crate) fn show_errors(errors: &[String], cx: &mut gpui::App) {
 }
 
 /// Converts a decoded image for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
-pub(crate) fn decode_preview_image(mut img: image::DynamicImage) -> (Arc<RenderImage>, u32, u32) {
-    if img.width() > 4096 || img.height() > 4096 {
-        img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
+pub(crate) fn decode_preview_image(mut rgba: image::RgbaImage) -> (Arc<RenderImage>, u32, u32) {
+    if rgba.width() > 4096 || rgba.height() > 4096 {
+        let (w, h) = sharex_imaging::preview_size(rgba.width(), rgba.height(), 4096, 4096);
+        rgba = sharex_imaging::resize_filtered(&rgba, w, h, image::imageops::FilterType::Triangle);
     }
-    let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     (sharex_ui::to_render_image(rgba), w, h)
 }
 
-/// Loads an image file for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
+/// Loads an image file for the preview by what is in it, whatever its extension says, scaled down to at most 4096 pixels on
+/// a side, as a GPUI image.
 fn load_preview(path: &std::path::Path) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    Ok(decode_preview_image(open_image(path)?))
-}
-
-/// Opens an image by what is in the file, whatever its extension says (`new Bitmap(path)`).
-pub(crate) fn open_image(path: &std::path::Path) -> anyhow::Result<image::DynamicImage> {
-    Ok(image::ImageReader::open(path)?.with_guessed_format()?.decode()?)
+    Ok(decode_preview_image(sharex_imaging::load_image(path)?))
 }
 
 /// Decodes in-memory image bytes for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
 pub(crate) fn load_preview_bytes(bytes: &[u8]) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    Ok(decode_preview_image(image::load_from_memory(bytes)?))
+    Ok(decode_preview_image(sharex_imaging::load_image_from_memory(bytes)?))
 }
 
 /// The date and time column (`{0:g}`).
@@ -1208,11 +1251,15 @@ fn cell_text(item: &HistoryItem, column: HistoryColumn) -> String {
 }
 
 /// What a history item reports to screen readers, in the list and in the Image history grid: an option named after
-/// its file, or its URL when it has no file name, with the URL read after a file name. The C# app's items are named
+/// its file, or its URL when it has no file name (else its path or its type), with the URL read after a file name. The C# app's items are named
 /// after their type (`ShareX.HistoryLib.HistoryItem`), which tells nothing.
 pub(crate) fn item_a11y(item: &HistoryItem, index: usize, selected: bool, focused: bool) -> sharex_ui::a11y::OptionA11y {
     let file_name = item.file_name.trim();
-    let (name, description) = if file_name.is_empty() { (item.url.as_str(), "") } else { (file_name, item.url.as_str()) };
+    let (name, description) = if file_name.is_empty() {
+        ([&item.url, &item.file_path, &item.kind].into_iter().map(|t| t.trim()).find(|t| !t.is_empty()).unwrap_or_default(), "")
+    } else {
+        (file_name, item.url.as_str())
+    };
     sharex_ui::a11y::OptionA11y::new(name.to_string(), index, selected, focused).description(description.to_string())
 }
 
@@ -2018,8 +2065,8 @@ mod tests {
     fn an_image_opens_by_its_content() {
         let path = sharex_test_support::temp_path("history-content.png");
         image::RgbImage::new(4, 3).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
-        let image = super::open_image(&path).unwrap();
-        assert_eq!((image.width(), image.height()), (4, 3));
+        let (_, width, height) = super::load_preview(&path).unwrap();
+        assert_eq!((width, height), (4, 3));
     }
 
     #[test]
@@ -2135,5 +2182,24 @@ mod read_error_tests {
         assert_eq!(mb.caption, format!("ShareX - {}", tr(s::HistoryManager_Error)));
         assert!(mb.text.starts_with(&format!("{} History.db\n\n", tr(s::HistoryManager_ErrorOccurredWhileReadingHistoryFile))), "{}", mb.text);
         assert!(mb.text.ends_with("file is not a database"), "{}", mb.text);
+    }
+
+    #[test]
+    fn deleting_takes_the_files_and_their_items() {
+        let dir = sharex_test_support::temp_path("history-delete");
+        std::fs::create_dir_all(&dir).unwrap();
+        let there = dir.join("there.png");
+        std::fs::write(&there, b"x").unwrap();
+        let item = |path: &std::path::Path| HistoryItem { file_name: "a.png".into(), file_path: path.to_string_lossy().into_owned(), ..Default::default() };
+        let mut items = [item(&there), item(&dir.join("gone.png")), item(&dir.join("other.png"))];
+        let db = dir.join("History.db");
+        History::open(&db).unwrap().append(&mut items).unwrap();
+        let [there_id, gone_id, other_id] = History::open(&db).unwrap().load().unwrap().iter().map(|i| i.id).collect::<Vec<_>>()[..] else { panic!("three items") };
+        let files = [(there_id, items[0].file_path.clone()), (gone_id, items[1].file_path.clone())];
+
+        let (deleted, errors) = super::delete_from_history(&db, vec![there_id, gone_id], &files);
+        assert_eq!((deleted, errors), ([there_id, gone_id].into(), Vec::new()), "a file that is gone already is no error");
+        assert!(!there.exists());
+        assert_eq!(History::open(&db).unwrap().load().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), [other_id]);
     }
 }

@@ -23,6 +23,7 @@ GLOBAL_FILES = {
     "rust-toolchain",
     "rust-toolchain.toml",
     ".github/workflows/ci.yml",
+    ".github/workflows/ci-macos.yml",
     ".github/scripts/affected-packages.py",
     "crates/pinned_download.rs",
     "crates/profile_dirs.rs",
@@ -33,6 +34,7 @@ READ_BY = {
     "scripts/api-keys-env.ps1": "sharex-uploaders",
     # Its tests hold the names of the release files to the ones installed copies ask for.
     ".github/workflows/release.yml": "sharex-updater",
+    "packaging/macos/package-macos.sh": "sharex-updater",
     "crates/sharex-native-messaging-host/assets/": "sharex-app",
 }
 # Its tests hold the source of the other crates to the UI's rules (crates/sharex-ui/tests), also of the crates that

@@ -660,7 +660,7 @@ uploaders:
   TextUploadWindow_Enter_or_paste_the_text_you_want_to_upload: "Inserisci o incolla il testo da caricare."
   TextUploadWindow_ShareX_Text_upload: "ShareX - Caricamento testo"
   TextUploadWindow_Text_upload: "Caricamento testo"
-  TextUploadWindow_Upload: "Caricamento"
+  TextUploadWindow_Upload: "Carica"
   URLSharingService_Not_available: "{0}: questo servizio di condivisione URL non è ancora disponibile in questa versione."
   URLSharingServices_BingVisualSearch: "Ricerca visiva Bing"
   URLSharingServices_CustomURLSharingService: "Servizio di condivisione URL personalizzato"

@@ -1,6 +1,6 @@
 //! Native macOS [`RecorderBackend`] implementation tying together ScreenCaptureKit,
 //! CoreAudio/AVCapture audio + [`AudioMixer`], AVCapture camera PiP, [`AvAssetWriterEncoder`],
-//! and adaptive [`GifWriter`].
+//! and [`GifWriter`].
 
 use super::audio::{AvCaptureMicSession, feed_audio_sample_buffer};
 use super::camera::MacCameraCapture;
@@ -19,7 +19,7 @@ use super::sck::{
 };
 use super::writer::AvAssetWriterEncoder;
 use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
-use crate::audio_mixer::AudioPump;
+use crate::audio_mixer::PendingAudioPump;
 use crate::{
     AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
@@ -36,7 +36,11 @@ use std::time::Duration;
 
 const NS_PER_SECOND: i64 = 1_000_000_000;
 const AUDIO_LAG_NS: i64 = 50_000_000;
+const FINAL_AUDIO_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 const FIRST_FRAME_TIMEOUT_NS: i64 = 10_000_000_000;
+/// How long the other displays of a region get once one has sent a frame, and all of them after the region moved. One
+/// that sends nothing (it is asleep) stays black.
+const OTHER_FRAMES_TIMEOUT_NS: i64 = NS_PER_SECOND;
 
 /// Retained `CVPixelBuffer` delivered by ScreenCaptureKit, safely transferable across threads.
 struct CapturedPixelBuffer {
@@ -145,6 +149,16 @@ impl ActiveStream {
     }
 }
 
+/// Takes over the newest frame of each stream and tells whether every stream has one.
+fn take_frames(streams: &mut [ActiveStream]) -> bool {
+    for active in &mut *streams {
+        if let Some(frame) = active.sink.take_latest_video() {
+            active.last_frame = Some(frame);
+        }
+    }
+    streams.iter().all(|active| active.last_frame.is_some())
+}
+
 struct PreparedSession {
     os_version: MacOsVersion,
     output_width: u32,
@@ -213,11 +227,7 @@ impl MacRecorder {
         if granted || CGPreflightScreenCaptureAccess() {
             return Ok(());
         }
-        bail!(
-            "Screen Recording permission is required on macOS. Grant access to ShareX in \
-             System Settings -> Privacy & Security -> Screen & System Audio Recording, then \
-             restart ShareX."
-        );
+        bail!(sharex_l10n::tr(sharex_l10n::main::ScreenPermissionRequired))
     }
 
     fn build_streams_for_target(
@@ -597,27 +607,26 @@ fn run_recording_loop(
             active.stream.start()?;
         }
 
-        // Wait until at least one video frame arrives before starting the media timeline.
+        // Wait for a video frame from every display of the region before starting the media timeline, so the recording
+        // doesn't begin with a black part.
         let wait_start = RecordingClock::now_ns();
+        let mut first_arrived: Option<i64> = None;
         let first_ts = loop {
             if stop_requested.load(Ordering::Acquire) {
                 bail!("Recording stopped before the first video frame.");
             }
-            for active in &mut session.streams {
+            for active in &session.streams {
                 if let Some(err) = active.sink.take_error() {
                     bail!("ScreenCaptureKit stream failed: {err}");
                 }
-                if let Some(frame) = active.sink.take_latest_video() {
-                    active.last_frame = Some(frame);
-                }
             }
-            if let Some(ts) = session
-                .streams
-                .iter()
-                .filter_map(|s| s.last_frame.as_ref().map(|f| f.timestamp_ns))
-                .next()
-            {
-                break ts;
+            let all_have_frames = take_frames(&mut session.streams);
+            let newest = session.streams.iter().filter_map(|s| s.last_frame.as_ref().map(|f| f.timestamp_ns)).max();
+            if let Some(newest) = newest {
+                let first_arrived = *first_arrived.get_or_insert(newest);
+                if all_have_frames || RecordingClock::now_ns() - first_arrived > OTHER_FRAMES_TIMEOUT_NS {
+                    break newest;
+                }
             }
             if RecordingClock::now_ns() - wait_start > FIRST_FRAME_TIMEOUT_NS {
                 bail!(
@@ -637,7 +646,7 @@ fn run_recording_loop(
         let mut next_frame: i64 = 0;
         let mut written_frames: u64 = 0;
         let mut dropped_frames: u64 = 0;
-        let mut audio_pump = options.has_audio().then(|| AudioPump::new(Arc::clone(&session.mixer)));
+        let mut audio_pump = options.has_audio().then(|| PendingAudioPump::new(Arc::clone(&session.mixer)));
         let mut duration_ns: i64 = 0;
         let canvas_stride = (session.output_width as usize) * 4;
         let mut bgra_canvas = if session.needs_bgra_cpu_path || session.gif_writer.is_some() {
@@ -646,109 +655,115 @@ fn run_recording_loop(
             Vec::new()
         };
 
-        'recording: while !stop_requested.load(Ordering::Acquire) {
-            // Check stream errors.
-            for active in &session.streams {
-                if let Some(err) = active.sink.take_error() {
-                    if written_frames == 0 {
+        // An error here ends the loop only: what is recorded until then is kept.
+        let recorded = (|| -> Result<()> {
+            while !stop_requested.load(Ordering::Acquire) {
+                // Check stream errors.
+                for active in &session.streams {
+                    if let Some(err) = active.sink.take_error() {
+                        // Such as Stop sharing in the menu bar, or a window that closed.
                         bail!("ScreenCaptureKit stream stopped: {err}");
                     }
-                    // Stop sharing in the menu bar, or a window that closed: what is recorded is kept.
-                    log::warn!("the recording ended early: {err}");
-                    callbacks.emit_diagnostic(format!("Recording ended early: {err}"));
-                    break 'recording;
                 }
-            }
 
-            if clock.is_paused() {
-                // Drain incoming frames while paused so resume never emits stale pause frames.
-                for active in &mut session.streams {
-                    if let Some(f) = active.sink.take_latest_video() {
-                        active.last_frame = Some(f);
-                    }
-                }
-                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns(), false)?;
+                if clock.is_paused() {
+                    // Drain incoming frames while paused so resume never emits stale pause frames.
+                    take_frames(&mut session.streams);
+                    drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns())?;
 
-                let requested = {
-                    let ctrl = control.0.lock().unwrap();
-                    if ctrl.resume_requested {
-                        Some(ctrl.resume_region)
-                    } else {
-                        None
-                    }
-                };
+                    let requested = {
+                        let ctrl = control.0.lock().unwrap();
+                        if ctrl.resume_requested {
+                            Some(ctrl.resume_region)
+                        } else {
+                            None
+                        }
+                    };
 
-                if let Some(maybe_region) = requested {
-                    if let Some(new_region) = maybe_region
-                        && Some(new_region) != session.current_region
-                    {
-                        retarget_region_streams(&mut session, &options, new_region)?;
-                        session.current_region = Some(new_region);
+                    if let Some(maybe_region) = requested {
+                        if let Some(new_region) = maybe_region
+                            && Some(new_region) != session.current_region
+                        {
+                            retarget_region_streams(&mut session, &options, new_region)?;
+                            session.current_region = Some(new_region);
+                            // The new place's frames, while the clock still stands.
+                            let wait_start = RecordingClock::now_ns();
+                            while !take_frames(&mut session.streams)
+                                && !stop_requested.load(Ordering::Acquire)
+                                && RecordingClock::now_ns() - wait_start < OTHER_FRAMES_TIMEOUT_NS
+                            {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                        }
+                        let mut ctrl = control.0.lock().unwrap();
+                        if ctrl.resume_requested {
+                            clock.resume();
+                            ctrl.resume_requested = false;
+                            ctrl.resume_region = None;
+                        }
+                        continue;
                     }
-                    let mut ctrl = control.0.lock().unwrap();
-                    if ctrl.resume_requested {
-                        clock.resume();
-                        ctrl.resume_requested = false;
-                        ctrl.resume_region = None;
-                    }
+
+                    let (lock, cv) = &*control;
+                    let guard = lock.lock().unwrap();
+                    let _ = cv.wait_timeout(guard, Duration::from_millis(20)).unwrap();
                     continue;
                 }
 
-                let (lock, cv) = &*control;
-                let guard = lock.lock().unwrap();
-                let _ = cv.wait_timeout(guard, Duration::from_millis(20)).unwrap();
-                continue;
-            }
-
-            let elapsed_ns = clock.elapsed_ns();
-            if fixed_duration_ns > 0 && elapsed_ns >= fixed_duration_ns {
-                break;
-            }
-
-            let frame_time_ns = next_frame * NS_PER_SECOND / fps;
-            if elapsed_ns >= frame_time_ns {
-                let due_frame = elapsed_ns * fps / NS_PER_SECOND;
-                if written_frames > 0 && due_frame > next_frame {
-                    dropped_frames += (due_frame - next_frame) as u64;
-                    next_frame = due_frame;
+                let elapsed_ns = clock.elapsed_ns();
+                if fixed_duration_ns > 0 && elapsed_ns >= fixed_duration_ns {
+                    break;
                 }
 
-                for active in &mut session.streams {
-                    if let Some(frame) = active.sink.take_latest_video() {
-                        active.last_frame = Some(frame);
+                let frame_time_ns = next_frame * NS_PER_SECOND / fps;
+                if elapsed_ns >= frame_time_ns {
+                    let due_frame = elapsed_ns * fps / NS_PER_SECOND;
+                    if written_frames > 0 && due_frame > next_frame {
+                        dropped_frames += (due_frame - next_frame) as u64;
+                        next_frame = due_frame;
                     }
+
+                    take_frames(&mut session.streams);
+
+                    let timestamp_ns = next_frame * NS_PER_SECOND / fps;
+                    let end_ns = (next_frame + 1) * NS_PER_SECOND / fps;
+
+                    let accepted = emit_video_frame(
+                        &mut session,
+                        &options,
+                        &mut bgra_canvas,
+                        canvas_stride,
+                        timestamp_ns,
+                    )?;
+                    if accepted {
+                        written_frames += 1;
+                        duration_ns = end_ns;
+                    } else {
+                        dropped_frames += 1;
+                    }
+                    next_frame += 1;
                 }
 
-                let timestamp_ns = next_frame * NS_PER_SECOND / fps;
-                let end_ns = (next_frame + 1) * NS_PER_SECOND / fps;
+                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0))?;
 
-                let accepted = emit_video_frame(
-                    &mut session,
-                    &options,
-                    &mut bgra_canvas,
-                    canvas_stride,
-                    timestamp_ns,
-                )?;
-                if accepted {
-                    written_frames += 1;
-                    duration_ns = end_ns;
+                let remaining_ns = (next_frame * NS_PER_SECOND / fps) - clock.elapsed_ns();
+                if remaining_ns > 1_000_000 {
+                    let wait = Duration::from_nanos(remaining_ns.min(15_000_000) as u64);
+                    let (lock, cv) = &*control;
+                    let guard = lock.lock().unwrap();
+                    let _ = cv.wait_timeout(guard, wait).unwrap();
                 } else {
-                    dropped_frames += 1;
+                    thread::yield_now();
                 }
-                next_frame += 1;
             }
-
-            drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0), false)?;
-
-            let remaining_ns = (next_frame * NS_PER_SECOND / fps) - clock.elapsed_ns();
-            if remaining_ns > 1_000_000 {
-                let wait = Duration::from_nanos(remaining_ns.min(15_000_000) as u64);
-                let (lock, cv) = &*control;
-                let guard = lock.lock().unwrap();
-                let _ = cv.wait_timeout(guard, wait).unwrap();
-            } else {
-                thread::yield_now();
+            Ok(())
+        })();
+        if let Err(err) = recorded {
+            if written_frames == 0 {
+                return Err(err);
             }
+            log::warn!("the recording ended early: {err:#}");
+            callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
         }
 
         // Stop capture sources before finalizing audio and container output.
@@ -776,14 +791,17 @@ fn run_recording_loop(
             bail!("Recording aborted.");
         }
 
-        drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, duration_ns, true)?;
-
         if written_frames == 0 {
             bail!("No video frames were accepted by the encoder.");
         }
 
+        if let Some(mp4) = session.mp4_writer.as_mut() {
+            mp4.mark_video_finished();
+        }
+        flush_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, duration_ns, FINAL_AUDIO_DRAIN_TIMEOUT)?;
+
         if let Some(mut mp4) = session.mp4_writer.take() {
-            mp4.finish()?;
+            mp4.finish(duration_ns)?;
         }
         if let Some(gif) = session.gif_writer.take() {
             let cb = callbacks.clone();
@@ -1059,12 +1077,27 @@ fn emit_video_frame(
 
 fn drain_audio_until(
     writer: Option<&mut AvAssetWriterEncoder>,
-    pump: &mut Option<AudioPump>,
+    pump: &mut Option<PendingAudioPump>,
     until_ns: i64,
-    partial: bool,
 ) -> Result<()> {
     let (Some(writer), Some(pump)) = (writer, pump) else {
         return Ok(());
     };
-    pump.drain_until(until_ns, partial, |pcm, at| writer.write_audio_pcm_i16(pcm, at))
+    pump.try_drain_until(until_ns, false, |pcm, at| writer.write_audio_pcm_i16(pcm, at))
+}
+
+fn flush_audio_until(
+    writer: Option<&mut AvAssetWriterEncoder>,
+    pump: &mut Option<PendingAudioPump>,
+    until_ns: i64,
+    timeout: Duration,
+) -> Result<()> {
+    let (Some(writer), Some(pump)) = (writer, pump) else {
+        return Ok(());
+    };
+    let remaining = pump.flush_remaining_until(until_ns, timeout, |pcm, at| writer.write_audio_pcm_i16(pcm, at))?;
+    if remaining > 0 {
+        log::warn!("Timed out draining {remaining} pending audio chunk(s) at recording finish.");
+    }
+    Ok(())
 }

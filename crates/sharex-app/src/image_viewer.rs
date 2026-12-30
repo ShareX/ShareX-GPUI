@@ -192,7 +192,7 @@ fn open_window(opening: Opening, screen: Screen, owner: Option<AnyWindowHandle>,
         titlebar: None,
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -524,7 +524,8 @@ impl ImageViewer {
             }
             return;
         }
-        if let Some(offset) = wheel_navigation(notches, &self.playlist) {
+        let step = sharex_ui::wheel::step(e.delta, e.modifiers.shift);
+        if let Some(offset) = wheel_navigation(step as f32, &self.playlist) {
             self.navigate(offset, window, cx);
         }
     }

@@ -56,7 +56,13 @@ fn download(what: &str, url: &str, sha256_hex: &str, to: &Path) -> Result<(), St
         .timeout_read(Duration::from_secs(120))
         .try_proxy_from_env(true)
         .build();
-    let response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    let mut request = agent.get(url);
+    // GitHub's package server, where Homebrew's packages are, wants a token also for what everyone may have: this one is
+    // for anyone, the one Homebrew sends.
+    if url.starts_with("https://ghcr.io/") {
+        request = request.set("Authorization", "Bearer QQ==");
+    }
+    let response = request.call().map_err(|e| format!("{url}: {e}"))?;
     let mut bytes = Vec::new();
     response.into_reader().take(1 << 30).read_to_end(&mut bytes).map_err(|e| format!("{url}: {e}"))?;
     let hash = hex(&Sha256::digest(&bytes));

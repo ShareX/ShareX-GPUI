@@ -546,13 +546,6 @@ pub(super) fn join_texts(texts: &[String]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Whether a key opens the task menu from the keyboard: the context menu key (Shift too) or Shift+F10, the system's
-/// keys for a context menu. The C# app opens no menu from the keyboard (#444). The caller
-/// leaves out Ctrl, Alt and Cmd.
-pub(super) fn is_menu_key(key: &str, shift: bool) -> bool {
-    key == "menu" || (key == "f10" && shift)
-}
-
 /// The task the keyboard's menu opens at: the focused task while it is selected, else the last one selected. None when
 /// nothing is selected: the menu of the area beside the tasks opens then, as a right-click beside them opens it.
 pub(super) fn key_menu_task(selected: &[u64], keyboard_focus: Option<u64>) -> Option<u64> {
@@ -747,7 +740,7 @@ impl MainWindow {
         cx.stop_propagation();
     }
 
-    /// The context menu key or Shift+F10 in the task area ([`is_menu_key`]): the menu a right-click opens, at the
+    /// The context menu key or Shift+F10 in the task area ([`sharex_ui::keys::opens_menu`]; the C# app opens no menu from the keyboard, #444): the menu a right-click opens, at the
     /// focused task ([`key_menu_task`], [`key_menu_place`]), or the area's menu at its corner with no task selected. The
     /// menu takes the keyboard focus when it is drawn, as after a right-click.
     pub(super) fn open_menu_from_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -819,7 +812,7 @@ impl MainWindow {
             cx.stop_propagation();
             return;
         }
-        match route_key(&k.key, k.modifiers.control || k.modifiers.platform, k.modifiers.shift, k.modifiers.alt, menu_open, dialog_open) {
+        match route_key(sharex_ui::keys::key_name(k), k.modifiers.control || k.modifiers.platform, k.modifiers.shift, k.modifiers.alt, menu_open, dialog_open) {
             KeyRoute::Ignore => return,
             KeyRoute::CloseMenu => {
                 self.task_area_menu = None;
@@ -858,15 +851,9 @@ impl MainWindow {
                 }
             }
             Command::TryOpen => {
-                // `TryOpen`: the shortened URL, else the URL, else the file.
-                if let Some((t, s)) = first {
-                    if s.shortened_url {
-                        sharex_core::shell::open_url(t.shortened_url.as_deref().unwrap_or_default());
-                    } else if s.url {
-                        sharex_core::shell::open_url(t.url.as_deref().unwrap_or_default());
-                    } else if s.file_path_valid {
-                        sharex_core::shell::open_path(&file(t));
-                    }
+                // `TryOpen`: the shortened URL, else the URL, else the file, as a double-click on its row does.
+                if let Some(open) = first.and_then(|(t, _)| super::task_list::try_open_command(t)) {
+                    open.run(cx);
                 }
             }
             Command::Copy(what) => self.copy(what, tasks, &statuses, cx),
@@ -1271,16 +1258,6 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
         Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h)))
-    }
-
-    #[test]
-    fn the_context_menu_key_and_shift_f10_open_the_menu() {
-        assert!(is_menu_key("menu", false));
-        assert!(is_menu_key("menu", true));
-        assert!(is_menu_key("f10", true));
-        assert!(!is_menu_key("f10", false));
-        assert!(!is_menu_key("f9", true));
-        assert!(!is_menu_key("m", false));
     }
 
     #[test]

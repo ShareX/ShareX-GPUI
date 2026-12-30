@@ -23,10 +23,10 @@ pub fn package_json(preset: &ImageEffectPreset) -> String {
 }
 
 /// `ImageEffectPackager.Package`: `Config.json` and every image file under `assets` (named from the assets folder's
-/// own name down, so they extract into a folder of that name).
+/// own name down, so they extract into a folder of that name). An image that can't be read or a full disk leaves the package
+/// that was there.
 pub fn package(output: &Path, json: &str, assets: Option<&Path>) -> std::io::Result<()> {
-    let file = std::fs::File::create(output)?;
-    let mut zip = zip::ZipWriter::new(file);
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     zip.start_file(CONFIG_FILE_NAME, options).map_err(std::io::Error::other)?;
     zip.write_all(json.as_bytes())?;
@@ -41,8 +41,8 @@ pub fn package(output: &Path, json: &str, assets: Option<&Path>) -> std::io::Res
             zip.write_all(&std::fs::read(&path)?)?;
         }
     }
-    zip.finish().map_err(std::io::Error::other)?;
-    Ok(())
+    let bytes = zip.finish().map_err(std::io::Error::other)?.into_inner();
+    sharex_imaging::write_file(output, &bytes)
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {

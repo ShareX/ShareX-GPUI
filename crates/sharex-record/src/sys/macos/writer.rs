@@ -1,4 +1,4 @@
-//! Hardware-accelerated MP4 (`AVAssetWriter` + VideoToolbox H.264 + AAC 48 kHz) writer.
+//! Hardware-accelerated MP4 (`AVAssetWriter` + VideoToolbox H.264 or HEVC + AAC 48 kHz) writer.
 
 use crate::{AudioMixer, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Result, anyhow, bail};
@@ -8,7 +8,7 @@ use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterStatus,
     AVFileTypeMPEG4, AVMediaTypeAudio, AVMediaTypeVideo, AVVideoAverageBitRateKey, AVVideoCodecKey,
-    AVVideoCodecTypeH264, AVVideoColorPrimaries_ITU_R_709_2, AVVideoColorPrimariesKey,
+    AVVideoCodecTypeH264, AVVideoCodecTypeHEVC, AVVideoColorPrimaries_ITU_R_709_2, AVVideoColorPrimariesKey,
     AVVideoColorPropertiesKey, AVVideoCompressionPropertiesKey, AVVideoExpectedSourceFrameRateKey,
     AVVideoHeightKey, AVVideoMaxKeyFrameIntervalKey, AVVideoProfileLevelH264HighAutoLevel,
     AVVideoProfileLevelKey, AVVideoTransferFunction_ITU_R_709_2, AVVideoTransferFunctionKey,
@@ -34,10 +34,14 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::{Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const H264_CODEC_FOURCC: u32 = 0x6176_6331; // 'avc1' (`kCMVideoCodecType_H264`)
-const FINISH_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most pixels Apple's H.264 encoders take, and the longest side: a 5K or 6K display has more.
+const H264_MAX_PIXELS: u64 = 4096 * 2304;
+const H264_MAX_SIDE: u32 = 4096;
+/// How long the file may take to be written out: a recording that isn't finished is lost, and a slow disk has a lot left
+/// to write at the end of a long one.
+const FINISH_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[link(name = "VideoToolbox", kind = "framework")]
 unsafe extern "C" {
@@ -47,8 +51,41 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-/// Probes VideoToolbox for an H.264 encoder and reports whether hardware acceleration is present.
-pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Codec {
+    H264,
+    Hevc,
+}
+
+impl Codec {
+    /// The codecs to try for a video of this size, the best first.
+    fn for_size(width: u32, height: u32) -> &'static [Self] {
+        if width.max(height) > H264_MAX_SIDE || u64::from(width) * u64::from(height) > H264_MAX_PIXELS {
+            &[Self::Hevc, Self::H264]
+        } else {
+            &[Self::H264]
+        }
+    }
+
+    /// `kCMVideoCodecType_H264` (`avc1`) or `kCMVideoCodecType_HEVC` (`hvc1`).
+    fn fourcc(self) -> u32 {
+        u32::from_be_bytes(match self {
+            Self::H264 => *b"avc1",
+            Self::Hevc => *b"hvc1",
+        })
+    }
+
+    /// The name of an encoder VideoToolbox gives none for.
+    fn default_name(self) -> &'static str {
+        match self {
+            Self::H264 => "Apple VideoToolbox H.264",
+            Self::Hevc => "Apple VideoToolbox HEVC",
+        }
+    }
+}
+
+/// Probes VideoToolbox for an encoder of `codec` and reports whether hardware acceleration is present.
+fn probe_encoder(codec: Codec) -> VideoEncoderInfo {
     let mut list_ptr: *const CFArray = null();
     let status = unsafe { VTCopyVideoEncoderList(null(), &mut list_ptr) };
 
@@ -76,7 +113,7 @@ pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
                 continue;
             };
             let codec_num: u32 = unsafe { objc2::msg_send![&*codec_obj, unsignedIntValue] };
-            if codec_num != H264_CODEC_FOURCC {
+            if codec_num != codec.fourcc() {
                 continue;
             }
             let is_hw: bool = dict
@@ -90,7 +127,7 @@ pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
                     let s: Retained<NSString> = unsafe { objc2::msg_send![&*o, description] };
                     s.to_string()
                 })
-                .unwrap_or_else(|| "Apple VideoToolbox H.264".into());
+                .unwrap_or_else(|| codec.default_name().into());
 
             if is_hw {
                 hw_name = Some(label);
@@ -102,28 +139,25 @@ pub fn probe_h264_encoder(require_hardware: bool) -> Result<VideoEncoderInfo> {
     }
 
     if let Some(name) = hw_name {
-        return Ok(VideoEncoderInfo {
+        return VideoEncoderInfo {
             name,
             is_hardware_accelerated: true,
             is_gpu_surface_aware: true,
-        });
+        };
     }
 
-    if require_hardware && status == 0 && sw_name.is_some() {
-        bail!(
-            "No hardware-accelerated VideoToolbox H.264 encoder is available, and \
-             RequireHardwareEncoder is enabled."
-        );
+    if status == 0 && sw_name.is_some() {
+        log::warn!("no hardware {codec:?} encoder of VideoToolbox is available: the processor encodes the recording");
     }
 
-    Ok(VideoEncoderInfo {
-        name: sw_name.unwrap_or_else(|| "Apple VideoToolbox H.264".into()),
+    VideoEncoderInfo {
+        name: sw_name.unwrap_or_else(|| codec.default_name().into()),
         is_hardware_accelerated: status != 0,
         is_gpu_surface_aware: true,
-    })
+    }
 }
 
-/// `AVAssetWriter` wrapper writing H.264 video and optional 48 kHz stereo AAC audio to `.mp4`.
+/// `AVAssetWriter` wrapper writing H.264 or HEVC video and optional 48 kHz stereo AAC audio to `.mp4`.
 pub struct AvAssetWriterEncoder {
     output_path: PathBuf,
     width: u32,
@@ -136,6 +170,7 @@ pub struct AvAssetWriterEncoder {
     pcm_format_desc: Option<CFRetained<CMAudioFormatDescription>>,
     encoder_info: VideoEncoderInfo,
     session_started: bool,
+    video_finished: bool,
     finished: bool,
 }
 
@@ -149,8 +184,6 @@ impl AvAssetWriterEncoder {
         height: u32,
         pixel_format: u32,
     ) -> Result<Self> {
-        let encoder_info = probe_h264_encoder(options.require_hardware_encoder)?;
-
         crate::create_parent_dir(&options.output_path)?;
         // `AVAssetWriter` refuses to overwrite an existing file; remove any empty placeholder.
         if options.output_path.exists() {
@@ -169,10 +202,19 @@ impl AvAssetWriterEncoder {
         let writer = unsafe { AVAssetWriter::assetWriterWithURL_fileType_error(&url, file_type) }
             .map_err(|e| anyhow!("Creating AVAssetWriter failed: {}", e.localizedDescription()))?;
 
-        // Build video compression settings dictionary.
-        let video_settings = build_video_settings(options, width, height)?;
         let media_video = unsafe { AVMediaTypeVideo }
             .ok_or_else(|| anyhow!("AVMediaTypeVideo constant unavailable."))?;
+        // The last one is taken unasked, for `canAddInput` below to refuse.
+        let codecs = Codec::for_size(width, height);
+        let (mut codec, mut video_settings) = (codecs[0], build_video_settings(options, codecs[0], width, height)?);
+        for &next in &codecs[1..] {
+            if unsafe { writer.canApplyOutputSettings_forMediaType(Some(&video_settings), media_video) } {
+                break;
+            }
+            log::warn!("{codec:?} can't record {width}x{height} here, trying {next:?}");
+            (codec, video_settings) = (next, build_video_settings(options, next, width, height)?);
+        }
+        let encoder_info = probe_encoder(codec);
         let video_input = unsafe {
             AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
                 media_video,
@@ -190,7 +232,7 @@ impl AvAssetWriterEncoder {
         };
 
         if !unsafe { writer.canAddInput(&video_input) } {
-            bail!("AVAssetWriter rejected the H.264 video input configuration.");
+            bail!("AVAssetWriter rejected the {codec:?} video input configuration.");
         }
         unsafe { writer.addInput(&video_input) };
 
@@ -233,6 +275,7 @@ impl AvAssetWriterEncoder {
             pcm_format_desc,
             encoder_info,
             session_started: false,
+            video_finished: false,
             finished: false,
         })
     }
@@ -300,31 +343,28 @@ impl AvAssetWriterEncoder {
         Ok(true)
     }
 
-    /// Appends interleaved 48 kHz stereo signed 16-bit PCM samples starting at `first_frame`.
-    pub fn write_audio_pcm_i16(&mut self, samples: &[i16], first_frame: i64) -> Result<()> {
+    /// Attempts to append interleaved 48 kHz stereo signed 16-bit PCM samples starting at `first_frame`.
+    /// Returns `Ok(false)` without blocking when the session has not started yet or the AAC input queue is
+    /// backpressured, so the caller can retain and retry the chunk.
+    pub fn write_audio_pcm_i16(&mut self, samples: &[i16], first_frame: i64) -> Result<bool> {
         if samples.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         let (Some(audio_input), Some(fmt_desc)) = (&self.audio_input, &self.pcm_format_desc) else {
-            return Ok(());
+            return Ok(true);
         };
         if !self.session_started {
-            return Ok(());
+            return Ok(false);
         }
         self.check_writer_status()?;
 
-        // Brief bounded wait if the AAC input queue is momentarily full.
-        let deadline = Instant::now() + Duration::from_millis(25);
-        while !unsafe { audio_input.isReadyForMoreMediaData() } {
-            if Instant::now() >= deadline {
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(1));
+        if !unsafe { audio_input.isReadyForMoreMediaData() } {
+            return Ok(false);
         }
 
         let frame_count = samples.len() / AudioMixer::CHANNELS;
         if frame_count == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let byte_len = frame_count * AudioMixer::CHANNELS * std::mem::size_of::<i16>();
 
@@ -391,19 +431,32 @@ impl AvAssetWriterEncoder {
             let reason = writer_error_string(&self.writer);
             bail!("AVAssetWriter failed to append audio sample buffer: {reason}");
         }
-        Ok(())
+        Ok(true)
     }
 
-    /// Finalizes the MP4 container and flushes the moov atom cleanly.
-    pub fn finish(&mut self) -> Result<()> {
+    /// Marks the video input finished before the final audio drain so `AVAssetWriter` does not hold
+    /// audio backpressured while waiting for further video frames to interleave.
+    pub fn mark_video_finished(&mut self) {
+        if !self.video_finished && !self.finished {
+            self.video_finished = true;
+            unsafe { self.video_input.markAsFinished() };
+        }
+    }
+
+    /// Finalizes the MP4 container and flushes the moov atom cleanly. The video ends at `duration_ns`: without it,
+    /// AVFoundation ends it at the last frame's own timestamp, so that frame isn't shown.
+    pub fn finish(&mut self, duration_ns: i64) -> Result<()> {
         if self.finished {
             return Ok(());
         }
+        self.mark_video_finished();
         self.finished = true;
         unsafe {
-            self.video_input.markAsFinished();
             if let Some(audio_input) = &self.audio_input {
                 audio_input.markAsFinished();
+            }
+            if self.session_started {
+                self.writer.endSessionAtSourceTime(CMTime::new(duration_ns.max(0), 1_000_000_000));
             }
         }
 
@@ -462,12 +515,16 @@ fn writer_error_string(writer: &AVAssetWriter) -> String {
 
 fn build_video_settings(
     options: &RecordingOptions,
+    codec: Codec,
     width: u32,
     height: u32,
 ) -> Result<Retained<NSDictionary<NSString, AnyObject>>> {
     let k_codec = unsafe { AVVideoCodecKey }.ok_or_else(|| anyhow!("AVVideoCodecKey missing"))?;
-    let v_h264 =
-        unsafe { AVVideoCodecTypeH264 }.ok_or_else(|| anyhow!("AVVideoCodecTypeH264 missing"))?;
+    let v_codec = match codec {
+        Codec::H264 => unsafe { AVVideoCodecTypeH264 },
+        Codec::Hevc => unsafe { AVVideoCodecTypeHEVC },
+    }
+    .ok_or_else(|| anyhow!("no AVVideoCodecType for {codec:?}"))?;
     let k_width = unsafe { AVVideoWidthKey }.ok_or_else(|| anyhow!("AVVideoWidthKey missing"))?;
     let k_height =
         unsafe { AVVideoHeightKey }.ok_or_else(|| anyhow!("AVVideoHeightKey missing"))?;
@@ -487,14 +544,15 @@ fn build_video_settings(
     let v_bitrate = number_u32_obj(options.video_bitrate);
     let v_fps = number_u32_obj(options.frames_per_second);
     let v_keyframe = number_u32_obj(options.frames_per_second.saturating_mul(2).max(1));
-    let v_profile_obj = retain_nsstring_as_any(v_profile);
+    let (mut comp_keys, mut comp_vals) = (vec![k_bitrate, k_fps, k_keyframe], vec![v_bitrate, v_fps, v_keyframe]);
+    // HEVC's own default is its Main profile at the level the size needs.
+    if codec == Codec::H264 {
+        comp_keys.push(k_profile);
+        comp_vals.push(retain_nsstring_as_any(v_profile));
+    }
+    let comp_dict = NSDictionary::from_retained_objects(&comp_keys, &comp_vals);
 
-    let comp_dict = NSDictionary::from_retained_objects(
-        &[k_bitrate, k_profile, k_fps, k_keyframe],
-        &[v_bitrate, v_profile_obj, v_fps, v_keyframe],
-    );
-
-    let v_codec_obj = retain_nsstring_as_any(v_h264);
+    let v_codec_obj = retain_nsstring_as_any(v_codec);
     let v_width = number_u32_obj(width);
     let v_height = number_u32_obj(height);
     let v_comp_obj: Retained<AnyObject> = comp_dict.into();
@@ -615,4 +673,45 @@ fn retain_nsstring_as_any(s: &NSString) -> Retained<AnyObject> {
     // SAFETY: `s` is a valid live `NSString` reference; retaining increments its retain count.
     unsafe { Retained::retain(s as *const NSString as *mut AnyObject) }
         .expect("retaining a valid NSString reference cannot return null")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_size_over_what_h264_takes_is_recorded_in_hevc() {
+        for (width, height) in [(1920, 1080), (3840, 2160), (2160, 3840), (4096, 2304)] {
+            assert_eq!(Codec::for_size(width, height), [Codec::H264], "{width}x{height}");
+        }
+        for (width, height) in [(5120, 2880), (6016, 3384), (5120, 1440), (3456, 4096)] {
+            assert_eq!(Codec::for_size(width, height), [Codec::Hevc, Codec::H264], "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn writes_a_usual_and_a_5k_recording() {
+        let dir = sharex_test_support::temp_dir("mac-writer");
+        for (width, height) in [(1280, 720), (5120, 2880)] {
+            let output_path = dir.join(format!("{width}.mp4"));
+            let options = RecordingOptions { output_path: output_path.clone(), capture_system_audio: false, ..Default::default() };
+            let mut writer = AvAssetWriterEncoder::new(&options, width, height, crate::sys::macos::config::PIXEL_FORMAT_420V).unwrap();
+            let mut written = 0;
+            for frame in 0..200 {
+                let buffer = writer.allocate_pixel_buffer().unwrap();
+                written += usize::from(writer.write_video_pixel_buffer(&buffer, frame * 33_333_333).unwrap());
+                if written == 5 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            writer.finish(7_000_000_000).unwrap();
+            println!("{width}x{height}: {:?}", writer.encoder_info());
+            assert_eq!(written, 5, "{width}x{height}");
+            let file = sharex_ffmpeg::Input::open(&output_path).unwrap();
+            let video = file.best(sharex_ffmpeg::Kind::Video).unwrap();
+            println!("{width}x{height}: {}", video.codec);
+            assert!(video.codec == "h264" || width == 5120 && video.codec == "hevc", "{}", video.codec);
+        }
+    }
 }

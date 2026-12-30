@@ -12,6 +12,7 @@ license.workspace = true
 routes-ui = []
 
 [dependencies]
+sharex-files.workspace = true
 sharex-panic.workspace = true
 gpui.workspace = true
 sharex-annotate.workspace = true
@@ -31,6 +32,7 @@ sharex-video-editor-ui.workspace = true
 sharex-audio-editor-ui.workspace = true
 sharex-uploaders.workspace = true
 sharex-l10n.workspace = true
+sharex-media.workspace = true
 sharex-media-ui.workspace = true
 sharex-record.workspace = true
 sharex-region.workspace = true
@@ -51,6 +53,8 @@ log.workspace = true
 arboard.workspace = true
 chrono.workspace = true
 serde_json.workspace = true
+# The checksum of a downloaded OCR model.
+sha2.workspace = true
 base64 = "0.23"
 global-hotkey = "0.11"
 async-channel = "2"

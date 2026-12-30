@@ -324,6 +324,7 @@ pub fn open(cx: &mut App) {
     if let Some(handle) = cx.global::<OpenWindow>().0
         && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
+        crate::platform::focus_own_window_in_compositor(tr(m::CustomUploaderSettingsWindow_Title).to_string(), cx);
         return;
     }
     let Some(opening) = sharex_ui::single_window::begin("custom uploader settings", cx) else { return };
@@ -333,7 +334,7 @@ pub fn open(cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(900.0), px(620.0))),
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let result = cx.open_window(options, move |window, cx| {
@@ -1057,7 +1058,7 @@ fn dense(state: &Entity<InputState>, mark: Option<&'static str>, name: &'static 
         .min_h(px(30.0))
         .h(px(30.0))
         .px(px(7.0))
-        .when(is_syntax, |d| d.text_font(crate::main_window::monospace_font()))
+        .when(is_syntax, |d| d.text_font(sharex_ui::fonts::monospace()))
         .child(div().flex_1().relative().child(text_box).children(mark.and_then(|m| watermark(state, m, 0.0, cx))))
 }
 
@@ -1185,6 +1186,8 @@ impl CustomUploaderSettings {
                     .child(
                         div()
                             .flex_1()
+                            // A long title (Ukrainian, Polish) wraps instead of pushing the buttons out.
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .gap(px(1.0))
@@ -1239,9 +1242,11 @@ impl CustomUploaderSettings {
                             .child(sharex_ui::a11y::name(compact("export", ButtonContent::TextBlock, has_selection, &p), tr(m::CustomUploaderSettingsWindow_Export)).flex_1().h(px(40.0)).child(button_icon(i::UPLOAD, 15.0, false, has_selection, &p)).button_tip_if_enabled(has_selection, tr(m::CustomUploaderSettingsWindow_Export)).when(has_selection, |d| d.on_click(cx.listener(|this, _, w, cx| this.export(w, cx)))))
                             .child(sharex_ui::a11y::name(compact("remove", ButtonContent::TextBlock, has_selection, &p), tr(m::CustomUploaderSettingsWindow_Remove)).flex_1().h(px(40.0)).child(button_icon(i::TRASH, 15.0, false, has_selection, &p)).button_tip_if_enabled(has_selection, tr(m::CustomUploaderSettingsWindow_Remove)).when(has_selection, |d| d.on_click(cx.listener(|this, _, w, cx| this.remove(w, cx))))),
                     )
+                    // One under the other where they don't fit beside each other (Russian).
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap(px(4.0))
                             .child(sharex_ui::a11y::name(compact("export-all", ButtonContent::Text, total > 0, &p), tr(m::CustomUploaderSettingsWindow_ExportAll)).flex_1().h(px(40.0)).child(tr(m::CustomUploaderSettingsWindow_ExportAll)).when(total > 0, |d| d.on_click(cx.listener(|this, _, w, cx| this.export_all(w, cx)))))
                             .child(sharex_ui::a11y::name(compact("clear-all", ButtonContent::Text, total > 0, &p), tr(m::CustomUploaderSettingsWindow_ClearAll)).flex_1().h(px(40.0)).child(tr(m::CustomUploaderSettingsWindow_ClearAll)).when(total > 0, |d| d.on_click(cx.listener(|this, _, w, cx| this.clear(w, cx))))),
@@ -1556,7 +1561,7 @@ impl CustomUploaderSettings {
                             // `MinHeight` with them.
                             .child({
                                 let text_area = sharex_ui::text_menu::textarea(Textarea::new(&data_state).appearance(false).aria_label(tr(m::CustomUploaderSettingsWindow_RequestData)).with_size(gpui::component::Size::XSmall).text_size(px(14.0)).line_height(px(14.0 * crate::response_window::CASCADIA_MONO_LINE_HEIGHT)), &data_state).variables(self.syntax_menu(SyntaxTarget::BodyData, cx));
-                                text_area_box(&data_state, VerticalContent::Center, gpui::component::Size::XSmall, false, true, &p, text_area, cx).min_h(px(300.0)).px(px(3.0)).py(px(4.0)).text_font(crate::main_window::monospace_font())
+                                text_area_box(&data_state, VerticalContent::Center, gpui::component::Size::XSmall, false, true, &p, text_area, cx).min_h(px(300.0)).px(px(3.0)).py(px(4.0)).text_font(sharex_ui::fonts::monospace())
                             }),
                     );
                 } else {
@@ -1706,7 +1711,7 @@ impl CustomUploaderSettings {
         // `TextBox.dense syntax-input` (padding 7,4) holding a multi-line box: the extra-small textarea pads its text 4
         // left and right and 0 above and below, so 3 more makes the 7.
         let text_area = |state: &Entity<TextareaState>, height: f32, cx: &App| {
-            text_box_for(&gpui::Focusable::focus_handle(state, cx), true, &p).h(px(height)).items_start().px(px(3.0)).py(px(4.0)).text_font(crate::main_window::monospace_font())
+            text_box_for(&gpui::Focusable::focus_handle(state, cx), true, &p).h(px(height)).items_start().px(px(3.0)).py(px(4.0)).text_font(sharex_ui::fonts::monospace())
         };
         let mono = |t: Textarea| t.with_size(gpui::component::Size::XSmall).text_size(px(14.0)).line_height(px(14.0 * crate::response_window::CASCADIA_MONO_LINE_HEIGHT)).h_full();
         let content: AnyElement = match self.modal.as_ref()? {
@@ -1990,7 +1995,7 @@ fn update_folder(dir: &Path) -> usize {
         .map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sxcu")))
         .filter(|p| match CustomUploaderItem::from_file(p) {
-            Ok(item) => std::fs::write(p, item.to_json()).inspect_err(|e| log::error!("{}: {e}", p.display())).is_ok(),
+            Ok(item) => sharex_imaging::write_file(p, item.to_json().as_bytes()).inspect_err(|e| log::error!("{}: {e}", p.display())).is_ok(),
             Err(e) => {
                 log::error!("{}: {e}", p.display());
                 false

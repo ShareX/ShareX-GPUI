@@ -6,6 +6,7 @@ use crate::timeline::track_color;
 use crate::window::AudioEditorWindow;
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_audio_editor::model::{Id, Track, VOLUMES};
+use sharex_core::locale::decimal;
 use sharex_icons::{app as i, audio_editor as ai};
 use sharex_l10n::{audio_editor as a, history as hi, main as mn, tools as t, tr, video_editor as v};
 use sharex_media_ui::controls::{accent_button, tool_button};
@@ -23,9 +24,9 @@ use sharex_ui::{hsla, icon};
 /// The loudest that the sliders go to: more is rarely wanted, and the rest has more room.
 pub const LOUDEST: f64 = 12.0;
 
-/// A volume in decibels as text.
+/// A volume in decibels as text, in the region's number format.
 pub fn decibels(volume: f64) -> String {
-    let number = if volume <= VOLUMES.0 { "-∞".to_owned() } else { format!("{:.1}", (volume * 10.0).round() / 10.0 + 0.0) };
+    let number = if volume <= VOLUMES.0 { "-∞".to_owned() } else { decimal((volume * 10.0).round() / 10.0 + 0.0, 1) };
     tr(a::Decibels).replace("{0}", &number)
 }
 
@@ -239,7 +240,8 @@ mod tests {
 
     #[test]
     fn values_read_well() {
-        assert_eq!([-60.0, -0.04, 3.0, -12.25].map(decibels), ["-∞ dB", "0.0 dB", "3.0 dB", "-12.3 dB"]);
+        let dot = sharex_core::locale::decimal_separator();
+        assert_eq!([-60.0, -0.04, 3.0, -12.25].map(decibels), ["-∞ dB", "0.0 dB", "3.0 dB", "-12.3 dB"].map(|t| t.replace('.', &dot)));
         assert_eq!([-1.0, -0.001, 0.25].map(balance), ["-100%", "0%", "25%"]);
     }
 }

@@ -25,6 +25,7 @@ use sharex_ui::hsla;
 use sharex_uploaders::config::{AmazonS3Settings, AmazonS3StorageClass};
 use sharex_uploaders::s3::{S3_ENDPOINTS, s3_endpoint_for, s3_preview_url_at};
 use std::rc::Rc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// The uploader id of an Amazon S3 instance.
@@ -628,17 +629,19 @@ fn number_editor(
     // A button stops at its end of the range (`SetValidSpinDirection`); with no number in the box both step.
     let value = state.read(cx).value().trim().parse::<i64>().ok();
     let can = |up: bool| enabled && value.is_none_or(|v| if up { v < MAX_MULTIPART_CONCURRENCY } else { v > MIN_MULTIPART_CONCURRENCY });
-    let spin = |suffix: &str, up: bool, delta: i64| {
+    let step = |delta: i64| {
         let state = state.clone();
-        sharex_ui::form::spin_button(SharedString::from(format!("s3-{key}-{suffix}")), up, can(up), p, move |_, window, cx| {
+        move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
             let next = step_concurrency(state.read(cx).value().as_ref(), delta);
             state.set_text(next, window, cx);
-        })
+        }
     };
+    let spin = |suffix: &str, up: bool, delta: i64| sharex_ui::form::spin_button(SharedString::from(format!("s3-{key}-{suffix}")), up, can(up), p, step(delta));
     div().flex().items_center().child(
         text_box_frame(enabled, p)
             .w(px(130.0))
             .pr(px(0.0))
+            .spin_keys(state, can(true).then(|| step(1)), can(false).then(|| step(-1)))
             .child(
                 div().flex_1().min_w_0().child(
                     sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state)

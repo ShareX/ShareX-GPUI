@@ -134,10 +134,6 @@ impl Slider {
 }
 
 /// The value at a horizontal position: the thumb's centre travels from half a thumb in from each end.
-pub fn value_at(x: f32, left: f32, width: f32, min: f32, max: f32, step: f32) -> f32 {
-    value_under(x, left, width, min, max, step, THUMB)
-}
-
 fn value_under(x: f32, left: f32, width: f32, min: f32, max: f32, step: f32, thumb: f32) -> f32 {
     let travel = (width - thumb).max(1.0);
     let f = ((x - left - thumb / 2.0) / travel).clamp(0.0, 1.0);
@@ -348,7 +344,7 @@ impl RenderOnce for Slider {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_value, move_to_next_tick, value_at, Range};
+    use super::{key_value, move_to_next_tick, value_under, Range, THUMB};
 
     fn key(k: &str, v: f32, min: f32, max: f32, step: f32, small: f32, large: f32) -> Option<f32> {
         key_value(k, false, v, Range { min, max, step, small, large })
@@ -407,10 +403,10 @@ mod tests {
     #[test]
     fn values_follow_the_thumb_travel_and_snap() {
         // 120 wide: the thumb centre goes from 10 to 110.
-        assert_eq!(value_at(10.0, 0.0, 120.0, 1.0, 30.0, 1.0), 1.0);
-        assert_eq!(value_at(110.0, 0.0, 120.0, 1.0, 30.0, 1.0), 30.0);
-        assert_eq!(value_at(60.0, 0.0, 120.0, 0.0, 100.0, 1.0), 50.0);
-        assert_eq!(value_at(-50.0, 0.0, 120.0, 0.0, 100.0, 1.0), 0.0);
-        assert_eq!(value_at(61.0, 0.0, 120.0, 0.0, 1.0, 0.01), 0.51);
+        assert_eq!(value_under(10.0, 0.0, 120.0, 1.0, 30.0, 1.0, THUMB), 1.0);
+        assert_eq!(value_under(110.0, 0.0, 120.0, 1.0, 30.0, 1.0, THUMB), 30.0);
+        assert_eq!(value_under(60.0, 0.0, 120.0, 0.0, 100.0, 1.0, THUMB), 50.0);
+        assert_eq!(value_under(-50.0, 0.0, 120.0, 0.0, 100.0, 1.0, THUMB), 0.0);
+        assert_eq!(value_under(61.0, 0.0, 120.0, 0.0, 1.0, 0.01, THUMB), 0.51);
     }
 }

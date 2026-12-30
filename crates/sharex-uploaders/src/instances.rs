@@ -958,7 +958,7 @@ fn restore_file(path: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
         Some(b) => {
             let temp = path.with_extension("json.restore");
             sharex_core::sys::write_owner_only(&temp, b).map_err(|e| e.to_string())?;
-            std::fs::rename(&temp, path).map_err(|e| e.to_string())
+            sharex_files::rename(&temp, path).map_err(|e| e.to_string())
         }
         None => match std::fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),

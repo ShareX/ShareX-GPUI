@@ -225,7 +225,6 @@ mod tests {
     use super::*;
     use crate::PixelRect;
     use image::Rgba;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     fn monitor(name: &str, logical: (f32, f32, f32, f32), bounds: PixelRect, scale_factor: f32) -> MonitorInfo {
         MonitorInfo {
@@ -393,13 +392,7 @@ mod tests {
 
     #[test]
     fn remove_if_regular_file_skips_symlinks_and_directories() {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "sharex-portal-test-{}-{}",
-            std::process::id(),
-            NEXT_ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("portal");
 
         let regular = dir.join("shot.png");
         std::fs::write(&regular, b"png").unwrap();
@@ -421,7 +414,5 @@ mod tests {
 
         remove_if_regular_file(&regular);
         assert!(!regular.exists(), "regular file should be deleted");
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -608,8 +608,8 @@ impl EraserFill {
         }
         let left = (r.left.floor() as i32).clamp(0, w - 1);
         let top = (r.top.floor() as i32).clamp(0, h - 1);
-        let right = ((r.right.ceil() as i32 - 1).max(left)).clamp(0, w - 1);
-        let bottom = ((r.bottom.ceil() as i32 - 1).max(top)).clamp(0, h - 1);
+        let right = ((r.right.ceil() as i32).saturating_sub(1).max(left)).clamp(0, w - 1);
+        let bottom = ((r.bottom.ceil() as i32).saturating_sub(1).max(top)).clamp(0, h - 1);
         let px = |x: i32, y: i32| {
             let [r, g, b, a] = source.get_pixel(x as u32, y as u32).0;
             Rgba8 { r, g, b, a }

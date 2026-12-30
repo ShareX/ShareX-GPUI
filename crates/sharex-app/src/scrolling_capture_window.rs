@@ -36,6 +36,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// `Links.DocsScrollingScreenshot`.
@@ -80,7 +81,7 @@ pub fn start_stop(task: TaskSettings, cx: &mut App) {
         // `WindowState = Minimized`: it opens without the focus and is minimized at once (`SelectWindowAsync`), and comes
         // up once the capture is done. (GPUI does not draw a window created hidden after it is restored.)
         focus: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -107,6 +108,20 @@ fn stored_options(task: &TaskSettings, cx: &App) -> ScrollingCaptureOptions {
 fn save_options(task: &TaskSettings, options: &ScrollingCaptureOptions, cx: &mut App) {
     let settings = AppState::get_mut(cx).capture_owner_mut(task);
     settings.capture_settings.get_or_insert_with(Default::default).scrolling_capture_options = options.clone();
+}
+
+/// The task's own look of Region Capture, such as its magnifier (C# takes the usual one, ShareX/ShareX#9444), set to pick
+/// one window or control: that is what a scrolling capture works on, and nothing is drawn on it.
+fn selection_options(task: &sharex_core::settings::task::RegionCaptureOptions) -> sharex_region::RegionOptions {
+    sharex_region::RegionOptions {
+        quick_capture: true,
+        multi_region_mode: false,
+        allow_multiple_regions: false,
+        enable_annotations: false,
+        detect_windows: true,
+        detect_controls: true,
+        ..crate::jobs::region_options(task)
+    }
 }
 
 /// The loop's options from the settings, clamped to the Options overlay's ranges.
@@ -358,21 +373,26 @@ impl ScrollingCaptureWindow {
         cx.notify();
     }
 
-    /// `SelectWindowAsync`: minimized, 250 ms, then Region Capture with window detection on and the task's active
-    /// monitor mode.
+    /// `SelectWindowAsync`: minimized, 250 ms, then Region Capture with window detection on ([`selection_options`]).
     fn select_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
         self.options_open = false;
         self.method_open = false;
         window.minimize_window();
         cx.notify();
-        let active_monitor_mode = self.task.capture().region_capture_options.active_monitor_mode;
+        let capture = self.task.capture();
+        let (hdr, options) = (capture.hdr_screenshot_color_correction, selection_options(&capture.region_capture_options));
         let editor_options = self.task.image_editor_options();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             let _ = this.update_in(cx, move |this, window, cx| {
                 let screenshot = match sharex_capture::capture_all() {
-                    Ok(s) => s,
+                    Ok(mut s) => {
+                        if hdr {
+                            s.correct_hdr();
+                        }
+                        s
+                    }
                     Err(e) => {
                         log::error!("capture failed: {e:#}");
                         this.status = Status { text: e.to_string().into(), ..Status::of(ScrollingStatus::Failed) };
@@ -382,16 +402,10 @@ impl ScrollingCaptureWindow {
                         return;
                     }
                 };
-                let mut rc = sharex_core::settings::task::RegionCaptureOptions::default();
-                rc.active_monitor_mode = active_monitor_mode;
-                let mut options = crate::jobs::region_options(&rc);
-                options.allow_multiple_regions = false;
-                // `RegionCaptureTasks.CaptureAsync`: only a window is picked, nothing is drawn on it.
-                options.enable_annotations = false;
                 let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();
-                let started = sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
+                sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
                     let selection = match result {
                         sharex_region::RegionResult::Captured { rect, window: Some(w), .. } if rect.width > 0 && rect.height > 0 => Some((rect, w)),
                         _ => None,
@@ -402,12 +416,6 @@ impl ScrollingCaptureWindow {
                         }
                     });
                 });
-                if let Err(e) = started {
-                    log::error!("region capture failed: {e:#}");
-                    this.selected(None, window, cx);
-                    // Nothing was cancelled.
-                    this.status = Status { text: format!("{e:#}").into(), ..Status::of(ScrollingStatus::Failed) };
-                }
             });
         })
         .detach();
@@ -464,7 +472,7 @@ impl ScrollingCaptureWindow {
         cx.notify();
         let options = loop_options(&self.options);
         let (tx, rx) = async_channel::bounded(1);
-        let mut screen = ScreenTarget { rect, window: target.handle };
+        let mut screen = ScreenTarget { rect, window: target.handle, hdr: self.task.capture().hdr_screenshot_color_correction };
         std::thread::Builder::new()
             .name("scrolling-capture".into())
             .spawn(move || {
@@ -679,6 +687,7 @@ impl ScrollingCaptureWindow {
             .h(px(40.0))
             .pr(px(0.0))
             .child(div().flex_1().min_w_0().mr(px(8.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0(), number.label()).text_center(), &state)))
+            .spin_keys(&state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
                     .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(true)))
@@ -954,6 +963,24 @@ mod tests {
         assert!(l.auto_scroll_top);
         assert!(!l.auto_ignore_bottom_edge);
         assert_eq!(loop_options(&ScrollingCaptureOptions { scroll_amount: 0, start_delay: -5, ..Default::default() }).scroll_amount, 1);
+    }
+
+    #[test]
+    fn a_window_is_picked_with_the_tasks_magnifier() {
+        let task = sharex_core::settings::task::RegionCaptureOptions {
+            use_square_magnifier: true,
+            magnifier_size: 200,
+            active_monitor_mode: true,
+            quick_capture: false,
+            multi_region_mode: true,
+            detect_windows: false,
+            detect_controls: false,
+            ..Default::default()
+        };
+        let options = selection_options(&task);
+        assert!(options.use_square_magnifier && options.active_monitor_mode && options.magnifier_size == 200);
+        assert!(options.quick_capture && options.detect_windows && options.detect_controls);
+        assert!(!options.multi_region_mode && !options.allow_multiple_regions && !options.enable_annotations);
     }
 
     #[test]

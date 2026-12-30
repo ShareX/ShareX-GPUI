@@ -30,12 +30,12 @@ pub fn show(cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(900.0), px(600.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, load_versions: [0; 2], stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: cx.focus_handle() })
+        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, load_versions: [0; 2], stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: sharex_ui::focus::initial_focus(window, cx) })
     });
     sharex_ui::open_detached(opened, "image comparer", cx);
 }
@@ -212,7 +212,12 @@ impl Render for ImageComparerWindow {
             Some(r) => SharedString::from(sharex_imaging::effects::format_dotnet(tr(t::ImageComparerViewModel_Similarity_value), r.comparison.similarity())),
             None => tr(t::ImageComparerViewModel_Similarity_empty).into(),
         };
-        let same = self.comparison.as_ref().is_some_and(|r| r.comparison.identical());
+        // `Brushes.White` in C#, which can't be read on the light theme's toolbar.
+        let similarity_color = match &self.comparison {
+            Some(r) if r.comparison.identical() => SAME_COLOR,
+            _ if p.is_dark() => Rgba8::WHITE,
+            _ => p.text,
+        };
         let radio = |id: &'static str, key, mode: Mode, cx: &mut Context<Self>| {
             let label = tr(key);
             let view = cx.entity().downgrade();
@@ -234,7 +239,7 @@ impl Render for ImageComparerWindow {
             .gap(px(16.0))
             .child(radio("comparer-slider", t::ImageComparerWindow_Slider, Mode::Slider, cx))
             .child(radio("comparer-diff", t::ImageComparerWindow_Diff_View, Mode::DiffView, cx))
-            .child(div().flex_1().flex().justify_end().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).text_color(hsla(if same { SAME_COLOR } else { Rgba8::WHITE })).child(similarity));
+            .child(div().flex_1().flex().justify_end().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).text_color(hsla(similarity_color)).child(similarity));
         let body = div().flex_1().min_h_0().relative().bg(hsla(p.background_panel));
         let body = match (&self.comparison, self.mode) {
             (None, _) => body.flex().items_center().justify_center().child(

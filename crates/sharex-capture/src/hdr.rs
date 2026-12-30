@@ -34,6 +34,9 @@ const SDR_REFERENCE_TOLERANCE: i32 = 4;
 pub enum HdrFormat {
     /// `R16G16B16A16_FLOAT`: linear scRGB half floats, 8 bytes a pixel.
     ScRgb16,
+    /// Half floats as macOS gives them, 8 bytes a pixel: with the sRGB curve when `encoded`, and in Display P3's
+    /// primaries when `display_p3`.
+    Extended16 { encoded: bool, display_p3: bool },
     /// `R10G10B10A2_UNORM`: HDR10, BT.2020 primaries with the PQ curve, 4 bytes a pixel.
     Hdr10,
 }
@@ -41,7 +44,7 @@ pub enum HdrFormat {
 impl HdrFormat {
     pub fn bytes_per_pixel(self) -> usize {
         match self {
-            HdrFormat::ScRgb16 => 8,
+            HdrFormat::ScRgb16 | HdrFormat::Extended16 { .. } => 8,
             HdrFormat::Hdr10 => 4,
         }
     }
@@ -67,7 +70,8 @@ impl HdrFrame<'_> {
     /// The linear light of every channel value of the format ([`HdrFrame::linear`] looks them up).
     fn levels(&self, sdr_white_scale: f32) -> Vec<f32> {
         match self.format {
-            HdrFormat::ScRgb16 => (0..=u16::MAX).map(|half| half_to_f32(half) / sdr_white_scale).collect(),
+            HdrFormat::Extended16 { encoded: true, .. } => (0..=u16::MAX).map(|half| extended_srgb_to_linear(half_to_f32(half)) / sdr_white_scale).collect(),
+            HdrFormat::ScRgb16 | HdrFormat::Extended16 { .. } => (0..=u16::MAX).map(|half| half_to_f32(half) / sdr_white_scale).collect(),
             HdrFormat::Hdr10 => (0..=0x3FFu16).map(|code| pq_to_linear(code as f32 / 1023.0, sdr_white_scale)).collect(),
         }
     }
@@ -76,7 +80,7 @@ impl HdrFrame<'_> {
     fn channels(&self, x: usize, y: usize) -> [usize; 3] {
         let at = y * self.pitch + x * self.format.bytes_per_pixel();
         match self.format {
-            HdrFormat::ScRgb16 => [0, 2, 4].map(|i| u16::from_le_bytes([self.data[at + i], self.data[at + i + 1]]) as usize),
+            HdrFormat::ScRgb16 | HdrFormat::Extended16 { .. } => [0, 2, 4].map(|i| u16::from_le_bytes([self.data[at + i], self.data[at + i + 1]]) as usize),
             HdrFormat::Hdr10 => {
                 let p = u32::from_le_bytes([self.data[at], self.data[at + 1], self.data[at + 2], self.data[at + 3]]);
                 [0, 10, 20].map(|shift| ((p >> shift) & 0x3FF) as usize)
@@ -88,7 +92,8 @@ impl HdrFrame<'_> {
     fn linear(&self, x: usize, y: usize, levels: &[f32]) -> [f32; 3] {
         let channels = self.channels(x, y).map(|value| levels[value]);
         match self.format {
-            HdrFormat::ScRgb16 => channels,
+            HdrFormat::Extended16 { display_p3: true, .. } => display_p3_to_srgb(channels),
+            HdrFormat::ScRgb16 | HdrFormat::Extended16 { .. } => channels,
             HdrFormat::Hdr10 => rec2020_to_srgb(channels),
         }
     }
@@ -137,6 +142,22 @@ pub fn rec2020_to_srgb([r, g, b]: [f32; 3]) -> [f32; 3] {
         -0.124550 * r + 1.1329 * g - 0.008349 * b,
         -0.018151 * r - 0.100579 * g + 1.11873 * b,
     ]
+}
+
+/// Linear Display P3 to linear sRGB primaries.
+fn display_p3_to_srgb([r, g, b]: [f32; 3]) -> [f32; 3] {
+    [
+        1.2249402 * r - 0.2249402 * g,
+        -0.042057 * r + 1.042057 * g,
+        -0.0196376 * r - 0.078636 * g + 1.0982736 * b,
+    ]
+}
+
+/// The sRGB curve undone, also above white and, mirrored, below black, where extended colours are.
+fn extended_srgb_to_linear(value: f32) -> f32 {
+    let v = value.abs();
+    let linear = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    linear.copysign(value)
 }
 
 /// `LinearToSrgbByte`: the sRGB curve, as a byte.
@@ -313,7 +334,7 @@ pub fn correct(capture: &mut RgbaImage, origin: (i32, i32), frame: &HdrFrame, di
     // An scRGB channel depends on its own half only, so its byte is looked up as well.
     let bytes: Vec<(u8, bool)> = match frame.format {
         HdrFormat::ScRgb16 => levels.iter().map(|&c| (srgb.encode(c), is_sdr(c))).collect(),
-        HdrFormat::Hdr10 => Vec::new(),
+        HdrFormat::Extended16 { .. } | HdrFormat::Hdr10 => Vec::new(),
     };
     // The frame's colour when it is inside SDR.
     let sdr_colour = |x: usize, y: usize| -> Option<[u8; 3]> {
@@ -322,7 +343,7 @@ pub fn correct(capture: &mut RgbaImage, origin: (i32, i32), frame: &HdrFrame, di
                 let [r, g, b] = frame.channels(x, y).map(|half| bytes[half]);
                 (r.1 && g.1 && b.1).then_some([r.0, g.0, b.0])
             }
-            HdrFormat::Hdr10 => {
+            HdrFormat::Extended16 { .. } | HdrFormat::Hdr10 => {
                 let linear = frame.linear(x, y, &levels);
                 linear.into_iter().all(is_sdr).then(|| linear.map(|c| srgb.encode(c)))
             }

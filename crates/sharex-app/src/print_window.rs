@@ -18,8 +18,8 @@ use crate::print::{render_image_page, PrintSettings};
 use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
-    canvas, div, prelude::FluentBuilder, Focusable, px, size, AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, RenderImage, ScrollEvent, SharedString,
+    canvas, div, prelude::FluentBuilder, px, size, AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, RenderImage, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use image::RgbaImage;
@@ -33,6 +33,7 @@ use sharex_ui::{hsla, icon, Theme};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 const MIN_MARGIN: i32 = 0;
@@ -184,7 +185,7 @@ fn open(image: Arc<RgbaImage>, settings: PrintSettings, preview_only: bool, owne
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
         display_id: display,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let lock = owner.as_ref().map(|o| OwnerLock::new(o.native));
@@ -353,33 +354,16 @@ impl PrintWindow {
 
     /// The `NumericUpDown` (130 wide, the number centred; ShareX's `MinHeight="40"` wins over its `Height="34"`) with its two
     /// spinner buttons.
-    fn margin_box(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn margin_box(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let value = self.settings.margin;
         let step = |delta: i32| cx.listener(move |this, _: &ClickEvent, window, cx| this.step_margin(delta, window, cx));
         let (can_up, can_down) = (value < MAX_MARGIN, value > MIN_MARGIN);
-        let focused = self.margin.read(cx).focus_handle(cx).contains_focused(window, cx);
         sharex_ui::fields::text_box(p)
             .w(px(130.0))
             .flex_none()
             .h(px(sharex_ui::layout_round::round_up(40.0, sharex_ui::border::scale())))
             .pr(px(0.0))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                let delta = match e.keystroke.key.as_str() {
-                    "up" => 1,
-                    "down" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                this.step_margin(delta, window, cx);
-            }))
-            .when(focused, |d| {
-                d.on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                    let dy = e.delta.pixel_delta(px(16.0)).y;
-                    if dy != px(0.0) {
-                        this.step_margin(if dy > px(0.0) { 1 } else { -1 }, window, cx);
-                    }
-                }))
-            })
+            .spin_keys(&self.margin, can_up.then(|| step(1)), can_down.then(|| step(-1)))
             .child(div().flex_1().min_w_0().mr(px(8.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(&self.margin).appearance(false).px_0(), tr(h::PrintWindow_Margin)).text_center(), &self.margin)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
@@ -482,7 +466,7 @@ impl Render for PrintWindow {
             .items_center()
             .gap(px(8.0))
             .child(div().font_weight(FontWeight::NORMAL).child(tr(h::PrintWindow_Margin)))
-            .child(self.margin_box(&p, window, cx))
+            .child(self.margin_box(&p, cx))
             .child(div().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(tr(h::PrintWindow_Pixels)));
         let header_h = header_height(theme.line_height, scale);
         let panel_top = sharex_ui::layout_round::margin_at(header_h, 14.0, scale);
@@ -569,7 +553,7 @@ fn open_preview(image: Arc<RgbaImage>, settings: PrintSettings, page: Arc<Render
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(400.0), px(300.0))),
         display_id: owner.1,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {

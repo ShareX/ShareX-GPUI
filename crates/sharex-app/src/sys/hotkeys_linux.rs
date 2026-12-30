@@ -172,6 +172,8 @@ async fn run_worker(
     let mut session: Option<Session<GlobalShortcuts>> = None;
     let mut current_specs: Vec<PortalShortcut> = Vec::new();
     let mut portal_bound_triggers: HashMap<String, String> = HashMap::new();
+    // The shortcuts last reported as bound.
+    let mut registered: Vec<String> = Vec::new();
 
     loop {
         let event = {
@@ -230,15 +232,19 @@ async fn run_worker(
                         cleanup(&mut session, hypr.as_mut()).await;
                         current_specs.clear();
                         portal_bound_triggers.clear();
+                        registered.clear();
                         let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: Vec::new() }).await;
                     }
                     Command::Sync(specs) => {
                         if specs == current_specs && (session.is_some() || specs.is_empty()) {
+                            // Told again, as an unregistering merged into this command made the app forget it.
+                            let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: registered.clone() }).await;
                             continue;
                         }
                         cleanup(&mut session, hypr.as_mut()).await;
                         current_specs = specs;
                         portal_bound_triggers.clear();
+                        registered.clear();
 
                         if current_specs.is_empty() {
                             let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: Vec::new() }).await;
@@ -251,13 +257,13 @@ async fn run_worker(
                                 for s in bound {
                                     portal_bound_triggers.insert(s.id().to_string(), s.trigger_description().to_string());
                                 }
-                                let registered = sync_registered_state(
+                                registered = sync_registered_state(
                                     &current_specs,
                                     &portal_bound_triggers,
                                     hypr.as_mut(),
                                     registered_app_id.as_deref(),
                                 );
-                                let _ = evt_tx.send(PortalEvent::StatusUpdated { registered }).await;
+                                let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: registered.clone() }).await;
                             }
                             Err(e) => {
                                 log::warn!("Wayland GlobalShortcuts binding failed: {e}");
@@ -280,13 +286,13 @@ async fn run_worker(
                 for s in changed.shortcuts() {
                     portal_bound_triggers.insert(s.id().to_string(), s.trigger_description().to_string());
                 }
-                let registered = sync_registered_state(
+                registered = sync_registered_state(
                     &current_specs,
                     &portal_bound_triggers,
                     hypr.as_mut(),
                     registered_app_id.as_deref(),
                 );
-                let _ = evt_tx.send(PortalEvent::StatusUpdated { registered }).await;
+                let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: registered.clone() }).await;
             }
             LoopEvent::Changed(None) => {
                 changed_pin = None;
@@ -298,13 +304,13 @@ async fn run_worker(
                     if let Some(h) = hypr.as_mut() {
                         h.clear_tracked();
                     }
-                    let registered = sync_registered_state(
+                    registered = sync_registered_state(
                         &current_specs,
                         &portal_bound_triggers,
                         hypr.as_mut(),
                         registered_app_id.as_deref(),
                     );
-                    let _ = evt_tx.send(PortalEvent::StatusUpdated { registered }).await;
+                    let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: registered.clone() }).await;
                 }
             }
         }

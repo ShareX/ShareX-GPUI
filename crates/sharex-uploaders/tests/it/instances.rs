@@ -10,11 +10,9 @@ use sharex_uploaders::routes::{
     upload_with_routes_for_task_with_secrets,
 };
 use sharex_uploaders::{DataKind, Destinations, Job, NoInteraction};
+use crate::support::serve_sequence;
 use std::collections::HashSet;
-use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::sync::Arc;
 
 fn default_dests() -> Destinations {
     Destinations {
@@ -25,49 +23,6 @@ fn default_dests() -> Destinations {
         file: "Dropbox".into(),
         url_shortener: "Isgd".into(),
     }
-}
-
-fn serve_once(status: &'static str, body: &'static str) -> (String, Arc<Mutex<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let recorded = Arc::new(Mutex::new(String::new()));
-    let rec = recorded.clone();
-    thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = Vec::new();
-        let mut tmp = [0u8; 4096];
-        let mut content_length = None;
-        let mut header_end = None;
-        loop {
-            let n = stream.read(&mut tmp).unwrap();
-            if n == 0 {
-                break;
-            }
-            buf.extend_from_slice(&tmp[..n]);
-            if header_end.is_none()
-                && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-            {
-                header_end = Some(pos + 4);
-                let head = String::from_utf8_lossy(&buf[..pos]);
-                for line in head.lines() {
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.eq_ignore_ascii_case("content-length")
-                    {
-                        content_length = v.trim().parse::<usize>().ok();
-                    }
-                }
-            }
-            if let Some(end) = header_end
-                && buf.len() >= end + content_length.unwrap_or(0)
-            {
-                break;
-            }
-        }
-        *rec.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
-        let reply = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-        let _ = stream.write_all(reply.as_bytes());
-    });
-    (format!("http://{addr}"), recorded)
 }
 
 #[test]
@@ -189,8 +144,8 @@ fn issue_8868_scenarios_a_b_c_and_task_overrides() {
 
 #[test]
 fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
-    let (s3_url_1, rec_1) = serve_once("200 OK", "");
-    let (s3_url_2, rec_2) = serve_once("200 OK", "");
+    let (s3_url_1, rec_1) = serve_sequence(vec![("200 OK", "")]);
+    let (s3_url_2, rec_2) = serve_sequence(vec![("200 OK", "")]);
     let cfg = UploadersConfig::default();
     let dests = default_dests();
     let secrets = MemorySecretStore::new();
@@ -250,7 +205,7 @@ fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
         "pic.png",
         &interaction,
     );
-    assert!(r_img.is_success, "errors: {:?}", r_img.errors);
+    assert!(r_img.is_success, "the upload to S3 Media failed");
     let r_bak = upload_with_routes_for_task_with_secrets(
         &Job::default(),
         &cfg,
@@ -265,10 +220,10 @@ fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
         "dump.bin",
         &interaction,
     );
-    assert!(r_bak.is_success, "errors: {:?}", r_bak.errors);
+    assert!(r_bak.is_success, "the upload to S3 Backups failed");
 
-    assert!(rec_1.lock().unwrap().starts_with("PUT /media-bucket/img/pic.png HTTP/1.1"));
-    assert!(rec_2.lock().unwrap().starts_with("PUT /backup-bucket/bak/dump.bin HTTP/1.1"));
+    assert!(rec_1.lock().unwrap()[0].starts_with("PUT /media-bucket/img/pic.png HTTP/1.1"));
+    assert!(rec_2.lock().unwrap()[0].starts_with("PUT /backup-bucket/bak/dump.bin HTTP/1.1"));
 
     // Removing an in-use instance without a replacement is refused; providing a replacement succeeds and deletes its secret!
     assert!(table.remove_instance(&s3_media.id, None, Some(&secrets)).is_err());

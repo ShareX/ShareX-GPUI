@@ -52,10 +52,10 @@ pub(crate) fn glyphs_dirty_bounds(w: u32, h: u32, glyphs: &[PathGlyph]) -> RectI
                     }
                 }
                 if min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite() {
-                    let l = (min_x.floor() as i64 - 1).clamp(0, w as i64) as i32;
-                    let t = (min_y.floor() as i64 - 1).clamp(0, h as i64) as i32;
-                    let r = (max_x.ceil() as i64 + 1).clamp(0, w as i64) as i32;
-                    let b = (max_y.ceil() as i64 + 1).clamp(0, h as i64) as i32;
+                    let l = (min_x.floor() as i64).saturating_sub(1).clamp(0, w as i64) as i32;
+                    let t = (min_y.floor() as i64).saturating_sub(1).clamp(0, h as i64) as i32;
+                    let r = (max_x.ceil() as i64).saturating_add(1).clamp(0, w as i64) as i32;
+                    let b = (max_y.ceil() as i64).saturating_add(1).clamp(0, h as i64) as i32;
                     expand(&mut dirty, RectI::new(l, t, r, b));
                 }
             }

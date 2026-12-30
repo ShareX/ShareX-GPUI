@@ -1,24 +1,29 @@
-//! Media Foundation zero-copy GPU H.264/HEVC + AAC MP4 writer, tracked NV12 texture pool, and GIF staging bridge.
+//! Media Foundation zero-copy GPU H.264/HEVC + AAC MP4 writer, tracked NV12 texture pool, and the bridge to FFmpeg's encoders and the GIF writer.
 
-use super::devices::{create_attributes, create_device_manager, mf_get_string};
-use super::graphics::{GpuVideoProcessor, GraphicsDevice, nv12_pool_bind_flags};
+use super::devices::{ComGuard, MfGuard, create_attributes, create_device_manager, mf_get_string};
+use super::graphics::{GpuVideoProcessor, GraphicsDevice, adapter_vendors, nv12_pool_bind_flags};
 use super::layout::{
     EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
-    pack_mf_ratio,
+    WriterChances, WriterStep, encoder_takes_size, first_that_opens, pack_mf_ratio, writer_steps,
 };
-use crate::{GifWriter, RecordingOptions, VideoEncoderInfo};
+use super::camera::CameraOverlay;
+use crate::mp4::{Captured, Mp4Settings, Mp4Writer, temp_output_path};
+use crate::{AudioMixer, GifWriter, RecordingClock, RecordingOptions, VideoEncoderInfo};
 use anyhow::{Context, Result, bail};
+use sharex_core::enums::ScreenRecordVideoEncoder;
+use sharex_ffmpeg::{D3d11Frames, Frame};
+use std::collections::hash_map::{Entry, HashMap};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Texture2D,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11DeviceContext, ID3D11Texture2D,
     ID3D11VideoProcessorOutputView,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12};
 use windows::Win32::Media::MediaFoundation::{
-    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncMPVDefaultBPictureCount, ICodecAPI,
+    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
     IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager,
     IMFMediaType, IMFSample, IMFSinkWriter, IMFSinkWriterEx, IMFTrackedSample, IMFTransform,
     MF_LOW_LATENCY, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AAC_PAYLOAD_TYPE,
@@ -32,10 +37,13 @@ use windows::Win32::Media::MediaFoundation::{
     MFAudioFormat_PCM, MFCreateDXGISurfaceBuffer,
     MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
     MFCreateVideoSampleFromSurface, MFMediaType_Audio, MFMediaType_Video,
-    MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_HARDWARE_URL_Attribute,
-    MFT_FRIENDLY_NAME_Attribute, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
+    MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE,
+    MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_ENUM_HARDWARE_URL_Attribute, MFT_FRIENDLY_NAME_Attribute,
+    MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
     MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    eAVEncCommonRateControlMode_UnconstrainedVBR,
 };
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
 use windows_core::{GUID, HRESULT, HSTRING, Interface, Ref, implement};
 
@@ -181,6 +189,62 @@ impl Drop for VideoTexturePool {
     }
 }
 
+/// The format of a chosen Media Foundation encoder.
+fn chosen_codec(encoder: ScreenRecordVideoEncoder) -> Option<EncoderCodec> {
+    match encoder {
+        ScreenRecordVideoEncoder::MediaFoundationH264 => Some(EncoderCodec::H264),
+        ScreenRecordVideoEncoder::MediaFoundationH265 => Some(EncoderCodec::Hevc),
+        _ => None,
+    }
+}
+
+/// Whether Windows lists an encoder for the format of `encoder`, on the graphics card or not. Opens none of them.
+pub(crate) fn has_media_foundation_encoder(encoder: ScreenRecordVideoEncoder) -> bool {
+    let subtype = match chosen_codec(encoder) {
+        Some(EncoderCodec::H264) => MFVideoFormat_H264,
+        Some(EncoderCodec::Hevc) => MFVideoFormat_HEVC,
+        None => return false,
+    };
+    let listed = || -> Result<bool> {
+        let _com = ComGuard::init_mta(true)?;
+        let _mf = MfGuard::startup()?;
+        let output = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: subtype };
+        let flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+        let (mut found, mut count) = (std::ptr::null_mut(), 0);
+        // SAFETY: Windows gives an array of `count` objects, which are released here, in memory that is freed here.
+        unsafe {
+            MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, None, Some(&output), &mut found, &mut count)?;
+            if !found.is_null() {
+                for i in 0..count as usize {
+                    drop(found.add(i).read());
+                }
+                CoTaskMemFree(Some(found.cast()));
+            }
+        }
+        Ok(count > 0)
+    };
+    listed().unwrap_or_else(|e| {
+        log::warn!("listing Media Foundation's encoders failed: {e:#}");
+        false
+    })
+}
+
+/// Windows chose an encoder that isn't the graphics card's although one was required.
+#[derive(Debug)]
+struct NoHardwareEncoder(String);
+
+impl std::fmt::Display for NoHardwareEncoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU.",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NoHardwareEncoder {}
+
 /// Media Foundation `IMFSinkWriter` H.264/HEVC + 48 kHz stereo AAC MP4 writer.
 pub(crate) struct MediaFoundationWriter {
     writer: IMFSinkWriter,
@@ -198,30 +262,38 @@ pub(crate) struct MediaFoundationWriter {
 }
 
 impl MediaFoundationWriter {
+    /// With `require_hardware` Windows' software encoder is an error.
     pub(crate) fn create(
         graphics: &GraphicsDevice,
         options: &RecordingOptions,
         width: u32,
         height: u32,
+        require_hardware: bool,
     ) -> Result<Self> {
         let attempts = build_encoder_attempts(
             width,
             height,
             options.frames_per_second,
             options.video_bitrate,
-            options.require_hardware_encoder,
+            require_hardware,
+            chosen_codec(options.video_encoder),
         );
+        let wanted = chosen_codec(options.video_encoder).unwrap_or(EncoderCodec::H264);
         let mut last_err: Option<anyhow::Error> = None;
+        let mut no_hardware: Option<anyhow::Error> = None;
 
         for (index, attempt) in attempts.iter().copied().enumerate() {
-            match Self::try_open(graphics, options, attempt) {
+            match Self::try_open(graphics, options, attempt, require_hardware) {
+                Ok(writer) if !encoder_takes_size(&writer.encoder.name, attempt.width, attempt.height) => {
+                    log::debug!("{} does not take {}x{}", writer.encoder.name, attempt.width, attempt.height);
+                }
                 Ok(mut writer) => {
                     if index > 0
                         || attempt.width != width
                         || attempt.height != height
                         || attempt.frames_per_second != options.frames_per_second
                         || attempt.video_bitrate != options.video_bitrate
-                        || attempt.codec != EncoderCodec::H264
+                        || attempt.codec != wanted
                         || !attempt.full_media_type
                         || !attempt.enable_hardware_transforms
                     {
@@ -246,17 +318,19 @@ impl MediaFoundationWriter {
                     }
                     return Ok(writer);
                 }
+                // The card's encoder refused this size and Windows took its own: a padded one may be large enough.
+                Err(err) if err.is::<NoHardwareEncoder>() => {
+                    no_hardware.get_or_insert(err);
+                }
                 Err(err) => {
                     let is_invalid_mt = err.chain().any(|cause| {
                         cause
                             .downcast_ref::<windows_core::Error>()
                             .is_some_and(|we| we.code() == MF_E_INVALIDMEDIATYPE)
                     });
-                    // On HEVC attempts, any negotiation or hardware-encoder mismatch falls through to H.264.
+                    // On HEVC attempts, any negotiation or hardware-encoder mismatch falls through to the next one.
                     if attempt.codec == EncoderCodec::Hevc || is_invalid_mt {
-                        if is_invalid_mt {
-                            last_err = Some(err);
-                        }
+                        last_err = Some(err);
                         continue;
                     }
                     return Err(err);
@@ -264,13 +338,16 @@ impl MediaFoundationWriter {
             }
         }
 
+        if let Some(err) = no_hardware {
+            return Err(err);
+        }
         let detail = last_err
             .map(|e| format!(" Last error: {e:#}"))
             .unwrap_or_default();
         bail!(
             "Windows Media Foundation rejected the video format ({width}x{height} at {} FPS, {} kbps). \
              Update your graphics driver, install the Windows Media Feature Pack if using a Windows N edition, \
-             or disable the built-in screen recorder to use FFmpeg.{detail}",
+             or choose another video encoder.{detail}",
             options.frames_per_second,
             options.video_bitrate / 1000,
         )
@@ -280,6 +357,7 @@ impl MediaFoundationWriter {
         graphics: &GraphicsDevice,
         options: &RecordingOptions,
         attempt: EncoderAttempt,
+        require_hardware: bool,
     ) -> Result<Self> {
         let device_manager = create_device_manager(&graphics.device)?;
         let attrs = create_attributes(5)?;
@@ -343,15 +421,11 @@ impl MediaFoundationWriter {
             None
         };
 
-        let (encoder, encoder_bind_flags) = inspect_video_encoder(&writer, video_stream)?;
-        if options.require_hardware_encoder
+        let (encoder, encoder_bind_flags) = inspect_video_encoder(&writer, video_stream, attempt.frames_per_second)?;
+        if require_hardware
             && (!encoder.is_hardware_accelerated || !encoder.is_gpu_surface_aware)
         {
-            bail!(
-                "Windows selected '{}', which does not provide D3D11 hardware video encoding on this GPU. \
-                 Disable RequireHardwareEncoder to allow Windows software encoding.",
-                encoder.name
-            );
+            return Err(NoHardwareEncoder(encoder.name).into());
         }
 
         unsafe { writer.BeginWriting() }.context("IMFSinkWriter::BeginWriting failed")?;
@@ -490,7 +564,7 @@ fn add_aac_audio_stream(
     Ok(stream)
 }
 
-fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32) -> Result<(VideoEncoderInfo, u32)> {
+fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32, frames_per_second: u32) -> Result<(VideoEncoderInfo, u32)> {
     let extended: IMFSinkWriterEx = writer
         .cast()
         .context("querying IMFSinkWriterEx for encoder inspection")?;
@@ -506,7 +580,9 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32) -> Result<(V
         if category != MFT_CATEGORY_VIDEO_ENCODER {
             continue;
         }
+        set_variable_bitrate(&transform);
         configure_low_latency(&transform);
+        set_keyframe_interval(&transform, frames_per_second * KEYFRAME_SECONDS);
         let attrs = unsafe { transform.GetAttributes() }
             .context("IMFTransform::GetAttributes failed")?;
         let hardware = mf_get_string(&attrs, &MFT_ENUM_HARDWARE_URL_Attribute)
@@ -538,6 +614,36 @@ fn inspect_video_encoder(writer: &IMFSinkWriter, video_stream: u32) -> Result<(V
     bail!("Media Foundation did not expose the selected video encoder.")
 }
 
+/// The bitrate is what a busy picture may take. AMD's encoder keeps to it whatever is on the screen unless it is told
+/// not to, and filled a still one with nothing: 60 MB a minute.
+fn set_variable_bitrate(transform: &IMFTransform) {
+    let Ok(codec) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    let mode = eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32;
+    if unsafe { codec.IsSupported(&CODECAPI_AVEncCommonRateControlMode) }.is_ok()
+        && let Err(err) = unsafe { codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(mode)) }
+    {
+        log::debug!("setting a variable bitrate: {err}");
+    }
+}
+
+/// How often a player finds a whole frame to start from when it seeks.
+const KEYFRAME_SECONDS: u32 = 2;
+
+/// Some encoders (AMD's) write one keyframe, the first, unless they are told how often: seeking in the recording then
+/// decodes it from the start.
+fn set_keyframe_interval(transform: &IMFTransform, frames: u32) {
+    let Ok(codec) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    if unsafe { codec.IsSupported(&CODECAPI_AVEncMPVGOPSize) }.is_ok()
+        && let Err(err) = unsafe { codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(frames)) }
+    {
+        log::debug!("setting the keyframe interval: {err}");
+    }
+}
+
 fn configure_low_latency(transform: &IMFTransform) {
     let Ok(codec) = transform.cast::<ICodecAPI>() else {
         return;
@@ -552,55 +658,285 @@ fn configure_low_latency(transform: &IMFTransform) {
     }
 }
 
-/// Stages GPU BGRA textures to CPU memory and feeds [`crate::GifWriter`].
-pub(crate) struct GifFrameBridge {
-    staging: ID3D11Texture2D,
-    height: u32,
-    writer: Option<GifWriter>,
+/// What writes a recording's file.
+pub(crate) enum RecordingWriter {
+    MediaFoundation(MediaFoundationWriter),
+    /// A GIF, or an MP4 of FFmpeg's.
+    Bridge(FrameBridge),
 }
 
-impl GifFrameBridge {
+/// What to try for `options`, in order.
+fn steps_for(graphics: &GraphicsDevice, options: &RecordingOptions, width: u32, height: u32) -> Vec<WriterStep> {
+    let chances = WriterChances { vendor: graphics.vendor(), vendors: &adapter_vendors(), has_video: graphics.has_video() };
+    writer_steps(options.is_gif(), options.video_encoder, (width, height), chances)
+}
+
+/// The options that make a writer do what `step` says.
+fn options_for(options: &RecordingOptions, step: WriterStep) -> RecordingOptions {
+    let mut options = options.clone();
+    if let WriterStep::FFmpeg(encoder) = step {
+        options.video_encoder = encoder;
+    }
+    options
+}
+
+/// Opens the first writer that works for `options`.
+pub(crate) fn open_writer(
+    graphics: &GraphicsDevice,
+    options: &RecordingOptions,
+    width: u32,
+    height: u32,
+    clock: &Arc<RecordingClock>,
+    mixer: &Arc<AudioMixer>,
+) -> Result<RecordingWriter> {
+    first_that_opens(&steps_for(graphics, options, width, height), |step| {
+        let options = options_for(options, step);
+        Ok(match step {
+            WriterStep::MediaFoundation { require_hardware } => {
+                let writer = MediaFoundationWriter::create(graphics, &options, width, height, require_hardware)?;
+                if !writer.encoder.is_hardware_accelerated {
+                    log::warn!("no graphics card's encoder records this: the processor encodes it with {}", writer.encoder.name);
+                }
+                RecordingWriter::MediaFoundation(writer)
+            }
+            _ => RecordingWriter::Bridge(FrameBridge::new(graphics, &options, width, height, Arc::clone(clock), Arc::clone(mixer))?),
+        })
+    })
+}
+
+/// Writes what isn't Media Foundation's: a GIF, or an MP4 with an encoder of FFmpeg's.
+enum FrameWriter {
+    Gif(GifWriter),
+    Mp4(Mp4Writer),
+}
+
+/// The way of the pictures to a [`FrameWriter`].
+enum FramePath {
+    /// Copied to main memory, for writers that run on the processor and encoders of another graphics card.
+    Staged(Staged),
+    /// Converted on the graphics card that captures them, whose encoder takes them from there.
+    OnCard(CardFrames),
+}
+
+/// Copies pictures to main memory. Each is read when the next one comes, so that nothing waits for the graphics card.
+struct Staged {
+    context: ID3D11DeviceContext,
+    /// What the processor reads.
+    texture: ID3D11Texture2D,
+    /// Where the graphics card converts a picture first, and its view. BGRA is copied without it.
+    nv12: Option<(ID3D11Texture2D, Option<ID3D11VideoProcessorOutputView>)>,
+    height: u32,
+    /// The time of the picture in `texture` that wasn't read yet.
+    waiting: Option<i64>,
+}
+
+impl Staged {
+    fn bgra(graphics: &GraphicsDevice, width: u32, height: u32) -> Result<Self> {
+        let texture = graphics.create_staging(width, height, DXGI_FORMAT_B8G8R8A8_UNORM)?;
+        Ok(Self { context: graphics.context.clone(), texture, nv12: None, height, waiting: None })
+    }
+
+    /// Converted to the encoders' format by the graphics card, which is also less to copy. An error when it can't.
+    fn nv12(graphics: &GraphicsDevice, width: u32, height: u32, fps: u32) -> Result<Self> {
+        let converted = graphics.create_texture(width, height, DXGI_FORMAT_NV12, nv12_pool_bind_flags(0))?;
+        // The recording's own processor is made later, as this one is.
+        let mut processor = GpuVideoProcessor::new(graphics, width, height, fps, true, width, height)?;
+        let view = processor.create_output_view(&converted)?;
+        processor.convert(&view, 0, None)?;
+        let texture = graphics.create_staging(width, height, DXGI_FORMAT_NV12)?;
+        Ok(Self { context: graphics.context.clone(), texture, nv12: Some((converted, None)), height, waiting: None })
+    }
+
+    /// Starts to copy the picture `processor` holds, which is shown at `at`.
+    fn copy(&mut self, processor: &mut GpuVideoProcessor, frame_number: u32, camera: Option<&CameraOverlay>, at: i64) -> Result<()> {
+        self.waiting = None;
+        let source = match &mut self.nv12 {
+            Some((converted, view)) => {
+                let view = match view {
+                    Some(view) => view,
+                    None => view.insert(processor.create_output_view(converted)?),
+                };
+                processor.convert(view, frame_number, camera)?;
+                converted.clone()
+            }
+            None => processor.get_bgra_frame(camera)?,
+        };
+        unsafe {
+            self.context.CopyResource(&self.texture, &source);
+            self.context.Flush();
+        }
+        self.waiting = Some(at);
+        Ok(())
+    }
+
+    /// Gives the picture that waits to `write`. False when that doesn't take it, and it goes on waiting.
+    fn deliver(&mut self, write: impl FnOnce(Captured, i64) -> Result<bool>) -> Result<bool> {
+        let Some(at) = self.waiting else { return Ok(true) };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe { self.context.Map(&self.texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.context("mapping the staging texture")?;
+        let stride = mapped.RowPitch as usize;
+        let rows = self.height as usize * if self.nv12.is_some() { 3 } else { 2 } / 2;
+        // SAFETY: the texture is mapped with that many rows until it is unmapped below.
+        let data = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, stride * rows) };
+        let written = write(Captured { data, stride, is_nv12: self.nv12.is_some() }, at);
+        unsafe { self.context.Unmap(&self.texture, 0) };
+        if matches!(written, Ok(true)) {
+            self.waiting = None;
+        }
+        written
+    }
+}
+
+/// Writes a picture from main memory. With `wait` only one that is already there is not taken.
+fn write_captured(writer: &mut FrameWriter, picture: Captured, at: i64, wait: bool) -> Result<bool> {
+    match writer {
+        FrameWriter::Gif(gif) => loop {
+            let taken = gif.try_write_bgra(picture.data, picture.stride, at)?;
+            if taken || !wait {
+                return Ok(taken);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        },
+        FrameWriter::Mp4(mp4) => mp4.write_capture(picture, at, wait),
+    }
+}
+
+/// Pictures for an encoder of FFmpeg's on the graphics card.
+struct CardFrames {
+    frames: D3d11Frames,
+    /// A view of each texture, by its address. They keep the textures, so an address stays the same one's.
+    views: HashMap<usize, ID3D11VideoProcessorOutputView>,
+}
+
+impl CardFrames {
+    fn new(graphics: &GraphicsDevice, width: u32, height: u32) -> Result<Self> {
+        // SAFETY: a valid device, whose context `GraphicsDevice` has protected.
+        let frames = unsafe { D3d11Frames::new(graphics.device.as_raw(), width, height) }?;
+        Ok(Self { frames, views: HashMap::new() })
+    }
+
+    fn draw(&mut self, processor: &mut GpuVideoProcessor, frame_number: u32, camera: Option<&CameraOverlay>) -> Result<Frame> {
+        let frame = self.frames.take()?;
+        let address = frame.d3d11_texture();
+        let view = match self.views.entry(address as usize) {
+            Entry::Occupied(view) => view.into_mut(),
+            Entry::Vacant(place) => {
+                // SAFETY: the texture of a frame that is still here, or null.
+                let texture = unsafe { ID3D11Texture2D::from_raw_borrowed(&address) }.context("the picture has no texture")?;
+                place.insert(processor.create_output_view(texture)?)
+            }
+        };
+        processor.convert(view, frame_number, camera)?;
+        Ok(frame)
+    }
+}
+
+/// Brings the captured pictures to a [`FrameWriter`].
+pub(crate) struct FrameBridge {
+    path: FramePath,
+    half_frame_ns: i64,
+    writer: Option<FrameWriter>,
+}
+
+impl FrameBridge {
     pub(crate) fn new(
         graphics: &GraphicsDevice,
         options: &RecordingOptions,
         width: u32,
         height: u32,
+        clock: Arc<RecordingClock>,
+        mixer: Arc<AudioMixer>,
     ) -> Result<Self> {
-        let staging = graphics.create_staging_bgra(width, height)?;
-        let writer = GifWriter::new(&options.output_path, width, height)?;
+        let (path, writer) = if options.is_gif() {
+            (FramePath::Staged(Staged::bgra(graphics, width, height)?), FrameWriter::Gif(GifWriter::new(&options.output_path, width, height)?))
+        } else {
+            let settings = Mp4Settings::from_options(options, width, height)?;
+            let sound = options.has_audio().then_some((mixer, clock));
+            let temp_path = || temp_output_path(&options.output_path);
+            let on_card = (graphics.has_video() && settings.video.takes_d3d11_of(graphics.vendor())).then(|| {
+                let card = CardFrames::new(graphics, width, height)?;
+                let mp4 = Mp4Writer::start_on_card(settings.clone(), &card.frames, temp_path(), options.output_path.clone(), sound.clone())?;
+                Ok::<_, anyhow::Error>((FramePath::OnCard(card), FrameWriter::Mp4(mp4)))
+            });
+            match on_card {
+                Some(Ok(opened)) => opened,
+                other => {
+                    if let Some(Err(e)) = other {
+                        log::warn!("the encoder does not take pictures on the graphics card, so they are copied: {e:#}");
+                    }
+                    let nv12 = graphics.has_video().then(|| Staged::nv12(graphics, width, height, options.frames_per_second));
+                    let staged = match nv12 {
+                        Some(Ok(staged)) => staged,
+                        other => {
+                            if let Some(Err(e)) = other {
+                                log::warn!("the graphics card does not convert the pictures, so the processor does: {e:#}");
+                            }
+                            Staged::bgra(graphics, width, height)?
+                        }
+                    };
+                    (FramePath::Staged(staged), FrameWriter::Mp4(Mp4Writer::start(settings, &[], temp_path(), options.output_path.clone(), sound)?))
+                }
+            }
+        };
         Ok(Self {
-            staging,
-            height,
+            path,
+            half_frame_ns: 500_000_000 / i64::from(options.frames_per_second.max(1)),
             writer: Some(writer),
         })
     }
 
-    pub(crate) fn try_write_texture(
-        &self,
-        graphics: &GraphicsDevice,
-        texture: &ID3D11Texture2D,
-        timestamp_ns: i64,
-    ) -> Result<bool> {
-        let writer = self.writer.as_ref().context("GIF writer already finished")?;
-        unsafe { graphics.context.CopyResource(&self.staging, texture) };
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe {
-            graphics
-                .context
-                .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+    /// Whether it needs a [`GpuVideoProcessor`] that converts to NV12.
+    pub(crate) fn takes_nv12(&self) -> bool {
+        match &self.path {
+            FramePath::OnCard(_) => true,
+            FramePath::Staged(staged) => staged.nv12.is_some(),
         }
-        .context("mapping GIF BGRA staging texture")?;
+    }
 
-        let write_res = (|| -> Result<bool> {
-            let stride = mapped.RowPitch as usize;
-            let total_bytes = stride
-                .checked_mul(self.height as usize)
-                .context("GIF mapped slice overflow")?;
-            let slice = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, total_bytes) };
-            writer.try_write_bgra(slice, stride, timestamp_ns)
-        })();
-        unsafe { graphics.context.Unmap(&self.staging, 0) };
-        write_res
+    #[cfg(test)]
+    fn is_on_card(&self) -> bool {
+        matches!(self.path, FramePath::OnCard(_))
+    }
+
+    pub(crate) fn encoder_info(&self) -> VideoEncoderInfo {
+        match &self.writer {
+            Some(FrameWriter::Mp4(mp4)) => mp4.info(),
+            _ => GifWriter::encoder_info(),
+        }
+    }
+
+    pub(crate) fn can_accept(&self) -> bool {
+        match &self.writer {
+            Some(FrameWriter::Mp4(mp4)) => mp4.can_accept(),
+            _ => true,
+        }
+    }
+
+    /// Writes the picture `processor` holds, with the camera's over it. `changed` says whether it isn't the one of the last
+    /// call that returned true, as a GIF needs no other. False when a picture was dropped, which can be the one before.
+    pub(crate) fn write_frame(
+        &mut self,
+        processor: &mut GpuVideoProcessor,
+        frame_number: u32,
+        camera: Option<&CameraOverlay>,
+        timestamp_ns: i64,
+        changed: bool,
+    ) -> Result<bool> {
+        let writer = self.writer.as_mut().context("the recording is already finished")?;
+        // The middle of the frame: its start, rounded down, counts as the frame before.
+        let shown_ns = timestamp_ns + self.half_frame_ns;
+        match (&mut self.path, &mut *writer) {
+            (FramePath::OnCard(card), FrameWriter::Mp4(mp4)) => mp4.try_write_on_card(shown_ns, || card.draw(processor, frame_number, camera)),
+            (FramePath::OnCard(_), FrameWriter::Gif(_)) => bail!("a GIF is written in main memory"),
+            (FramePath::Staged(staged), writer) => {
+                let delivered = staged.deliver(|picture, at| write_captured(writer, picture, at, false))?;
+                let is_gif = matches!(writer, FrameWriter::Gif(_));
+                if changed || !is_gif {
+                    staged.copy(processor, frame_number, camera, if is_gif { timestamp_ns } else { shown_ns })?;
+                }
+                Ok(delivered)
+            }
+        }
     }
 
     pub(crate) fn finish(
@@ -609,7 +945,126 @@ impl GifFrameBridge {
         progress: impl FnMut(u8),
         aborted: impl Fn() -> bool,
     ) -> Result<()> {
-        let writer = self.writer.take().context("GIF writer already finalized")?;
-        writer.finish(duration_ns, progress, aborted)
+        let mut writer = self.writer.take().context("the recording is already finished")?;
+        if let FramePath::Staged(staged) = &mut self.path
+            && !aborted()
+            && let Err(e) = staged.deliver(|picture, at| write_captured(&mut writer, picture, at, true))
+        {
+            log::warn!("the last picture is missing: {e:#}");
+        }
+        match writer {
+            FrameWriter::Gif(gif) => gif.finish(duration_ns, progress, aborted),
+            FrameWriter::Mp4(mp4) => mp4.finish_with_duration(duration_ns, aborted()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::graphics::adapters;
+    use super::*;
+    use crate::mp4::tests::{SIZE, pictures};
+    use std::time::Duration;
+    use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP};
+
+    /// Records two seconds of red, green, blue and white on each graphics card with those of `encoders` that are of its
+    /// maker (0 is any), and checks their colours and times.
+    fn record_colours(encoders: &[(ScreenRecordVideoEncoder, u32, &str)], check: impl Fn(&FrameBridge)) {
+        // As they are drawn and as they are read.
+        const COLOURS: [([f32; 4], [u8; 3]); 4] =
+            [([1.0, 0.0, 0.0, 1.0], [255, 0, 0]), ([0.0, 1.0, 0.0, 1.0], [0, 255, 0]), ([0.0, 0.0, 1.0, 1.0], [0, 0, 255]), ([1.0; 4], [255; 3])];
+        let (width, height) = SIZE;
+        let mut tried = 0;
+        for adapter in adapters() {
+            let graphics = GraphicsDevice::on(Some(adapter.cast().unwrap()), D3D_DRIVER_TYPE_UNKNOWN).unwrap();
+            if !graphics.has_video() {
+                continue;
+            }
+            for &(video_encoder, _, codec) in encoders.iter().filter(|(_, vendor, _)| [0, graphics.vendor()].contains(vendor)) {
+                let dir = sharex_test_support::temp_dir("record-colours");
+                let path = dir.join("a.mp4");
+                let options = RecordingOptions { output_path: path.clone(), video_encoder, frames_per_second: 30, ..Default::default() };
+                let clock = Arc::new(RecordingClock::new());
+                clock.start(0);
+                clock.stop_at(2_000_000_000);
+                let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+                let mut bridge = FrameBridge::new(&graphics, &options, width, height, clock, mixer).unwrap();
+                check(&bridge);
+                let mut processor = GpuVideoProcessor::new(&graphics, width, height, 30, true, width, height).unwrap();
+                for n in 0..60 {
+                    while !bridge.can_accept() {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    unsafe { graphics.context.ClearRenderTargetView(&processor.canvas_view, &COLOURS[n % 4].0) };
+                    assert!(bridge.write_frame(&mut processor, n as u32, None, n as i64 * 1_000_000_000 / 30, true).unwrap());
+                }
+                bridge.finish(2_000_000_000, |_| {}, || false).unwrap();
+
+                let shown = pictures(&path, codec);
+                assert_eq!(shown.len(), 60, "{video_encoder:?}");
+                for (n, (time, rgb)) in shown.iter().enumerate() {
+                    let wanted = COLOURS[n % 4].1;
+                    assert!((time - n as f64 / 30.0).abs() < 0.001, "{video_encoder:?} {n}: {time}");
+                    assert!(rgb.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 8), "{video_encoder:?} {n}: {rgb:?}, not {wanted:?}");
+                }
+                assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+                println!("{video_encoder:?} works on {:04x}", graphics.vendor());
+                tried += 1;
+            }
+        }
+        assert!(tried > 0, "no graphics card to try");
+    }
+
+    /// Each graphics card's own encoders take its pictures where they are, with their colours and at their times.
+    #[test]
+    #[ignore = "needs a graphics card"]
+    fn pictures_stay_on_the_graphics_card() {
+        let encoders = [
+            (ScreenRecordVideoEncoder::FFmpegNvencH264, crate::sys::NVIDIA, "h264"),
+            (ScreenRecordVideoEncoder::FFmpegNvencH265, crate::sys::NVIDIA, "hevc"),
+            (ScreenRecordVideoEncoder::FFmpegAmfH264, crate::sys::AMD, "h264"),
+            (ScreenRecordVideoEncoder::FFmpegAmfH265, crate::sys::AMD, "hevc"),
+        ];
+        record_colours(&encoders, |bridge| {
+            assert!(bridge.is_on_card(), "the pictures are copied");
+            assert!(bridge.encoder_info().is_gpu_surface_aware);
+        });
+    }
+
+    /// The processor's encoders get pictures that the graphics card has converted, each with its own colours and time
+    /// although it is read when the next one comes.
+    #[test]
+    #[ignore = "needs a graphics card"]
+    fn pictures_are_converted_on_the_graphics_card() {
+        let encoders = [(ScreenRecordVideoEncoder::FFmpegX264, 0, "h264"), (ScreenRecordVideoEncoder::FFmpegX265, 0, "hevc")];
+        record_colours(&encoders, |bridge| assert!(bridge.takes_nv12() && !bridge.is_on_card()));
+    }
+
+    /// Windows' software adapter, which needs no graphics card.
+    #[test]
+    fn a_gif_leaves_out_pictures_that_did_not_change() {
+        let graphics = GraphicsDevice::on(None, D3D_DRIVER_TYPE_WARP).unwrap();
+        let dir = sharex_test_support::temp_dir("record-gif-unchanged");
+        let options = RecordingOptions { output_path: dir.join("a.gif"), frames_per_second: 10, ..Default::default() };
+        let clock = Arc::new(RecordingClock::new());
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut bridge = FrameBridge::new(&graphics, &options, 32, 16, clock, mixer).unwrap();
+        let mut processor = GpuVideoProcessor::new(&graphics, 32, 16, 10, bridge.takes_nv12(), 32, 16).unwrap();
+        let (red, green, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        // Green is said not to be a change, so it is never read.
+        for (n, (colour, changed)) in [(red, true), (green, false), (green, false), (blue, true), (green, false), (red, true)].into_iter().enumerate() {
+            unsafe { graphics.context.ClearRenderTargetView(&processor.canvas_view, &colour) };
+            assert!(bridge.write_frame(&mut processor, n as u32, None, n as i64 * 100_000_000, changed).unwrap());
+        }
+        bridge.finish(900_000_000, |_| {}, || false).unwrap();
+
+        let mut decoder = gif::DecodeOptions::new();
+        decoder.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = decoder.read_info(std::fs::File::open(&options.output_path).unwrap()).unwrap();
+        let mut shown = Vec::new();
+        while let Some(frame) = decoder.read_next_frame().unwrap() {
+            shown.push((frame.delay, [frame.buffer[0], frame.buffer[1], frame.buffer[2]]));
+        }
+        assert_eq!(shown, [(30, [255, 0, 0]), (20, [0, 0, 255]), (40, [255, 0, 0])]);
     }
 }

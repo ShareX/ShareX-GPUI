@@ -3,6 +3,7 @@
 //! web service. Recognition is `sharex_ocr`, off the UI thread; the options are the task's capture settings
 //! (`CaptureSettingsReference.OCROptions`), saved as they change.
 
+mod languages;
 mod preview;
 
 use sharex_ui::border::ScaledBorder;
@@ -10,6 +11,7 @@ use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::section_heading;
 use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui::component::progress::Progress;
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context, Corners, CursorStyle, Entity,
     FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
@@ -130,7 +132,9 @@ pub fn ocr_image(image: impl Into<Arc<RgbaImage>>, file_path: Option<PathBuf>, t
 
 /// `AsyncOCRImage`: the text in the clipboard (or an empty clipboard), saved beside the file, then the sound.
 fn ocr_silently(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, options: OcrOptions, on_closed: Option<OnClosed>, cx: &mut App) {
-    let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image));
+    // Downloaded script models are used when they are there; nothing is asked or downloaded here.
+    let downloaded_models = AppState::get(cx).paths.models_folder();
+    let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image, &downloaded_models));
     cx.spawn(async move |cx| {
         let result = work.await;
         cx.update(|cx| {
@@ -210,7 +214,7 @@ fn show(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, o
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let on_closed = Rc::new(Cell::new(on_closed));
@@ -257,6 +261,19 @@ fn show(image: Arc<RgbaImage>, file_path: Option<PathBuf>, task: TaskSettings, o
             }
         }
     });
+}
+
+/// Keeps the place and size of the OCR windows that are open, for ShareX's exit: they close after the settings are saved.
+pub fn save_open_windows(cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(ocr) = window.downcast::<OcrWindow>() {
+            let _ = ocr.update(cx, |v, window, cx| {
+                v.placement.sample(window);
+                v.last_bounds = Some(sharex_ui::window_place::saved_window_bounds(window));
+                v.save_window_state(cx);
+            });
+        }
+    }
 }
 
 /// The preview's pointer state between events.
@@ -318,6 +335,7 @@ pub struct OcrWindow {
     x11_sampled: bool,
     on_closed: Option<OnClosed>,
     focus: FocusHandle,
+    languages: languages::Languages,
     /// Keeps the OCR models loaded while the window is open, for reading the image again when an option changes; they
     /// are freed when it closes.
     _engine: sharex_ocr::EngineHold,
@@ -329,7 +347,7 @@ impl OcrWindow {
         let text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx)));
         let service_name = cx.new(|cx| InputState::new(window, cx));
         let service_url = cx.new(|cx| InputState::new(window, cx));
-        let subs = vec![
+        let mut subs = vec![
             // `OnResultTextChanged`: an edit clears the error. Text the window sets itself sends no `Change`.
             cx.subscribe(&text, |this: &mut Self, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
@@ -356,11 +374,13 @@ impl OcrWindow {
                 }
             }),
         ];
+        let (languages, downloads) = languages::Languages::new(window, cx);
+        subs.push(downloads);
         // The window keeps its place and size for next time, and hands back its text (`Closed`).
         cx.on_release(|this: &mut Self, cx| this.closed(cx)).detach();
         let services = options.service_links.clone();
         let selected_service = (!services.is_empty()).then(|| (options.selected_service_link.max(0) as usize).min(services.len() - 1));
-        let render = sharex_ui::to_render_image((*image).clone());
+        let render = crate::image_preview::preview_texture(&image);
         Self {
             task,
             file_path,
@@ -401,6 +421,7 @@ impl OcrWindow {
             x11_sampled: false,
             on_closed,
             focus: sharex_ui::focus::initial_focus(window, cx),
+            languages,
             _engine: sharex_ocr::EngineHold::new(),
             _subs: subs,
         }
@@ -410,6 +431,15 @@ impl OcrWindow {
     fn result_text(&self, cx: &App) -> String {
         let text = self.text.read(cx).value().replace("\r\n", "\n");
         if LINE_ENDING == "\n" { text } else { text.replace('\n', LINE_ENDING) }
+    }
+
+    /// Whether the text is no longer what was read, so reading again would lose what the user typed.
+    fn text_edited(&self, cx: &App) -> bool {
+        let text = self.text.read(cx).value().replace("\r\n", "\n");
+        match &self.result {
+            Some(result) => text != self.format(result),
+            None => !self.busy && !text.is_empty(),
+        }
     }
 
     /// `CanUseResult`.
@@ -424,6 +454,12 @@ impl OcrWindow {
 
     /// `RecognizeAsync`: the latest recognition wins.
     fn recognize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recognize_in(None, window, cx);
+    }
+
+    /// [`recognize`](Self::recognize), with the model to trust when the user says which language the image is in.
+    fn recognize_in(&mut self, trusted: Option<&'static sharex_ocr::DownloadableModel>, window: &mut Window, cx: &mut Context<Self>) {
+        self.languages.trusted = trusted;
         self.version += 1;
         let version = self.version;
         self.busy = true;
@@ -435,7 +471,11 @@ impl OcrWindow {
         self.no_text_found = false;
         self.pointer = Pointer::default();
         let image = self.image.clone();
-        let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || sharex_ocr::recognize(&image));
+        let downloaded_models = AppState::get(cx).paths.models_folder();
+        let work = sharex_ui::large_stack::spawn_fallible("ocr-recognize", move || match trusted {
+            Some(model) => sharex_ocr::recognize_trusting(&image, &downloaded_models, model),
+            None => sharex_ocr::recognize(&image, &downloaded_models),
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -460,6 +500,7 @@ impl OcrWindow {
                         this.error = e.to_string();
                     }
                 }
+                this.languages.refresh(cx);
                 cx.notify();
             });
         })
@@ -494,9 +535,8 @@ impl OcrWindow {
         });
     }
 
-    /// `SaveWindowState` and the window's result, as it closes.
-    fn closed(&mut self, cx: &mut App) {
-        self.version += 1;
+    /// `SaveWindowState`: the window's place, size and panel width for next time.
+    fn save_window_state(&self, cx: &mut App) {
         let result_width = self.result_width;
         let bounds = self.last_bounds;
         let x11 = self.x11_sampled.then(|| self.placement.to_save());
@@ -519,6 +559,12 @@ impl OcrWindow {
             }
             o.result_panel_width = result_width.round() as f64;
         });
+    }
+
+    /// `SaveWindowState` and the window's result, as it closes.
+    fn closed(&mut self, cx: &mut App) {
+        self.version += 1;
+        self.save_window_state(cx);
         // `Result`: the text trimmed; saved beside an image file (`OCRImage(bmp, filePath)`).
         let result = self.result_text(cx).trim().to_string();
         if !result.is_empty()
@@ -605,7 +651,7 @@ impl OcrWindow {
         if image.width() == 0 || image.height() == 0 {
             return;
         }
-        let old = std::mem::replace(&mut self.render, sharex_ui::to_render_image(image.clone()));
+        let old = std::mem::replace(&mut self.render, crate::image_preview::preview_texture(&image));
         for texture in std::iter::once(old).chain(self.sharp.take().map(|(_, sharp)| sharp)) {
             let _ = window.drop_image(texture);
         }
@@ -613,6 +659,7 @@ impl OcrWindow {
         self.image = Arc::new(image);
         self.sharp_pending = None;
         self.view = preview::View::default();
+        self.languages.image_replaced();
         self.recognize(window, cx);
     }
 
@@ -689,7 +736,8 @@ impl OcrWindow {
 
     /// `OnKeyDown`: Escape backs out of the service editor before it closes the window. An open list takes it first.
     fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.combo_open || self.edit_combo_open {
+        if self.combo_open || self.edit_combo_open || self.languages.open {
+            self.languages.open = false;
             self.combo_open = false;
             self.edit_combo_open = false;
             cx.notify();
@@ -816,14 +864,12 @@ impl OcrWindow {
 
     /// Enlarged pixels stay sharp so the text looks like the capture; shrinking is smoothed. GPUI draws images with
     /// linear filtering only, so a preview over 100% draws a copy enlarged by a whole factor with nearest neighbour,
-    /// made off the UI thread. Very large images at high zoom stop at [`MAX_SHARP_PIXELS`].
+    /// made off the UI thread ([`sharp_factor`]).
     fn sharp_image(&mut self, scale: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         if scale <= 1.0 {
             return None;
         }
-        let (w, h) = (self.image.width() as u64, self.image.height() as u64);
-        let limit = ((MAX_SHARP_PIXELS as f64 / (w * h) as f64).sqrt().floor() as u32).max(1);
-        let factor = (scale.ceil() as u32).min(limit);
+        let factor = sharp_factor(self.image.dimensions(), scale);
         if factor <= 1 {
             return None;
         }
@@ -861,6 +907,14 @@ impl OcrWindow {
         // The smooth image until the sharp one is ready, or an older sharp one.
         self.sharp.as_ref().map(|(_, image)| image.clone())
     }
+}
+
+/// How many times an image is enlarged for a zoom of `scale`: very large images at high zoom stop at [`MAX_SHARP_PIXELS`]
+/// and at the longest side of a GPU texture, past which nothing is drawn.
+fn sharp_factor((width, height): (u32, u32), scale: f32) -> u32 {
+    let pixels = (MAX_SHARP_PIXELS as f64 / (f64::from(width) * f64::from(height))).sqrt() as u32;
+    let side = crate::image_viewer::model::MAX_TEXTURE_SIDE / width.max(height).max(1);
+    (scale.ceil() as u32).min(pixels).min(side).max(1)
 }
 
 /// The floating toolbar's buttons (`Border.ocr-toolbar Button`): 36 high, padding 14,0, round, no fill at rest.
@@ -945,7 +999,7 @@ impl OcrWindow {
                 cx.notify();
             }))
         });
-        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1());
+        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1().min_w_0());
         if open {
             let list = form::combo_list(format!("{id}-list"), names, selected.unwrap_or(usize::MAX), 200.0, nav.read(cx).list(), p, move |i, w, cx| select(i, w, cx));
             // The main combo sits at the bottom of the window, so its list opens upwards: it doesn't fit below.
@@ -1200,6 +1254,7 @@ impl OcrWindow {
         let bottom_height = sharex_ui::layout_round::round(6.0, scale) + bottom_extent + sharex_ui::layout_round::round(16.0, scale);
         let bottom_top = self.sheet_height.size(0).map(|h| h - bottom_height);
         let bottom_margin = bottom_top.map(|t| sharex_ui::layout_round::margin_at(t, 6.0, scale)).unwrap_or(6.0);
+        let retry = self.retry_strip(p, window, cx);
         sheet(p)
             .relative()
             .child(self.sheet_height.probe(0, false))
@@ -1217,9 +1272,10 @@ impl OcrWindow {
                     .pb(px(8.0))
                     .px(px(18.0))
                     .child(icon(i::TEXT_RECOGNITION, 18.0, p.accent_icon))
-                    .child(section_heading(tr(t::OCRWindow_Result), p)),
+                    .child(section_heading(tr(t::OCRWindow_Result), p).flex_1()),
             )
             .child(text_box)
+            .child(retry)
             .child(options)
             .child(
                 div()
@@ -1414,5 +1470,40 @@ impl Render for OcrWindow {
                 let editor = self.service_editor(&p, window, cx);
                 d.child(editor)
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ShareX saves its settings before its windows go.
+    #[gpui::test]
+    fn the_panel_width_is_kept_when_sharex_closes(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = crate::test_support::temp_dir("ocr-exit");
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            cx.set_global(AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true }));
+            show(Arc::new(RgbaImage::new(40, 30)), None, TaskSettings::default(), None, cx);
+        });
+        cx.run_until_parked();
+        let window = cx.windows()[0].downcast::<OcrWindow>().unwrap();
+        window.update(cx, |v, _, _| v.result_width = 512.0).unwrap();
+        cx.update(save_open_windows);
+        let options = cx.update(|cx| stored_options(&TaskSettings::default(), cx));
+        assert_eq!(options.result_panel_width, 512.0);
+        assert!(options.window_state.size.width > 0);
+    }
+
+    #[test]
+    fn a_zoomed_image_stays_within_a_texture() {
+        assert_eq!(sharp_factor((800, 600), 3.2), 4);
+        assert_eq!(sharp_factor((800, 600), 1.0), 1);
+        // By its pixels, and by its longest side.
+        assert_eq!(sharp_factor((3000, 2000), 8.0), 2);
+        assert_eq!(sharp_factor((200, 6000), 8.0), 2);
+        assert_eq!(sharp_factor((200, 30_000), 8.0), 1);
     }
 }

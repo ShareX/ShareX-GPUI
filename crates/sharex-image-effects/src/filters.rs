@@ -5,7 +5,7 @@
 //! on lock and premultiplies it again on unlock. [`lock`] and [`unlock`] do the same round trip, so the loops see the
 //! values the C# loops see.
 
-use crate::{Px, color, next_inclusive, Applied};
+use crate::{Px, color, next_inclusive};
 use image::RgbaImage;
 use sharex_core::image_effects::{Gradient, PresetEffect};
 use sharex_imaging::effects::skia::{self, from_pixmap, par_rows_px as par_rows, skia_round_trip, to_pixmap, DotNetRandom};
@@ -19,8 +19,9 @@ const BOTTOM: i64 = 2;
 const LEFT: i64 = 4;
 const RIGHT: i64 = 8;
 
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
-    let out = match effect.type_name() {
+/// The new image.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> RgbaImage {
+    match effect.type_name() {
         "Blur" => blur(effect, image),
         "ColorDepth" => color_depth(&image, effect.int("BitsPerChannel")),
         "EdgeDetect" => convolve(&image, &Kernel::edge_detect()),
@@ -55,9 +56,8 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
         "Smooth" => convolve(&image, &Kernel::smooth(1)),
         "TornEdge" => torn_edges(&image, effect.int("Depth"), effect.int("Range"), effect.enum_value("Sides"), effect.bool("CurvedEdges")),
         "WaveEdge" => wavy_edges(&image, effect.int("Depth"), effect.int("Range"), effect.enum_value("Sides")),
-        _ => return Applied::NotPorted(image),
-    };
-    Applied::Done(Some(out))
+        other => unreachable!("{other} is no filter"),
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

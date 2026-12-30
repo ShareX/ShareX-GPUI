@@ -20,7 +20,7 @@ use windows::Win32::Devices::Display::{
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCOMPILE_ENABLE_STRICTNESS, D3DCompile};
 use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
     D3D_FEATURE_LEVEL_11_1, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob,
 };
 use windows::Win32::Graphics::Direct3D11::{
@@ -57,6 +57,9 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::WinRT::Direct3D11::CreateDirect3D11DeviceFromDXGIDevice;
 use windows_core::{Interface, PCSTR};
 
+#[cfg(test)]
+pub(crate) static WITHOUT_VIDEO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Shared D3D11 device, immediate context, and WinRT `IDirect3DDevice` bridge.
 pub(crate) struct GraphicsDevice {
     pub(crate) device: ID3D11Device,
@@ -66,6 +69,11 @@ pub(crate) struct GraphicsDevice {
 
 impl GraphicsDevice {
     pub(crate) fn new(monitor: HMONITOR) -> Result<Self> {
+        // The tests' stand-in for an adapter without video support: Windows' software one.
+        #[cfg(test)]
+        if WITHOUT_VIDEO.load(std::sync::atomic::Ordering::SeqCst) {
+            return Self::on(None, windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP);
+        }
         let adapter = find_output(monitor).map(|(adapter, _)| adapter);
         let adapter_base: Option<IDXGIAdapter> =
             adapter.as_ref().and_then(|a| a.cast().ok());
@@ -74,23 +82,34 @@ impl GraphicsDevice {
         } else {
             D3D_DRIVER_TYPE_HARDWARE
         };
+        Self::on(adapter_base, driver_type)
+    }
+
+    pub(super) fn on(adapter: Option<IDXGIAdapter>, driver_type: D3D_DRIVER_TYPE) -> Result<Self> {
         let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
-        unsafe {
+        let mut create = |flags| unsafe {
             D3D11CreateDevice(
-                adapter_base.as_ref(),
+                adapter.as_ref(),
                 driver_type,
                 Default::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                flags,
                 Some(&feature_levels),
                 D3D11_SDK_VERSION,
                 Some(&mut device),
                 None,
                 Some(&mut context),
             )
-        }
-        .context("D3D11CreateDevice failed")?;
+        };
+        // The display adapter of a virtual machine or a remote session has no video support. A GIF needs none, and
+        // an MP4 is then encoded without the adapter.
+        create(D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
+            .or_else(|err| {
+                log::info!("the graphics adapter has no video support: {err}");
+                create(D3D11_CREATE_DEVICE_BGRA_SUPPORT)
+            })
+            .context("D3D11CreateDevice failed")?;
 
         let device = device.context("D3D11CreateDevice returned null device")?;
         let context = context.context("D3D11CreateDevice returned null context")?;
@@ -115,6 +134,17 @@ impl GraphicsDevice {
         })
     }
 
+    /// The PCI number of the adapter's maker, or 0 when Windows doesn't say.
+    pub(crate) fn vendor(&self) -> u32 {
+        let adapter = self.device.cast::<IDXGIDevice>().and_then(|device| unsafe { device.GetAdapter() });
+        adapter.and_then(|adapter| unsafe { adapter.GetDesc() }).map_or(0, |desc| desc.VendorId)
+    }
+
+    /// Whether the adapter can convert pictures for a video encoder, which Media Foundation's recording needs.
+    pub(crate) fn has_video(&self) -> bool {
+        self.device.cast::<ID3D11VideoDevice>().is_ok()
+    }
+
     pub(crate) fn create_texture(
         &self,
         width: u32,
@@ -125,11 +155,12 @@ impl GraphicsDevice {
         create_texture(&self.device, width, height, format, bind_flags)
     }
 
-    pub(crate) fn create_staging_bgra(&self, width: u32, height: u32) -> Result<ID3D11Texture2D> {
+    /// A texture that the processor can read.
+    pub(crate) fn create_staging(&self, width: u32, height: u32, format: DXGI_FORMAT) -> Result<ID3D11Texture2D> {
         let desc = D3D11_TEXTURE2D_DESC {
             Usage: D3D11_USAGE_STAGING,
             CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-            ..texture_desc(width, height, DXGI_FORMAT_B8G8R8A8_UNORM)
+            ..texture_desc(width, height, format)
         };
         let mut texture: Option<ID3D11Texture2D> = None;
         unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture)) }
@@ -230,6 +261,23 @@ pub(crate) fn video_output_view(
     let mut view = None;
     unsafe { device.CreateVideoProcessorOutputView(texture, enumerator, &desc, Some(&mut view)) }?;
     Ok(view.expect("a created view is returned"))
+}
+
+/// Windows' graphics adapters.
+pub(super) fn adapters() -> Vec<IDXGIAdapter1> {
+    // SAFETY: plain DXGI calls; the enumeration ends with an error.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return Vec::new();
+        };
+        (0..).map_while(|i| factory.EnumAdapters1(i).ok()).collect()
+    }
+}
+
+/// The PCI numbers of the makers of Windows' graphics adapters.
+pub(crate) fn adapter_vendors() -> Vec<u32> {
+    // SAFETY: a plain DXGI call.
+    adapters().iter().filter_map(|adapter| Some(unsafe { adapter.GetDesc1() }.ok()?.VendorId)).collect()
 }
 
 /// The adapter and output that scan out `monitor`, or none when DXGI lists no output for it.
@@ -930,7 +978,7 @@ impl GpuVideoProcessor {
         Ok(composite)
     }
 
-    /// Returns the BGRA texture to read back for GIF encoding (composites camera overlay if active).
+    /// Returns the BGRA texture to read back when it isn't converted (composites camera overlay if active).
     pub(crate) fn get_bgra_frame(&mut self, camera: Option<&CameraOverlay>) -> Result<ID3D11Texture2D> {
         if let Some(cam) = camera
             && cam.has_frame()

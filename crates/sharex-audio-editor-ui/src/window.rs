@@ -424,22 +424,26 @@ impl AudioEditorWindow {
     pub(crate) fn rename_track(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.project().track(id).map(|t| self.track_name(t)) else { return };
         let state = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        let _subscription = cx.subscribe_in(&state, window, move |this: &mut Self, state, e: &InputEvent, window, cx| {
-            // Enter closes the box too, which then loses the keyboard.
-            if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) || this.renaming.take().is_none() {
-                return;
+        let _subscription = cx.subscribe_in(&state, window, |this: &mut Self, _, e: &InputEvent, window, cx| {
+            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.finish_renaming(window, cx);
             }
-            let name = state.read(cx).value().trim().to_string();
-            let same = this.project().track(id).is_none_or(|t| this.track_name(t) == name);
-            if !same {
-                this.change_track(id, cx, |t| t.name = name);
-            }
-            window.focus(&this.focus.clone(), cx);
-            cx.notify();
         });
         window.focus(&state.focus_handle(cx), cx);
         state.update(cx, |s, cx| s.select_all(window, cx));
         self.renaming = Some(Renaming { track: id, state, _subscription });
+        cx.notify();
+    }
+
+    /// Gives the track the name in the box and closes that. Enter does too, after which the box loses the keyboard.
+    fn finish_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Renaming { track, state, .. }) = self.renaming.take() else { return };
+        let name = state.read(cx).value().trim().to_string();
+        let same = self.project().track(track).is_none_or(|t| self.track_name(t) == name);
+        if !same {
+            self.change_track(track, cx, |t| t.name = name);
+        }
+        window.focus(&self.focus.clone(), cx);
         cx.notify();
     }
 
@@ -731,6 +735,10 @@ impl HasDocument for AudioEditorWindow {
 
     fn is_saved(&self) -> bool {
         self.history.is_saved()
+    }
+
+    fn finish_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_renaming(window, cx);
     }
 
     fn write(&mut self, path: &Path) -> anyhow::Result<()> {

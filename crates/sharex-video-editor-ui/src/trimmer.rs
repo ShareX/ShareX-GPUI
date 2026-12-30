@@ -1,7 +1,7 @@
 //! The Video trimmer window: one video with the part of it that is kept, on what the Video editor's window is made of.
 //!
-//! The video plays as a project with one clip, which never changes; the kept part is a [`Span`] of it. The export is the
-//! FFmpeg program (`sharex_tools::video_trimmer`), a lossless copy or an exact re-encode.
+//! The video plays as a project with one clip, which never changes; the kept part is a [`Span`] of it. The export
+//! (`sharex_tools::video_trimmer`) is a lossless copy or an exact re-encode.
 
 use crate::controls::{palette, tool_button, vsep};
 use crate::exporting::{ExportDialog, ExportServices, Exports};
@@ -26,7 +26,7 @@ use sharex_l10n::{photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_photo_editor_ui::controls;
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::Palette;
-use sharex_tools::video_trimmer::{self as ffmpeg, TrimError};
+use sharex_tools::video_trimmer::{self as trimming, TrimError};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::message_box;
 use sharex_ui::text_undo::SetText as _;
@@ -39,7 +39,6 @@ use sharex_video_editor::probe;
 use sharex_video_editor::time::Time;
 use sharex_video_editor::trim::Span;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,8 +50,6 @@ const REACH: f32 = 9.0;
 /// What the application gives the trimmer.
 #[derive(Clone)]
 pub struct VideoTrimmerServices {
-    /// The FFmpeg program, or `None` after telling the user that it is missing.
-    pub ffmpeg: Rc<dyn Fn(&mut App) -> Option<PathBuf>>,
     /// What is done with an exported file.
     pub export: ExportServices,
     /// ShareX's icon at a size in pixels, for the title bar.
@@ -128,7 +125,7 @@ impl VideoTrimmerWindow {
         let video = Opened::default();
         let viewer = Viewer::new(video.project.clone(), cx);
         let previews = MediaPreviews::new(cx);
-        let [start_text, end_text] = [(); 2].map(|()| cx.new(|cx| InputState::new(window, cx).default_value(ffmpeg::format_time(0.0))));
+        let [start_text, end_text] = [(); 2].map(|()| cx.new(|cx| InputState::new(window, cx).default_value(trimming::format_time(0.0))));
         // A typed time is taken on Enter or when its box is left.
         let _subscriptions = [(&start_text, Edge::Start), (&end_text, Edge::End)].map(|(state, edge)| {
             cx.subscribe_in(state, window, move |this: &mut Self, state, e: &InputEvent, window, cx| {
@@ -219,7 +216,7 @@ impl VideoTrimmerWindow {
     }
 
     fn time_text(&self, edge: Edge) -> String {
-        ffmpeg::format_time(self.span().at(edge).seconds())
+        trimming::format_time(self.span().at(edge).seconds())
     }
 
     /// Takes a typed time, and shows what is there. Text that is no time changes nothing.
@@ -227,7 +224,7 @@ impl VideoTrimmerWindow {
         if self.export.is_some() || self.video.project.is_empty() || text == self.time_text(edge) {
             return;
         }
-        if let Some(seconds) = ffmpeg::parse_time(text) {
+        if let Some(seconds) = trimming::parse_time(text) {
             self.trim(edge, Time::from_seconds(seconds.min(self.video.project.duration().seconds())), cx);
             self.seek(self.span().at(edge), cx);
         }
@@ -304,7 +301,7 @@ impl VideoTrimmerWindow {
         }
     }
 
-    /// The kept part in seconds as the FFmpeg program counts them, and the video's end.
+    /// The kept part in seconds as they are counted from the beginning of its file, and the video's end.
     fn file_times(&self) -> (f64, f64, f64) {
         let span = self.span();
         let at = |time: Time| (time + self.video.lead_in).seconds();
@@ -394,7 +391,7 @@ impl VideoTrimmerWindow {
                             .whitespace_nowrap()
                             .child(self.time_field(Edge::Start, tr(t::VideoTrimmer_Start), window, cx))
                             .child(self.time_field(Edge::End, tr(t::VideoTrimmer_End), window, cx))
-                            .child(div().flex().gap(px(6.0)).text_color(hsla(c::TEXT_DIM)).child(tr(t::VideoTrimmer_Duration)).child(div().text_color(hsla(c::TEXT)).child(ffmpeg::format_time(span.length().seconds())))),
+                            .child(div().flex().gap(px(6.0)).text_color(hsla(c::TEXT_DIM)).child(tr(t::VideoTrimmer_Duration)).child(div().text_color(hsla(c::TEXT)).child(trimming::format_time(span.length().seconds())))),
                     ),
             )
             .child(timeline::view_controls(self, cx).flex_none())
@@ -604,12 +601,10 @@ impl Exports for VideoTrimmerWindow {
 
     fn start_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.video.path.clone().filter(|_| self.can_export()) else { return };
-        let find = self.services.ffmpeg.clone();
-        let Some(program) = find(cx) else { return };
         // As asked for now: another video can be opened before the place is chosen.
         let (precise, (start, end, duration)) = (self.precise, self.file_times());
         let folder = input.parent().map(Path::to_path_buf).unwrap_or_default();
-        let name = ffmpeg::suggested_name(&input, precise);
+        let name = trimming::suggested_name(&input, precise);
         let extension = Path::new(&name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
         let types = [sharex_ui::save_dialog::FileType::new(tr(t::VideoTrimmer_VideoFiles), &[extension.as_str()])];
         let receiver = sharex_ui::save_dialog::prompt_for_new_path(&folder, Some(&name), &types, cx);
@@ -617,9 +612,9 @@ impl Exports for VideoTrimmerWindow {
             if let Ok(Ok(Some(path))) = receiver.await {
                 let _ = this.update(cx, |this, cx| {
                     this.run_export(path, cx, move |path, cancel, mut progress| {
-                        match ffmpeg::trim(&program, &input, path, start, end, duration, precise, cancel.clone(), |percent| progress(percent / 100.0)) {
-                            Ok(ffmpeg::Outcome::Saved) => Ok(Outcome::Saved),
-                            Ok(ffmpeg::Outcome::Cancelled) => Ok(Outcome::Cancelled),
+                        match trimming::trim(&input, path, start, end, duration, precise, cancel, |percent| progress(percent / 100.0)) {
+                            Ok(trimming::Outcome::Saved) => Ok(Outcome::Saved),
+                            Ok(trimming::Outcome::Cancelled) => Ok(Outcome::Cancelled),
                             Err(e) => Err(trim_message(&e)),
                         }
                     });

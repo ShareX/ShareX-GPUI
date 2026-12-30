@@ -124,6 +124,11 @@ pub fn create_request_data(settings: &AmazonS3Settings, upload_path: &str) -> Re
     let is_path_style = settings.use_path_style || bucket.contains('.');
     let (scheme, endpoint) = endpoint_scheme_and_host(endpoint_raw);
     let host = if is_path_style { endpoint.to_string() } else { format!("{bucket}.{endpoint}") };
+    // As the HTTP client sends it, which is what the server checks the signature against: in lower case, and without the
+    // scheme's own port.
+    let host = host.to_ascii_lowercase();
+    let own_port = if scheme == "http://" { ":80" } else { ":443" };
+    let host = host.strip_suffix(own_port).unwrap_or(&host).to_string();
     let path = if is_path_style { url::combine(bucket, upload_path) } else { upload_path.to_string() };
     let path_with_slash = if path.starts_with('/') { path } else { format!("/{path}") };
     let canonical_uri = url::url_encode(&path_with_slash, true);
@@ -686,7 +691,7 @@ pub fn parse_list_objects_response(xml: &str) -> Option<S3ListPage> {
 
 /// Lists objects with `ListObjectsV2` (`AmazonS3.ListObjectsAsync`): every page, or until `max_keys` (`maxKeys`, which
 /// is also asked of the server) were listed. An empty `delimiter` lists everything under the prefix. A cancelled job
-/// ends it with an empty error.
+/// ends it with an empty error, and so does a reply that can't be used, where C# returns null: the caller says what failed.
 pub fn list_objects_max(job: &Job, settings: &AmazonS3Settings, prefix: &str, delimiter: &str, max_keys: Option<u32>) -> Result<Vec<S3ObjectInfo>, String> {
     let (access_key, secret_key, _, _) = check_s3_config(settings)?;
     let prefix = normalize_object_key(prefix);
@@ -726,15 +731,21 @@ pub fn list_objects_max(job: &Job, settings: &AmazonS3Settings, prefix: &str, de
         if !resp.is_success() {
             return Err(errors.join("\n"));
         }
-        let page = parse_list_objects_response(&resp.text).ok_or("The server's ListBucketResult could not be read.")?;
+        let Some(page) = parse_list_objects_response(&resp.text) else {
+            log::warn!("S3 listing: the server's ListBucketResult could not be read");
+            return Err(String::new());
+        };
         objects.extend(page.objects);
         if max_keys.is_some_and(|m| objects.len() >= m as usize) || !page.is_truncated {
             break;
         }
         match page.next_continuation_token {
             Some(next) => continuation = Some(next),
-            // `ListObjectsAsync` returns null: the rest of the listing cannot be asked for.
-            None => return Err("The server cut the listing short without a continuation token.".into()),
+            // The rest of the listing cannot be asked for.
+            None => {
+                log::warn!("S3 listing: the server cut it short without a continuation token");
+                return Err(String::new());
+            }
         }
     }
     Ok(objects)
@@ -854,6 +865,20 @@ pub fn lambda_upload_to(job: &Job, settings: &LambdaSettings, data: UploadData, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_signed_host_is_the_one_that_is_sent() {
+        let host = |endpoint: &str, path_style| {
+            let settings = AmazonS3Settings { endpoint: Some(endpoint.into()), bucket: Some("Shots".into()), use_path_style: path_style, ..Default::default() };
+            create_request_data(&settings, "a.png").host
+        };
+        assert_eq!(host("https://Minio.example.com:443/", true), "minio.example.com");
+        assert_eq!(host("minio.example.com:443", false), "shots.minio.example.com");
+        assert_eq!(host("http://localhost:80", true), "localhost");
+        assert_eq!(host("http://localhost:443", true), "localhost:443");
+        assert_eq!(host("https://localhost:9000", true), "localhost:9000");
+        assert_eq!(host("http://[::1]:9000", true), "[::1]:9000");
+    }
     use chrono::TimeZone as _;
 
     /// Endpoint and bucket filled in, no object prefix, everything else default: the preview row before the

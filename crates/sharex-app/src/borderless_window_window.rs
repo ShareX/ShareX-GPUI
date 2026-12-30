@@ -39,7 +39,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -55,7 +55,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
                     cx.notify();
                 }
             });
-            let mut this = BorderlessWindow { settings, task, own, windows: Vec::new(), list_load: None, list_open: false, selected: None, title_box, error: String::new(), focus: cx.focus_handle(), _sub: sub };
+            let mut this = BorderlessWindow { settings, task, own, windows: Vec::new(), list_load: None, list_open: false, selected: None, title_box, error: String::new(), focus: sharex_ui::focus::initial_focus(window, cx), _sub: sub };
             this.reload(window, cx);
             this
         })
@@ -201,8 +201,7 @@ impl BorderlessWindow {
                 None => icon(i::WINDOW, 14.0, p.text_secondary).into_any_element(),
             };
             rows = rows.child(
-                div()
-                    .id(("borderless-window-item", index))
+                sharex_ui::a11y::OptionA11y::new(item.window.display_name(), index, false, keys.highlight == Some(index)).apply(div().id(("borderless-window-item", index)))
                     .relative()
                     .flex_none()
                     .mx(px(4.0))

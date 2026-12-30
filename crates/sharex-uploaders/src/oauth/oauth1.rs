@@ -19,11 +19,10 @@ pub const PARAM_TOKEN_SECRET: &str = "oauth_token_secret";
 pub const PARAM_VERIFIER: &str = "oauth_verifier";
 pub const PARAM_CALLBACK: &str = "oauth_callback";
 
-/// Signed OAuth 1.0a request output: query URL, `Authorization: OAuth ...` header, and parameter map.
+/// Signed OAuth 1.0a request output: the query URL and the parameter map, for a form.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SignedOAuth1Request {
     pub url: String,
-    pub authorization_header: String,
     pub signature: String,
     pub signature_base: String,
     pub parameters: BTreeMap<String, String>,
@@ -35,7 +34,6 @@ impl std::fmt::Debug for SignedOAuth1Request {
         let params: BTreeMap<&str, &str> = self.parameters.iter().map(|(k, v)| (k.as_str(), redact_str(v))).collect();
         f.debug_struct("SignedOAuth1Request")
             .field("url", &redact_str(&self.url))
-            .field("authorization_header", &redact_str(&self.authorization_header))
             .field("signature", &redact_str(&self.signature))
             .field("signature_base", &redact_str(&self.signature_base))
             .field("parameters", &params)
@@ -188,14 +186,7 @@ pub fn sign_request_with(
 
     let signed_url = format!("{normalized_url}?{normalized_params}&{PARAM_SIGNATURE}={}", url::url_encode(&signature, false));
 
-    let oauth_header_parts: Vec<String> = params
-        .iter()
-        .filter(|(k, _)| k.starts_with("oauth_"))
-        .map(|(k, v)| format!("{}=\"{}\"", url::url_encode(k, false), url::url_encode(v, false)))
-        .collect();
-    let authorization_header = format!("OAuth {}", oauth_header_parts.join(", "));
-
-    Ok(SignedOAuth1Request { url: signed_url, authorization_header, signature, signature_base, parameters: params })
+    Ok(SignedOAuth1Request { url: signed_url, signature, signature_base, parameters: params })
 }
 
 /// Parses a request-token response (`oauth_token=...&oauth_token_secret=...`), stores `auth_token` and
@@ -355,13 +346,12 @@ mod tests {
     fn signed_oauth1_request_debug_redacts_secrets() {
         let req = SignedOAuth1Request {
             url: "https://api.example.com/oauth?oauth_signature=SECRET_SIG".into(),
-            authorization_header: r#"OAuth oauth_signature="SECRET_HDR""#.into(),
             signature: "SECRET_SIG_FIELD".into(),
             signature_base: "GET&https%3A%2F%2Fapi.example.com&SECRET_BASE".into(),
             parameters: BTreeMap::from([(PARAM_TOKEN.into(), "SECRET_TOKEN".into())]),
         };
         let dbg = format!("{req:?}");
-        for secret in ["SECRET_SIG", "SECRET_HDR", "SECRET_SIG_FIELD", "SECRET_BASE", "SECRET_TOKEN"] {
+        for secret in ["SECRET_SIG", "SECRET_SIG_FIELD", "SECRET_BASE", "SECRET_TOKEN"] {
             assert!(!dbg.contains(secret), "SignedOAuth1Request Debug leaked {secret}: {dbg}");
         }
         assert!(dbg.contains("<redacted>"), "{dbg}");

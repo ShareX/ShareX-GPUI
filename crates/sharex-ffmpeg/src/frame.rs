@@ -79,6 +79,19 @@ impl Frame {
         self.raw().sample_rate.max(0) as u32
     }
 
+    /// Ensures this frame owns an unshared writable buffer before writing into its planes in place.
+    /// Zero-cost when no other reference exists; allocates a fresh backing buffer only if shared.
+    pub fn make_writable(&mut self) -> Result<()> {
+        // SAFETY: a valid frame this owns.
+        check("making a picture writable", unsafe { sys::av_frame_make_writable(self.as_ptr()) }).map(|_| ())
+    }
+
+    /// Whether nothing else, such as an encoder, still reads its data.
+    pub fn is_writable(&self) -> bool {
+        // SAFETY: a valid frame this owns, whose reference counts are read.
+        unsafe { sys::av_frame_is_writable(self.as_ptr()) > 0 }
+    }
+
     pub fn color_space(&self) -> sys::AVColorSpace {
         self.raw().colorspace
     }
@@ -104,6 +117,29 @@ impl Frame {
     pub fn set_pts(&mut self, pts: i64) {
         // SAFETY: a valid frame this owns.
         unsafe { (*self.as_ptr()).pts = pts }
+    }
+
+    /// Makes a decoded picture one to encode: at `pts`, shown no longer than `longest`, and of the kind (key frame or
+    /// not) that the encoder likes.
+    pub fn renew(&mut self, pts: i64, longest: Option<i64>) {
+        // SAFETY: a valid frame this owns.
+        unsafe {
+            let f = &mut *self.as_ptr();
+            f.pts = pts;
+            f.pict_type = sys::AV_PICTURE_TYPE_NONE;
+            if let Some(longest) = longest {
+                f.duration = f.duration.min(longest);
+            }
+        }
+    }
+
+    /// Whether its pixels are RGB, also by a palette.
+    pub fn is_rgb(&self) -> bool {
+        // SAFETY: null for a format FFmpeg doesn't know, and a description that is always there otherwise.
+        unsafe {
+            let d = sys::av_pix_fmt_desc_get(self.format());
+            !d.is_null() && (*d).flags & u64::from(sys::AV_PIX_FMT_FLAG_RGB | sys::AV_PIX_FMT_FLAG_PAL) != 0
+        }
     }
 
     /// The distance between a plane's rows in bytes. Negative for a picture stored bottom row first.
@@ -216,10 +252,60 @@ impl Packet {
     }
 
     /// When it is shown or heard, if it says, and for how long (0 when it doesn't say), in the stream's time base.
-    pub(crate) fn time(&self) -> (Option<i64>, i64) {
+    pub fn time(&self) -> (Option<i64>, i64) {
         // SAFETY: a valid packet.
         let p = unsafe { self.0.as_ref() };
         ((p.pts != NO_PTS).then_some(p.pts), p.duration)
+    }
+
+    pub fn data(&self) -> &[u8] {
+        // SAFETY: a valid packet has `size` bytes at `data`, or none.
+        unsafe {
+            let p = self.0.as_ref();
+            if p.data.is_null() { &[] } else { std::slice::from_raw_parts(p.data, p.size.max(0) as usize) }
+        }
+    }
+
+    /// Makes it one with a copy of `data`, shown at `at` for `length`.
+    pub fn hold(&mut self, data: &[u8], at: i64, length: i64) -> Result<()> {
+        self.clear();
+        let size = i32::try_from(data.len()).map_err(|_| Error::new("too much data for a packet"))?;
+        // SAFETY: an empty packet, which gets room for `size` bytes of its own.
+        unsafe {
+            check("making a packet", sys::av_new_packet(self.as_ptr(), size))?;
+            let p = &mut *self.as_ptr();
+            std::ptr::copy_nonoverlapping(data.as_ptr(), p.data, data.len());
+            (p.pts, p.dts, p.duration) = (at, at, length);
+            p.flags |= sys::AV_PKT_FLAG_KEY as i32;
+        }
+        Ok(())
+    }
+
+    /// Raw packet flags (`AV_PKT_FLAG_*`).
+    pub fn flags(&self) -> i32 {
+        // SAFETY: a valid packet.
+        unsafe { self.0.as_ref().flags }
+    }
+
+    /// When it must be decoded, if it says.
+    pub fn decode_time(&self) -> Option<i64> {
+        // SAFETY: a valid packet.
+        let dts = unsafe { self.0.as_ref() }.dts;
+        (dts != NO_PTS).then_some(dts)
+    }
+
+    pub fn set_times(&mut self, shown: Option<i64>, decoded: i64) {
+        // SAFETY: a valid packet this owns.
+        unsafe {
+            (*self.as_ptr()).pts = shown.unwrap_or(NO_PTS);
+            (*self.as_ptr()).dts = decoded;
+        }
+    }
+
+    /// Whether decoding can begin with it.
+    pub fn is_key(&self) -> bool {
+        // SAFETY: a valid packet.
+        unsafe { self.0.as_ref() }.flags & sys::AV_PKT_FLAG_KEY as i32 != 0
     }
 }
 

@@ -305,18 +305,19 @@ fn to_render_image(rgba: image::RgbaImage) -> (Arc<RenderImage>, u32, u32) {
 
 /// Decodes a thumbnail that fits `width` x `height` pixels, as a GPUI image.
 fn load_thumbnail(path: &std::path::Path, width: u32, height: u32) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    let img = crate::history_window::open_image(path)?;
-    let img = if img.width() > width || img.height() > height { img.thumbnail(width, height) } else { img };
-    Ok(to_render_image(img.to_rgba8()))
+    let img = sharex_imaging::load_image(path)?;
+    let (w, h) = preview_size(img.width(), img.height(), width, height);
+    let img = if w < img.width() || h < img.height() { sharex_imaging::resize_thumbnail(&img, w, h) } else { img };
+    Ok(to_render_image(img))
 }
 
-/// The system's thumbnail of a file at `width` x `height` pixels, made opaque and fitted as `CreatePreview` fits it.
+/// The system's thumbnail of a file at `width` x `height` pixels, made opaque and fitted as `CreatePreview` fits it;
+/// `None` rather than an icon when it has none, so the image itself is read.
 /// On macOS, X11 and Wayland there is none, as the C# call fails there.
 fn load_shell_thumbnail(path: &std::path::Path, width: u32, height: u32) -> Option<(Arc<RenderImage>, u32, u32)> {
-    let thumbnail = sharex_ui::file_thumbnail(path, width, height)?;
+    let thumbnail = sharex_ui::file_thumbnail(path, width, height, false)?;
     let (w, h) = preview_size(thumbnail.width(), thumbnail.height(), width, height);
-    // The shell fits the width only (a 4:3 picture comes back 250 x 188 for 250 x 150) and gives a file type's icon
-    // square, so most thumbnails are shrunk here, with `CreatePreview`'s Mitchell cubic.
+    // The shell fits the width only (a 4:3 picture comes back 250 x 188 for 250 x 150), so most thumbnails are shrunk here, with `CreatePreview`'s Mitchell cubic.
     let thumbnail = if (w, h) == thumbnail.dimensions() { thumbnail } else { crate::preview::resize_mitchell(&thumbnail, w, h) };
     Some(to_render_image(thumbnail))
 }
@@ -490,6 +491,13 @@ impl HistoryView {
         let top = snap_offset(f32::from(state.base_handle.offset().y), self.scale_factor);
         let geometry = GridGeometry { card: grid.cards, columns: grid.columns, loaded: grid.loaded_count, top };
         Some((bounds.origin, (f32::from(size.width), f32::from(size.height)), geometry))
+    }
+
+    /// Where the menu of the card `index` opens from the keyboard: at its lower left corner, as far as it is in view.
+    pub(crate) fn card_menu_place(&self, index: usize) -> Option<gpui::Point<Pixels>> {
+        let (origin, (_, height), geometry) = self.grid_geometry()?;
+        let card = geometry.card(index);
+        Some(gpui::point(origin.x + px(card.x), origin.y + px(card.bottom().clamp(0.0, height))))
     }
 
     /// A left press on the grid (`OnMarqueePointerPressed`): one with no modifiers on empty space in the viewport, not on
@@ -966,7 +974,7 @@ mod tests {
         for path in files.split(';').map(std::path::PathBuf::from) {
             for run in 0..3 {
                 let start = std::time::Instant::now();
-                let raw = sharex_ui::file_thumbnail(&path, 250, 150).map(|i| i.dimensions());
+                let raw = sharex_ui::file_thumbnail(&path, 250, 150, false).map(|i| i.dimensions());
                 let raw_time = start.elapsed();
                 let start = std::time::Instant::now();
                 let shell = load_shell_thumbnail(&path, 250, 150).map(|(_, w, h)| (w, h));

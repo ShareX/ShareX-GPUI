@@ -22,6 +22,8 @@ pub(crate) struct WindowRow {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Whether `kCGWindowName` is there: macOS leaves out other apps' without the Screen Recording permission.
+    pub titled: bool,
 }
 
 impl WindowRow {
@@ -96,6 +98,25 @@ pub(crate) fn on_screen_app_window_ids() -> Option<std::collections::HashSet<u32
     list().map(|rows| app_window_ids(&rows))
 }
 
+/// Whether macOS hides the other apps' windows from ShareX, whose process is `own`: there are some, and none has a title.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn others_are_hidden(rows: &[WindowRow], own: i32) -> bool {
+    let mut others = rows.iter().filter(|r| r.layer == NORMAL_LAYER && r.pid != own && is_app_window(r)).peekable();
+    others.peek().is_some() && others.all(|r| !r.titled)
+}
+
+/// Fails when ShareX has no Screen Recording permission: a capture would show the desktop picture and ShareX's own
+/// windows alone, as if the others weren't there. The window list is asked too, as a permission given while ShareX runs
+/// may only show there. macOS asks the user the first time.
+#[cfg(target_os = "macos")]
+pub(crate) fn ensure_screen_access() -> anyhow::Result<()> {
+    use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
+    if CGPreflightScreenCaptureAccess() || !list().is_some_and(|rows| others_are_hidden(&rows, std::process::id() as i32)) || CGRequestScreenCaptureAccess() {
+        return Ok(());
+    }
+    anyhow::bail!(sharex_l10n::tr(sharex_l10n::main::ScreenPermissionRequired))
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn list() -> Option<Vec<WindowRow>> {
     use objc2_core_foundation::{CFDictionary, CFNumber, CFNumberType, CFString, CFType, CGRect};
@@ -139,7 +160,8 @@ pub(crate) fn list() -> Option<Vec<WindowRow>> {
             unsafe { CGRectMakeWithDictionaryRepresentation(Some(b), &mut rect) }.then_some(())
         });
         let (x, y, width, height) = if bounds.is_some() { (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height) } else { (0.0, 0.0, 0.0, 0.0) };
-        rows.push(WindowRow { id: id as u32, layer, owner, pid, x, y, width, height });
+        let titled = string(dict, "kCGWindowName").is_some_and(|name| !name.is_empty());
+        rows.push(WindowRow { id: id as u32, layer, owner, pid, x, y, width, height, titled });
     }
     Some(rows)
 }
@@ -149,11 +171,22 @@ mod tests {
     use super::*;
 
     fn row(id: u32, layer: i32, owner: &str, width: f64, height: f64) -> WindowRow {
-        WindowRow { id, layer, owner: owner.into(), pid: 0, x: 0.0, y: 0.0, width, height }
+        WindowRow { id, layer, owner: owner.into(), pid: 0, x: 0.0, y: 0.0, width, height, titled: true }
     }
 
     fn placed(id: u32, layer: i32, pid: i32, (x, y, width, height): (f64, f64, f64, f64)) -> WindowRow {
-        WindowRow { id, layer, owner: String::new(), pid, x, y, width, height }
+        WindowRow { id, layer, owner: String::new(), pid, x, y, width, height, titled: true }
+    }
+
+    #[test]
+    fn without_the_permission_no_other_window_has_a_title() {
+        let at = (0.0, 0.0, 100.0, 100.0);
+        let untitled = |id, layer, pid| WindowRow { titled: false, ..placed(id, layer, pid, at) };
+        // ShareX (pid 1) has its own titles; the menu bar's items (layer 25) never say anything.
+        assert!(others_are_hidden(&[placed(1, 0, 1, at), untitled(2, 0, 7), untitled(3, 25, 8), placed(4, 25, 9, at)], 1));
+        assert!(!others_are_hidden(&[untitled(2, 0, 7), placed(5, 0, 8, at)], 1));
+        assert!(!others_are_hidden(&[placed(1, 0, 1, at), untitled(3, 25, 8)], 1));
+        assert!(!others_are_hidden(&[], 1));
     }
 
     #[test]

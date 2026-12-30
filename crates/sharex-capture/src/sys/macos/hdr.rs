@@ -3,10 +3,10 @@
 //!
 //! ScreenCaptureKit's local-display HDR screenshot is 16-bit half-float RGBA (`RGhA`,
 //! `kCVPixelFormatType_64RGBAHalf`): 1.0 is SDR white and brighter values are the display's
-//! extended range. ShareX has no system tone mapper on macOS, so the frame goes through
-//! [`crate::hdr::convert_to_srgb`] and every pixel of that display is replaced. The
-//! ScreenCaptureKit calls are in `hdr_capture.rs` (macOS only). This file is decisions on
-//! plain bytes, tested without a display.
+//! extended range, in the colour space the image names ([`half_format`]). ShareX has no system
+//! tone mapper on macOS, so the frame goes through [`crate::hdr::convert_to_srgb`] and every
+//! pixel of that display is replaced. The ScreenCaptureKit calls are in `hdr_capture.rs` (macOS
+//! only). This file is decisions on plain bytes, tested without a display.
 
 use crate::PixelRect;
 use crate::hdr::{self, CorrectedOutput, HdrFormat, HdrFrame};
@@ -79,6 +79,18 @@ pub fn is_rgba_half(bits_per_component: usize, bits_per_pixel: usize, bitmap_inf
     float && little
 }
 
+/// How to read half floats in the colour space called `name` (`CGColorSpaceCopyName`); as linear sRGB when it has no
+/// name. `None` for the curves of HDR video (PQ and HLG), which the half floats of a screenshot don't have.
+pub fn half_format(name: Option<&str>) -> Option<HdrFormat> {
+    let Some(name) = name else { return Some(HdrFormat::ScRgb16) };
+    if ["PQ", "HLG", "2100"].iter().any(|curve| name.contains(curve)) {
+        return None;
+    }
+    let display_p3 = name.contains("DisplayP3");
+    let encoded = !name.contains("Linear") && (display_p3 || name.contains("SRGB"));
+    Some(if encoded || display_p3 { HdrFormat::Extended16 { encoded, display_p3 } } else { HdrFormat::ScRgb16 })
+}
+
 /// The EDR displays `capture` actually crosses, in the order given.
 pub fn displays_to_correct(
     capture: PixelRect,
@@ -98,6 +110,7 @@ pub fn tone_map_rgba_half(
     width: u32,
     height: u32,
     bytes_per_row: usize,
+    format: HdrFormat,
     headroom: EdrHeadroom,
 ) -> Option<RgbaImage> {
     let frame = HdrFrame {
@@ -105,7 +118,7 @@ pub fn tone_map_rgba_half(
         pitch: bytes_per_row,
         width,
         height,
-        format: HdrFormat::ScRgb16,
+        format,
     };
     if !frame.is_complete() {
         return None;
@@ -262,23 +275,51 @@ mod tests {
 
     #[test]
     fn sdr_white_is_unchanged_and_a_highlight_is_brought_down() {
-        let white = tone_map_rgba_half(&pixel([1.0, 1.0, 1.0]), 1, 1, 8, head(16.0, 16.0)).unwrap();
+        let white = tone_map_rgba_half(&pixel([1.0, 1.0, 1.0]), 1, 1, 8, HdrFormat::ScRgb16, head(16.0, 16.0)).unwrap();
         assert_eq!(white.get_pixel(0, 0).0, [255, 255, 255, 255]);
-        let gray = tone_map_rgba_half(&pixel([0.5, 0.5, 0.5]), 1, 1, 8, head(16.0, 16.0)).unwrap();
+        let gray = tone_map_rgba_half(&pixel([0.5, 0.5, 0.5]), 1, 1, 8, HdrFormat::ScRgb16, head(16.0, 16.0)).unwrap();
         let byte = linear_to_srgb_byte(0.5);
         assert_eq!(gray.get_pixel(0, 0).0, [byte, byte, byte, 255]);
         // 1.5 is above SDR but far below a 16x panel, so the shoulder leaves it short of white.
-        let hot = tone_map_rgba_half(&pixel([1.5, 1.5, 1.5]), 1, 1, 8, head(16.0, 16.0)).unwrap();
+        let hot = tone_map_rgba_half(&pixel([1.5, 1.5, 1.5]), 1, 1, 8, HdrFormat::ScRgb16, head(16.0, 16.0)).unwrap();
         let r = hot.get_pixel(0, 0)[0];
         assert!(r < 255 && r > byte, "{r}");
         assert!(
-            tone_map_rgba_half(&pixel([1.0, 1.0, 1.0])[..4], 1, 1, 8, head(4.0, 4.0)).is_none()
+            tone_map_rgba_half(&pixel([1.0, 1.0, 1.0])[..4], 1, 1, 8, HdrFormat::ScRgb16, head(4.0, 4.0)).is_none()
         );
     }
 
     #[test]
+    fn the_colour_space_of_the_image_is_read() {
+        let format = |encoded, display_p3| Some(HdrFormat::Extended16 { encoded, display_p3 });
+        assert_eq!(half_format(None), Some(HdrFormat::ScRgb16));
+        assert_eq!(half_format(Some("kCGColorSpaceExtendedLinearSRGB")), Some(HdrFormat::ScRgb16));
+        assert_eq!(half_format(Some("kCGColorSpaceExtendedSRGB")), format(true, false));
+        assert_eq!(half_format(Some("kCGColorSpaceExtendedDisplayP3")), format(true, true));
+        assert_eq!(half_format(Some("kCGColorSpaceExtendedLinearDisplayP3")), format(false, true));
+        assert_eq!(half_format(Some("kCGColorSpaceDisplayP3_PQ")), None);
+        assert_eq!(half_format(Some("kCGColorSpaceITUR_2100_HLG")), None);
+
+        // Half grey with the sRGB curve on it stays the same byte, and white stays white in every space.
+        let read = |rgb, name| {
+            let format = half_format(Some(name)).unwrap();
+            tone_map_rgba_half(&pixel(rgb), 1, 1, 8, format, head(4.0, 4.0)).unwrap().get_pixel(0, 0).0
+        };
+        for name in ["kCGColorSpaceExtendedSRGB", "kCGColorSpaceExtendedDisplayP3"] {
+            assert_eq!(read([0.5; 3], name), [128, 128, 128, 255], "{name}");
+        }
+        for name in ["kCGColorSpaceExtendedLinearSRGB", "kCGColorSpaceExtendedLinearDisplayP3", "kCGColorSpaceExtendedDisplayP3"] {
+            let white = read([1.0; 3], name);
+            assert!(white.iter().all(|&c| c >= 254), "{name}: {white:?}");
+        }
+        // sRGB's red is a paler red in Display P3.
+        let red = read([0.9175, 0.2003, 0.1386], "kCGColorSpaceExtendedDisplayP3");
+        assert!(red[0] >= 253 && red[1] <= 4 && red[2] <= 4, "{red:?}");
+    }
+
+    #[test]
     fn the_tone_mapped_frame_replaces_the_display_and_scales_to_its_bounds() {
-        let tone = tone_map_rgba_half(&pixel([1.0, 0.0, 0.0]), 1, 1, 8, head(4.0, 4.0)).unwrap();
+        let tone = tone_map_rgba_half(&pixel([1.0, 0.0, 0.0]), 1, 1, 8, HdrFormat::ScRgb16, head(4.0, 4.0)).unwrap();
         let bounds = PixelRect {
             x: 10,
             y: 20,

@@ -683,6 +683,18 @@ pub fn title_bar_height() -> f32 {
     0.0
 }
 
+/// How much of the top of a display its camera housing hides (the notch of a MacBook), in points: `display` is its
+/// `CGDirectDisplayID`. 0 on the other platforms.
+pub fn obscured_top(display: u32) -> f32 {
+    #[cfg(target_os = "macos")]
+    return super::macos_window::obscured_top(display.into());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = display;
+        0.0
+    }
+}
+
 /// Moves a window's frame, title bar included, so its top left corner is at `(x, y)` in the coordinates of
 /// `Window::bounds` ([`owner_rect`]), as GPUI's own `setFrameTopLeftPoint:` places a window it opens. Only macOS has
 /// this ([`OWNER_RECT_IN_POINTS`]), as GPUI there can't move a window it has opened. The move happens on the main
@@ -755,6 +767,19 @@ pub fn cover_screen(window: &Window, cx: &App) -> bool {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (window, cx);
+        false
+    }
+}
+
+/// Has the system show a window's colours as the sRGB they are, so that a window with the frozen screen in it looks as
+/// the screen does: macOS sends GPUI's colours to the display unconverted, more vivid on a wide-gamut one. Returns false,
+/// doing nothing, elsewhere.
+pub fn show_in_srgb(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return super::macos_window::show_in_srgb(window);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
         false
     }
 }

@@ -6,6 +6,8 @@ pub mod config;
 #[cfg(target_os = "macos")]
 mod audio;
 #[cfg(target_os = "macos")]
+mod awake;
+#[cfg(target_os = "macos")]
 mod camera;
 #[cfg(target_os = "macos")]
 mod devices;
@@ -28,6 +30,8 @@ pub use config::{
 pub(crate) use audio::{
     default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use awake::KeepAwake;
 #[cfg(target_os = "macos")]
 pub(crate) use camera::list_cameras;
 
@@ -57,12 +61,4 @@ pub(crate) fn create_native_recorder(
     callbacks: RecorderCallbacks,
 ) -> Result<Box<dyn RecorderBackend>> {
     Ok(Box::new(recorder::MacRecorder::new(options, callbacks)?))
-}
-
-/// The displays in the order FFmpeg numbers them, on the desktop's pixel grid, and whether each is the main one.
-#[cfg(target_os = "macos")]
-pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
-    let displays = sck::active_displays();
-    let scale = config::desktop_pixels_per_point(&displays);
-    displays.iter().enumerate().map(|(i, d)| (d.bounds_desktop_pixels(scale), i == 0)).collect()
 }

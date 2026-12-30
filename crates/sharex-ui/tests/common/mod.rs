@@ -51,3 +51,24 @@ pub fn all_crate_sources() -> Vec<PathBuf> {
     }
     files
 }
+
+/// The name a statement's line gives the state it makes: `let log = …`, `text = Some(…)`, `field: …`.
+pub fn state_name(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let rest = line.strip_prefix("let ").map(|r| r.strip_prefix("mut ").unwrap_or(r)).unwrap_or(line);
+    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+    let (name, after) = rest.split_at(end);
+    let after = after.trim_start();
+    let assigns = (after.starts_with('=') && !after.starts_with("==")) || (after.starts_with(':') && !after.starts_with("::"));
+    (!name.is_empty() && assigns).then_some(name)
+}
+
+/// The last name in an argument: `&self.list_scroll` is `list_scroll`, `&keys.scroll` is `scroll`, and
+/// `self.rows.clone()` is `rows`.
+pub fn last_name(mut arg: &str) -> &str {
+    arg = arg.trim();
+    while let Some(call) = arg.strip_suffix("()") {
+        arg = &call[..call.rfind('.').unwrap_or(0)];
+    }
+    arg.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|s| !s.is_empty()).unwrap_or_default()
+}

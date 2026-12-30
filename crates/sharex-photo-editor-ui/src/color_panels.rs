@@ -23,6 +23,7 @@ use sharex_ui::hsla;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
 use std::cell::Cell;
 use std::rc::Rc;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// `SwatchesPanel.DefaultSwatches`.
@@ -240,13 +241,17 @@ impl PhotoEditorWindow {
     }
 
     fn color_from_rgb(&mut self, cx: &mut Context<Self>) {
-        let read = |b: &Entity<InputState>| b.read(cx).value().trim().parse::<f64>().ok().filter(|n| (0.0..=255.0).contains(n)).map(|n| n as u8);
-        let [r, g, b] = self.colors.boxes.each_ref().map(read);
+        let [r, g, b] = self.colors.boxes.each_ref().map(|b| self.channel_value(b, cx));
         let (Some(r), Some(g), Some(b)) = (r, g, b) else { return };
         let now = self.panel_color();
         if (now.r, now.g, now.b, now.a) != (r, g, b, 255) {
             self.set_panel_color(Color::rgb(r, g, b), cx);
         }
+    }
+
+    /// The value typed in a channel's box, if it is one.
+    fn channel_value(&self, state: &Entity<InputState>, cx: &gpui::App) -> Option<u8> {
+        state.read(cx).value().trim().parse::<f64>().ok().filter(|n| (0.0..=255.0).contains(n)).map(|n| n as u8)
     }
 
     /// `FromHex`: the box's text, when it is a colour other than the one shown. (The reference's blur re-applies the
@@ -308,7 +313,7 @@ impl PhotoEditorWindow {
     }
 
     /// A number or hex box of the Color panel: 22 high, padding 5,1, `width` wide.
-    fn color_box(&self, state: &Entity<InputState>, id: &'static str, width: f32, name: &'static str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn color_box(&self, state: &Entity<InputState>, id: &'static str, width: f32, name: &'static str, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let focus = state.read(cx).focus_handle(cx);
         controls::field(&focus, window, cx)
             .id(id)
@@ -318,7 +323,23 @@ impl PhotoEditorWindow {
             .px(px(5.0))
             .overflow_hidden()
             .child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)), name), state))
-            .into_any_element()
+    }
+
+    /// The box of a channel (`Channel()`): [`color_box`](Self::color_box) whose value Up, Down and the wheel step by 1.
+    fn channel_box(&self, index: usize, id: &'static str, name: &'static str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let state = self.colors.boxes[index].clone();
+        let step = |delta: i32| {
+            let state = state.clone();
+            cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| {
+                // Text that isn't a value stops the spinner.
+                if let Some(value) = v.channel_value(&state, cx) {
+                    state.set_text_if_changed((i32::from(value) + delta).clamp(0, 255).to_string(), window, cx);
+                    v.color_from_rgb(cx);
+                }
+            })
+        };
+        let (up, down) = (step(1), step(-1));
+        self.color_box(&state, id, 40.0, name, window, cx).spin_keys(&state, Some(up), Some(down)).into_any_element()
     }
 
     /// `ColorPanel`: the foreground and background swatches, the saturation/brightness field and the hue strip with
@@ -330,8 +351,15 @@ impl PhotoEditorWindow {
         let edit_bg = self.colors.edit_background;
         let opaque = |c: Color| hsla(Rgba8::rgb(((c.r as u32) << 16) | ((c.g as u32) << 8) | c.b as u32));
         let swatch = |id: &'static str, color: Color, active: bool, tip: sharex_l10n::Key, background: bool, cx: &mut Context<Self>| {
-            div()
-                .id(id)
+            sharex_ui::a11y::on_press_request(sharex_ui::a11y::ControlA11y::radio_button(tr(tip), active).apply(div().id(id)), {
+                let view = cx.entity().downgrade();
+                move |_, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        v.colors.edit_background = background;
+                        cx.notify();
+                    });
+                }
+            })
                 .absolute()
                 .size(px(26.0))
                 .scaled_border(1.0)
@@ -497,7 +525,6 @@ impl PhotoEditorWindow {
             )
         });
         let dim = |t: &'static str| div().flex_none().ml(px(4.0)).text_color(hsla(c::TEXT_DIM)).child(t);
-        let [r, g, b] = self.colors.boxes.clone();
         let hex = self.colors.hex.clone();
         let values = div()
             .flex_none()
@@ -507,11 +534,11 @@ impl PhotoEditorWindow {
             .items_center()
             .gap(px(4.0))
             .child(dim("R"))
-            .child(self.color_box(&r, "pe-color-r", 40.0, "R", window, cx))
+            .child(self.channel_box(0, "pe-color-r", "R", window, cx))
             .child(dim("G"))
-            .child(self.color_box(&g, "pe-color-g", 40.0, "G", window, cx))
+            .child(self.channel_box(1, "pe-color-g", "G", window, cx))
             .child(dim("B"))
-            .child(self.color_box(&b, "pe-color-b", 40.0, "B", window, cx))
+            .child(self.channel_box(2, "pe-color-b", "B", window, cx))
             .child(dim("#"))
             .child({
                 let store = self.colors.hex_box.clone();
@@ -548,8 +575,15 @@ impl PhotoEditorWindow {
             let color = color_math::try_parse_hex(&hex)?;
             let tip = tr(s::SwatchesPanel_SwatchTip).replacen("{0}", &color_math::to_hex(color, false), 1);
             Some(
-                div()
-                    .id(("pe-swatch", n))
+                sharex_ui::a11y::on_press_request(sharex_ui::a11y::button(div().id(("pe-swatch", n)), format!("#{}", color_math::to_hex(color, false))), {
+                    let view = cx.entity().downgrade();
+                    move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            v.set_foreground(color);
+                            cx.notify();
+                        });
+                    }
+                })
                     .flex_none()
                     .size(px(18.0))
                     .m(px(1.0))

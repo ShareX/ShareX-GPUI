@@ -148,6 +148,16 @@ impl ColorTarget {
         }
     }
 
+    /// The text of its row, which names its button for screen readers.
+    fn label(self) -> &'static str {
+        tr(match self {
+            ColorTarget::Primary => t::MouseHighlighter_PrimaryColor,
+            ColorTarget::Secondary => t::MouseHighlighter_SecondaryColor,
+            ColorTarget::Middle => t::MouseHighlighter_MiddleColor,
+            ColorTarget::Always => t::MouseHighlighter_AlwaysColor,
+        })
+    }
+
     fn key(self) -> &'static str {
         match self {
             ColorTarget::Primary => "mh-primary-color",
@@ -254,7 +264,7 @@ impl MouseHighlighterSettings {
             cx.notify();
             return;
         }
-        let picker = cx.new(|cx| ColorPicker::new(target.get(&(self.get)(cx)), window, cx).kind(COLOR_PICKER));
+        let picker = cx.new(|cx| ColorPicker::new(target.get(&(self.get)(cx)), window, cx).kind(COLOR_PICKER, window, cx));
         let subscription = cx.subscribe_in(&picker, window, move |this: &mut Self, _, e: &ColorPickerEvent, _, cx| {
             if let ColorPickerEvent::Changed(c) = *e {
                 this.change(|o| target.set(o, c), cx);
@@ -268,7 +278,7 @@ impl MouseHighlighterSettings {
     fn color_button(&self, target: ColorTarget, enabled: bool, p: &Palette, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let color = target.get(&(self.get)(cx));
         // `HorizontalAlignment="Left"`: as wide as its swatch, which has no checkerboard (`Brushes.Gray` border).
-        let button = sharex_ui::dialog::button_for(target.key(), sharex_ui::controls::ButtonContent::Text, enabled, p)
+        let button = sharex_ui::a11y::name(sharex_ui::dialog::button_for(target.key(), sharex_ui::controls::ButtonContent::Text, enabled, p), target.label())
             .h(px(40.0))
             .flex()
             .items_center()
@@ -353,7 +363,7 @@ impl MouseHighlighterSettings {
         Self::row(
             n.label(),
             spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step.clone())
-                .child(form::number_box_spin(&key, enabled, spin_dirs, EDITOR_WIDTH, input, button(true), button(false), p, &density)),
+                .child(form::number_box_spin(&key, enabled, spin_dirs, EDITOR_WIDTH, input, &state, button(true), button(false), p, &density)),
         )
     }
 
@@ -561,6 +571,7 @@ fn toggle_label(recording: bool, manually_active: bool) -> sharex_l10n::Key {
 pub struct MouseHighlighterWindow {
     settings: Entity<MouseHighlighterSettings>,
     scroll: gpui::ScrollHandle,
+    focus: gpui::FocusHandle,
 }
 
 impl Render for MouseHighlighterWindow {
@@ -586,6 +597,7 @@ impl Render for MouseHighlighterWindow {
             .child(div().ml(px(10.0)).flex_1().min_w_0().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(sharex_ui::line_text::wrapping(tr(t::MouseHighlighter_RecordingHelp))));
         div()
             .id("mouse-highlighter-window")
+            .track_focus(&self.focus)
             .map(sharex_ui::focus::tab_navigation)
             .size_full()
             .text_font(theme.font_family)
@@ -622,7 +634,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(520.0), px(460.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -635,7 +647,7 @@ pub fn show(cx: &mut App) {
             AppState::get_mut(cx).save();
             true
         });
-        cx.new(|_| MouseHighlighterWindow { settings, scroll: gpui::ScrollHandle::new() })
+        cx.new(|cx| MouseHighlighterWindow { settings, scroll: gpui::ScrollHandle::new(), focus: sharex_ui::focus::initial_focus(window, cx) })
     });
     opening.detached(opened, "mouse highlighter window", cx);
 }

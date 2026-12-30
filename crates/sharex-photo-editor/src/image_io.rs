@@ -205,12 +205,18 @@ pub fn save_bitmap(pixmap: &Pixmap, path: &Path, quality: u8, lossless: bool) ->
 }
 
 /// Has `write` write `<path>.tmp`, which is then moved over `path`; a failed write leaves `path` as it was and no
-/// other file.
+/// other file. The new file is on the disk before it replaces the old one: a power cut after an unflushed rename leaves
+/// an empty file.
 pub(crate) fn through_temp<E: From<std::io::Error>>(path: &Path, write: impl FnOnce(&Path) -> Result<(), E>) -> Result<(), E> {
+    let path = &sharex_files::linked(path);
     let mut temp = path.as_os_str().to_owned();
     temp.push(".tmp");
     let temp = PathBuf::from(temp);
-    let result = write(&temp).and_then(|_| Ok(std::fs::rename(&temp, path)?));
+    let replace = || {
+        std::fs::OpenOptions::new().write(true).open(&temp)?.sync_all()?;
+        sharex_files::replace(&temp, path)
+    };
+    let result = write(&temp).and_then(|()| Ok(replace()?));
     if temp.exists() {
         let _ = std::fs::remove_file(&temp);
     }

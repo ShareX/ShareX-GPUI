@@ -9,6 +9,7 @@ use gpui::{
 use sharex_audio_editor::edit::{Selection, Target};
 use sharex_audio_editor::effects::{response, Effect, Kind, NoiseSample, Param, PresetName, Unit, BANDS};
 use sharex_audio_editor::model::Clip;
+use sharex_core::locale::decimal;
 use sharex_icons::{app as i, audio_editor as ai};
 use sharex_l10n::{audio_editor as a, image_effects as fx, main as mn, photo_editor as ph, screen_capture as sc, tr, video_editor as v, Key};
 use sharex_media_ui::controls::{row, slide, tool_button, Slide};
@@ -121,18 +122,18 @@ fn preset_name(name: PresetName) -> String {
     .to_owned()
 }
 
-/// A setting as text.
+/// A setting as text, in the region's number format.
 fn value_text(param: &Param, value: f64) -> String {
     let whole = |v: f64| format!("{:.0}", v.round() + 0.0);
     let fill = |key: Key, number: String| tr(key).replace("{0}", &number);
     match param.unit {
-        Unit::Decibels => fill(a::Decibels, format!("{:.1}", (value * 10.0).round() / 10.0 + 0.0)),
+        Unit::Decibels => fill(a::Decibels, decimal((value * 10.0).round() / 10.0 + 0.0, 1)),
         Unit::Loudness => fill(a::LoudnessUnits, whole(value)),
         Unit::Percent => format!("{}%", whole(value)),
-        Unit::Hertz => fill(a::Hertz, if param.max <= 10.0 { format!("{value:.1}") } else { whole(value) }),
-        Unit::Milliseconds => fill(a::Milliseconds, if value < 10.0 { format!("{value:.1}") } else { whole(value) }),
+        Unit::Hertz => fill(a::Hertz, if param.max <= 10.0 { decimal(value, 1) } else { whole(value) }),
+        Unit::Milliseconds => fill(a::Milliseconds, if value < 10.0 { decimal(value, 1) } else { whole(value) }),
         Unit::Seconds => seconds_text(value, 1),
-        Unit::Ratio => format!("{value:.1}:1"),
+        Unit::Ratio => format!("{}:1", decimal(value, 1)),
         Unit::Count => whole(value),
     }
 }
@@ -514,10 +515,11 @@ mod tests {
 
     #[test]
     fn values_read_well() {
-        let text = |kind: Kind, n: usize, value: f64| value_text(&kind.params()[n], value);
+        let dot = sharex_core::locale::decimal_separator();
+        let text = |kind: Kind, n: usize, value: f64| value_text(&kind.params()[n], value).replace(&dot, ".");
         assert_eq!(text(Kind::Compressor, 0, -20.0), "-20.0 dB");
         assert_eq!(text(Kind::Compressor, 1, 3.0), "3.0:1");
-        assert_eq!(text(Kind::Compressor, 2, 1.25), "1.2 ms");
+        assert_eq!(text(Kind::Compressor, 2, 1.25), "1.3 ms");
         assert_eq!(text(Kind::Filter, 0, 80.4), "80 Hz");
         assert_eq!(text(Kind::Chorus, 0, 0.8), "0.8 Hz");
         assert_eq!(text(Kind::Loudness, 0, -16.0), "-16 LUFS");

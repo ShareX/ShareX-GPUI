@@ -32,14 +32,14 @@ pub const RUST_VERSION: &str = env!("SHAREX_RUSTC_VERSION");
 /// GPUI itself, GPUI Fast: the `gpui-fast` version GPUI Fast published, which both ShareX copies below start from (the
 /// test of `Cargo.lock` checks them against it).
 #[cfg(test)]
-pub const GPUI_VERSION: &str = "0.1.24";
+pub const GPUI_VERSION: &str = "0.1.25";
 
 /// ShareX's patched copy of GPUI Fast's core crate (`[patch.crates-io]`, #1853), on every platform: what the log
 /// names as `GPUI (gpui-fast)`.
-pub const GPUI_CORE_VERSION: &str = "0.1.24+sharex.2";
+pub const GPUI_CORE_VERSION: &str = "0.1.25+sharex.1";
 
 /// ShareX's patched copy of GPUI Fast's Linux platform (`[patch.crates-io]`), named in the log on Linux.
-pub const GPUI_LINUX_VERSION: &str = "0.1.24+sharex.1";
+pub const GPUI_LINUX_VERSION: &str = "0.1.25+sharex.1";
 
 /// What the lines say about this run.
 struct Startup {

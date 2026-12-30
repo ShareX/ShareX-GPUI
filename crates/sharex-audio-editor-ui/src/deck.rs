@@ -207,7 +207,7 @@ impl AudioEditorWindow {
         .size_full();
         // The lamp that stays on once something was too loud.
         let lamp = div().id("ae-over").flex_none().w(px(8.0)).h(px(17.0)).rounded(px(2.0)).bg(hsla(if over { RED } else { c::FIELD_BORDER })).when(over, |d| {
-            d.cursor_pointer().tip_styled(tr(a::TooLoud), tooltip_style()).on_click(cx.listener(|this, _, _, cx| {
+            sharex_ui::a11y::button(d, tr(a::TooLoud)).cursor_pointer().tip_styled(tr(a::TooLoud), tooltip_style()).on_click(cx.listener(|this, _, _, cx| {
                 this.meter.over = false;
                 cx.notify();
             }))

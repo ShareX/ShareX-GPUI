@@ -39,7 +39,6 @@ mod dialog_style;
 pub mod directory_indexer_window;
 pub mod drag_drop_upload;
 pub mod error_window;
-pub mod ffmpeg_options_window;
 pub mod file_exist_window;
 pub mod clipboard_viewer_window;
 pub mod color_picker_window;
@@ -80,6 +79,7 @@ pub mod mouse_highlighter_settings;
 pub mod notification;
 pub mod network_monitor_window;
 pub mod oauth_listener_window;
+pub mod ocr_models;
 pub mod ocr_window;
 pub mod pin_to_screen;
 pub mod recent_tasks;
@@ -117,6 +117,7 @@ mod sys;
 pub mod task_settings;
 pub mod theme;
 pub mod tasks;
+pub mod unsaved;
 pub mod upload;
 pub mod upload_confirmation_window;
 pub mod upload_dialogs;
@@ -752,6 +753,7 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     // It writes a file, which `-sandbox` must not.
     if !paths.sandbox {
         sharex_capture::prepare_capture();
+        sys::startup::refresh();
     }
     if let Some(scale) = gpui_x11_scale {
         log::info!("X11: GPUI's scale is {scale}; windows placed from the monitors use it");
@@ -871,8 +873,9 @@ fn start(options: StartOptions, silent: bool, cx: &mut App) {
     bind_url_encode_ignore_emoji(cx);
     bind_rotate_by_exif_orientation(cx);
     bind_clipboard_copy_image(cx);
+    sharex_ui::numeric::set_decimal_comma(sharex_core::locale::decimal_separator() == ",");
     bind_upload_buffer_size(cx);
-    bind_dev_mode_title(cx);
+    bind_title_and_progress(cx);
     // `RecentManager.InitItems`, before the main window lists its tasks.
     recent_tasks::init(cx);
     if let Some(layer_watcher) = sys::hyprland_layer_rule::start() {
@@ -1013,6 +1016,41 @@ pub fn forward_args(args: Vec<String>, activation_token: Option<String>) -> Resu
     FORWARDED_ARGS.0.try_send((args, activation_token)).map_err(|_| "ShareX is busy, try again".to_string())
 }
 
+/// What the system asks ShareX for while it runs. Files to open are done as a second launch with those arguments is.
+pub fn system_requests() -> sharex_ui::launch::Requests {
+    fn forward(args: Vec<String>) {
+        if let Err(e) = forward_args(args, None) {
+            log::warn!("a request of the system was not taken: {e}");
+        }
+    }
+    sharex_ui::launch::Requests { open: |uris| forward(arguments_to_open(&uris)), reopen: || forward(Vec::new()), quit: why_not_quit }
+}
+
+/// Why ShareX can't end when the system asks: with unsaved changes in an editor it stays, and asks the user first.
+fn why_not_quit(cx: &mut App) -> Option<String> {
+    if EXITING.load(std::sync::atomic::Ordering::Relaxed) || !unsaved::any(cx) {
+        return None;
+    }
+    cx.defer(|cx| unsaved::before_closing(cx, exit));
+    Some(unsaved::reason().to_string())
+}
+
+/// The arguments that open `uris`: custom uploaders and image effects as their file types do on Windows
+/// (`-CustomUploader`, `-ImageEffect`), anything else as an upload.
+fn arguments_to_open(uris: &[String]) -> Vec<String> {
+    let (mut uploads, mut imports) = (Vec::new(), Vec::new());
+    for uri in uris {
+        let path = sharex_ui::file_uri::file_uri_path(uri).map(|p| p.to_string_lossy().into_owned());
+        let argument = path.unwrap_or_else(|| uri.clone());
+        match [("sxcu", "-CustomUploader"), ("sxie", "-ImageEffect")].iter().find(|(e, _)| has_extension_ignore_case(&argument, e)) {
+            Some((_, command)) => imports.extend([command.to_string(), argument]),
+            None => uploads.push(argument),
+        }
+    }
+    uploads.extend(imports);
+    uploads
+}
+
 /// What the running instance does with a second launch (`ApplicationCommandLine.ExecuteReceivedAsync`): no arguments
 /// bring the main window to the front, otherwise the same code path as the start options runs them. Unlike the C# app
 /// it does not raise the main window for a job, so `-RectangleRegion` from a key binding does not pop it up first.
@@ -1046,7 +1084,11 @@ pub fn take_restart_request() -> Option<bool> {
     }
 }
 
+/// [`exit`] ran: nothing is asked any more.
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn exit(cx: &mut App) {
+    EXITING.store(true, std::sync::atomic::Ordering::Relaxed);
     hotkeys::shutdown(cx);
     mouse_highlighter::stop(cx);
     // The app stops, which runs [`close_sequence`]; `main` writes "ShareX closed." after it.
@@ -1055,17 +1097,29 @@ pub fn exit(cx: &mut App) {
 
 /// `ApplicationLifecycle.OnHotkeyHostClosed` and `CloseSequence`, run as the app stops: after Exit, and when the system
 /// ends the session (Windows: `WM_ENDSESSION`, which GPUI turns into a shutdown, as `MainForm` runs `CloseSequence`):
-/// the running uploads stop and the settings are saved.
+/// the running uploads, conversions and exports stop, a screen recording is finished and the settings are saved.
 fn close_sequence(cx: &mut App) {
     log::info!("ShareX closing.");
+    // Told first and waited for last: the settings are saved while the recording is written out.
+    let recording = screen_recording::manager::stop_for_exit(cx);
+    sharex_media::save::stop_all();
     upload::stop_all(cx);
     sharex_photo_editor_ui::save_open_settings(cx);
+    sharex_editor::save_open_options(cx);
+    sharex_history_ui::save_open_settings(cx);
+    ocr_window::save_open_windows(cx);
     AppState::get_mut(cx).save();
+    if let Some(recording) = recording {
+        recording.finish();
+    }
+    sharex_media::save::wait_until_stopped();
     tasks::finish_history_writes();
+    sharex_core::clipboard::hand_over();
 }
 
 /// `ApplicationLifecycle.ForceClose`: Exit from the menus, the Exit ShareX hotkey and closing the main window with no
-/// tray icon. While a screen recording is active ShareX stays open and asks whether to abort the recording instead.
+/// tray icon. While a screen recording is active ShareX stays open and asks whether to abort the recording instead. It asks
+/// about unsaved changes in the editors too, which the C# app loses.
 pub fn force_close(cx: &mut App) {
     if screen_recording::manager::is_recording_active(cx) {
         message_box::show(recording_active_box(), None, |result, _, cx| {
@@ -1075,7 +1129,7 @@ pub fn force_close(cx: &mut App) {
         }, cx);
         return;
     }
-    exit(cx);
+    unsaved::before_closing(cx, exit);
 }
 
 /// The question [`force_close`] asks while a screen recording is active.
@@ -1225,12 +1279,17 @@ fn bind_white_icon(cx: &mut App) {
 }
 
 /// `MainWindowIntegration.SetTitle(ApplicationInfo.Title)` (`ApplicationSettingsRuntime.ApplyCore`): turning
-/// developer mode on or off shows or hides the build in the main window's title and the tray icon's tooltip.
-fn bind_dev_mode_title(cx: &mut App) {
-    let shown = std::cell::Cell::new(AppState::get(cx).config.dev_mode);
+/// developer mode on or off shows or hides the build in the main window's title and the tray icon's tooltip. The upload
+/// progress on the tray icon and the taskbar button comes and goes with its settings too.
+fn bind_title_and_progress(cx: &mut App) {
+    let settings = |cx: &App| {
+        let config = &AppState::get(cx).config;
+        (config.dev_mode, config.tray_icon_progress_enabled, config.taskbar_progress_enabled)
+    };
+    let shown = std::cell::Cell::new(settings(cx));
     cx.observe_global::<AppState>(move |cx| {
-        let dev_mode = AppState::get(cx).config.dev_mode;
-        if shown.replace(dev_mode) != dev_mode {
+        let now = settings(cx);
+        if shown.replace(now) != now {
             progress_ui::update(cx);
         }
     })
@@ -1297,6 +1356,18 @@ Do you want to abort the active screen recording?");
     /// The parameters given to each `-<name>` command.
     fn parameters(opts: &StartOptions, name: &str) -> Vec<String> {
         opts.commands.iter().filter(|c| c.is_command && c.check_command(name)).filter_map(|c| c.parameter.clone()).collect()
+    }
+
+    /// Files opened with ShareX on macOS: uploads first, so that none is taken for a command's parameter.
+    #[test]
+    fn opened_files_become_the_arguments_windows_passes() {
+        let open = |uris: &[&str]| arguments_to_open(&uris.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+        assert_eq!(open(&["file:///Users/me/a%20b.png"]), ["/Users/me/a b.png"]);
+        let args = open(&["file:///tmp/My%20host.SXCU", "file:///tmp/a.png", "file:///tmp/b.sxie", "https://example.com/c.png"]);
+        assert_eq!(args, ["/tmp/a.png", "https://example.com/c.png", "-CustomUploader", "/tmp/My host.SXCU", "-ImageEffect", "/tmp/b.sxie"]);
+        let commands: Vec<_> = StartOptions::parse(args).commands.into_iter().map(|c| (c.command, c.parameter.is_some())).collect();
+        let expected = [("/tmp/a.png", false), ("https://example.com/c.png", false), ("CustomUploader", true), ("ImageEffect", true)];
+        assert_eq!(commands, expected.map(|(c, p)| (c.to_string(), p)));
     }
 
     #[test]

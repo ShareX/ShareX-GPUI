@@ -52,6 +52,8 @@ pub enum HotkeyFailureReason {
 enum BackendState {
     GlobalHotkey {
         manager: GlobalHotKeyManager,
+        /// The hotkeys on keys that `manager` can't be given.
+        raw: crate::sys::RawHotkeys,
         /// Registered hotkey ids and the index of their hotkey settings.
         registered: HashMap<u32, usize>,
         /// The registered hotkeys, to unregister them.
@@ -80,7 +82,8 @@ struct Hotkeys {
 
 impl Global for Hotkeys {}
 
-/// Maps a Windows Forms key code to a key code of `global-hotkey`.
+/// Maps a Windows Forms key code to a key code of `global-hotkey`: the keys that every system has. Windows registers the
+/// others by their code (`sys::RawHotkeys`).
 fn code(key: i32) -> Option<Code> {
     use Code::*;
     Some(match key {
@@ -212,6 +215,19 @@ fn to_hotkey(info: &HotkeyInfo) -> Option<HotKey> {
     if !info.is_valid() {
         return None;
     }
+    let mods = modifiers(info);
+    Some(HotKey::new((!mods.is_empty()).then_some(mods), code(info.hotkey.key_code())?))
+}
+
+/// The id a press of `info` has, once registered.
+fn hotkey_id(info: &HotkeyInfo) -> Option<u32> {
+    if !info.is_valid() {
+        return None;
+    }
+    to_hotkey(info).map(|h| h.id()).or_else(|| crate::sys::RawHotkeys::id(info.hotkey.key_code(), modifiers(info)))
+}
+
+fn modifiers(info: &HotkeyInfo) -> Modifiers {
     let mut mods = Modifiers::empty();
     if info.hotkey.control() {
         mods |= Modifiers::CONTROL;
@@ -225,15 +241,15 @@ fn to_hotkey(info: &HotkeyInfo) -> Option<HotKey> {
     if info.win {
         mods |= Modifiers::META;
     }
-    Some(HotKey::new((!mods.is_empty()).then_some(mods), code(info.hotkey.key_code())?))
+    mods
 }
 
-/// Builds stable, unique portal shortcut descriptors from the configured hotkeys.
-fn build_portal_shortcuts(hotkeys: &[HotkeySettings]) -> Vec<PortalShortcut> {
+/// Builds stable, unique portal shortcut descriptors from the configured hotkeys, for KDE's portal with `kde`.
+fn build_portal_shortcuts(hotkeys: &[HotkeySettings], kde: bool) -> Vec<PortalShortcut> {
     let mut seen_per_job: HashMap<String, usize> = HashMap::new();
     let mut out = Vec::new();
     for (index, hk) in hotkeys.iter().enumerate() {
-        let Some(preferred_trigger) = xdg_trigger(&hk.hotkey_info) else {
+        let Some(preferred_trigger) = xdg_trigger(&hk.hotkey_info, kde) else {
             continue;
         };
         let job_name = format!("{:?}", hk.task_settings.job);
@@ -278,6 +294,7 @@ pub fn init(cx: &mut App) {
             // is registered: the crate keeps the first handler it sees, and an event sent before this (X11 sends from
             // its own thread) would fix it to none, leaving the events in a channel nothing reads.
             let (tx, rx) = async_channel::unbounded::<GlobalHotKeyEvent>();
+            let raw = crate::sys::RawHotkeys::new(tx.clone());
             GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
                 let _ = tx.try_send(event);
             }));
@@ -291,6 +308,7 @@ pub fn init(cx: &mut App) {
             cx.set_global(Hotkeys {
                 backend: BackendState::GlobalHotkey {
                     manager,
+                    raw,
                     registered: HashMap::new(),
                     active: Vec::new(),
                     failed: Vec::new(),
@@ -359,9 +377,10 @@ pub fn init(cx: &mut App) {
 
 /// Whether a hotkey of `job` is registered while hotkeys are `disabled` (`HotkeyManager.RegisterHotkey`): all of them
 /// while they are enabled, only "Disable/enable hotkeys" while they are disabled, so the others' keys are free for other
-/// apps.
+/// apps. One without a task never is, as its keys would do nothing.
 fn registers(job: sharex_core::HotkeyType, disabled: bool) -> bool {
-    !disabled || job == sharex_core::HotkeyType::DisableHotkeys
+    use sharex_core::HotkeyType;
+    job != HotkeyType::None && (!disabled || job == HotkeyType::DisableHotkeys)
 }
 
 /// Registers every valid hotkey (`HotkeyManager.RegisterAllHotkeys`); while hotkeys are disabled, only the one that
@@ -374,11 +393,13 @@ pub fn register_all(cx: &mut App) {
         return;
     }
     let state = cx.global_mut::<Hotkeys>();
+    let kde = state.compositor == Compositor::Kde;
     match &mut state.backend {
-        BackendState::GlobalHotkey { manager, registered, active, failed } => {
+        BackendState::GlobalHotkey { manager, raw, registered, active, failed } => {
             for hotkey in std::mem::take(active) {
                 let _ = manager.unregister(hotkey);
             }
+            raw.unregister_all();
             registered.clear();
             failed.clear();
             let mut needs_permission = false;
@@ -386,8 +407,13 @@ pub fn register_all(cx: &mut App) {
                 let info = hk.hotkey_info;
                 let Some(hotkey) = to_hotkey(&info) else {
                     if info.is_valid() {
-                        log::warn!("hotkey {} has a key that cannot be registered here", info.display());
-                        failed.push((index, HotkeyFailureReason::UnsupportedKey));
+                        match raw.register(info.hotkey.key_code(), modifiers(&info)) {
+                            Ok(id) => drop(registered.insert(id, index)),
+                            Err(reason) => {
+                                log::warn!("hotkey {} could not be registered: {reason:?}", info.display());
+                                failed.push((index, reason));
+                            }
+                        }
                     }
                     continue;
                 };
@@ -415,7 +441,7 @@ pub fn register_all(cx: &mut App) {
             }
         }
         BackendState::Portal { handle, by_id, .. } => {
-            let specs = build_portal_shortcuts(&hotkeys);
+            let specs = build_portal_shortcuts(&hotkeys, kde);
             by_id.clear();
             for spec in &specs {
                 by_id.insert(spec.id.clone(), spec.index);
@@ -535,9 +561,7 @@ pub fn set_disabled(disabled: bool, cx: &mut App) {
 pub fn is_registered(index: usize, info: &HotkeyInfo, cx: &App) -> bool {
     match cx.try_global::<Hotkeys>() {
         Some(state) => match &state.backend {
-            BackendState::GlobalHotkey { registered, .. } => {
-                to_hotkey(info).is_some_and(|h| registered.get(&h.id()) == Some(&index))
-            }
+            BackendState::GlobalHotkey { registered, .. } => hotkey_id(info).is_some_and(|id| registered.get(&id) == Some(&index)),
             BackendState::Portal { by_id, registered, .. } => portal_holds(by_id, registered, index),
             BackendState::TriggerOnly => false,
         },
@@ -616,7 +640,7 @@ fn trigger_index(index: usize, cx: &mut App) {
     state.last_trigger = Some(now);
     // `DisableHotkeysOnFullscreen`: nothing while a full screen application (a game, a video) is in front. The press
     // still counts for the repeat limit, as the host checks the limit before `HotkeyManager` sees the press.
-    if fullscreen_blocks && sharex_tools::inspect_window::is_active_window_fullscreen() {
+    if fullscreen_blocks && crate::platform::is_active_window_fullscreen() {
         return;
     }
     sharex_capture::profile::start("hotkey received");
@@ -664,10 +688,11 @@ fn release(cx: &mut App, portal: impl FnOnce(&PortalHandle)) {
     }
     let state = cx.global_mut::<Hotkeys>();
     match &mut state.backend {
-        BackendState::GlobalHotkey { manager, registered, active, .. } => {
+        BackendState::GlobalHotkey { manager, raw, registered, active, .. } => {
             for hotkey in std::mem::take(active) {
                 let _ = manager.unregister(hotkey);
             }
+            raw.unregister_all();
             registered.clear();
         }
         BackendState::Portal { handle, by_id, registered } => {
@@ -734,6 +759,8 @@ mod tests {
         assert!(super::registers(HotkeyType::RectangleRegion, false));
         assert!(!super::registers(HotkeyType::RectangleRegion, true));
         assert!(super::registers(HotkeyType::DisableHotkeys, true));
+        // A hotkey without a task keeps its keys from no other app.
+        assert!(!super::registers(HotkeyType::None, false) && !super::registers(HotkeyType::None, true));
     }
 
     /// On macOS a Print Screen hotkey registers on F13, where a PC keyboard's Print Screen arrives (D158, #1497).
@@ -747,6 +774,17 @@ mod tests {
         let expected = print_screen(std::env::consts::OS);
         assert_eq!(to_hotkey(&ctrl_print), Some(HotKey::new(Some(Modifiers::CONTROL), expected)));
         assert_eq!(code(124), Some(Code::F13));
+    }
+
+    /// `Oem8`, a key without a name, registers by its code on Windows: its hotkey is found by the id it got there.
+    #[test]
+    fn a_hotkey_on_a_key_without_a_name_has_an_id_on_windows() {
+        let named = HotkeyInfo::new(InputKey(InputKey::CONTROL | InputKey::PRINT_SCREEN));
+        assert_eq!(hotkey_id(&named), to_hotkey(&named).map(|h| h.id()));
+        let unnamed = HotkeyInfo::new(InputKey(InputKey::CONTROL | 223));
+        assert_eq!(to_hotkey(&unnamed), None);
+        assert_eq!(hotkey_id(&unnamed).is_some(), cfg!(windows));
+        assert_eq!(hotkey_id(&HotkeyInfo::default()), None);
     }
 
     #[test]
@@ -781,7 +819,7 @@ mod tests {
         let h2 = HotkeySettings::new(HotkeyType::RectangleRegion, InputKey::new(113, true, false, false));
         let h3 = HotkeySettings::new(HotkeyType::PrintScreen, InputKey::NONE);
 
-        let specs = build_portal_shortcuts(&[h1, h2, h3]);
+        let specs = build_portal_shortcuts(&[h1, h2, h3], false);
         assert_eq!(specs.len(), 2);
         assert_eq!(specs[0].id, "sharex-RectangleRegion");
         assert_eq!(specs[0].index, 0);

@@ -8,8 +8,7 @@
 //! `Feature::Notifications`), and `SHAREX_BACKEND_NOTIFICATIONS` overrides both ([`toast_presentation`]).
 //!
 //! A left press on the card that moves 20 px drags the notification's file out to other apps, copy or move
-//! (`OnCardPointerMoved`), on Windows only, where `sharex_ui::file_drag` has a drag source; elsewhere the press stays a
-//! click. The hover buttons' tooltips are drawn inside the toast window, where ShareX opens a popup for them.
+//! (`OnCardPointerMoved`, `sharex_ui::file_drag`). The hover buttons' tooltips are drawn inside the toast window, where ShareX opens a popup for them.
 //! The desktop's notifications on Linux keep their own timeout and show no preview.
 
 use sharex_ui::border::ScaledBorder;
@@ -109,10 +108,12 @@ impl NotificationConfig {
         }
     }
 
+    /// A task's click actions and the toast's own "Copy file path" button.
     pub fn with_click_actions(mut self, g: &TaskSettingsGeneral) -> Self {
         self.left_click_action = g.toast_window_left_click_action;
         self.right_click_action = g.toast_window_right_click_action;
         self.middle_click_action = g.toast_window_middle_click_action;
+        self.action_buttons = with_copy_path(self.action_buttons);
         self
     }
 
@@ -154,6 +155,17 @@ fn seconds_to_ms(seconds: f32) -> u32 {
     (seconds.max(0.0) * 1000.0) as u32
 }
 
+/// The task's buttons plus the toast's own "Copy file path", after "Copy image" when that is there. A list that has the
+/// button already, or an empty one (no toolbar at all), stays as it is.
+fn with_copy_path(mut buttons: Vec<NotificationActionButton>) -> Vec<NotificationActionButton> {
+    let place = |action| buttons.iter().position(|b| b.action == action);
+    if !buttons.is_empty() && place(ToastClickAction::CopyFilePath).is_none() {
+        let at = place(ToastClickAction::CopyImageToClipboard).map_or(buttons.len(), |n| n + 1);
+        buttons.insert(at, NotificationActionButton { action: ToastClickAction::CopyFilePath, ..Default::default() });
+    }
+    buttons
+}
+
 /// `CanExecute`: whether an action has something to act on.
 pub fn can_execute(action: ToastClickAction, config: &NotificationConfig) -> bool {
     let has_file = config.has_file();
@@ -164,10 +176,11 @@ pub fn can_execute(action: ToastClickAction, config: &NotificationConfig) -> boo
         ToastClickAction::AnnotateImage | ToastClickAction::CopyImageToClipboard | ToastClickAction::PinToScreen => has_image_file || in_memory,
         ToastClickAction::Upload => has_file || in_memory,
         ToastClickAction::CopyFile
-        | ToastClickAction::CopyFilePath
         | ToastClickAction::OpenFile
         | ToastClickAction::OpenFolder
         | ToastClickAction::DeleteFile => has_file,
+        // A path is only worth copying while something is there.
+        ToastClickAction::CopyFilePath => has_file && config.file_path.as_deref().is_some_and(std::path::Path::exists),
         ToastClickAction::CopyUrl | ToastClickAction::OpenUrl => has_target,
         ToastClickAction::CloseNotification => true,
     }
@@ -785,7 +798,7 @@ pub struct TaskResult {
 /// `DisableNotificationsOnFullscreen`: a finished or failed task says nothing while a full screen application is in
 /// front.
 fn hidden_on_fullscreen(general: &TaskSettingsGeneral) -> bool {
-    general.disable_notifications_on_fullscreen && sharex_tools::inspect_window::is_active_window_fullscreen()
+    general.disable_notifications_on_fullscreen && crate::platform::is_active_window_fullscreen()
 }
 
 /// Whether the settings allow the completed-task toast. `fullscreen_in_front` is only asked when the setting needs it.
@@ -795,7 +808,7 @@ pub(crate) fn completed_toast_allowed(general: &TaskSettingsGeneral, fullscreen_
 
 /// The notification of a task that completed: the result and the image, with the task's click actions.
 pub fn show_task_completed(general: &TaskSettingsGeneral, result: TaskResult, cx: &mut App) -> bool {
-    if (result.text.is_empty() && result.image.is_none()) || !completed_toast_allowed(general, sharex_tools::inspect_window::is_active_window_fullscreen) {
+    if (result.text.is_empty() && result.image.is_none()) || !completed_toast_allowed(general, crate::platform::is_active_window_fullscreen) {
         return false;
     }
     let mut config = NotificationConfig::from_general(general).with_click_actions(general);
@@ -1102,7 +1115,10 @@ struct CardLayout {
 fn card_layout(config: &NotificationConfig, body_lines: impl FnOnce(f32) -> usize) -> CardLayout {
     if let Some(image) = &config.image {
         let (w, h) = preview_size((image.width(), image.height()), config.size);
-        return CardLayout { width: w + 2.0, height: h + 2.0, preview: Some((w, h)), text: None };
+        let width = w + 2.0;
+        let bar_height = ButtonBar::new((width, 0.0), config.visible_buttons().len(), config.button_size()).height;
+        let height = (h + 2.0).max(bar_height + 2.0);
+        return CardLayout { width, height, preview: Some((w, h)), text: None };
     }
     let width = text_card_width(config.size.0);
     let lines = if config.text.trim().is_empty() { 0 } else { body_lines(body_wrap_width(width)) };
@@ -1500,7 +1516,7 @@ fn show_window(config: NotificationConfig, preview: Option<Arc<RenderImage>>, pl
     let inset = config.offset.max(0) as f32 / place.scale;
     let (x, y) = window_origin(config.placement, place.area, window_size, inset, shadow_margin(layout_scale));
     // On a Wayland compositor the card is a layer surface: it anchors itself, so `x` and `y` are not used there.
-    let layer_spec = (presentation() == ToastPresentation::LayerWindow).then(|| layer_toast(config.placement, window_size, inset, shadow_margin(layout_scale)));
+    let layer_spec = layered.then(|| layer_toast(config.placement, window_size, inset, shadow_margin(layout_scale)));
     let layer = layer_spec.as_ref().and_then(crate::sys::layer_toast::window_kind);
     let is_layer = layer.is_some();
     let (bw, bh) = layer_spec.filter(|_| is_layer).map(|spec| spec.size).unwrap_or(window_size);
@@ -1516,7 +1532,7 @@ fn show_window(config: NotificationConfig, preview: Option<Arc<RenderImage>>, pl
         is_minimizable: false,
         display_id: place.display,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let fallback = is_layer.then(|| config.clone());
@@ -1844,8 +1860,7 @@ impl NotificationWindow {
                 // `:pressed` scales the button about its centre (`RenderTransform`, layout unchanged).
                 let scale = if self.held_button == Some(index) { PRESSED_SCALE } else { 1.0 };
                 let inset = size * (1.0 - scale) / 2.0;
-                div()
-                    .id(SharedString::from(format!("notification-action-{index}")))
+                sharex_ui::a11y::button(div().id(SharedString::from(format!("notification-action-{index}"))), sharex_core::text::enum_description("ToastClickAction", action.name()).to_string())
                     .group(group)
                     .absolute()
                     .left(px(x - 1.0))
@@ -2106,6 +2121,7 @@ impl Render for NotificationWindow {
         let layout = self.layout;
         let (card_w, card_h) = card_size(&layout, self.layout_scale);
         let has_image = self.preview.is_some();
+        let extra_image_height = layout.preview.is_some_and(|(_, h)| layout.height > h + 2.0);
         let show_buttons = self.hovered && !self.config.visible_buttons().is_empty();
         let mut card = div()
             .id("notification-card")
@@ -2116,7 +2132,7 @@ impl Render for NotificationWindow {
             .scaled_border(1.0)
             .border_color(hsla(p.accent_border))
             .overflow_hidden()
-            .when(!has_image, |d| d.bg(hsla(self.config.background_color)))
+            .when(!has_image || extra_image_height, |d| d.bg(hsla(self.config.background_color)))
             .shadow(vec![sharex_ui::shadow::from_avalonia(shadow_scale, 0.0, 0.0, SHADOW_BLUR, 0.0, Rgba8::argb(0x80000000))])
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.on_card_pointer(Pointer::Hover(*hovered), cx)))
             .when(crate::platform::paint_hover_is_stale(), |d| d.on_mouse_move(cx.listener(|this, _, _, cx| this.on_card_pointer(Pointer::Moved, cx))));
@@ -2126,9 +2142,15 @@ impl Render for NotificationWindow {
                 .on_mouse_up(button, cx.listener(move |this, _, window, cx| this.on_card_up(button, window, cx)));
         }
         let card = match (&self.preview, layout.preview) {
-            (Some(preview), Some((w, h))) => card
-                .child(img(ImageSource::Render(preview.clone())).w(px(w)).h(px(h)).rounded(px(3.0)))
-                .when(self.hovered, |d| d.children(self.image_caption(cx))),
+            (Some(preview), Some((w, h))) => {
+                let preview = img(ImageSource::Render(preview.clone())).w(px(w)).h(px(h)).rounded(px(3.0));
+                let preview = if extra_image_height {
+                    div().size_full().flex().items_center().justify_center().child(preview).into_any_element()
+                } else {
+                    preview.into_any_element()
+                };
+                card.child(preview).when(self.hovered, |d| d.children(self.image_caption(cx)))
+            }
             _ => card.child(self.text_content(&p, cx)),
         };
         let card = card.when(show_buttons, |d| d.children(self.action_buttons(&p, cx)));
@@ -2311,6 +2333,58 @@ mod tests {
         // Pinning needs an image, deleting a file.
         assert!(can_execute(ToastClickAction::PinToScreen, &saved) == can_execute(ToastClickAction::AnnotateImage, &saved));
         assert!(can_execute(ToastClickAction::DeleteFile, &saved) == can_execute(ToastClickAction::OpenFile, &saved));
+    }
+
+    #[test]
+    fn copy_file_path_shows_only_while_the_file_exists() {
+        use ToastClickAction::*;
+        let g = general();
+        // A plain tip does not get the built-in button.
+        let tip = NotificationConfig::from_general(&g);
+        assert!(!tip.action_buttons.iter().any(|b| b.action == CopyFilePath));
+
+        let path = sharex_test_support::temp_path("toast-copy-path.png");
+        std::fs::write(&path, b"x").unwrap();
+        let mut saved = NotificationConfig::from_general(&g).with_click_actions(&g);
+        saved.file_path = Some(path.clone());
+        let shown: Vec<_> = saved.visible_buttons().iter().map(|b| b.action).collect();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(shown, vec![CopyImageToClipboard, CopyFilePath, AnnotateImage, PinToScreen, Upload]);
+        assert!(!saved.visible_buttons().iter().any(|b| b.action == CopyFilePath), "the file is gone");
+        // Saved settings stay untouched.
+        assert!(!g.toast_window_buttons.iter().any(|b| b.action == CopyFilePath));
+    }
+
+    #[test]
+    fn copy_file_path_is_added_once_and_never_to_an_empty_toolbar() {
+        use ToastClickAction::*;
+        let add = |list: &[ToastClickAction]| -> Vec<ToastClickAction> {
+            let list = list.iter().map(|a| NotificationActionButton { action: *a, ..Default::default() }).collect();
+            with_copy_path(list).iter().map(|b| b.action).collect()
+        };
+        assert_eq!(add(&[Upload, OpenFolder]), vec![Upload, OpenFolder, CopyFilePath]);
+        assert_eq!(add(&[CopyFilePath, Upload]), vec![CopyFilePath, Upload]);
+        assert!(add(&[]).is_empty());
+    }
+
+    #[test]
+    fn short_image_card_grows_for_wrapped_action_buttons() {
+        let g = general();
+        let path = sharex_test_support::temp_path("toast-wrap.png");
+        std::fs::write(&path, b"x").unwrap();
+        let mut c = NotificationConfig::from_general(&g).with_click_actions(&g);
+        c.image = Some(Arc::new(image::RgbaImage::new(200, 54)));
+        c.file_path = Some(path);
+        let layout = card_layout(&c, |_| unreachable!("an image notification has no text layout"));
+        let bar = ButtonBar::new((layout.width, layout.height), c.visible_buttons().len(), c.button_size());
+        assert_eq!(layout.width, 202.0);
+        assert_eq!(bar.buttons.len(), 5);
+        assert_eq!(bar.height, 104.0);
+        assert_eq!(layout.height, 106.0);
+        for &(x, y) in &bar.buttons {
+            assert!(x >= 1.0 && x + bar.size <= layout.width - 1.0, "button x={x} outside card width {}", layout.width);
+            assert!(y >= 1.0 && y + bar.size <= layout.height - 1.0, "button y={y} outside card height {}", layout.height);
+        }
     }
 
     #[test]

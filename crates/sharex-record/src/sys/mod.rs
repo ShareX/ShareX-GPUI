@@ -21,20 +21,28 @@ use linux as native;
 use macos as native;
 
 pub(crate) use native::{
-    create_native_recorder, default_microphone, default_system_audio_device, list_cameras, list_microphones,
+    KeepAwake, create_native_recorder, default_microphone, default_system_audio_device, list_cameras, list_microphones,
     list_system_audio_devices, start_sound_streams,
 };
 
-use crate::RecordingOptions;
-use anyhow::Result;
+/// Whether the recorder can tone-map an HDR display ([`crate::RecordingOptions::hdr_tone_mapping`], Windows and macOS).
+pub const CAN_TONE_MAP_HDR: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
-/// A system without a recording backend: no devices, and FFmpeg is the only recorder.
+/// A system without a recording backend, and so without devices.
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod native {
     use crate::sound::SoundStreams;
     use crate::{AudioDevice, AudioMixer, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
     use anyhow::{Result, bail};
     use std::sync::Arc;
+
+    pub(crate) struct KeepAwake;
+
+    impl KeepAwake {
+        pub(crate) fn start(_: &str) -> Result<Self> {
+            bail!("Not supported on this platform.")
+        }
+    }
 
     pub(crate) fn create_native_recorder(_: RecordingOptions, _: RecorderCallbacks) -> Result<Box<dyn RecorderBackend>> {
         bail!("Native screen recording is not supported on this platform.")
@@ -65,59 +73,29 @@ mod native {
     }
 }
 
-/// A command for FFmpeg, a console program. On Windows it opens no console window (`CreateNoWindow = true`):
-/// ShareX is a GUI program, so without the flag every launch flashes a console, redirected pipes or not.
-pub(crate) fn console_command(program: &std::path::Path) -> std::process::Command {
-    #[allow(unused_mut)]
-    let mut command = std::process::Command::new(program);
+#[cfg(target_os = "linux")]
+pub(crate) use linux::has_va_api_device;
+#[cfg(all(target_os = "linux", test))]
+pub(crate) use linux::discover_render_devices;
+
+/// NVIDIA's number as a maker of PCI devices.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) const NVIDIA: u32 = 0x10DE;
+/// AMD's number as a maker of PCI devices.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) const AMD: u32 = 0x1002;
+/// Intel's number as a maker of PCI devices.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) const INTEL: u32 = 0x8086;
+
+/// Whether this computer has a graphics adapter of `vendor` whose encoder FFmpeg can use, without loading its driver.
+/// Outside Windows that is only NVIDIA's own driver.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(crate) fn has_adapter_of(vendor: u32) -> bool {
     #[cfg(target_os = "windows")]
+    return windows::adapter_vendors().contains(&vendor);
+    #[cfg(not(target_os = "windows"))]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
-
-/// The desktop's monitors in desktop pixels and whether each is the primary one, for FFmpeg's `ddagrab` and
-/// `avfoundation`, which capture one monitor at a time (none on Linux, whose sources take the whole desktop).
-pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::desktop_screens()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::desktop_screens()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        Vec::new()
-    }
-}
-
-/// The screen frames FFmpeg reads on stdin when it cannot grab the screen itself.
-pub(crate) fn open_raw_frame_source(
-    options: &RecordingOptions,
-) -> Result<(Box<dyn crate::ffmpeg::RawFrameSource>, (u32, u32))> {
-    #[cfg(target_os = "linux")]
-    {
-        linux::open_raw_frame_source(options)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = options;
-        anyhow::bail!("The raw video pipe source is only available on Linux.")
-    }
-}
-
-/// Additional system directories searched after `Tools/` and `PATH` when locating `ffmpeg`.
-///
-/// Apps launched from Finder or the Dock on macOS inherit launchd's default `PATH`
-/// (`/usr/bin:/bin:/usr/sbin:/sbin`), omitting Homebrew's bin directories (#1507).
-pub(crate) fn extra_ffmpeg_search_dirs(os: sharex_session::Os) -> &'static [&'static str] {
-    match os {
-        sharex_session::Os::MacOs => &["/opt/homebrew/bin", "/usr/local/bin"],
-        sharex_session::Os::Windows | sharex_session::Os::Linux | sharex_session::Os::Other => &[],
+        vendor == NVIDIA && std::path::Path::new("/dev/nvidiactl").exists()
     }
 }

@@ -39,7 +39,7 @@ pub fn show(file: Option<PathBuf>, task: &sharex_core::settings::TaskSettings, c
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(700.0), px(200.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -358,7 +358,7 @@ fn text_box(state: &Entity<InputState>, name: &'static str, placeholder: &'stati
     sharex_ui::focus::skip_input(state, !enabled, cx);
     let input = div().flex_1().min_w_0().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0(), name).disabled(!enabled).readonly(readonly), state));
     frame
-        .child(if hash { input.text_font(crate::main_window::monospace_font()).relative().top(px(-2.0)) } else { input })
+        .child(if hash { input.text_font(sharex_ui::fonts::monospace()).relative().top(px(-2.0)) } else { input })
         .children(fields::watermark(state, placeholder, 8.0, cx))
 }
 

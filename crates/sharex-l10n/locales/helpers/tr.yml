@@ -360,6 +360,3 @@ helpers:
   VideoInfo_Audio_details: ", Ses codec'i: {0}"
   VideoInfo_Summary: "Dosya adı: {0}, Süre: {1}, Bit hızı: {2} kb/sn"
   VideoInfo_Video_details: ", Video codec'i: {0}, Çözünürlük: {1}x{2}, FPS: {3}"
-  YouTubeVideoPrivacy_Private: "Özel"
-  YouTubeVideoPrivacy_Public: "Herkese açık"
-  YouTubeVideoPrivacy_Unlisted: "Listelenmemiş"

@@ -404,7 +404,7 @@ fn window_options(bounds: Bounds<gpui::Pixels>, display: Option<gpui::DisplayId>
         titlebar: Some(TitlebarOptions { title: Some(caption), appears_transparent: false, traffic_light_position: None }),
         // `CanResize="False"`: no resize border and no maximize button; the minimize button stays.
         is_resizable: false,
-        app_id: Some("ShareX".into()),
+        app_id: crate::window_icon::app_id(),
         ..Default::default()
     }
 }

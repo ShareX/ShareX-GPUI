@@ -57,9 +57,6 @@ pub enum Backend {
     XShm,
     XGetImage,
 
-    // Recording
-    FfmpegCli,
-
     // Overlay surface
     LayerShell,
     XdgFullscreen,
@@ -105,7 +102,6 @@ impl Backend {
             Backend::PortalScreenshot => "portal",
             Backend::XShm => "xshm",
             Backend::XGetImage => "xgetimage",
-            Backend::FfmpegCli => "ffmpeg",
             Backend::LayerShell => "layer-shell",
             Backend::XdgFullscreen => "xdg-fullscreen",
             Backend::XdgFullscreenFocusedOutput => "xdg-fullscreen-focused",
@@ -197,14 +193,11 @@ fn ladder(profile: &SessionProfile, feature: Feature) -> Vec<Backend> {
     use Backend::*;
     match profile.os {
         Os::Windows | Os::MacOs => {
-            return match feature {
-                Feature::Record => vec![Native, FfmpegCli],
-                _ => vec![Native],
-            };
+            return vec![Native];
         }
         Os::Other => {
             return match feature {
-                Feature::Record => vec![FfmpegCli],
+                Feature::Record => Vec::new(),
                 _ => vec![InAppFallback],
             };
         }
@@ -214,9 +207,7 @@ fn ladder(profile: &SessionProfile, feature: Feature) -> Vec<Backend> {
         (SessionType::Wayland, Feature::Capture) => {
             vec![ExtImageCopyCapture, WlrScreencopy, KwinScreenShot2, PortalScreenCast, PortalScreenshot]
         }
-        (SessionType::Wayland, Feature::Record) => {
-            vec![PortalScreenCast, ExtImageCopyCapture, WlrScreencopy, FfmpegCli]
-        }
+        (SessionType::Wayland, Feature::Record) => vec![PortalScreenCast, ExtImageCopyCapture, WlrScreencopy],
         (SessionType::Wayland, Feature::Overlay) => vec![LayerShell, XdgFullscreen, XdgFullscreenFocusedOutput],
         (SessionType::Wayland, Feature::Hotkey) => vec![PortalGlobalShortcuts, TriggerClient, TrayAndCli],
         (SessionType::Wayland, Feature::WindowList) => {
@@ -224,16 +215,16 @@ fn ladder(profile: &SessionProfile, feature: Feature) -> Vec<Backend> {
         }
         (SessionType::Wayland, Feature::Clipboard) => vec![WlDataDevice, PortalClipboard, InAppFallback],
         (SessionType::X11, Feature::Capture) => vec![XShm, XGetImage],
-        (SessionType::X11, Feature::Record) => vec![XShm, FfmpegCli],
+        (SessionType::X11, Feature::Record) => vec![XShm],
         (SessionType::X11, Feature::Overlay) => vec![OverrideRedirect, NetWmFullscreen],
         (SessionType::X11, Feature::Hotkey) => vec![XGrabKey, TrayAndCli],
         (SessionType::X11, Feature::WindowList) => vec![X11Ewmh, RegionOnly],
         (SessionType::X11, Feature::Clipboard) => vec![X11Selections, InAppFallback],
         (_, Feature::Notifications) => vec![FreedesktopNotifications, PortalNotification, InAppFallback],
         (_, Feature::Tray) => vec![StatusNotifierItem, InAppFallback],
-        // No display variables: nothing to draw on, so only the command line.
+        // No display variables: nothing to draw on or record, so only the command line.
         (SessionType::Native | SessionType::Unknown, Feature::Hotkey) => vec![TrayAndCli],
-        (SessionType::Native | SessionType::Unknown, Feature::Record) => vec![FfmpegCli],
+        (SessionType::Native | SessionType::Unknown, Feature::Record) => Vec::new(),
         (SessionType::Native | SessionType::Unknown, _) => vec![InAppFallback],
     }
 }

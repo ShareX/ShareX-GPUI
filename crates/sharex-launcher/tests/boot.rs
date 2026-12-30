@@ -44,14 +44,10 @@ fn take_turns() -> MutexGuard<'static, ()> {
 
 /// A root of the tests, made fresh.
 ///
-/// The temporary folder is canonicalised first, so that the link macOS puts in the way of it is resolved before
-/// the launcher looks at every part of the path.
+/// The path is canonicalised, so that the link macOS puts in the way of the temporary folder is resolved before the
+/// launcher looks at every part of it.
 fn root(name: &str) -> PathBuf {
-    let base = std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-    let path = base.join(format!("sharex-launcher-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the root is made");
-    path
+    std::fs::canonicalize(sharex_test_support::temp_dir(name)).expect("the root is there")
 }
 
 /// A program that writes what it knows and ends with the given code.
@@ -102,6 +98,7 @@ fn run_launcher(root: &Path, arguments: &[&str], output: &Path) -> Output {
     let mut command = Command::new(LAUNCHER);
     command.env("SHAREX_SLOT_ROOT", root);
     command.env("SHAREX_TEST_OUTPUT", output);
+    command.current_dir(root);
     command.args(arguments);
     command.output().expect("the launcher runs")
 }
@@ -122,8 +119,8 @@ fn the_launcher_starts_the_program_of_the_active_slot() {
     assert!(text.contains("arg=hello"), "{text}");
     assert!(text.contains(&format!("root={}", root.display())), "{text}");
     assert!(text.contains("launcher="), "{text}");
-    // The program runs in the folder of its slot.
-    assert!(text.contains(&format!("cwd={}", store.slot_dir(Slot::A).display())), "{text}");
+    // The program runs in the folder of the caller, where a file named relative to it is.
+    assert!(text.lines().any(|line| line == format!("cwd={}", root.display())), "{text}");
 
     // The digest of the program is remembered, so that every start after this one is checked against it.
     let state = store.load().expect("the state is read");
@@ -307,7 +304,6 @@ fn a_command_beside_a_running_sharex_leaves_the_slots_alone() {
 
 /// The installer writes where the slots are; the launcher follows that over its own rule.
 #[test]
-#[cfg(unix)]
 fn the_slot_root_written_by_the_installer_is_used() {
     let _turn = take_turns();
     let root = root("written");

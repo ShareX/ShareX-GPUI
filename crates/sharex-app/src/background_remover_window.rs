@@ -46,7 +46,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(760.0), px(520.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let task = task.clone();
@@ -121,10 +121,7 @@ pub(crate) fn suggested_name(source: Option<&Path>) -> String {
 /// `SaveImageToFile`: WebP for a `.webp` path, else PNG whatever the extension (a name with none gets `.png`, the
 /// picker's `DefaultExtension`).
 pub(crate) fn save_result(image: &RgbaImage, path: &Path) -> anyhow::Result<PathBuf> {
-    let mut path = path.to_path_buf();
-    if path.extension().is_none() {
-        path.set_extension("png");
-    }
+    let path = sharex_ui::save_dialog::with_default_extension(path.to_path_buf(), "png");
     let webp = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("webp"));
     let format = if webp { image::ImageFormat::WebP } else { image::ImageFormat::Png };
     sharex_imaging::save_image_as(image, &path, format)?;
@@ -285,7 +282,7 @@ impl BackgroundRemoverWindow {
     }
 
     fn shown(image: &Arc<RgbaImage>) -> SliderImage {
-        (sharex_ui::to_render_image((**image).clone()), image.dimensions())
+        (crate::image_preview::preview_texture(image), image.dimensions())
     }
 
     /// `SetSourceImage`: the result goes.
@@ -397,10 +394,11 @@ impl BackgroundRemoverWindow {
             // A name typed without an extension gets `.png` (`DefaultExtension`). Where the dialog doesn't add it
             // itself (GPUI's prompt, without types) and that file exists, the dialog opens again on it, so the system
             // asks before replacing it, as the C# picker does.
-            if let Some(path) = chosen.clone().filter(|p| p.extension().is_none())
-                && path.with_extension("png").exists()
+            if let Some(path) = &chosen
+                && let png = sharex_ui::save_dialog::with_default_extension(path.clone(), "png")
+                && png != *path
+                && png.exists()
             {
-                let png = path.with_extension("png");
                 let dir = png.parent().map(Path::to_path_buf).unwrap_or_default();
                 let name = file_name(&png);
                 let again = this.update(cx, |_, cx| sharex_ui::save_dialog::prompt_for_new_path(&dir, Some(&name), &save_types(), cx));
@@ -512,7 +510,7 @@ impl BackgroundRemoverWindow {
                     cx.notify();
                 }))
             });
-        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1());
+        let mut el = div().relative().flex_1().min_w_0().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1().min_w_0());
         if open && !names.is_empty() {
             let list = form::combo_list("bg-model-list", names, self.selected_model.unwrap_or(usize::MAX), 200.0, nav.read(cx).list(), p, move |i, w, cx| select(i, w, cx));
             el = sharex_ui::combo::with_drop_down(el, list, 3);

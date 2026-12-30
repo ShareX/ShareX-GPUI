@@ -46,7 +46,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(640.0), px(540.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -231,8 +231,9 @@ fn write_report(path: PathBuf, text: &str) -> std::io::Result<PathBuf> {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
         file.write_all(text.as_bytes()).map(|()| path)
     };
-    if path.extension().is_none() && !path.exists() {
-        return match create(path.with_extension("txt")) {
+    let with = sharex_ui::save_dialog::with_default_extension(path.clone(), "txt");
+    if with != path && !path.exists() {
+        return match create(with) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => create(path),
             result => result,
         };
@@ -293,13 +294,6 @@ fn gather(window: &Window, cx: &App) -> (dd::AppInfo, crate::sys::display::Input
         detect_windows: capture.region_capture_options.detect_windows,
         detect_controls: capture.region_capture_options.detect_controls,
         show_magnifier: capture.region_capture_options.show_magnifier,
-        screen_record_use_native: capture.screen_record_use_native,
-        // The source a recording uses here: the default config's gdigrab is x11grab on X11, for example.
-        ffmpeg_video_source: sharex_record::ffmpeg::effective_video_source(
-            sharex_record::ffmpeg::CapturePlatform::current(),
-            &capture.ffmpeg_options.video_source,
-        )
-        .to_string(),
         toast_monitor: general.toast_window_monitor.name().to_string(),
         toast_monitor_device_name: general.toast_window_monitor_device_name,
     };
@@ -671,7 +665,7 @@ impl Render for DisplayDiagnosticsWindow {
                                     .py(px(9.0))
                                     .bg(hsla(p.control_background))
                                     .rounded(px(3.0))
-                                    .text_font(crate::main_window::monospace_font())
+                                    .text_font(sharex_ui::fonts::monospace())
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(hsla(p.text))
@@ -679,6 +673,7 @@ impl Render for DisplayDiagnosticsWindow {
                                     .child(
                                         // Cascadia Mono 12 lines are 14 apart in ShareX.
                                         sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(&self.text)
+                                            .aria_label(tr(m::DisplayDiagnosticsWindow_Title))
                                             .appearance(false)
                                             .readonly(true)
                                             .with_size(gpui::component::Size::XSmall)

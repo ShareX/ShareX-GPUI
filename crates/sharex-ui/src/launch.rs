@@ -22,6 +22,52 @@ pub fn run(launch: impl 'static + FnOnce(&mut App)) {
     run_on(crate::application(), launch)
 }
 
+/// What the system asks of a running app outside its windows.
+pub struct Requests {
+    /// To open files or addresses (their URIs): one was double clicked, chosen for ShareX with Open With, or dropped on its
+    /// icon in the Dock. One that ShareX is started for comes right after the launch. macOS only, as [`Self::reopen`]: other
+    /// systems start the program again with arguments instead.
+    pub open: fn(Vec<String>),
+    /// To show itself: it was started again, or its icon in the Dock was clicked, and it has no window on the screen.
+    pub reopen: fn(),
+    /// To end, for a logout or a shutdown on Windows and macOS, or by Quit in the Dock's menu: why it can't now, for the
+    /// user to read. On macOS it is asked when the app quits by itself too.
+    pub quit: fn(&mut App) -> Option<String>,
+}
+
+thread_local! {
+    /// [`Requests::quit`] on the main thread, once the app runs.
+    static QUIT: std::cell::RefCell<Option<(gpui::AsyncApp, fn(&mut App) -> Option<String>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the app isn't being updated now, seen by `window`, one of its open windows.
+#[cfg(windows)]
+pub(crate) fn can_ask(window: gpui::AnyWindowHandle) -> bool {
+    let cx = QUIT.try_with(|q| q.borrow().as_ref().map(|(cx, _)| cx.clone())).ok().flatten();
+    cx.is_some_and(|mut cx| cx.update_window(window, |_, _, _| ()).is_ok())
+}
+
+/// Why the app can't end now ([`Requests::quit`]). Not while the app is being updated.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn why_not_quit() -> Option<String> {
+    // Not held while the app answers, which may run anything.
+    let (cx, quit) = QUIT.try_with(|q| q.borrow().clone()).ok()??;
+    cx.update(quit)
+}
+
+/// [`run`], answering `requests` too.
+pub fn run_with_requests(requests: Requests, launch: impl 'static + FnOnce(&mut App)) {
+    let application = crate::application();
+    application.on_open_urls(requests.open);
+    application.on_reopen(move |_| (requests.reopen)());
+    run_on(application, move |cx| {
+        QUIT.set(Some((cx.to_async(), requests.quit)));
+        #[cfg(target_os = "macos")]
+        crate::sys::macos_quit::answer();
+        launch(cx);
+    })
+}
+
 /// [`run`] on a given application, for tests with their own platform.
 pub fn run_on(application: Application, launch: impl 'static + FnOnce(&mut App)) {
     application.run(move |cx| {

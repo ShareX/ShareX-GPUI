@@ -11,7 +11,8 @@ use crate::http::{Job, ProgressManager};
 use crate::remote::{check_account, failure, redact, ConnectionTest, HostKeyInfo, Plan, RemoteTransfer, TransferOptions};
 use crate::result::UploadResult;
 use sharex_l10n::{tr, uploaders as s};
-use russh::client::{self, Handle};
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
+use russh::MethodKind;
 use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::SftpSession;
@@ -187,6 +188,28 @@ struct Connected {
     host_key: Option<HostKeyInfo>,
 }
 
+/// What is offered to a server: russh's own choice, and after it what SSH.NET offers in the C# app too, for servers that
+/// have nothing newer (an old NAS, or one set up for ECDH only). The first that the server knows is used, so a newer one
+/// always wins. Left out are 1024-bit Diffie-Hellman and 3DES, which OpenSSH doesn't offer either any more.
+fn offered() -> russh::Preferred {
+    use russh::{cipher, kex, mac};
+    fn with<T: Clone>(first: &[T], older: &[T]) -> std::borrow::Cow<'static, [T]> {
+        [first, older].concat().into()
+    }
+    let own = russh::Preferred::DEFAULT;
+    russh::Preferred {
+        kex: with(&own.kex, &[kex::ECDH_SHA2_NISTP256, kex::ECDH_SHA2_NISTP384, kex::ECDH_SHA2_NISTP521, kex::DH_GEX_SHA1, kex::DH_G14_SHA1]),
+        cipher: with(&own.cipher, &[cipher::AES_128_GCM, cipher::AES_256_CBC, cipher::AES_192_CBC, cipher::AES_128_CBC]),
+        mac: with(&own.mac, &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]),
+        ..own
+    }
+}
+
+/// The Diffie-Hellman groups asked for: russh takes none under 3072 bits by itself, and many servers have 2048.
+fn group_sizes() -> client::GexParams {
+    client::GexParams::new(2048, 4096, 8192).unwrap_or_default()
+}
+
 /// Connects, checks the host key and logs in.
 async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Connected, String> {
     let port = u16::try_from(account.port).ok().filter(|p| *p > 0).ok_or_else(|| tr(s::RemoteTransfer_Port_invalid).replace("{0}", &account.port.to_string()))?;
@@ -202,11 +225,13 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
     // A key file is read first so a wrong path or passphrase fails before anything is sent.
     let key = match account.keypath.as_deref().filter(|k| !k.trim().is_empty()) {
         Some(path) => {
+            // `~/.ssh/id_ed25519` is how these are written everywhere.
+            let path = &sharex_core::paths::expand_folder_variables(path);
             if !Path::new(path).exists() {
                 return Err(tr(s::RemoteTransfer_Key_file_not_found).replace("{0}", path));
             }
             let pass = account.passphrase.as_deref().filter(|p| !p.is_empty());
-            Some(russh::keys::load_secret_key(path, pass).map_err(|e| key_error(&e))?)
+            Some(crate::ssh_key::load(Path::new(path), pass).map_err(|e| key_error(&e))?)
         }
         None => None,
     };
@@ -215,7 +240,7 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
     }
 
     // A host that is known must present a key of the kind remembered.
-    let mut preferred = russh::Preferred::DEFAULT;
+    let mut preferred = offered();
     if let Some(store) = &options.known_hosts
         && let Ok(known) = remembered(store, &id)
         && let Some((algo, _)) = known.first()
@@ -225,7 +250,7 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
             preferred.key = keep.into();
         }
     }
-    let config = Arc::new(client::Config { preferred, inactivity_timeout: Some(timeout.max(Duration::from_secs(60))), ..Default::default() });
+    let config = Arc::new(client::Config { preferred, gex: group_sizes(), inactivity_timeout: Some(timeout.max(Duration::from_secs(60))), ..Default::default() });
     let outcome = Arc::new(Mutex::new(KeyOutcome::default()));
     let handler = Client { id: id.clone(), store: options.known_hosts.clone(), outcome: outcome.clone() };
     let attempt = tokio::time::timeout(timeout, client::connect(config, (account.host(), port), handler)).await;
@@ -248,15 +273,44 @@ async fn connect(account: &FtpAccount, options: &TransferOptions) -> Result<Conn
     let authenticated = match key {
         Some(key) => {
             let hash = if key.algorithm().is_rsa() { handle.best_supported_rsa_hash().await.ok().flatten().flatten() } else { None };
-            tokio::time::timeout(timeout, handle.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))).await
+            let login = handle.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash));
+            tokio::time::timeout(timeout, async { login.await.map(|r| r.success()) }).await
         }
-        None => tokio::time::timeout(timeout, handle.authenticate_password(user, account.password.clone().unwrap_or_default())).await,
+        None => tokio::time::timeout(timeout, login_with_password(&mut handle, user, account.password.as_deref().unwrap_or_default())).await,
     };
     match authenticated {
         Err(_) => Err(tr(s::RemoteTransfer_Login_timed_out).into()),
         Ok(Err(e)) => Err(tr(s::RemoteTransfer_Login_failed).replace("{0}", &e.to_string())),
-        Ok(Ok(r)) if !r.success() => Err(tr(s::RemoteTransfer_Login_rejected).into()),
-        Ok(Ok(_)) => Ok(Connected { handle, host_key }),
+        Ok(Ok(false)) => Err(tr(s::RemoteTransfer_Login_rejected).into()),
+        Ok(Ok(true)) => Ok(Connected { handle, host_key }),
+    }
+}
+
+/// Logs in with the password, also at a server that takes it only as the answer to a question (`keyboard-interactive`),
+/// as FreeBSD's does by itself. False when the server refuses it.
+async fn login_with_password(handle: &mut Handle<Client>, user: &str, password: &str) -> Result<bool, russh::Error> {
+    let AuthResult::Failure { remaining_methods, partial_success } = handle.authenticate_password(user, password).await? else { return Ok(true) };
+    // A server that takes passwords as they are has refused this one, and asking again would count as another wrong try.
+    // One that took it and wants more asks for something else.
+    if partial_success || remaining_methods.contains(&MethodKind::Password) || !remaining_methods.contains(&MethodKind::KeyboardInteractive) {
+        return Ok(false);
+    }
+    let mut reply = handle.authenticate_keyboard_interactive_start(user, None).await?;
+    let mut answered = false;
+    loop {
+        let answers = match reply {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            // Some servers end with a request that asks nothing.
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } if prompts.is_empty() => Vec::new(),
+            // The one question whose answer is not to be seen. Another is for something else, such as a code.
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } if !answered && prompts.len() == 1 && !prompts[0].echo => {
+                answered = true;
+                vec![password.to_string()]
+            }
+            KeyboardInteractiveAuthResponse::InfoRequest { .. } => return Ok(false),
+        };
+        reply = handle.authenticate_keyboard_interactive_respond(answers).await?;
     }
 }
 

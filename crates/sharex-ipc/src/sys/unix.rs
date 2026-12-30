@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn a_new_dir_is_0700_and_an_existing_loose_or_foreign_one_is_refused_untouched() {
-        let base = test_dir("dir");
+        let base = test_dir();
         let dir = base.path().join("a").join("sharex");
         check_dir(&dir, euid(), "k", &real_owner).unwrap();
         assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn a_loose_directory_falls_back_to_a_per_user_sibling() {
-        let base = test_dir("sibling");
+        let base = test_dir();
         let wanted = base.path().join("sharex");
         std::fs::create_dir_all(&wanted).unwrap();
         mode(&wanted, 0o755);
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_foreign_lock_file_is_not_reused() {
-        let base = test_dir("foreignlock");
+        let base = test_dir();
         let loc = Location { dir: base.path().join("sharex"), key: "k".into() };
         drop(Listener::bind(&loc).unwrap().unwrap());
         let lock = loc.dir.join("k.lock");
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn connect_refuses_a_non_socket_and_waits_for_a_loose_one() {
-        let base = test_dir("perm");
+        let base = test_dir();
         let loc = Location { dir: base.path().join("sharex"), key: "k".into() };
         let first = Listener::bind(&loc).unwrap().unwrap();
         mode(&sock(&loc), 0o666);
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn the_socket_is_never_visible_with_loose_permissions() {
-        let base = test_dir("staging");
+        let base = test_dir();
         let loc = Location { dir: base.path().join("sharex"), key: "k".into() };
         let first = Listener::bind(&loc).unwrap().unwrap();
         assert_eq!(std::fs::metadata(sock(&loc)).unwrap().mode() & 0o777, 0o600);
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_second_bind_finds_the_lock_taken_and_a_stale_socket_is_replaced() {
-        let base = test_dir("stale");
+        let base = test_dir();
         let loc = Location { dir: base.path().join("sharex"), key: "k".into() };
         let first = Listener::bind(&loc).unwrap().expect("first instance");
         assert!(Listener::bind(&loc).unwrap().is_none(), "the lock is held");

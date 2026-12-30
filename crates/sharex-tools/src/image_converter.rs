@@ -24,9 +24,8 @@
 //!   `AllFilters` entry maps to the encoder's per-row adaptive pick) and the exact zlib level 0-9;
 //!   JPEG is written as libjpeg-turbo writes it for Skia (the `jpeg` module), at the quality and with the
 //!   4:2:0, 4:2:2 or 4:4:4 subsampling, so it has the same bytes as C#'s; lossy WebP is libwebp's at the
-//!   quality with Skia's settings (method 3), and lossless
-//!   WebP is exact (VP8L). The lossless compression-effort option is accepted and recorded, as the
-//!   window sends it, but the lossless encoder has no effort knob.
+//!   quality with Skia's settings (method 3), and lossless WebP is libwebp's at the compression
+//!   effort (method 0), but keeps the colour of fully transparent pixels.
 //! - Two tie-breaks .NET leaves unspecified are made deterministic: equal flat-run candidates leave
 //!   the heap by insertion order, and the k-d tree sorts equal colours by palette order.
 //! - `GIFQuality::Adaptive`'s multi-frame `AddFrame` API is not ported: the converter quantizes one
@@ -34,7 +33,6 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-use image::codecs::webp::WebPEncoder;
 use image::{
     DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage,
 };
@@ -71,7 +69,7 @@ pub enum ImageConverterOutputFormat {
     Png,
     /// JPEG, which flattens onto the background colour first.
     Jpeg,
-    /// WebP, lossless through the `image` crate's encoder, lossy through libwebp.
+    /// WebP, lossy or lossless, through libwebp.
     Webp,
     /// GIF, through legacy's own quantizer and writer.
     Gif,
@@ -354,8 +352,7 @@ pub struct ConvertOptions {
     pub quality: u8,
     /// Whether WebP output is lossless (`WebpLossless`).
     pub webp_lossless: bool,
-    /// The lossless WebP compression effort, 0-100; recorded as the window sends it, though this
-    /// crate's lossless encoder has no effort knob.
+    /// The lossless WebP compression effort, 0-100: more makes smaller files and takes longer.
     pub webp_compression_effort: u8,
     /// The PNG predictor filter.
     pub png_filter: PngFilter,
@@ -433,6 +430,17 @@ pub fn create_preview(file_path: &Path, options: &ConvertOptions) -> Result<Imag
 /// failed encode leaves no half-written or empty file behind; this port does the same.
 pub fn save(image: &RgbaImage, file_path: &Path, options: &ConvertOptions) -> Result<()> {
     write_file(file_path, &encode_to_vec(image, options)?)
+}
+
+/// `SkiaImageHelpers.SaveImage` without its error box: saves an image in the format of its extension. As
+/// [`sharex_imaging::save_image`], but a GIF gets the adaptive palette (`SaveGIF(bitmap, stream, GIFQuality.Adaptive)`),
+/// which is nearer to the image and much faster to make than the `image` crate's.
+pub fn save_image(image: &RgbaImage, file_path: &Path) -> Result<()> {
+    if sharex_imaging::format_for(file_path) != image::ImageFormat::Gif {
+        return sharex_imaging::save_image(image, file_path);
+    }
+    let options = ConvertOptions { format: ImageConverterOutputFormat::Gif, gif_quality: GifQuality::Adaptive, ..ConvertOptions::default() };
+    save(image, file_path, &options)
 }
 
 /// `ImageConverterViewModel.ConvertImages`: convert every loadable image in `image_files` and write it
@@ -585,33 +593,30 @@ fn encode_jpeg<W: Write>(
 }
 
 /// `ImageConverterService.Encode`'s WebP branch over `SKWebpEncoderOptions`. The image keeps its
-/// alpha. Lossy goes through libwebp at the quality, as Skia's encoder does; lossless through the
-/// exact VP8L encoder of `image`.
+/// alpha. Both forms go through libwebp with the settings of Skia's `SkWebpEncoder`:
+/// `WebPConfigPreset(WEBP_PRESET_DEFAULT, quality)`, which is libwebp's defaults at the quality, where the
+/// lossless form's quality is its compression effort.
 fn encode_webp<W: Write>(
     image: &RgbaImage,
     options: &ConvertOptions,
     writer: &mut W,
 ) -> Result<()> {
-    if !options.webp_lossless {
-        // Skia's `SkWebpEncoder` settings: `WebPConfigPreset(WEBP_PRESET_DEFAULT, quality)` (libwebp's defaults at
-        // the quality) with method 3, where libwebp's default is 4.
-        let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("failed to set up the WebP encoder"))?;
+    let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("failed to set up the WebP encoder"))?;
+    if options.webp_lossless {
+        config.lossless = 1;
+        config.quality = f32::from(options.webp_compression_effort.min(100));
+        config.method = 0;
+        // Not in Skia: without it libwebp changes the colour of fully transparent pixels.
+        config.exact = 1;
+    } else {
         config.lossless = 0;
         config.quality = f32::from(options.quality.min(100));
         config.method = 3;
-        let encoded = webp::Encoder::from_rgba(image.as_raw(), image.width(), image.height())
-            .encode_advanced(&config)
-            .map_err(|e| anyhow::anyhow!("failed to encode the image as WebP: {e:?}"))?;
-        return writer.write_all(&encoded).with_context(|| "failed to write the WebP image");
     }
-    WebPEncoder::new_lossless(&mut *writer)
-        .write_image(
-            image.as_raw(),
-            image.width(),
-            image.height(),
-            ExtendedColorType::Rgba8,
-        )
-        .with_context(|| "failed to encode the image as WebP")
+    let encoded = webp::Encoder::from_rgba(image.as_raw(), image.width(), image.height())
+        .encode_advanced(&config)
+        .map_err(|e| anyhow::anyhow!("failed to encode the image as WebP: {e:?}"))?;
+    writer.write_all(&encoded).with_context(|| "failed to write the WebP image")
 }
 
 /// `SkiaImageHelpers.SaveBMP`: the BMP file legacy writes itself, 24 or 32 bits per pixel. The 24-bit
@@ -773,7 +778,7 @@ pub(crate) mod gif {
 
         /// `IndexedImage.WriteHeader` without a global palette: the GIF89a signature and the
         /// logical screen of this image's size. Every frame then carries a local palette.
-        pub(crate) fn write_header<W: Write>(&self, writer: &mut W) -> Result<()> {
+        fn write_header<W: Write>(&self, writer: &mut W) -> Result<()> {
             self.validate_size()?;
             writer.write_all(b"GIF89a")?;
             writer.write_all(&(self.width as u16).to_le_bytes())?;
@@ -786,7 +791,7 @@ pub(crate) mod gif {
         /// afterwards: the graphic control extension, the image descriptor, the local colour table
         /// and the LZW data. `delay` is in milliseconds; GIF stores hundredths of a second, so it is
         /// divided by 10, as `delay / 10` truncates it.
-        pub(crate) fn write_frame<W: Write>(&self, writer: &mut W, delay: u32) -> Result<()> {
+        fn write_frame<W: Write>(&self, writer: &mut W, delay: u32) -> Result<()> {
             self.validate_size()?;
 
             // Transparency is on when the palette has a transparent colour: the first palette entry
@@ -2390,6 +2395,19 @@ mod tests {
     }
 
     #[test]
+    fn an_image_saved_as_gif_gets_the_adaptive_palette() {
+        let folder = temp_folder("image-converter", "save-image");
+        let image = RgbaImage::from_fn(64, 64, |x, y| Rgba([x as u8 * 4, y as u8 * 4, 128, 255]));
+        let path = folder.join("a.GIF");
+        save_image(&image, &path).unwrap();
+        let options = ConvertOptions { format: ImageConverterOutputFormat::Gif, gif_quality: GifQuality::Adaptive, ..ConvertOptions::default() };
+        assert_eq!(fs::read(&path).unwrap(), encode_to_vec(&image, &options).unwrap());
+        let path = folder.join("a.png");
+        save_image(&image, &path).unwrap();
+        assert_eq!(image::open(&path).unwrap().to_rgba8(), image);
+    }
+
+    #[test]
     fn convert_images_overwrites_an_existing_output() {
         // Legacy opens the output with FileMode.Create, so an existing file is replaced, never given
         // a unique name.
@@ -2523,7 +2541,7 @@ mod tests {
     }
 
     /// `PNGStripColorSpaceInformation` (#1765) strips gAMA, cHRM, sRGB and iCCP from Skia's PNG. Our encoder never
-    /// writes them, at any bit depth, filter or level, so the setting has nothing to strip. C#'s task images carry no
+    /// writes them, at any bit depth, filter or level, so the setting would have nothing to strip and isn't offered. C#'s task images carry no
     /// colour space either (`SkiaImageHelpers.CreateBitmap`, also under `Decode`), so neither does its PNG.
     #[test]
     fn png_output_has_no_colour_space_chunks() {
@@ -2645,6 +2663,20 @@ mod tests {
                 );
             }
         }
+
+        // A higher effort makes a smaller file with the same pixels.
+        let noise = RgbaImage::from_fn(128, 128, |x, y| {
+            let n = (x * 31 + y * 17 + (x * y) % 13) as u8;
+            Rgba([(x * 2) as u8 ^ (n & 7), (y * 2) as u8, n, if x < 8 { 90 } else { 255 }])
+        });
+        let lossless = |effort: u8| {
+            let settings = ConvertOptions { webp_compression_effort: effort, ..settings };
+            let bytes = encode_to_vec(&noise, &settings).unwrap();
+            assert!(image::load_from_memory(&bytes).unwrap().to_rgba8() == noise, "effort {effort} changed the image");
+            bytes.len()
+        };
+        let (fast, small) = (lossless(0), lossless(100));
+        assert!(small < fast, "{small} >= {fast}");
 
         // Lossy WebP (#157): a VP8 bitstream with an alpha chunk, close to the source, and smaller
         // at a lower quality.

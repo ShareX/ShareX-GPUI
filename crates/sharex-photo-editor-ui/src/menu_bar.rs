@@ -317,6 +317,11 @@ pub(crate) fn keystroke_is(g: &commands::Gesture, keystroke: &gpui::Keystroke, c
     if commands::matches(g, &keystroke.key, m.control, m.shift, m.alt, m.platform) {
         return true;
     }
+    // The mapper only changes the key and Shift, and complains in the log about a key the layout doesn't have, so it is
+    // asked for the gestures this press can be, not for all of them on every key.
+    if (g.ctrl, g.alt, g.meta) != (m.control, m.alt, m.platform) {
+        return false;
+    }
     let key = commands::gpui_key(&g.key);
     let mut chars = key.chars();
     if !matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphabetic()) {

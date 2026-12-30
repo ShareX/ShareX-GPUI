@@ -128,7 +128,7 @@ pub fn write_archive(path: &Path, entries: &[(&str, &[u8])]) -> Result<(), Trans
         file.flush()?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temp, path)?;
+        sharex_files::rename(&temp, path)?;
         crate::sys::set_owner_only_permissions(path)?;
         Ok(())
     })();
@@ -220,19 +220,6 @@ pub fn read_package<R: Read + Seek>(reader: R) -> Result<ImportPackage, Transfer
     }
     check_package(&package)?;
     Ok(package)
-}
-
-/// The bytes of one root level entry (such as `History.db`, which an import does not read), up to
-/// [`MAX_UNCOMPRESSED_SIZE`] and the size its header declares; `None` when the archive has no such entry.
-pub fn read_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, TransferError> {
-    let mut archive = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?)).map_err(|e| TransferError::NotAnArchive(e.to_string()))?;
-    let Some(index) = (0..archive.len()).find(|&i| archive.name_for_index(i).is_some_and(|n| n.is_ok_and(|n| n == name))) else { return Ok(None) };
-    let mut entry = archive.by_index(index).map_err(|e| TransferError::Damaged { name: name.to_string(), reason: e.to_string() })?;
-    let declared = entry.size();
-    if declared > MAX_UNCOMPRESSED_SIZE {
-        return Err(TransferError::TooLarge);
-    }
-    read_entry(&mut entry, name, declared).map(Some)
 }
 
 /// A plain root level file name (no folder, no `..`) of the files an archive may hold, in the spelling of the first
@@ -399,7 +386,7 @@ pub struct CommitFailure {
 pub fn commit_staged(staged: &[Staged]) -> Result<(), CommitFailure> {
     let mut committed = Vec::new();
     for (i, s) in staged.iter().enumerate() {
-        if let Err(error) = std::fs::rename(&s.temp, &s.target) {
+        if let Err(error) = sharex_files::rename(&s.temp, &s.target) {
             discard_staged(&staged[i..]);
             return Err(CommitFailure { committed, error });
         }

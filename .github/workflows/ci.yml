@@ -2,9 +2,9 @@ name: CI
 
 # Tests the Rust workspace.
 #
-# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py),
-# on Linux and Windows. The nightly run, a run by hand and a pull request labelled `ci:full` test the whole workspace,
-# on macOS too: label a pull request that changes macOS code.
+# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py).
+# Linux and Windows run here. CI (optional macOS) calls this workflow with its own run so a cancelled Mac runner
+# does not affect the main CI result. Nightly, manual and `ci:full` runs test the whole workspace.
 on:
   push:
     branches: [rust]
@@ -13,11 +13,14 @@ on:
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/ci.yml
+      - .github/workflows/ci-macos.yml
       - .github/workflows/release.yml
+      - .github/scripts/release-meta.sh
       - .github/scripts/affected-packages.py
       - scripts/api-keys-env.ps1
       - scripts/third-party-notices.py
       - "packaging/licenses/**"
+      - packaging/macos/package-macos.sh
       - scripts/build-release-manifest.py
       - scripts/test-build-release-manifest.py
       - scripts/build-release-body.py
@@ -30,11 +33,17 @@ on:
   schedule:
     - cron: "0 15 * * *" # 01:00 in Brisbane
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      macos_only:
+        description: Run the optional macOS matrix instead of the main CI matrix
+        type: boolean
+        default: false
 
 # A new push cancels the run in progress. Adding a label other than ci:full gets a group of its own, so it cancels
 # nothing (and its run skips below).
 concurrency:
-  group: ci-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
+  group: ci-${{ inputs.macos_only && 'macos' || 'main' }}-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
   cancel-in-progress: true
 
 permissions:
@@ -77,13 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pushes and ordinary pull requests skip macOS: GitHub often has no Mac runner free, and the job then waits 15
-        # minutes and fails the run. The nightly run, a run by hand and a pull request labelled `ci:full` include it.
-        os: >-
-          ${{ fromJSON((github.event_name == 'push' ||
-          (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci:full')))
-          && '["ubuntu-24.04", "windows-latest"]'
-          || '["ubuntu-24.04", "windows-latest", "macos-latest"]') }}
+        os: ${{ inputs.macos_only && fromJSON('["macos-latest"]') || fromJSON('["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +95,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # Xvfb and xsetroot are for tests that need an X server, which are skipped without one.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -99,7 +103,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
             libxcb1-dev libxrandr-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-            libvulkan1
+            libvulkan1 xvfb x11-xserver-utils
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
 
@@ -139,7 +143,7 @@ jobs:
             ~/.cache/sharex-build
             ~/Library/Caches/sharex-build
             ~/AppData/Local/sharex-build
-          key: pinned-libraries-${{ runner.os }}-${{ hashFiles('crates/sharex-onnx/build.rs', 'crates/sharex-ffmpeg/build.rs') }}
+          key: pinned-libraries-${{ runner.os }}-${{ hashFiles('crates/sharex-onnx/build.rs', 'crates/sharex-ffmpeg/build.rs', 'crates/sharex-ffmpeg/homebrew.rs', 'crates/sharex-ocr/src/downloads.rs') }}
           restore-keys: |
             pinned-libraries-${{ runner.os }}-
 

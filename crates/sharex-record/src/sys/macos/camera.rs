@@ -165,14 +165,15 @@ impl MacCameraCapture {
             output.setSampleBufferDelegate_queue(Some(proto), Some(&queue));
 
             session.beginConfiguration();
-            if session.canSetSessionPreset(preset) {
-                session.setSessionPreset(preset);
-            }
             if !session.canAddInput(&input) {
                 session.commitConfiguration();
                 bail!("AVCaptureSession cannot add camera input.");
             }
             session.addInput(&input);
+            // After the camera: a session takes any preset without one, and then no camera that can't do it.
+            if session.canSetSessionPreset(preset) {
+                session.setSessionPreset(preset);
+            }
             if !session.canAddOutput(&output) {
                 session.commitConfiguration();
                 bail!("AVCaptureSession cannot add camera video output.");

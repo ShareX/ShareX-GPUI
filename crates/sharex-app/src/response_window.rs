@@ -106,7 +106,7 @@ pub fn show(result: UploadResult, cx: &mut App) {
         }),
         window_min_size: Some(gpui::size(px(620.0), px(440.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
 
@@ -641,7 +641,7 @@ impl ResponseWindow {
             .flex_col()
             .gap(px(8.0))
             .child(content_card(p).p(px(8.0)).child(bar))
-            .child(editor_card(&self.result_text, true, p))
+            .child(editor_card(Section::Result, &self.result_text, true, p))
             .into_any_element()
     }
 
@@ -668,7 +668,7 @@ impl ResponseWindow {
             .flex_col()
             .gap(px(8.0))
             .child(content_card(p).p(px(8.0)).child(bar))
-            .child(editor_card(&self.response_info_text, true, p))
+            .child(editor_card(Section::ResponseInfo, &self.response_info_text, true, p))
             .into_any_element()
     }
 
@@ -711,7 +711,7 @@ impl ResponseWindow {
             .child(div().when_some(self.format_error.clone(), |d, err| {
                 d.line_height(line_box(13.0, line_height)).text_color(hsla(p.task_cancel_border)).child(sharex_ui::line_text::wrapping(SharedString::from(err)))
             }))
-            .child(editor_card(&self.response_text, false, p))
+            .child(editor_card(Section::ResponseText, &self.response_text, false, p))
             .into_any_element()
     }
 }
@@ -724,20 +724,20 @@ fn content_card(p: &Palette) -> gpui::Div {
 /// lines by it without rounding (12px text: 13.95).
 pub(crate) const CASCADIA_MONO_LINE_HEIGHT: f32 = 2380.0 / 2048.0;
 
-/// A content card holding a `TextBox.response-text`: no border or background of its own, padding 11.
-fn editor_card(state: &Entity<TextareaState>, readonly: bool, p: &Palette) -> gpui::Div {
+/// A content card holding the `TextBox.response-text` of `section`: no border or background of its own, padding 11.
+fn editor_card(section: Section, state: &Entity<TextareaState>, readonly: bool, p: &Palette) -> gpui::Div {
     content_card(p)
         .flex_1()
         .min_h_0()
         // The extra-small textarea pads its text 4 left and right and 0 above and below, so 7 more makes the 11.
         .px(px(7.0))
         .py(px(11.0))
-        .text_font(crate::main_window::monospace_font())
+        .text_font(sharex_ui::fonts::monospace())
         .text_size(px(12.0))
         .font_weight(FontWeight::NORMAL)
         .child(sharex_ui::text_menu::frame(true))
         .child(focused_response_text(state.clone(), p))
-        .child(sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(state).appearance(false).readonly(readonly).with_size(gpui::component::Size::XSmall).text_size(px(12.0)).line_height(px(12.0 * CASCADIA_MONO_LINE_HEIGHT)).h_full(), state)))
+        .child(sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(state).appearance(false).aria_label(section.label()).readonly(readonly).with_size(gpui::component::Size::XSmall).text_size(px(12.0)).line_height(px(12.0 * CASCADIA_MONO_LINE_HEIGHT)).h_full(), state)))
 }
 
 /// The focused look of a `TextBox.response-text`, laid over the card inside its border and under the text. The class

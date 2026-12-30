@@ -15,8 +15,7 @@
         "XGetImage"
       ],
       "Record": [
-        "XShm",
-        "FfmpegCli"
+        "XShm"
       ],
       "Overlay": [
         "OverrideRedirect",

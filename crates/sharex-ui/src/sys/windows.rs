@@ -53,7 +53,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
     ReleaseDC,
 };
+use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::WindowsAndMessaging::{ENDSESSION_CRITICAL, WM_ENDSESSION, WM_QUERYENDSESSION};
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -126,6 +128,8 @@ struct State {
     /// The appearance ShareX gave the windows' frames (`set_window_appearance`); `None` while they follow the system's,
     /// which GPUI keeps them in.
     frame: Option<WindowAppearance>,
+    /// GPUI's handles of the subclassed windows.
+    handles: HashMap<usize, AnyWindowHandle>,
     /// The windows that show ShareX's icon ([`set_icons`]).
     iconed: std::collections::HashSet<usize>,
     /// ShareX's icon by [`crate::window_icon::generation`] and size. An icon made for an earlier generation is kept:
@@ -343,6 +347,24 @@ pub(crate) fn refresh_icons() {
     }
 }
 
+/// Whether Windows may sign the user out or shut down, as far as the app is concerned ([`crate::launch::Requests::quit`]).
+/// If not, Windows shows why, with the choice to do it anyway.
+fn may_end_session(hwnd: HWND, lparam: LPARAM) -> bool {
+    if lparam as u32 & ENDSESSION_CRITICAL != 0 {
+        return true;
+    }
+    // Windows asks while the app waits for the system too, which it may do in the middle of an update.
+    let Some(handle) = STATE.with_borrow(|s| s.handles.get(&(hwnd as usize)).copied()) else { return true };
+    if !crate::launch::can_ask(handle) {
+        return true;
+    }
+    let Some(reason) = crate::launch::why_not_quit() else { return true };
+    let reason: Vec<u16> = reason.encode_utf16().chain([0]).collect();
+    // SAFETY: the text ends in a null and outlives the call, which copies it.
+    unsafe { ShutdownBlockReasonCreate(hwnd, reason.as_ptr()) };
+    false
+}
+
 unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     if !state_alive() {
         if msg == WM_NCDESTROY {
@@ -351,6 +373,11 @@ unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     }
     match msg {
+        WM_QUERYENDSESSION if !may_end_session(hwnd, lparam) => return 0,
+        WM_ENDSESSION => {
+            // It ends, or was called off: either way the reason was read. Without one this does nothing.
+            unsafe { ShutdownBlockReasonDestroy(hwnd) };
+        }
         WM_SETCURSOR => {
             STATE.with_borrow_mut(|s| s.hwnd = hwnd as usize);
             let hit = (lparam & 0xFFFF) as u32;
@@ -464,6 +491,7 @@ unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
                 s.min_sizes.remove(&(hwnd as usize));
                 s.max_sizes.remove(&(hwnd as usize));
                 s.subclassed.remove(&(hwnd as usize));
+                s.handles.remove(&(hwnd as usize));
                 s.top_border.remove(&(hwnd as usize));
                 s.iconed.remove(&(hwnd as usize));
                 if s.hwnd == hwnd as usize {
@@ -560,6 +588,20 @@ struct CursorPlatform {
     inner: Rc<dyn Platform>,
 }
 
+/// Waits up to half a second while another program holds the clipboard, for example a clipboard manager reading the last
+/// copy: GPUI tries once and only logs that it failed.
+fn wait_for_clipboard() {
+    use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
+    for _ in 0..10 {
+        // SAFETY: no pointers are passed, and it is closed only when it was opened here.
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            let _ = unsafe { CloseClipboard() };
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 impl Platform for CursorPlatform {
     fn open_window(&self, handle: AnyWindowHandle, options: WindowParams) -> anyhow::Result<Box<dyn PlatformWindow>> {
         let own_title_bar = options.titlebar.as_ref().is_some_and(|t| t.appears_transparent) && matches!(options.kind, gpui::WindowKind::Normal);
@@ -576,6 +618,9 @@ impl Platform for CursorPlatform {
         }
         let window = opened?;
         subclass(window.as_ref());
+        if let Some(hwnd) = hwnd_of(window.as_ref()) {
+            STATE.with_borrow_mut(|s| s.handles.insert(hwnd as usize, handle));
+        }
         // GPUI has just given the frame the system's look, from the same place (`WindowsWindow::new`).
         if let Some(appearance) = STATE.with_borrow(|s| s.frame)
             && let Some(hwnd) = hwnd_of(window.as_ref())
@@ -809,9 +854,11 @@ impl Platform for CursorPlatform {
         self.inner.should_auto_hide_scrollbars()
     }
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
+        wait_for_clipboard();
         self.inner.read_from_clipboard()
     }
     fn write_to_clipboard(&self, item: ClipboardItem) {
+        wait_for_clipboard();
         self.inner.write_to_clipboard(item)
     }
     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {

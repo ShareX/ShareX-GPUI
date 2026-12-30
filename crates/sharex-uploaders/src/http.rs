@@ -2,14 +2,15 @@
 //! cancellation, and the error report ShareX shows when a request fails.
 
 use crate::UploadData;
-use crate::proxy_relay::{ProxyRelay, Upstream};
+use crate::proxy_relay::{ProxyRelay, Tunnel, Upstream};
 use crate::url;
 use sharex_l10n::{tr, uploaders as s};
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::net::ToSocketAddrs;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Upload progress (`ProgressManager`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -895,8 +896,30 @@ pub fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// The roots an https proxy's certificate is checked against: the web roots, as for an upload
-/// target's (ureq's own). Tests put their own authority here.
+/// The authorities a server's certificate may come from: the web's, and the ones the operating system trusts, as .NET
+/// reads them. An antivirus that scans https, a company's proxy and a private server each have an authority only the
+/// system knows; the web's are kept because Windows holds only those it has met before.
+pub(crate) fn tls_roots() -> rustls::RootCertStore {
+    static ROOTS: std::sync::OnceLock<rustls::RootCertStore> = std::sync::OnceLock::new();
+    let load = || {
+        let system = rustls_native_certs::load_native_certs();
+        if !system.errors.is_empty() {
+            log::warn!("some of the system's certificate authorities could not be read");
+        }
+        web_roots_and(system.certs)
+    };
+    ROOTS.get_or_init(load).clone()
+}
+
+/// The web's authorities and `system`, leaving out what is no authority: a system's store may hold anything.
+fn web_roots_and(system: Vec<rustls::pki_types::CertificateDer<'static>>) -> rustls::RootCertStore {
+    let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    roots.add_parsable_certificates(system);
+    roots
+}
+
+/// The roots an https proxy's certificate is checked against, as for an upload target's. Tests put their own
+/// authority here.
 fn proxy_tls_config() -> Arc<rustls::ClientConfig> {
     #[cfg(test)]
     if let Some(config) = tests::PROXY_TLS.with(|c| c.borrow().clone()) {
@@ -928,30 +951,81 @@ impl Client {
     }
 }
 
-/// The agent for a request. Agents are kept, one per proxy, redirect rule and deadline, so their connection pools
-/// carry a connection from one request to the next (the chunks of one upload, the calls after it), as `HttpClient`
-/// does in the C# app. A relay lives as long as the agents that use it.
-fn agent(proxy_url: Option<&str>, follow: bool, timeout: Option<Duration>) -> anyhow::Result<Client> {
-    type Key = (Option<String>, bool, Option<Duration>);
-    static AGENTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Key, Client>>> = std::sync::OnceLock::new();
-    let agents = AGENTS.get_or_init(Default::default);
-    let key: Key = (proxy_url.map(str::to_string), follow, timeout);
-    if let Some(client) = agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
-        return Ok(client.clone());
+/// How long an unused connection is kept (`PooledConnectionIdleTimeout`), and how long any is
+/// (`PooledConnectionLifetime`, so that a server that moved is found again). A router forgets an unused connection, and
+/// so does a computer that slept or changed networks: the next upload would wait on a dead one until the system gives
+/// up. The C# app keeps one for two minutes, but .NET opens another when the server reset it meanwhile, which many do
+/// after a minute, where ureq fails the request.
+const IDLE: Duration = Duration::from_secs(45);
+const LIFETIME: Duration = Duration::from_secs(600);
+
+/// A client that is kept for the next request. The times are the clock's, which goes on while the computer sleeps.
+struct Kept {
+    client: Client,
+    made: SystemTime,
+    /// When a request was last done with it. Each request under way holds it too.
+    used: Arc<Mutex<SystemTime>>,
+}
+
+impl Kept {
+    fn is_fresh(&self) -> bool {
+        // A clock that was set back says nothing about the age.
+        let within = |since: SystemTime, most: Duration| since.elapsed().is_ok_and(|age| age < most);
+        let used = *self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        within(self.made, LIFETIME) && (Arc::strong_count(&self.used) > 1 || within(used, IDLE))
     }
-    let client = new_agent(proxy_url, follow, timeout)?;
+}
+
+/// A client while a request uses it.
+struct InUse {
+    client: Client,
+    used: Arc<Mutex<SystemTime>>,
+}
+
+impl std::ops::Deref for InUse {
+    type Target = Client;
+
+    fn deref(&self) -> &Client {
+        &self.client
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        *self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = SystemTime::now();
+    }
+}
+
+/// What a client is kept for: the proxy, the server and the deadline.
+type AgentKey = (Option<String>, String, Option<Duration>);
+static AGENTS: LazyLock<Mutex<HashMap<AgentKey, Kept>>> = LazyLock::new(Default::default);
+
+/// The agent for a request to `url`. Agents are kept for a while, one per proxy, server and deadline, so that a
+/// connection goes from one request to the next (the chunks of one upload, the calls after it), as `HttpClient` does in
+/// the C# app. A relay lives as long as the agents that use it.
+fn agent(proxy_url: Option<&str>, url: &str, timeout: Option<Duration>) -> anyhow::Result<InUse> {
+    let https = is_https(url);
+    let server = url::remove_prefix(url).split(['/', '?', '#']).next().unwrap_or_default();
+    let key: AgentKey = (proxy_url.map(str::to_string), format!("{}{server}", if https { "https://" } else { "http://" }).to_ascii_lowercase(), timeout);
+    let agents = || AGENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    {
+        let mut agents = agents();
+        // Dropping an agent closes the connections no request uses.
+        agents.retain(|_, kept| kept.is_fresh());
+        if let Some(kept) = agents.get(&key) {
+            return Ok(InUse { client: kept.client.clone(), used: kept.used.clone() });
+        }
+    }
+    let client = new_agent(proxy_url, https, timeout)?;
+    let now = SystemTime::now();
+    let made = InUse { client: client.clone(), used: Arc::new(Mutex::new(now)) };
     #[cfg(test)]
     if client.relay.as_ref().is_some_and(|_| tests::PROXY_TLS.with(|c| c.borrow().is_some())) {
         // A test's own certificate authority is for that test's relay only.
-        return Ok(client);
+        return Ok(made);
     }
-    let mut agents = agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // A few kinds of request at most; the bound only guards against an unexpected mix of deadlines.
-    if agents.len() >= 32 {
-        agents.clear();
-    }
-    agents.insert(key, client.clone());
-    Ok(client)
+    agents().insert(key, Kept { client, made: now, used: made.used.clone() });
+    Ok(made)
 }
 
 /// The `User-Agent` every request sends (`ShareX/<version>`).
@@ -959,15 +1033,18 @@ pub(crate) fn user_agent() -> String {
     format!("ShareX/{}", sharex_core::settings::SHAREX_VERSION)
 }
 
-fn new_agent(proxy_url: Option<&str>, follow: bool, timeout: Option<Duration>) -> anyhow::Result<Client> {
-    let mut builder = ureq::AgentBuilder::new().user_agent(&user_agent());
+fn new_agent(proxy_url: Option<&str>, https: bool, timeout: Option<Duration>) -> anyhow::Result<Client> {
+    let tls = crate::email::default_tls_config();
+    // Redirects are followed one request at a time (`redirect_target`).
+    let mut builder = ureq::AgentBuilder::new()
+        .user_agent(&user_agent())
+        .tls_config(tls.clone())
+        .redirects(0)
+        // One for each part of a file that is uploaded at the same time: ureq keeps a single one by itself.
+        .max_idle_connections_per_host(crate::config::AmazonS3Settings::MAX_MULTIPART_CONCURRENCY as usize);
     if let Some(timeout) = timeout {
-        // ureq's overall deadline: connecting, redirects and reading the body all count against it.
+        // ureq's overall deadline: connecting and reading the body count against it.
         builder = builder.timeout(timeout);
-    }
-    if !follow {
-        // `send` follows the redirect chain itself when a proxy is configured.
-        builder = builder.redirects(0);
     }
     let Some(ClientProxy { kind, url, credentials, host, port, resolver }) = proxy_url.map(client_proxy).transpose()?.flatten() else {
         return Ok(Client { agent: builder.build(), relay: None });
@@ -981,8 +1058,14 @@ fn new_agent(proxy_url: Option<&str>, follow: bool, timeout: Option<Duration>) -
         _ => false,
     };
     if relayed {
-        let tls = (kind == ProxyKind::Https).then(proxy_tls_config);
-        let relay = ProxyRelay::start(Upstream { host, port, tls, credentials }, timeout)?;
+        let proxy_tls = (kind == ProxyKind::Https).then(proxy_tls_config);
+        let relay = ProxyRelay::start(Upstream { host, port, tls: proxy_tls, credentials }, timeout)?;
+        if https {
+            let tunnel = Tunnel { relay: relay.clone(), tls: Arc::new(tls) };
+            let builder = builder.resolver(tunnel.clone()).tls_connector(Arc::new(tunnel));
+            let agent = builder.middleware(KeepRelay(relay.clone())).build();
+            return Ok(Client { agent, relay: Some(relay) });
+        }
         let url = format!("http://sharex:{}@{}", relay.token, relay.address);
         let proxy = ureq::Proxy::new(&url)?;
         return Ok(Client { agent: builder.proxy(proxy).middleware(KeepRelay(relay.clone())).build(), relay: Some(relay) });
@@ -1007,11 +1090,30 @@ fn is_https(address: &str) -> bool {
     url::strip_prefix_ignore_ascii_case(address, "https://").is_some()
 }
 
+/// `RedirectHandler`'s `MaxAutomaticRedirections`.
+const MAX_REDIRECTS: usize = 50;
+
+/// Where the answer to a request to `current` sends it on to (`RedirectHandler.GetUriForRedirect`), or `None` when it is
+/// the answer.
+fn redirect_target(status: u16, current: &str, location: Option<&str>) -> Option<String> {
+    if !matches!(status, 300..=303 | 307 | 308) {
+        return None;
+    }
+    let next = resolve_location(current, location?);
+    // Only to another web address, and what was sent encrypted is not sent again in the clear.
+    (is_https(&next) || is_http(&next) && !is_https(current)).then_some(next)
+}
+
+/// Whether a header stays with the host it was meant for: not sent on to where a redirect points.
+fn stays_with_host(name: &str) -> bool {
+    ["cookie", "authorization", "content-length"].iter().any(|h| name.eq_ignore_ascii_case(h))
+}
+
 /// Sends a request. Returns the response, also for non-2xx statuses; `Err` only when no response came.
-/// With a proxy configured the redirect chain is followed here, one request at a time: ureq keeps
-/// both its one proxy and the request headers across redirects, and the proxy decision
-/// (`BypassOnLocal`, the automatic method's scheme-based variable, `NO_PROXY`) has to be made per
-/// request URL. Without one, ureq's own redirect following is used as-is.
+/// The redirect chain is followed here, one request at a time, by the rules of .NET's `RedirectHandler`. ureq's own
+/// redirects never send a body again, so an upload to `http://` failed on a server that answers with a 307 or 308 to
+/// `https://`, and they keep one proxy for the chain, when the proxy decision (`BypassOnLocal`, the automatic method's
+/// scheme-based variable, `NO_PROXY`) has to be made per request URL.
 pub fn send(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
     send_with_timeout(job, method, url, headers, body, None)
 }
@@ -1020,42 +1122,30 @@ pub fn send(job: &Job, method: Method, url: &str, headers: &[(String, String)], 
 /// want). For short calls that must not hang, such as the update check: a server that accepts and never answers ends
 /// in an error after `timeout` instead of holding the thread for ever.
 pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
-    if job.proxy.is_none() {
-        return send_once(job, method, url, headers, body, true, timeout);
-    }
-    // Headers ureq itself drops on a redirect hop: cookies and credentials go to the host they
-    // were meant for, and the next request's length is not this one's.
+    // Not on a redirect hop: cookies and credentials go to the host they were meant for, and the next request's
+    // length may not be this one's.
     let stripped: Vec<(String, String)> = headers
         .iter()
-        .filter(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("content-length"))
+        .filter(|(k, _)| !stays_with_host(k))
         .cloned()
         .collect();
     let mut current = url.to_string();
     let mut method = method;
-    let mut body = body;
-    let mut hop_headers = headers;
-    let mut info = send_once(job, method, &current, hop_headers, body, false, timeout)?;
-    for _ in 0..10 {
-        if !(300..399).contains(&info.status) {
-            break;
-        }
+    let mut body = Arc::new(body);
+    let mut info = send_once(job, method, &current, headers, body.clone(), timeout)?;
+    for _ in 0..MAX_REDIRECTS {
+        let Some(next) = redirect_target(info.status, &current, info.header("location")) else { break };
         // Between the hops a cancelled upload stops, like everywhere else in a job.
         if job.is_cancelled() {
             anyhow::bail!("cancelled");
         }
-        let Some(location) = info.header("location") else { break };
-        // The rules of ureq's own loop: 301/302/303 become GET, 307/308 keep
-        // only the methods that carry no body, and the body is dropped either way, never resent.
-        let next = match info.status {
-            301..=303 => Method::Get,
-            307 | 308 if method == Method::Get => Method::Get,
-            _ => break,
-        };
-        current = resolve_location(&current, location);
-        method = next;
-        hop_headers = &stripped;
-        body = Body::None;
-        info = send_once(job, method, &current, hop_headers, body, false, timeout)?;
+        // `RequestRequiresForceGet`: a GET without the body. Every other hop sends the same request again.
+        if info.status == 303 || method == Method::Post && info.status < 303 {
+            method = Method::Get;
+            body = Arc::new(Body::None);
+        }
+        current = next;
+        info = send_once(job, method, &current, &stripped, body.clone(), timeout)?;
     }
     Ok(info)
 }
@@ -1078,13 +1168,16 @@ fn response_headers(response: &ureq::Response) -> Vec<(String, String)> {
 
 /// Sends one request on a thread of its own, so that a cancelled job ends at once: ureq blocks while a write or the
 /// server's answer takes its time, without a way to interrupt it. The thread left behind ends with its connection.
-fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, follow: bool, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
+fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Arc<Body>, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
     let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
-    let client = agent(proxy_url.as_deref(), follow, timeout)?;
+    let client = agent(proxy_url.as_deref(), url, timeout)?;
     let (sender, receiver) = std::sync::mpsc::channel();
     let (request_job, url, headers) = (job.clone(), url.to_string(), headers.to_vec());
     std::thread::Builder::new().name("http-request".into()).spawn(move || {
-        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, body));
+        let result = send_blocking(&client, &request_job, method, &url, &headers, &body);
+        // Done with the client before the answer is out, so that the next request finds it as this one left it.
+        drop(client);
+        let _ = sender.send(result);
     })?;
     loop {
         match receiver.recv_timeout(Duration::from_millis(50)) {
@@ -1096,7 +1189,7 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
     }
 }
 
-fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
+fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: &Body) -> anyhow::Result<ResponseInfo> {
     if let Some(relay) = &client.relay {
         // An earlier request's failure is not this one's.
         relay.take_failure();
@@ -1105,7 +1198,7 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     if let Some((name, _)) = headers.iter().find(|(_, v)| !v.bytes().all(|b| b == b'\t' || (0x20..0x7F).contains(&b))) {
         anyhow::bail!(tr(s::Http_Invalid_header_value).replace("{0}", name));
     }
-    let mut request = client.agent.request(method.as_str(), url);
+    let mut request = client.agent.request(method.as_str(), &url::escape_address(url));
     let mut cookie_header = None;
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("cookie") {
@@ -1128,16 +1221,18 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     }
     let make = |inner: Box<dyn Read + Send>, length: u64, counted: (u64, u64)| ProgressReader::new(inner.take(length), job, counted);
     let result = match body {
+        // The length is said to be 0, as .NET says it: IIS and others answer a POST that says nothing with a 411.
+        Body::None if matches!(method, Method::Post | Method::Put | Method::Patch) => request.send_bytes(&[]),
         Body::None => request.call(),
         Body::Bytes(bytes, content_type) => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
-            request.send_bytes(&bytes)
+            request.send_bytes(bytes)
         }
         Body::Stream { data, content_type } => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
             let len = data.len();
             request = request.set("Content-Length", &len.to_string());
@@ -1145,11 +1240,11 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
         }
         Body::StreamRange { data, content_type, position, len } => {
             if let Some(ct) = content_type {
-                request = request.set("Content-Type", &ct);
+                request = request.set("Content-Type", ct);
             }
             let total = data.len();
-            let position = position.min(total);
-            let len = len.min(total - position);
+            let position = (*position).min(total);
+            let len = (*len).min(total - position);
             request = request.set("Content-Length", &len.to_string());
             request.send(make(data.range_reader(position, len)?, len, (0, len)).starting_at(position, total))
         }
@@ -1162,7 +1257,7 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
             request.send(make(Box::new(reader), h + d + t, (h, h + d)))
         }
         Body::MultipartRelated { boundary, metadata_json, data, file_content_type } => {
-            let (head, tail) = multipart_related_parts(&boundary, &metadata_json, &file_content_type);
+            let (head, tail) = multipart_related_parts(boundary, metadata_json, file_content_type);
             let (h, d, t) = (head.len() as u64, data.len(), tail.len() as u64);
             request = request
                 .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
@@ -1200,22 +1295,52 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     if bytes.len() as u64 > MAX_RESPONSE {
         anyhow::bail!("Response exceeds maximum allowed size of {MAX_RESPONSE} bytes.");
     }
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let text = response_text(&bytes, info.header("content-type"));
     Ok(ResponseInfo { text, bytes, ..info })
 }
 
-/// A request of the download helpers, through the job's proxy for this URL. ureq follows redirects here, through the
-/// same proxy. A plain http download carries the relay's token as `send` does; ureq's redirect loop keeps it on
-/// later hops, so an https hop sends it inside its tunnel to that server. It opens nothing there: the relay listens
-/// on this computer's loopback only, and the proxy's real credentials are added by the relay alone.
-fn download_request(job: &Job, method: &str, url: &str) -> anyhow::Result<ureq::Request> {
-    let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
-    let client = agent(proxy_url.as_deref(), true, None)?;
-    let mut request = client.agent.request(method, url);
-    if is_http(url) && let Some(auth) = client.relay_authorization() {
-        request = request.set("Proxy-Authorization", &auth);
+/// `HttpContent.ReadAsStringAsync`: the body's text without its byte order mark, which a script saved with one puts
+/// before a URL or JSON, and as Latin-1 when the type says so and the body is not UTF-8 whatever it says.
+fn response_text(bytes: &[u8], content_type: Option<&str>) -> String {
+    let latin1 = |t: &str| t.to_ascii_lowercase().replace('"', "").contains("charset=iso-8859-1");
+    if content_type.is_some_and(latin1) && std::str::from_utf8(bytes).is_err() {
+        return bytes.iter().map(|&b| char::from(b)).collect();
     }
-    Ok(request)
+    sharex_core::files::decode_text(bytes)
+}
+
+/// A `GET` or `HEAD` of the download helpers, following redirects as [`send`] does, each hop through the job's proxy for
+/// its URL. `timeout` is each request's deadline. The response comes back whatever its status.
+fn download(job: &Job, method: &str, url: &str, headers: &[(String, String)], timeout: Option<Duration>) -> anyhow::Result<ureq::Response> {
+    let mut current = url.to_string();
+    for hop in 0.. {
+        if job.is_cancelled() {
+            anyhow::bail!("cancelled");
+        }
+        let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(&current));
+        let client = agent(proxy_url.as_deref(), &current, None)?;
+        let mut request = client.agent.request(method, &url::escape_address(&current));
+        for (k, v) in headers.iter().filter(|(k, _)| hop == 0 || !stays_with_host(k)) {
+            request = request.set(k, v);
+        }
+        // As in `send_blocking`: ureq itself sends the relay's token on no plain http request.
+        if is_http(&current) && let Some(auth) = client.relay_authorization() {
+            request = request.set("Proxy-Authorization", &auth);
+        }
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        let response = match request.call() {
+            Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+            Err(_) if job.is_cancelled() => anyhow::bail!("cancelled"),
+            Err(e) => return Err(e.into()),
+        };
+        match redirect_target(response.status(), &current, response.header("location")) {
+            Some(next) if hop < MAX_REDIRECTS => current = next,
+            _ => return Ok(response),
+        }
+    }
+    unreachable!("the last hop returns")
 }
 
 const HEAD_TIMEOUT: Duration = Duration::from_secs(100);
@@ -1223,11 +1348,7 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(100);
 /// `WebHelpers.GetFileNameFromWebServerAsync`: the `filename="..."` of a HEAD response's `Content-Disposition`.
 pub fn file_name_from_server(job: &Job, url: &str) -> Option<String> {
     // `HttpClientFactory.Create` keeps `HttpClient`'s 100 second timeout.
-    let response = match download_request(job, "HEAD", url).ok()?.timeout(HEAD_TIMEOUT).call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(_, r)) => r,
-        Err(_) => return None,
-    };
+    let response = download(job, "HEAD", url, &[], Some(HEAD_TIMEOUT)).ok()?;
     content_disposition_file_name(response.header("Content-Disposition")?)
 }
 
@@ -1240,20 +1361,11 @@ fn content_disposition_file_name(header: &str) -> Option<String> {
 }
 
 fn open_download(job: &Job, url: &str, timeout: Option<Duration>) -> anyhow::Result<(ProgressReader<Box<dyn Read + Send + Sync>>, u64)> {
-    if job.is_cancelled() {
-        anyhow::bail!("cancelled");
+    // The deadline is so that a server that accepts the connection and never answers does not hold the thread for ever.
+    let response = download(job, "GET", url, &[], timeout)?;
+    if !(200..300).contains(&response.status()) {
+        anyhow::bail!("Response status code does not indicate success: {} ({}).", response.status(), response.status_text());
     }
-    let mut request = download_request(job, "GET", url)?;
-    // The deadline of the whole request, so that a server that accepts the connection and never answers does
-    // not hold the thread for ever.
-    if let Some(timeout) = timeout {
-        request = request.timeout(timeout);
-    }
-    let response = match request.call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, r)) => anyhow::bail!("Response status code does not indicate success: {code} ({}).", r.status_text()),
-        Err(e) => return Err(e.into()),
-    };
     let length = response.header("Content-Length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
     // `WebHelpers.DownloadFileAsync` reports no progress: the job's progress is an upload's, so a download that runs
     // before the upload (`TaskJob.DownloadUpload`) never shows in it. No byte is counted, and the reader still stops
@@ -1265,7 +1377,7 @@ fn open_download(job: &Job, url: &str, timeout: Option<Duration>) -> anyhow::Res
 /// Downloads `url` into memory up to `max_bytes`, stopping when the job is cancelled or the limit is exceeded.
 pub fn download_bytes(job: &Job, url: &str, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
     let (reader, length) = open_download(job, url, None)?;
-    download_reader_to_end(job, reader, length, max_bytes)
+    download_reader_to_end(job, reader, length, max_bytes, &mut |_| {})
 }
 
 /// Downloads `url` into memory up to `max_bytes`, with a deadline, stopping when the job is cancelled or the
@@ -1274,8 +1386,13 @@ pub fn download_bytes(job: &Job, url: &str, max_bytes: usize) -> anyhow::Result<
 /// This is the download of a file that may be big and that must not hold a thread for ever: the deadline covers
 /// the whole request, the answer and the bytes that are read.
 pub fn download_bytes_with_timeout(job: &Job, url: &str, max_bytes: usize, timeout: Duration) -> anyhow::Result<Vec<u8>> {
+    download_bytes_with_progress(job, url, max_bytes, timeout, &mut |_| {})
+}
+
+/// [`download_bytes_with_timeout`] that tells `progress` how many bytes are read so far.
+pub fn download_bytes_with_progress(job: &Job, url: &str, max_bytes: usize, timeout: Duration, progress: &mut dyn FnMut(usize)) -> anyhow::Result<Vec<u8>> {
     let (reader, length) = open_download(job, url, Some(timeout))?;
-    download_reader_to_end(job, reader, length, max_bytes)
+    download_reader_to_end(job, reader, length, max_bytes, progress)
 }
 
 /// Reads a download into memory, up to `max_bytes`.
@@ -1284,6 +1401,7 @@ fn download_reader_to_end(
     mut reader: ProgressReader<Box<dyn Read + Send + Sync>>,
     length: u64,
     max_bytes: usize,
+    progress: &mut dyn FnMut(usize),
 ) -> anyhow::Result<Vec<u8>> {
     if length > max_bytes as u64 {
         anyhow::bail!("Response exceeds maximum allowed size of {max_bytes} bytes ({length} bytes).");
@@ -1301,6 +1419,7 @@ fn download_reader_to_end(
                     anyhow::bail!("Response exceeds maximum allowed size of {max_bytes} bytes.");
                 }
                 out.extend_from_slice(&buf[..n]);
+                progress(out.len());
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
@@ -1337,28 +1456,15 @@ pub fn download_file(job: &Job, url: &str, path: &std::path::Path) -> anyhow::Re
 /// arrives, without reporting progress and without a size limit, stopping when the job is cancelled. A status that is
 /// not a success is an error with the server's reply in it.
 pub fn download_to_writer(job: &Job, url: &str, headers: &[(String, String)], destination: &mut dyn std::io::Write) -> anyhow::Result<()> {
-    if job.is_cancelled() {
-        anyhow::bail!("cancelled");
+    let response = download(job, "GET", url, headers, None)?;
+    if !(200..300).contains(&response.status()) {
+        let (code, status_text) = (response.status(), response.status_text().to_string());
+        // Bytes, not text: `read_to_string` keeps nothing of a reply that is not UTF-8 or is cut inside a character.
+        let mut body = Vec::new();
+        let _ = response.into_reader().take(64 * 1024).read_to_end(&mut body);
+        let body = String::from_utf8_lossy(&body);
+        anyhow::bail!("Response status code does not indicate success: {code} ({status_text}).{}{}", if body.trim().is_empty() { "" } else { "\n" }, body.trim());
     }
-    let mut request = download_request(job, "GET", url)?;
-    for (k, v) in headers {
-        request = request.set(k, v);
-    }
-    let response = match request.call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, r)) => {
-            let status_text = r.status_text().to_string();
-            let mut body = String::new();
-            let _ = r.into_reader().take(64 * 1024).read_to_string(&mut body);
-            anyhow::bail!("Response status code does not indicate success: {code} ({status_text}).{}{}", if body.trim().is_empty() { "" } else { "\n" }, body.trim());
-        }
-        Err(e) => {
-            if job.is_cancelled() {
-                anyhow::bail!("cancelled");
-            }
-            return Err(e.into());
-        }
-    };
     let mut reader = ProgressReader::new(response.into_reader(), job, (0, 0));
     let mut buffer = vec![0u8; buffer_size()];
     loop {
@@ -1828,7 +1934,7 @@ mod tests {
         assert!(client_proxy("http://[2001:db8::1").unwrap().is_none());
         for url in ["socks://proxy:1080", "ftp://proxy.local:8080"] {
             assert_eq!(client_proxy(url).err().map(|e| e.to_string()).as_deref(), Some(UNSUPPORTED_PROXY_SCHEME), "{url}");
-            assert!(agent(Some(url), true, None).is_err(), "{url}");
+            assert!(agent(Some(url), "https://example.com", None).is_err(), "{url}");
         }
     }
 
@@ -2050,6 +2156,26 @@ mod tests {
     }
 
     #[test]
+    fn the_systems_authorities_join_the_webs() {
+        let web = webpki_roots::TLS_SERVER_ROOTS.len();
+        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let authority = params.self_signed(&rcgen::KeyPair::generate().unwrap()).unwrap();
+        let roots = web_roots_and(vec![authority.der().clone(), vec![1, 2, 3].into()]);
+        assert_eq!(roots.len(), web + 1);
+        assert!(tls_roots().len() >= web);
+    }
+
+    #[test]
+    fn a_reply_is_read_in_its_encoding_without_its_mark() {
+        assert_eq!(response_text(b"\xEF\xBB\xBF{\"url\":\"\xC3\xA9\"}", Some("application/json")), "{\"url\":\"\u{e9}\"}");
+        assert_eq!(response_text(b"\xE9t\xE9", Some("text/html; charset=\"ISO-8859-1\"")), "\u{e9}t\u{e9}");
+        assert_eq!(response_text(b"\xC3\xA9", Some("text/html; charset=iso-8859-1")), "\u{e9}");
+        assert_eq!(response_text(b"\xFF\xFEa\0", None), "a");
+        assert_eq!(response_text(b"\xE9", None), "\u{fffd}");
+    }
+
+    #[test]
     fn redirect_locations() {
         // Absolute, protocol-relative, absolute path, query, fragment and relative segment.
         assert_eq!(resolve_location("http://a.b/x/y?z=1", "https://c.d/e"), "https://c.d/e");
@@ -2092,6 +2218,38 @@ mod tests {
             }
         });
         (format!("http://127.0.0.1:{}/image.png", addr.port()), handle)
+    }
+
+    #[test]
+    fn a_failed_download_shows_the_reply_even_when_it_is_not_utf_8() {
+        let (url, handle) = serve_http(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 12\r\nConnection: close\r\n\r\nAcc\xe8s denied".to_vec());
+        let err = download_to_writer(&Job::default(), &url, &[], &mut Vec::new()).unwrap_err().to_string();
+        let _ = handle.join();
+        assert_eq!(err, "Response status code does not indicate success: 403 (Forbidden).\nAcc\u{fffd}s denied");
+    }
+
+    #[test]
+    fn a_connection_is_used_again_only_for_a_while() {
+        let (port, seen) = crate::proxy_relay::tests::fake_proxy(|_, _: &mut ()| (crate::proxy_relay::tests::ok("done"), false));
+        let origin = format!("http://127.0.0.1:{port}");
+        let get = || send(&Job::default(), Method::Get, &format!("{origin}/x"), &[], Body::None).unwrap().text;
+        let age = |by: Duration, made: bool| {
+            let mut agents = AGENTS.lock().unwrap();
+            let kept = agents.iter_mut().find(|((_, server, _), _)| *server == origin).unwrap().1;
+            if made {
+                kept.made -= by;
+            } else {
+                *kept.used.lock().unwrap() -= by;
+            }
+        };
+        assert_eq!((get(), get()), ("done".into(), "done".into()));
+        age(IDLE, false);
+        get();
+        age(LIFETIME, true);
+        get();
+        get();
+        let connections: Vec<usize> = seen.lock().unwrap().iter().map(|r| r.connection).collect();
+        assert_eq!(connections, [0, 0, 1, 2, 2]);
     }
 
     /// A file that shrank after its length was taken ends the request with an error at once, instead of leaving the

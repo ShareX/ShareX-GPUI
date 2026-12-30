@@ -8,8 +8,8 @@ use super::setup_bar::{self, ScreenRecorderBarWindow};
 use crate::state::AppState;
 use gpui::{App, Context, Global, Window, WindowHandle};
 use sharex_core::drawing::DRect;
-use sharex_core::enums::{FFmpegVideoCodec, ScreenRecordOutput, ScreenRecordStartMethod};
-use sharex_core::settings::{FFmpegOptions, TaskSettings, TaskSettingsCapture};
+use sharex_core::enums::{ScreenRecordOutput, ScreenRecordStartMethod};
+use sharex_core::settings::{TaskSettings, TaskSettingsCapture};
 use sharex_core::task_helpers::{self, TaskMetadata};
 use sharex_core::AfterCaptureTasks;
 use sharex_l10n::{main as m, tr};
@@ -20,19 +20,15 @@ use sharex_record::{
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(1);
 
-/// Returns whether even width and height are required for the current recording mode
-/// (`ScreenRecordManager.cs` line 180).
-pub fn is_even_size_required(use_native: bool, is_gif: bool, ffmpeg: &FFmpegOptions) -> bool {
-    if use_native {
-        !is_gif
-    } else {
-        ffmpeg.is_even_size_required()
-    }
+/// Whether a recording needs an even width and height: a video does, as its encoders store colours for two by two pixels.
+pub fn is_even_size_required(is_gif: bool) -> bool {
+    !is_gif
 }
 
 /// Intersects `region` with `screen_bounds`, optionally rounds width and height down to even
@@ -58,16 +54,9 @@ pub fn clamp_and_round_region(
     (width >= 2 && height >= 2).then_some(PixelRect::new(x, y, width, height))
 }
 
-/// Determines the final output file extension for the recording.
-///
-/// Native mode writes `.gif` or `.mp4`; FFmpeg mode always uses `ffmpeg_options.extension()`
-/// (two-pass lossless intermediate files are managed internally by `FfmpegRecorder`).
-pub fn output_extension(use_native: bool, is_gif: bool, capture: &TaskSettingsCapture) -> &'static str {
-    if use_native {
-        if is_gif { "gif" } else { "mp4" }
-    } else {
-        capture.ffmpeg_options.extension()
-    }
+/// The extension of a recording's file.
+pub fn output_extension(is_gif: bool) -> &'static str {
+    if is_gif { "gif" } else { "mp4" }
 }
 
 /// Builds a unique temporary recording path in the same directory as `final_path` so committing
@@ -113,7 +102,7 @@ pub fn commit_temp_output(
     {
         std::fs::create_dir_all(parent)?;
     }
-    match std::fs::rename(temp_path, final_path) {
+    match sharex_files::rename(temp_path, final_path) {
         Ok(()) => Ok(()),
         Err(err) if replace_existing && final_path.exists() => {
             std::fs::remove_file(final_path)?;
@@ -122,9 +111,6 @@ pub fn commit_temp_output(
         Err(err) => Err(not_moved(err.to_string())),
     }
 }
-
-/// How much longer than its duration an FFmpeg recording may run before it is stopped.
-const FFMPEG_DURATION_SLACK: Duration = Duration::from_secs(10);
 
 /// Configuration for a pure, testable [`RecordingSession`].
 #[derive(Clone, Debug)]
@@ -135,9 +121,6 @@ pub struct RecordingSessionConfig {
     pub region: PixelRect,
     pub capture_window: Option<u64>,
     pub is_gif: bool,
-    pub use_native: bool,
-    /// The FFmpeg the app uses; the default folders are searched without one.
-    pub ffmpeg_path: Option<PathBuf>,
 }
 
 /// Outcome of a [`RecordingSession`].
@@ -175,7 +158,7 @@ pub enum RunnerEvent {
 }
 
 /// Pure session orchestrator driving any `RecorderBackend` factory (used directly with
-/// `sharex_record::FakeRecorder` in tests and with native/FFmpeg backends at runtime).
+/// `sharex_record::FakeRecorder` in tests and with the native backend at runtime).
 pub struct RecordingSession<F> {
     config: RecordingSessionConfig,
     factory: F,
@@ -210,9 +193,6 @@ where
                 &temp_path,
                 target,
             );
-            if let Some(path) = &self.config.ffmpeg_path {
-                options.ffmpeg_path = path.clone();
-            }
             if self.config.is_gif {
                 options.capture_system_audio = false;
                 options.capture_microphone = false;
@@ -328,7 +308,7 @@ where
                     }
                 }
 
-                // The recorded window closed, FFmpeg reached its duration or failed: `wait` tells which.
+                // The recorded window closed or the recorder failed: `wait` tells which.
                 if !recorder.is_paused() && !recorder.is_recording() {
                     break;
                 }
@@ -336,10 +316,7 @@ where
                 if fixed_duration > Duration::ZERO {
                     let current_elapsed = active_elapsed
                         + segment_start.map_or(Duration::ZERO, |s| s.elapsed());
-                    // FFmpeg counts the duration itself (`-t`) and only from when its devices are open, so stopping it
-                    // here would cut the recording short. This is for custom commands without `$duration$`.
-                    let slack = if self.config.use_native { Duration::ZERO } else { FFMPEG_DURATION_SLACK };
-                    if current_elapsed >= fixed_duration + slack {
+                    if current_elapsed >= fixed_duration {
                         recorder.request_stop();
                         break;
                     }
@@ -395,8 +372,8 @@ where
             }
 
             // Capture has ended: show it on the bar now, not after finalization. A GIF is always
-            // encoded after capture, so its bar switches to the encoding state straight away; other
-            // outputs (FFmpeg two-pass) switch on their first progress report.
+            // encoded after capture, so its bar switches to the encoding state straight away; a video
+            // is whole by then, and would switch on a first progress report.
             emit(RunnerEvent::State(ScreenRecordState::RecordingEnd));
             let suppress_encoding = aborted || restart_requested;
             let mut saw_encoding = false;
@@ -542,10 +519,51 @@ fn wait_forwarding_events(
     })
 }
 
+/// The thread a [`RecordingSession`] runs on, for ShareX to end the recording as it closes.
+pub struct Runner {
+    /// Gone once the recording's window is, whose commands these are.
+    commands: Weak<mpsc::Sender<RunnerCommand>>,
+    thread: JoinHandle<()>,
+}
+
+impl Runner {
+    /// How long ShareX waits for the file as it closes. Windows ends a program that takes five seconds.
+    const EXIT_WAIT: Duration = Duration::from_secs(4);
+
+    fn stop(&self) {
+        if let Some(commands) = self.commands.upgrade() {
+            let _ = commands.send(RunnerCommand::Stop);
+        }
+    }
+
+    /// Waits until the recording is in its file, but not for long.
+    pub fn finish(self) {
+        let deadline = Instant::now() + Self::EXIT_WAIT;
+        while !self.thread.is_finished() {
+            if Instant::now() >= deadline {
+                log::warn!("ShareX closes before the screen recording is finished");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Stops the recording that runs while ShareX closes (the user signs out, or the computer shuts down): without that its
+/// file has no end and can't be played. It is saved, with no after capture tasks. Give [`Runner::finish`] the time.
+pub fn stop_for_exit(cx: &mut App) -> Option<Runner> {
+    let runner = cx.default_global::<ScreenRecordGlobal>().runner.take().filter(|runner| !runner.thread.is_finished())?;
+    log::info!("Finishing the screen recording.");
+    runner.stop();
+    Some(runner)
+}
+
 /// Active screen recording phase tracked globally in GPUI `App`.
 #[derive(Default)]
 struct ScreenRecordGlobal {
     phase: ActivePhase,
+    /// The thread of the last recording.
+    runner: Option<Runner>,
     highlighter_started_by_recording: bool,
 }
 
@@ -653,33 +671,9 @@ pub(super) fn virtual_screen_bounds() -> PixelRect {
 fn start_recording(
     output: ScreenRecordOutput,
     start_method: ScreenRecordStartMethod,
-    mut task: TaskSettings,
+    task: TaskSettings,
     cx: &mut App,
 ) {
-    let is_gif = output == ScreenRecordOutput::GIF;
-    let use_native = task.capture().screen_record_use_native;
-
-    if !use_native {
-        let cap = task.capture_settings.get_or_insert_with(Default::default);
-        if is_gif {
-            cap.ffmpeg_options.video_codec = FFmpegVideoCodec::gif;
-        }
-        if cap.ffmpeg_options.is_animated_image() {
-            cap.screen_record_two_pass_encoding = true;
-        }
-        if !cap.ffmpeg_options.is_source_selected() {
-            let title = format!("ShareX - {}", tr(m::FFmpeg_FFmpeg_error));
-            let msg = crate::message_box::MessageBox::new(
-                tr(m::FFmpeg_FFmpeg_video_and_audio_source_both_can_t_be__None__),
-                title,
-                crate::message_box::Buttons::Ok,
-            )
-            .icon(crate::message_box::Icon::Warning);
-            crate::message_box::show_over_active(msg, |_, _, _| {}, cx);
-            return;
-        }
-    }
-
     if task.general().toast_window_auto_hide {
         crate::notification::close_active(cx);
     }
@@ -701,14 +695,13 @@ fn start_recording(
             options.enable_annotations = false;
             let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
             let editor_options = task.image_editor_options();
-            let task_for_cb = task.clone();
-            let res = sharex_region::start(
+            sharex_region::start(
                 screenshot,
                 options,
                 editor_options,
                 cx,
                 move |result, opts, cx| {
-                    crate::jobs::save_region_options(&task_for_cb, opts, cx);
+                    crate::jobs::save_region_options(&task, opts, cx);
                     match result {
                         sharex_region::RegionResult::Captured { rect, window, .. } => {
                             // `TaskMetadata.UpdateInfo(selection.WindowInfo)`: the window's title and its process's
@@ -725,7 +718,7 @@ fn start_recording(
                             continue_after_selection(
                                 output,
                                 start_method,
-                                task_for_cb,
+                                task,
                                 pr,
                                 None,
                                 meta,
@@ -738,10 +731,6 @@ fn start_recording(
                     }
                 },
             );
-            if let Err(e) = res {
-                crate::jobs::capture_failed(&e, &task, cx);
-                set_phase(ActivePhase::Idle, cx);
-            }
         }
         ScreenRecordStartMethod::ActiveWindow => {
             let Some((window, client)) = sharex_capture::active_window() else {
@@ -752,11 +741,11 @@ fn start_recording(
             } else {
                 window.bounds
             };
-            // `if (!CaptureClientArea) captureWindow = handle`: the native recorder records the window itself, wherever it
+            // `if (!CaptureClientArea) captureWindow = handle`: the recorder records the window itself, wherever it
             // goes. Not on Wayland, where a window is only recorded after picking it in the portal's dialog.
             let wayland = sharex_region::overlay::on_wayland();
             let capture = task.capture();
-            let capture_window = (capture.screen_record_use_native && !capture.capture_client_area && !wayland && window.handle != 0).then_some(window.handle);
+            let capture_window = (!capture.capture_client_area && !wayland && window.handle != 0).then_some(window.handle);
             let meta = TaskMetadata {
                 window_title: Some(window.title),
                 process_name: Some(window.app_name),
@@ -805,6 +794,18 @@ fn region_window_process_with(app_name: String, pid: u32, lookup: impl Fn(u32) -
     if app_name.is_empty() { lookup(pid) } else { app_name }
 }
 
+/// Localization key shown when `clamp_and_round_region` rejects a non-interactive recording region.
+///
+/// Interactive `Region` selections can legitimately cancel with an empty rect, and `ActiveWindow`
+/// can fail to produce a usable window rect, so both stay silent.
+fn empty_region_warning_key(start_method: ScreenRecordStartMethod) -> Option<sharex_l10n::Key> {
+    match start_method {
+        ScreenRecordStartMethod::CustomRegion => Some(m::ScreenRecord_CustomRegionNotConfigured),
+        ScreenRecordStartMethod::LastRegion => Some(m::ScreenRecord_LastRegionNotConfigured),
+        ScreenRecordStartMethod::Region | ScreenRecordStartMethod::ActiveWindow => None,
+    }
+}
+
 fn continue_after_selection(
     output: ScreenRecordOutput,
     start_method: ScreenRecordStartMethod,
@@ -816,20 +817,37 @@ fn continue_after_selection(
 ) {
     let is_gif = output == ScreenRecordOutput::GIF;
     let capture = task.capture();
-    let use_native = capture.screen_record_use_native;
-    let even_size = is_even_size_required(use_native, is_gif, &capture.ffmpeg_options);
+    let even_size = is_even_size_required(is_gif);
     let screen_bounds = virtual_screen_bounds();
     let Some(region) = clamp_and_round_region(raw_region, screen_bounds, even_size) else {
+        if let Some(key) = empty_region_warning_key(start_method) {
+            log::warn!(
+                "Skipping {output:?} recording ({start_method:?}): region ({}, {}, {}, {}) is empty or outside screen bounds ({}, {}, {}, {})",
+                raw_region.x,
+                raw_region.y,
+                raw_region.width,
+                raw_region.height,
+                screen_bounds.x,
+                screen_bounds.y,
+                screen_bounds.width,
+                screen_bounds.height,
+            );
+            crate::notification::show_task_tip(
+                &task.general(),
+                tr(key),
+                &crate::notification::sharex_title(tr(m::TaskSettingsWindow_Recording)),
+                None,
+                cx,
+            );
+        }
         set_phase(ActivePhase::Idle, cx);
         return;
     };
 
     if capture.screen_record_show_bar {
-        let use_gif_fps = is_gif
-            || (!use_native && capture.ffmpeg_options.video_codec == FFmpegVideoCodec::gif);
         // Listing the devices and opening the bar take a moment, in which another record hotkey must not start over.
         set_phase(ActivePhase::SelectingRegion, cx);
-        let opening = setup_bar::open(&task, region, capture_window, use_gif_fps, use_native, cx);
+        let opening = setup_bar::open(&task, region, capture_window, is_gif, cx);
         // GPUI opens the bar asynchronously; its phase starts once it is open.
         sharex_ui::when_open(opening, cx, move |opened, cx| match opened {
             Ok((handle, rx)) => {
@@ -895,9 +913,7 @@ fn begin_live_recording(
     // being set up, not the setup bar that has already closed, nor nothing that would start a second one.
     set_phase(ActivePhase::SelectingRegion, cx);
     let is_gif = output == ScreenRecordOutput::GIF;
-    let capture = task.capture();
-    let use_native = capture.screen_record_use_native;
-    let ext = output_extension(use_native, is_gif, &capture);
+    let ext = output_extension(is_gif);
 
     // Save last screen record region to ApplicationConfig.
     let (requested_path, file_exist_action) = {
@@ -914,7 +930,7 @@ fn begin_live_recording(
     };
 
     cx.spawn(async move |cx| {
-        // Both recorders write a temp file that replaces this one only when the user chose to overwrite it.
+        // The recorder writes a temp file that replaces this one only when the user chose to overwrite it.
         let overwrite_candidate = requested_path.exists();
         let resolved_path =
             crate::file_exist_window::handle_exists_file(requested_path.clone(), file_exist_action, cx)
@@ -954,13 +970,11 @@ fn launch_recording_window_and_runner(
     cx: &mut App,
 ) {
     let capture = task.capture();
-    let use_native = capture.screen_record_use_native;
     let pointer_folder = super::pointer_log::folder(&crate::state::AppState::get(cx).paths);
 
     let mut control_state = RecordControlState::new(region);
     control_state.capture_window = capture_window;
-    // Both native and FFmpeg `RecorderBackend` implementations support in-process pause/resume.
-    control_state.exclude_from_capture = use_native;
+    control_state.exclude_from_capture = true;
     control_state.ask_confirmation_on_abort = capture.screen_record_ask_confirmation_on_abort;
     control_state.show_timer = capture.screen_record_show_timer;
     control_state.show_button_labels = capture.screen_record_show_button_labels;
@@ -970,6 +984,8 @@ fn launch_recording_window_and_runner(
     }
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<RunnerCommand>();
+    let cmd_tx = Arc::new(cmd_tx);
+    let commands = Arc::downgrade(&cmd_tx);
     let activate = start_method == ScreenRecordStartMethod::Region;
 
     let opening = ScreenRecordWindow::open(
@@ -997,6 +1013,7 @@ fn launch_recording_window_and_runner(
             Ok(w) => w,
             Err(e) => {
                 log::error!("opening ScreenRecordWindow failed: {e:#}");
+                task_helpers::path_settled(&final_path);
                 set_phase(ActivePhase::Idle, cx);
                 sharex_ui::message_box::show_error(format!("{e:#}"), "ShareX".into(), |_| {}, cx);
                 return;
@@ -1017,8 +1034,7 @@ fn launch_recording_window_and_runner(
         }
 
         let (ev_tx, ev_rx) = async_channel::unbounded::<RunnerEvent>();
-        let ffmpeg_opts = capture.ffmpeg_options.clone();
-        let two_pass = capture.screen_record_two_pass_encoding;
+        let promised = final_path.clone();
         let config = RecordingSessionConfig {
             final_output_path: final_path,
             replace_existing,
@@ -1026,25 +1042,15 @@ fn launch_recording_window_and_runner(
             region,
             capture_window,
             is_gif,
-            use_native,
-            ffmpeg_path: Some(crate::video_thumbnailer_window::ffmpeg_path(&task, cx)),
         };
 
         let spawned = std::thread::Builder::new()
             .name("sharex-screen-record".into())
             .spawn(move || {
+                let _awake = sharex_record::KeepAwake::start(tr(m::TaskSettingsWindow_Recording));
                 let session = RecordingSession::new(config, move |opts, cbs| {
                     let noted = opts.clone();
-                    let recorder = if use_native {
-                        sharex_record::create_native_recorder(opts, cbs)
-                    } else {
-                        sharex_record::ffmpeg::create_ffmpeg_recorder_with_two_pass(
-                            opts,
-                            ffmpeg_opts.clone(),
-                            two_pass,
-                            cbs,
-                        )
-                    }?;
+                    let recorder = sharex_record::create_native_recorder(opts, cbs)?;
                     Ok(super::pointer_log::wrap(recorder, &noted, pointer_folder.clone()))
                 });
                 session.run(&cmd_rx, |ev| {
@@ -1052,7 +1058,13 @@ fn launch_recording_window_and_runner(
                 });
             });
         // Without the thread the events below never come: the closed channel ends the loop and resets the recording.
-        let start_error = spawned.err().map(|e| format!("{e:#}"));
+        let start_error = match spawned {
+            Ok(thread) => {
+                cx.default_global::<ScreenRecordGlobal>().runner = Some(Runner { commands, thread });
+                None
+            }
+            Err(e) => Some(format!("{e:#}")),
+        };
 
         cx.spawn(async move |cx| {
             let mut finished = false;
@@ -1117,6 +1129,7 @@ fn launch_recording_window_and_runner(
                     break;
                 }
             }
+            task_helpers::path_settled(&promised);
             // The recorder thread did not start, or ended without saying how: nothing is recording any more.
             if !finished {
                 cx.update(|cx| {
@@ -1318,25 +1331,103 @@ mod tests {
 
     #[test]
     fn even_size_and_output_extension_rules_match_reference() {
-        let mut cap = TaskSettingsCapture::default();
-        assert!(is_even_size_required(true, false, &cap.ffmpeg_options));
-        assert!(!is_even_size_required(true, true, &cap.ffmpeg_options));
-        assert_eq!(output_extension(true, false, &cap), "mp4");
-        assert_eq!(output_extension(true, true, &cap), "gif");
+        assert!(is_even_size_required(false));
+        assert!(!is_even_size_required(true));
+        assert_eq!(output_extension(false), "mp4");
+        assert_eq!(output_extension(true), "gif");
+    }
 
-        cap.ffmpeg_options.video_codec = FFmpegVideoCodec::gif;
-        assert!(!is_even_size_required(false, true, &cap.ffmpeg_options));
-        assert_eq!(output_extension(false, true, &cap), "gif");
-        // Two-pass encoding keeps the final codec extension rather than forcing .mp4.
-        cap.screen_record_two_pass_encoding = true;
-        assert_eq!(output_extension(false, true, &cap), "gif");
+    #[test]
+    fn empty_region_warning_key_matches_start_method() {
+        assert_eq!(
+            empty_region_warning_key(ScreenRecordStartMethod::CustomRegion),
+            Some(m::ScreenRecord_CustomRegionNotConfigured)
+        );
+        assert_eq!(
+            empty_region_warning_key(ScreenRecordStartMethod::LastRegion),
+            Some(m::ScreenRecord_LastRegionNotConfigured)
+        );
+        assert_eq!(empty_region_warning_key(ScreenRecordStartMethod::Region), None);
+        assert_eq!(empty_region_warning_key(ScreenRecordStartMethod::ActiveWindow), None);
+    }
 
-        cap.ffmpeg_options.video_codec = FFmpegVideoCodec::libvpx_vp9;
-        assert_eq!(output_extension(false, false, &cap), "webm");
-        cap.ffmpeg_options.video_codec = FFmpegVideoCodec::libwebp;
-        assert_eq!(output_extension(false, false, &cap), "webp");
-        cap.ffmpeg_options.video_codec = FFmpegVideoCodec::apng;
-        assert_eq!(output_extension(false, false, &cap), "apng");
+    #[test]
+    fn empty_offscreen_and_too_small_regions_map_to_expected_feedback_for_video_and_gif() {
+        let screen = PixelRect::new(0, 0, 1920, 1080);
+        let invalid_rects = [
+            PixelRect::new(0, 0, 0, 0),
+            PixelRect::new(2000, 0, 100, 100),
+            PixelRect::new(-500, -500, 100, 100),
+            PixelRect::new(0, 0, 1, 100),
+            PixelRect::new(0, 0, 100, 1),
+        ];
+        for output in [ScreenRecordOutput::Video, ScreenRecordOutput::GIF] {
+            let even_size = is_even_size_required(output == ScreenRecordOutput::GIF);
+            for rect in invalid_rects {
+                assert_eq!(
+                    clamp_and_round_region(rect, screen, even_size),
+                    None,
+                    "{output:?} should reject {rect:?}"
+                );
+                let expected = |method| match method {
+                    ScreenRecordStartMethod::CustomRegion => Some(m::ScreenRecord_CustomRegionNotConfigured),
+                    ScreenRecordStartMethod::LastRegion => Some(m::ScreenRecord_LastRegionNotConfigured),
+                    ScreenRecordStartMethod::Region | ScreenRecordStartMethod::ActiveWindow => None,
+                };
+                for method in [
+                    ScreenRecordStartMethod::CustomRegion,
+                    ScreenRecordStartMethod::LastRegion,
+                    ScreenRecordStartMethod::Region,
+                    ScreenRecordStartMethod::ActiveWindow,
+                ] {
+                    assert_eq!(empty_region_warning_key(method), expected(method));
+                }
+            }
+        }
+        // A 3x3 region at the screen edge rounds down to 2x2 for video and stays 3x3 for GIF.
+        let tiny_valid = PixelRect::new(1917, 1077, 3, 3);
+        assert_eq!(
+            clamp_and_round_region(tiny_valid, screen, is_even_size_required(false)),
+            Some(PixelRect::new(1917, 1077, 2, 2))
+        );
+        assert_eq!(
+            clamp_and_round_region(tiny_valid, screen, is_even_size_required(true)),
+            Some(PixelRect::new(1917, 1077, 3, 3))
+        );
+        // A 3x3 region clipped to 1x3 is rejected for both video and GIF.
+        let edge_clipped = PixelRect::new(1919, 0, 3, 3);
+        assert_eq!(clamp_and_round_region(edge_clipped, screen, true), None);
+        assert_eq!(clamp_and_round_region(edge_clipped, screen, false), None);
+    }
+
+    #[test]
+    fn a_recording_is_finished_as_sharex_closes() {
+        let final_path = temp_dir("exit").join("clip.mp4");
+        let config = RecordingSessionConfig {
+            final_output_path: final_path.clone(),
+            replace_existing: false,
+            capture: TaskSettingsCapture { screen_record_start_delay_enabled: false, ..TaskSettingsCapture::default() },
+            region: PixelRect::new(0, 0, 320, 240),
+            capture_window: None,
+            is_gif: false,
+        };
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let cmd_tx = Arc::new(cmd_tx);
+        let (started_tx, started) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let session = RecordingSession::new(config, |opts, cbs| Ok(Box::new(FakeRecorder::new(opts, cbs)?)));
+            session.run(&cmd_rx, |ev| {
+                if let RunnerEvent::State(ScreenRecordState::AfterRecordingStart) = ev {
+                    let _ = started_tx.send(());
+                }
+            });
+        });
+        let runner = Runner { commands: Arc::downgrade(&cmd_tx), thread };
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!final_path.exists());
+        runner.stop();
+        runner.finish();
+        assert_eq!(std::fs::read(&final_path).unwrap(), b"SHAREX_FAKE_RECORDING");
     }
 
     #[test]
@@ -1363,8 +1454,6 @@ mod tests {
             region: PixelRect::new(100, 100, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
 
         struct SpyRecorder {
@@ -1438,8 +1527,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let mut release_rx = Some(release_rx);
@@ -1498,8 +1585,6 @@ mod tests {
             region: PixelRect::new(0, 0, 640, 360),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1531,8 +1616,6 @@ mod tests {
             region: PixelRect::new(0, 0, 640, 360),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, move |opts, cbs| {
             launches_clone.fetch_add(1, Ordering::Relaxed);
@@ -1565,8 +1648,6 @@ mod tests {
             region: PixelRect::new(0, 0, 640, 360),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, move |opts, cbs| {
             targets_clone.lock().unwrap().push(opts.target);
@@ -1604,13 +1685,10 @@ mod tests {
             region: PixelRect::new(0, 0, 640, 360),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: Some("the/ffmpeg".into()),
         };
         // Kept open: nobody presses Stop.
         let (_cmd_tx, cmd_rx) = mpsc::channel();
         let session = RecordingSession::new(config, |opts, cbs| {
-            assert_eq!(opts.ffmpeg_path, PathBuf::from("the/ffmpeg"));
             Ok(Box::new(Ending { inner: FakeRecorder::new(opts, cbs)?, until: None }))
         });
         assert!(matches!(session.run(&cmd_rx, |_| {}), RecordingSessionOutcome::Completed { .. }));
@@ -1635,8 +1713,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1686,8 +1762,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let mut saw_countdown = false;
         let outcome = RecordingSession::new(config, |opts, cbs| {
@@ -1713,8 +1787,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let outcome2 = RecordingSession::new(config2, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1738,8 +1810,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: false,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1761,8 +1831,8 @@ mod tests {
     }
 
     #[test]
-    fn session_non_gif_two_pass_emits_encoding_lazily_and_delivers_final_100_percent() {
-        let dir = temp_dir("two-pass-order");
+    fn session_video_that_reports_progress_emits_encoding_lazily_and_delivers_final_100_percent() {
+        let dir = temp_dir("video-progress-order");
         let final_path = dir.join("clip.mp4");
         let (cmd_tx, cmd_rx) = mpsc::channel();
         cmd_tx.send(RunnerCommand::Stop).unwrap();
@@ -1774,8 +1844,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: false,
-            use_native: false,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let mut fake = FakeRecorder::new(opts, cbs)?;
@@ -1857,8 +1925,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let output = opts.output_path.clone();
@@ -1939,8 +2005,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config.clone(), |opts, cbs| {
             let inner = FakeRecorder::new(opts, cbs.clone())?;
@@ -2038,8 +2102,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -2118,8 +2180,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session3 = RecordingSession::new(config3, |opts, cbs| {
             let inner = FakeRecorder::new(opts, cbs.clone())?;
@@ -2180,8 +2240,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let mut inner = FakeRecorder::new(opts, cbs.clone())?;
@@ -2268,8 +2326,6 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: true,
-            use_native: true,
-            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let output = opts.output_path.clone();

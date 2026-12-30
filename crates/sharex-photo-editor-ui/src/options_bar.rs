@@ -21,6 +21,7 @@ use sharex_ui::{hsla, icon};
 
 use crate::controls;
 use crate::window::{defer_in, BarTip, PhotoEditorWindow};
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// A number box: its text, its format and its range, and the value it holds (`Value`), which only a change of
@@ -73,6 +74,8 @@ pub(crate) struct OptionsBar {
     sliders: HashMap<&'static str, (controls::SliderState, gpui::FocusHandle)>,
     combo_widths: HashMap<&'static str, Rc<Cell<f32>>>,
     popup: Option<Popup>,
+    /// The text label built last, while the options are.
+    last_label: String,
     scrub: Option<Scrub>,
     /// The colour button the right button went down on, whose release opens its menu.
     color_press: Option<&'static str>,
@@ -422,13 +425,18 @@ impl PhotoEditorWindow {
     /// The elements of one option.
     fn option_elements(&mut self, option: ToolOption, window: &mut Window, cx: &mut Context<Self>, out: &mut Vec<AnyElement>) {
         match option {
-            ToolOption::Label { text, tooltip: tip } => out.push(label(text, tip).into_any_element()),
+            ToolOption::Label { text, tooltip: tip } => {
+                self.options.last_label.clone_from(&text);
+                out.push(label(text, tip).into_any_element());
+            }
             ToolOption::Separator => out.push(controls::vsep().into_any_element()),
             ToolOption::Number { id, label: caption, min, max, value, format, suffix, increment, width, tooltip: tip, enabled } => {
                 if !caption.is_empty() {
                     out.push(self.scrub_label(id, caption.clone(), tip.clone(), min, max, increment, value, cx));
                 }
-                out.push(self.number_field(id, caption, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
+                // With neither a caption nor a tooltip (a shape's stroke width), it is named after the label before it.
+                let name = if caption.is_empty() && tip.is_none() { self.options.last_label.trim_end_matches(':').to_owned() } else { caption };
+                out.push(self.number_field(id, name, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
             }
             ToolOption::Combo { id, label: caption, items, selected, width, tooltip: tip } => {
                 if let Some(caption) = caption.clone() {
@@ -627,34 +635,18 @@ impl PhotoEditorWindow {
         sharex_ui::focus::skip_input(state, !enabled, cx);
         let focus = state.read(cx).focus_handle(cx);
         let spin = Rc::new(spin);
-        let wheel = spin.clone();
-        let focused = focus.clone();
+        let step = |up: bool| {
+            let spin = spin.clone();
+            cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| spin(v, up, window, cx))
+        };
+        let (up, down) = (step(true), step(false));
         controls::field(&focus, window, cx)
             .id(id)
             .flex_none()
             .w(px(width))
             .h(px(22.0))
             .overflow_hidden()
-            .capture_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-                let up = match e.keystroke.key.as_str() {
-                    "up" => true,
-                    "down" => false,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                spin(v, up, window, cx);
-            }))
-            .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
-                // The wheel spins the box that has the keyboard.
-                if !focused.is_focused(window) {
-                    return;
-                }
-                let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
-                if dy != 0.0 {
-                    cx.stop_propagation();
-                    wheel(v, dy > 0.0, window, cx);
-                }
-            }))
+            .spin_keys(state, Some(up), Some(down))
             .child(sharex_ui::text_menu::input(
                 sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name),
                 state,
@@ -762,7 +754,7 @@ impl PhotoEditorWindow {
             move |v, state, e: &InputEvent, window, cx| match e {
                 // `NumericUpDown`: text that is a number in the range is the value at once, a change passed on.
                 InputEvent::Change => {
-                    if let Ok(n) = state.read(cx).value().trim().parse::<f64>()
+                    if let Some(n) = sharex_ui::numeric::typed_number(&state.read(cx).value())
                         && (min..=max).contains(&n)
                         && !v.tools.busy
                         && held.replace(n) != n

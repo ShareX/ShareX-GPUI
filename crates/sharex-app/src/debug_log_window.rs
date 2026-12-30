@@ -42,7 +42,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(600.0), px(420.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -177,6 +177,8 @@ impl DebugLogWindow {
         div()
             .docked_top_toolbar(p)
             .flex()
+            // Onto a second row in a narrow window, where most languages' texts don't fit beside each other.
+            .flex_wrap()
             .gap(px(6.0))
             .child(compact_button("loaded-assemblies", i::BLOCKS, tr(m::DebugLogWindow_LoadedAssemblies), true, p).on_click(cx.listener(|this, _, _, _| this.log_loaded_assemblies())))
             .child(compact_button("copy-all", i::COPY, tr(m::DebugLogWindow_CopyAll), true, p).on_click(cx.listener(|this, _, _, cx| {
@@ -191,8 +193,7 @@ impl DebugLogWindow {
             .child(compact_button("open-log-file", i::FILE_TEXT, tr(m::DebugLogWindow_OpenLogFile), self.log_file.is_some(), p).when_some(self.log_file.clone(), |d, path| {
                 d.on_click(move |_, _, _| sharex_core::shell::open_path(&path))
             }))
-            .child(div().flex_1())
-            .child(compact_button("upload-log", i::UPLOAD, tr(m::DebugLogWindow_UploadLog), true, p).on_click(cx.listener(|this, _, _, cx| {
+            .child(compact_button("upload-log", i::UPLOAD, tr(m::DebugLogWindow_UploadLog), true, p).ml_auto().on_click(cx.listener(|this, _, _, cx| {
                 if !this.text(cx).is_empty() {
                     this.confirm_upload = true;
                     cx.notify();
@@ -338,7 +339,7 @@ impl Render for DebugLogWindow {
                                     .rounded(px(3.0))
                                     // `Cascadia Mono, Consolas, monospace`: the system's monospace font where Cascadia
                                     // Mono isn't installed (Linux, macOS), not the UI font.
-                                    .text_font(crate::main_window::monospace_font())
+                                    .text_font(sharex_ui::fonts::monospace())
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(hsla(p.text))
@@ -346,6 +347,7 @@ impl Render for DebugLogWindow {
                                     .child(
                                         // Cascadia Mono 12 lines are 14 apart in ShareX.
                                         sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(&self.log)
+                                            .aria_label(tr(m::DebugLogWindow_Title))
                                             .appearance(false)
                                             .readonly(true)
                                             .with_size(gpui::component::Size::XSmall)

@@ -32,6 +32,8 @@ pub(super) struct TaskBar {
     /// The search as it is matched ([`normalize`]); empty shows every task.
     query: String,
     filter: TaskFilter,
+    /// The last task [`MainWindow::follow_new_task`] saw: ids only grow.
+    newest: Option<u64>,
 }
 
 /// The kind of task the bar's filter shows.
@@ -68,7 +70,7 @@ impl TaskBar {
             }
         })
         .detach();
-        Self { search, query: String::new(), filter: TaskFilter::All }
+        Self { search, query: String::new(), filter: TaskFilter::All, newest: None }
     }
 }
 
@@ -91,14 +93,47 @@ pub(super) fn is_shown(cx: &App) -> bool {
     AppState::get(cx).config.show_task_bar
 }
 
+/// The places in `AppState::tasks` of every task in the order the views list them: the newest first, or last
+/// (`ShowNewestTaskFirst`).
+pub(super) fn listed_indices(cx: &App) -> Vec<usize> {
+    let state = AppState::get(cx);
+    let mut places: Vec<usize> = (0..state.tasks.len()).collect();
+    if state.config.show_newest_task_first {
+        places.reverse();
+    }
+    places
+}
+
 impl MainWindow {
-    /// The places in `AppState::tasks` of the tasks the views show, newest first: every task, or the ones the search
-    /// and the filter show.
+    /// [`listed_indices`] of the tasks the views show: every task, or the ones the search and the filter show.
     pub(super) fn shown_indices(&self, cx: &App) -> Vec<usize> {
         let tasks = &AppState::get(cx).tasks;
         let searching = self.is_searching(cx);
         let (query, filter) = (&self.task_bar.query, self.task_bar.filter);
-        (0..tasks.len()).rev().filter(|&index| !searching || matches(&tasks[index], query, filter)).collect()
+        listed_indices(cx).into_iter().filter(|&index| !searching || matches(&tasks[index], query, filter)).collect()
+    }
+
+    /// Scrolls both views to the newest of the tasks they show.
+    fn reveal_newest(&self, cx: &App) {
+        let index = if AppState::get(cx).config.show_newest_task_first { 0 } else { self.shown_indices(cx).len().saturating_sub(1) };
+        self.reveal_thumbnail_task(index);
+        self.reveal_list_task(index);
+    }
+
+    /// Brings a task added since the last frame into view where new ones go to the end of the list. At the top, the views
+    /// stay where they are.
+    pub(super) fn follow_new_task(&mut self, cx: &App) {
+        let state = AppState::get(cx);
+        let newest = state.tasks.last().map(|t| t.id);
+        if newest <= self.task_bar.newest {
+            return;
+        }
+        self.task_bar.newest = newest;
+        // The search may hide it.
+        let shown = || self.shown_indices(cx).last().is_some_and(|&index| index + 1 == state.tasks.len());
+        if !state.config.show_newest_task_first && shown() {
+            self.reveal_newest(cx);
+        }
     }
 
     /// Whether the search or the filter hides tasks, or would if there were any. Never while the bar is hidden.
@@ -112,8 +147,7 @@ impl MainWindow {
         }
         self.task_bar.filter = filter;
         // As a new search: from the newest task.
-        self.reveal_thumbnail_task(0);
-        self.reveal_list_task(0);
+        self.reveal_newest(cx);
         cx.notify();
     }
 
@@ -136,8 +170,7 @@ impl MainWindow {
         }
         self.task_bar.query = query;
         // A new search starts at the newest task.
-        self.reveal_thumbnail_task(0);
-        self.reveal_list_task(0);
+        self.reveal_newest(cx);
         cx.notify();
     }
 
@@ -240,13 +273,17 @@ impl MainWindow {
             .border_color(hsla(p.separator))
             .child(search_box)
             .child(
+                // Cut, the last one first, only when the search box can't give up more room (a narrow window in Spanish,
+                // Polish), so that the buttons after them stay in the window.
                 div()
                     .ml(px(8.0))
+                    .min_w_0()
+                    .flex_shrink(0.001)
                     .flex()
                     .items_center()
                     .gap(px(4.0))
-                    .child(filter_chip("filter-all", TaskFilter::All, tr(m::MainWindow_FilterAll), counts[0]))
-                    .child(filter_chip("filter-images", TaskFilter::Images, tr(m::MainWindow_FilterImages), counts[1]))
+                    .child(filter_chip("filter-all", TaskFilter::All, tr(m::MainWindow_FilterAll), counts[0]).flex_shrink(0.001))
+                    .child(filter_chip("filter-images", TaskFilter::Images, tr(m::MainWindow_FilterImages), counts[1]).flex_shrink(0.001))
                     .child(filter_chip("filter-videos", TaskFilter::Videos, tr(m::MainWindow_FilterVideos), counts[2])),
             )
             .child(div().flex_1())
@@ -299,7 +336,7 @@ fn chip(id: &'static str, name: &'static str, count: usize, on: bool, p: &Palett
     a11y.toggled = Some(on);
     let chip = a11y
         .apply(div().id(id))
-        .flex_none()
+        .min_w_0()
         .h(px(CONTROL_HEIGHT))
         .px(px(10.0))
         .rounded(px(4.0))
@@ -316,15 +353,77 @@ fn chip(id: &'static str, name: &'static str, count: usize, on: bool, p: &Palett
                 d.border_color(hover).text_color(hsla(p.text_secondary)).hover(move |s| s.bg(hover))
             }
         })
-        .child(name)
-        .when(count > 0, |d| d.child(div().ml(px(6.0)).opacity(0.65).child(count.to_string())));
+        .child(div().min_w_0().truncate().child(name))
+        .when(count > 0, |d| d.child(div().flex_none().ml(px(6.0)).opacity(0.65).child(count.to_string())));
     sharex_ui::focus::tab_stop(chip, true, p)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{matches, normalize, TaskFilter};
+    use crate::main_window::MainWindow;
+    use crate::state::AppState;
     use crate::tasks::TaskItem;
+    use gpui::{TestAppContext, VisualTestContext};
+    use sharex_core::TaskViewMode;
+
+    /// Opens the main window with 200 tasks and adds one more: gives the first and the last listed task, and how
+    /// far the view was scrolled down before and after that.
+    fn listed(newest_first: bool, view: TaskViewMode, cx: &mut TestAppContext) -> ((u64, u64), f32, f32) {
+        let add = |id: u64, cx: &mut gpui::App| AppState::get_mut(cx).tasks.push(TaskItem { id, ..task("shot.png") });
+        cx.executor().allow_parking();
+        let dir = crate::test_support::temp_dir("task-order");
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            let mut state = AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true });
+            assert!(state.config.show_newest_task_first, "on until it is turned off");
+            state.config.show_newest_task_first = newest_first;
+            state.config.task_view_mode = view;
+            state.config.auto_check_update = false;
+            cx.set_global(state);
+            (1..=200).for_each(|id| add(id, cx));
+            crate::main_window::open(cx).unwrap();
+        });
+        cx.run_until_parked();
+        let handle = cx.windows()[0].downcast::<MainWindow>().unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let place = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let y = handle.update(cx, |this, _, _| {
+                let scroll = if view == TaskViewMode::ListView { &this.task_list.scroll } else { &this.thumbnails.scroll };
+                -f32::from(scroll.0.borrow().base_handle.offset().y)
+            });
+            y.unwrap()
+        };
+        let before = place(&mut window);
+        window.update(|window, cx| {
+            add(201, cx);
+            window.refresh();
+        });
+        let after = place(&mut window);
+        let ids = handle.update(&mut window, |this, _, cx| this.ordered_ids(cx)).unwrap();
+        ((ids[0], ids[200]), before, after)
+    }
+
+    #[gpui::test]
+    fn the_newest_task_is_first_and_the_list_stays_at_its_top(cx: &mut TestAppContext) {
+        assert_eq!(listed(true, TaskViewMode::ListView, cx), ((201, 1), 0.0, 0.0));
+    }
+
+    #[gpui::test]
+    fn the_newest_task_can_be_last_and_the_list_follows_it(cx: &mut TestAppContext) {
+        let (ends, before, after) = listed(false, TaskViewMode::ListView, cx);
+        assert_eq!(ends, (1, 201));
+        assert!(before > 0.0 && after > before, "{before} {after}");
+    }
+
+    #[gpui::test]
+    fn the_thumbnails_follow_the_newest_task_too(cx: &mut TestAppContext) {
+        let (ends, before, after) = listed(false, TaskViewMode::ThumbnailView, cx);
+        assert_eq!(ends, (1, 201));
+        assert!(before > 0.0 && after >= before, "{before} {after}");
+    }
 
     fn task(file_name: &str) -> TaskItem {
         TaskItem::new(1, file_name.to_string(), None, sharex_uploaders::DataKind::Image, sharex_core::TaskStatus::Completed, None)

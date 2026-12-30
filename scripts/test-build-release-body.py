@@ -3,6 +3,7 @@
 
 import hashlib
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,24 +23,24 @@ SAMPLE_CHANGELOG = """# Changelog
 
 - **Upcoming item:** Not released yet.
 
-## [ShareX 0.5.10](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.10) - 2026-12-30 {#v0.5.10}
+## [ShareX 0.5.10](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.10) - 2026-12-30
 
 ### Highlights
 
 - **Tenth patch:** Should never match 0.5.1.
 
-## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26 {#v0.5.0}
+## [ShareX 0.5.0](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0) - 2026-12-26
 
 ### Highlights
 
 - **Video Editor:** In-process FFmpeg timeline editing and export.
 - **Audio Editor:** Multitrack waveforms and live-preview effects.
 
-## [ShareX 0.5.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0-rc1) - 2026-12-25 {#v0.5.0-rc1}
+## [ShareX 0.5.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.5.0-rc1) - 2026-12-25
 
 * Release candidate bullet without a subheading.
 
-## [ShareX 0.4.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.4.1) - 2026-12-20 {#v0.4.1}
+## [ShareX 0.4.1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.4.1) - 2026-12-20
 
 > **ShareX GPUI has moved here from `ShareX/ShareX-Canary`.**
 
@@ -64,7 +65,7 @@ class BuildReleaseBodyTests(unittest.TestCase):
     def test_stable_version_does_not_match_prerelease_heading(self) -> None:
         prerelease_only = """# Changelog
 
-## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31 {#v0.6.0-rc1}
+## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31
 
 * RC only.
 
@@ -74,7 +75,7 @@ class BuildReleaseBodyTests(unittest.TestCase):
 """
         self.assertFalse(
             MOD.heading_matches_version(
-                "## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31 {#v0.6.0-rc1}",
+                "## [ShareX 0.6.0-rc1](https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.6.0-rc1) - 2026-12-31",
                 "0.6.0",
             )
         )
@@ -193,6 +194,97 @@ class BuildReleaseBodyTests(unittest.TestCase):
                 MOD.main(["--check-changelog", "--version", "0.9.9", "--changelog", str(changelog)]),
                 1,
             )
+
+    def test_checksums_json_sorts_uppercases_and_skips_sha256_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            changelog = root / "CHANGELOG.md"
+            changelog.write_text(SAMPLE_CHANGELOG, encoding="utf-8")
+            checksums_file = root / "checksums.json"
+            h_win = "a" * 64
+            h_mac = "B" * 64
+            checksums_file.write_text(
+                json.dumps(
+                    {
+                        "ShareX-0.5.0-setup-x64.exe": h_win,
+                        "ShareX-0.5.0-macos-arm64.zip": h_mac,
+                        "extra.sha256": "c" * 64,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            body = MOD.build_release_body(
+                version="0.5.0",
+                changelog_path=changelog,
+                checksums_json=checksums_file,
+            )
+            self.assertIn(f"| ShareX-0.5.0-macos-arm64.zip | `{h_mac}` |", body)
+            self.assertIn(f"| ShareX-0.5.0-setup-x64.exe | `{h_win.upper()}` |", body)
+            self.assertNotIn("extra.sha256", body)
+            self.assertLess(body.index("macos-arm64.zip"), body.index("setup-x64.exe"))
+
+    def test_checksums_json_rejects_invalid_shapes_and_digests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_list = root / "list.json"
+            bad_list.write_text("[]", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                MOD.build_checksums_from_json(bad_list)
+
+            bad_hex = root / "hex.json"
+            bad_hex.write_text(json.dumps({"file.zip": "not-a-digest"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                MOD.build_checksums_from_json(bad_hex)
+
+    def test_rejects_multiple_checksum_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cj = root / "c.json"
+            cj.write_text("{}", encoding="utf-8")
+            cf = root / "c.md"
+            cf.write_text("", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                MOD.build_release_body(asset_dir=root, checksums_json=cj)
+            with self.assertRaises(SystemExit):
+                MOD.parse_args(["--dir", str(root), "--checksums-from", str(cf)])
+            with self.assertRaises(SystemExit):
+                MOD.parse_args(["--checksums-from", str(cf), "--checksums-json", str(cj)])
+
+    def test_fallback_notes_from_preserves_existing_notes_when_changelog_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            changelog = root / "CHANGELOG.md"
+            changelog.write_text(SAMPLE_CHANGELOG, encoding="utf-8")
+            old_body = root / "old.md"
+            old_body.write_text(
+                "### Changelog\n\n* Generated note from draft.\n\n"
+                "### Checksums (SHA-256)\n\n| File | SHA256 |\n| --- | --- |\n"
+                f"| ShareX-0.9.9-setup-x64.exe | `{'0' * 64}` |\n",
+                encoding="utf-8",
+            )
+            checksums_file = root / "checksums.json"
+            checksums_file.write_text(json.dumps({"ShareX-0.9.9-macos-arm64.zip": "d" * 64}), encoding="utf-8")
+
+            body = MOD.build_release_body(
+                version="0.9.9",
+                changelog_path=changelog,
+                fallback_notes_from=old_body,
+                checksums_json=checksums_file,
+            )
+            self.assertIn("### Changelog\n\n* Generated note from draft.", body)
+            self.assertIn(f"| ShareX-0.9.9-macos-arm64.zip | `{'D' * 64}` |", body)
+            self.assertNotIn("0" * 64, body)
+
+            # CHANGELOG.md section wins over --fallback-notes-from when present.
+            present_body = MOD.build_release_body(
+                version="0.5.0",
+                changelog_path=changelog,
+                fallback_notes_from=old_body,
+                checksums_json=checksums_file,
+            )
+            self.assertIn("In-process FFmpeg timeline editing and export.", present_body)
+            self.assertNotIn("Generated note from draft.", present_body)
 
     def test_repo_changelog_has_v0_5_0_and_v0_4_1(self) -> None:
         repo_changelog = SCRIPT_PATH.parent.parent / "CHANGELOG.md"

@@ -10,9 +10,20 @@ use std::path::PathBuf;
 /// except on the keys that act on the selection ([`edits_selection`]).
 pub fn annotation_shortcut<H: ToolbarHost>(host: &mut H, k: &Keystroke, window: &mut Window, cx: &mut Context<H>) -> bool {
     let (ctrl, shift) = (k.modifiers.control || k.modifiers.platform, k.modifiers.shift);
-    let step = if shift { 10.0 } else { 1.0 };
+    if !ctrl && let Some((dx, dy)) = arrow_step(&k.key, shift) {
+        let editor = host.editor_mut();
+        if editor.selected().is_some() && !editor.is_interacting() {
+            let changes = editor.nudge_selected(dx as f32, dy as f32);
+            host.apply(changes, window, cx);
+        } else if host.popup().is_none() {
+            // As in ShareX 21's editor (`ShapeManager.form_KeyDown`), to place the pointer to the pixel before a shape
+            // or crop is started and while it is dragged. An open popup keeps the pointer where it is.
+            host.move_pointer(dx, dy, window);
+        }
+        return true;
+    }
     let editor = host.editor_mut();
-    let changes = match (ctrl, shift, k.key.as_str()) {
+    let changes = match (ctrl, shift, sharex_ui::keys::key_name(k)) {
         (true, false, "z") => editor.undo(),
         (true, false, "y") | (true, true, "z") => editor.redo(),
         (true, false, "d") => editor.duplicate_selected(),
@@ -34,17 +45,25 @@ pub fn annotation_shortcut<H: ToolbarHost>(host: &mut H, k: &Keystroke, window: 
         (false, false, "end") => editor.reorder_selected(false, true),
         (false, false, "pageup") => editor.reorder_selected(true, false),
         (false, false, "pagedown") => editor.reorder_selected(false, false),
-        (false, _, "up") => editor.nudge_selected(0.0, -step),
-        (false, _, "down") => editor.nudge_selected(0.0, step),
-        (false, _, "left") => editor.nudge_selected(-step, 0.0),
-        (false, _, "right") => editor.nudge_selected(step, 0.0),
         _ => return false,
     };
     host.apply(changes, window, cx);
     true
 }
 
-/// Whether `key` deletes or moves the selected annotation, which a tool's hotkey on the same key doesn't replace.
+/// How far an arrow key moves the selected annotation or the pointer, in pixels: 1, or 10 with Shift.
+fn arrow_step(key: &str, shift: bool) -> Option<(i32, i32)> {
+    let step = if shift { 10 } else { 1 };
+    match key {
+        "up" => Some((0, -step)),
+        "down" => Some((0, step)),
+        "left" => Some((-step, 0)),
+        "right" => Some((step, 0)),
+        _ => None,
+    }
+}
+
+/// Whether `key` (from `sharex_ui::keys::key_name`) deletes or moves the selected annotation, which a tool's hotkey on the same key doesn't replace.
 pub fn edits_selection(key: &str) -> bool {
     matches!(key, "delete" | "up" | "down" | "left" | "right")
 }

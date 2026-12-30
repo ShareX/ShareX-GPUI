@@ -272,6 +272,14 @@ fn tracks_are_named_muted_and_scaled(cx: &mut TestAppContext) {
     let before = view.update(cx, |v, _| v.timeline.height);
     cx.simulate_keystrokes("alt-down");
     assert!(view.update(cx, |v, _| v.timeline.height) < before);
+    // The title bar's close button leaves the keyboard in the box: the name is kept, and asked about.
+    view.update_in(cx, |v, window, cx| {
+        v.history.mark_saved();
+        v.rename_track(track, window, cx);
+        sharex_ui::text_undo::SetText::set_text(&v.renaming.as_ref().unwrap().state.clone(), "closing", window, cx);
+        assert!(!v.may_close(window, cx));
+        assert_eq!(v.project().track(track).unwrap().name, "closing");
+    });
 }
 
 #[gpui::test]
@@ -565,4 +573,16 @@ fn the_tracks_fill_the_space_between(cx: &mut TestAppContext) {
     let (view, _, cx) = editor(cx);
     let bounds: Bounds<Pixels> = view.update(cx, |v, _| v.timeline.bounds.get());
     assert!(bounds.left() >= px(layout::HEAD_WIDTH) && bounds.size.width > px(800.0) && bounds.size.height > px(500.0), "{bounds:?}");
+}
+
+#[gpui::test]
+fn every_control_has_a_name(cx: &mut TestAppContext) {
+    let (view, [a, _], cx) = editor(cx);
+    cx.simulate_accessibility_activation();
+    for selection in [Selection::None, Selection::Clips(vec![a])] {
+        view.update(cx, |v, cx| v.select(selection.clone(), cx));
+        draw(cx);
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+        assert_eq!(sharex_test_support::unnamed_controls(&tree), [""; 0], "{selection:?}");
+    }
 }

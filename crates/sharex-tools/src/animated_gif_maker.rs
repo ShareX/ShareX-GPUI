@@ -1,19 +1,16 @@
 //! Animated GIF maker (`ShareX.Tools/Tools/AnimatedGifMaker/AnimatedGifMakerService.cs`): images become the frames
 //! of an animated GIF, each fitted to the first image's size, with one delay for every frame and the loop setting.
 //!
-//! Frames go through legacy's adaptive quantizer and GIF writer (`AnimatedGifCreator` with `GIFQuality.Adaptive`), the
-//! same ones the GIF trimmer's re-encode uses. The file is written beside the output under a temporary name and moved
-//! over it once complete.
+//! gifski encodes the frames, as it does GIF recordings, with a palette for each and only what changed written. The file
+//! is written beside the output under a temporary name and moved over it once complete.
 
 use crate::animated_gif_trimmer::TemporaryFile;
 use crate::batch::{frames_at_once, map_at_once};
-use crate::image_converter::GifQuality;
-use crate::image_converter::gif::quantize;
+use crate::gif_encoder;
 use crate::image_resizer::{self, ImageResizeMode};
 use anyhow::{Context, Result, bail, ensure};
 use image::RgbaImage;
 use std::fs::{self, File};
-use std::io::{BufWriter, Write};
 use std::path::Path;
 
 /// `MaxPreviewDimension`: the preview's frames are at most this many pixels on their longer side.
@@ -105,29 +102,20 @@ pub fn create(output: &Path, files: &[impl AsRef<Path>], delay: u32, loop_animat
 fn write(file: &File, files: &[impl AsRef<Path>], delay: u32, loop_animation: bool, repeat_count: u32) -> Result<()> {
     let first = load(files[0].as_ref())?;
     let canvas = first.dimensions();
-    let mut writer = BufWriter::new(file);
-    let encode = |(index, source): (usize, Source)| -> Result<Vec<u8>> {
-        let indexed = quantize(&fit(source.load()?, canvas)?, GifQuality::Adaptive)?;
-        let mut bytes = Vec::new();
-        if index == 0 {
-            indexed.write_header(&mut bytes)?;
-            // `CreateApplicationExtensionBlock(Repeat)` only when looping.
-            if loop_animation {
-                bytes.extend(crate::animated_gif_trimmer::netscape_loop_extension(repeat_count as u16));
+    let repeat = loop_animation.then_some(repeat_count as u16);
+    gif_encoder::write(file, canvas, repeat, &mut |_| {}, &|| false, |frames| {
+        let at_once = frames_at_once(canvas);
+        let mut sources = sources(first, files);
+        for _ in (0..files.len()).step_by(at_once) {
+            for frame in map_at_once(sources.by_ref().take(at_once).collect(), |source: Source| fit(source.load()?, canvas)) {
+                // GIF delays are in centiseconds.
+                if !frames.add(&frame?, (delay / 10) as u16) {
+                    return Ok(true);
+                }
             }
         }
-        indexed.write_frame(&mut bytes, delay)?;
-        Ok(bytes)
-    };
-    let at_once = frames_at_once(canvas);
-    let mut sources = sources(first, files).enumerate();
-    for _ in (0..files.len()).step_by(at_once) {
-        for frame in map_at_once(sources.by_ref().take(at_once).collect(), encode) {
-            writer.write_all(&frame?)?;
-        }
-    }
-    writer.write_all(&[0x3B])?;
-    writer.flush()?;
+        Ok(true)
+    })?;
     Ok(())
 }
 
@@ -163,6 +151,7 @@ mod tests {
         let a = png(&dir, "a.png", 4, 4, [255, 0, 0, 255]);
         assert!(create(&dir.join("x.gif"), std::slice::from_ref(&a), 100, true, 0).is_err());
         assert!(create(&dir.join("x.gif"), &[a.clone(), a.clone()], 5, true, 0).is_err());
+        assert!(create(&dir.join("x.gif"), &[a.clone(), a.clone()], MAX_DELAY + 1, true, 0).is_err());
         assert!(create(&dir.join("x.gif"), &[a.clone(), a], 100, true, 70_000).is_err());
     }
 
@@ -199,13 +188,58 @@ mod tests {
         create(&out, &files, 100, true, 0).unwrap();
         let data = fs::read(&out).unwrap();
         let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&data)).unwrap().into_frames().collect_frames().unwrap();
-        assert_eq!(frames.iter().map(|f| f.buffer().get_pixel(3, 2).0).collect::<Vec<_>>(), colors);
+        assert_eq!(frames.len(), colors.len());
+        for (frame, color) in frames.iter().zip(&colors) {
+            let shown = frame.buffer().get_pixel(3, 2).0;
+            assert!(shown.iter().zip(color).all(|(a, b)| a.abs_diff(*b) <= 2), "{shown:?}, not {color:?}");
+        }
         // One that can't be loaded is named, and nothing is written.
         let mut broken = files;
         broken[12] = dir.join("missing.png");
         let out = dir.join("broken.gif");
         assert!(create(&out, &broken, 100, true, 0).unwrap_err().to_string().contains("missing.png"));
         assert!(!out.exists());
+    }
+
+    /// An image's transparent part shows nothing of the images before it.
+    #[test]
+    fn transparent_images_stay_transparent() {
+        let dir = temp_dir("transparent");
+        let picture = |name: &str, color: [u8; 4], clear: std::ops::Range<u32>| {
+            let path = dir.join(name);
+            RgbaImage::from_fn(24, 16, |x, _| Rgba(if clear.contains(&x) { [0; 4] } else { color })).save(&path).unwrap();
+            path
+        };
+        const CLEAR: [std::ops::Range<u32>; 5] = [0..0, 0..12, 12..24, 0..24, 6..18];
+        let files: Vec<_> = CLEAR.into_iter().enumerate().map(|(i, clear)| picture(&format!("{i}.png"), [40 * i as u8, 200, 90, 255], clear)).collect();
+        for first in 0..CLEAR.len() {
+            // Each of them first, for what the encoder does with a first image.
+            let order: Vec<usize> = (0..CLEAR.len()).map(|i| (first + i) % CLEAR.len()).collect();
+            let out = dir.join(format!("out{first}.gif"));
+            create(&out, &order.iter().map(|&i| files[i].clone()).collect::<Vec<_>>(), 10, true, 0).unwrap();
+            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(fs::read(&out).unwrap())).unwrap().into_frames().collect_frames().unwrap();
+            assert_eq!(frames.len(), order.len());
+            for (frame, i) in frames.iter().zip(order) {
+                assert_eq!(frame.delay().numer_denom_ms(), (10, 1));
+                for (x, _, px) in frame.buffer().enumerate_pixels() {
+                    assert_eq!(px.0[3], if CLEAR[i].contains(&x) { 0 } else { 255 }, "{first}: image {i} at {x}");
+                }
+            }
+        }
+    }
+
+    /// Images that repeat the one before them become one frame, shown for as long as all of them.
+    #[test]
+    fn repeated_images_and_the_longest_delay_keep_their_time() {
+        let dir = temp_dir("repeated");
+        let a = png(&dir, "a.png", 20, 10, [255, 0, 0, 255]);
+        let b = png(&dir, "b.png", 20, 10, [0, 0, 255, 255]);
+        let out = dir.join("out.gif");
+        for (delay, shown) in [(10, [30, 10, 20]), (MAX_DELAY, [MAX_DELAY, MAX_DELAY, MAX_DELAY])] {
+            create(&out, &[&a, &a, &a, &b, &a, &a], delay, true, 0).unwrap();
+            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(fs::read(&out).unwrap())).unwrap().into_frames().collect_frames().unwrap();
+            assert_eq!(frames.iter().map(|f| f.delay().numer_denom_ms().0).collect::<Vec<_>>(), shown);
+        }
     }
 
     #[test]

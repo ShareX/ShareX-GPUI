@@ -305,9 +305,10 @@ pub(crate) fn set_pixel(p: &mut Pixmap, x: i32, y: i32, v: u32) {
     color::store(&mut p.data_mut()[i..i + 4], v);
 }
 
-/// A transparent pixmap of at least 1 x 1 (`ImageOps.CreateBitmap` and `Erase(Transparent)`).
+/// A transparent pixmap of at least 1 x 1 (`ImageOps.CreateBitmap` and `Erase(Transparent)`). One too big to make
+/// panics with the text the editor shows for it, as C#'s allocation throws.
 pub(crate) fn new_pixmap(width: i32, height: i32) -> Pixmap {
-    Pixmap::new(width.max(1) as u32, height.max(1) as u32).expect("pixmap size")
+    Pixmap::new(width.max(1) as u32, height.max(1) as u32).unwrap_or_else(|| panic!("{}", sharex_l10n::tr(sharex_l10n::photo_editor::PhotoEditorWindow_BitmapAllocationFailed)))
 }
 
 pub(crate) fn fill_pixmap(pixmap: &mut Pixmap, p: u32) {

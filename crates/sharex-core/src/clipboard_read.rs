@@ -16,10 +16,12 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(3);
 /// How many clipboard reader threads live at once. A read that never ends keeps its thread (and its place), so the
 /// cap also stops a stuck owner from piling threads up: further reads give no image at once.
 pub const MAX_READERS: usize = 2;
-/// The most bytes read from a clipboard stream or an image file the clipboard lists.
-pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
-/// The largest width or height of a clipboard image.
-pub const MAX_DIMENSION: u32 = 16_384;
+/// The most bytes read from a clipboard stream or an image file the clipboard lists: an uncompressed screenshot of a few
+/// 4K monitors is 100 MB.
+pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The largest width or height of a clipboard image. A scrolling capture of a long page is tens of thousands of pixels
+/// tall; [`MAX_ALLOC`] is what bounds the size.
+pub const MAX_DIMENSION: u32 = 65_535;
 /// The most memory a decoded clipboard image (or its bitmap) may take.
 pub const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 
@@ -106,10 +108,17 @@ pub async fn read_gated<T: Send + 'static>(gate: &Arc<ReaderGate>, timeout: Dura
     receiver.recv().await.ok().flatten()
 }
 
-/// The system clipboard's image (straight RGBA), if it holds one: arboard's, else on Wayland the one in a format arboard
-/// can't read. It blocks while the clipboard's owner transfers the data (a Wayland owner that keeps the pipe open stalls
+/// The system clipboard's image (straight RGBA), if it holds one: on Windows ShareX reads it itself, since arboard misreads
+/// some bitmaps; elsewhere arboard's, else on Wayland the one in a format arboard can't read. It blocks while the clipboard's owner transfers the data (a Wayland owner that keeps the pipe open stalls
 /// it), so it runs only on a reader thread ([`read_image`]). A bitmap of no or an absurd size is no image.
 pub fn image_blocking() -> Option<image::RgbaImage> {
+    #[cfg(target_os = "windows")]
+    return crate::sys::clipboard_image_windows();
+    #[cfg(target_os = "macos")]
+    if let Some(image) = crate::clipboard::read_image_by_mime() {
+        return Some(image);
+    }
+    #[cfg(not(target_os = "windows"))]
     arboard::Clipboard::new()
         .ok()
         .and_then(|mut c| c.get_image().ok())
@@ -144,7 +153,7 @@ pub fn rgba_from_raw(width: usize, height: usize, bytes: Vec<u8>) -> Option<imag
     image::RgbaImage::from_raw(w, h, bytes)
 }
 
-fn limits() -> image::Limits {
+pub(crate) fn limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
@@ -152,15 +161,15 @@ fn limits() -> image::Limits {
     limits
 }
 
-/// Decodes clipboard bytes with the size limits ([`MAX_DIMENSION`], [`MAX_ALLOC`]); `None` for bytes that are no image,
-/// are over [`MAX_BYTES`], or declare too large a picture.
+/// Decodes clipboard bytes with the size limits ([`MAX_DIMENSION`], [`MAX_ALLOC`]), upright and in sRGB as an image file is
+/// loaded; `None` for bytes that are no image, are over [`MAX_BYTES`], or declare too large a picture.
 pub fn decode_limited(bytes: &[u8]) -> Option<image::RgbaImage> {
     if bytes.len() as u64 > MAX_BYTES {
         return None;
     }
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
     reader.limits(limits());
-    reader.decode().ok().map(|i| i.to_rgba8())
+    sharex_imaging::decode_oriented(reader, true).ok()
 }
 
 /// Whether `path` is local: a path on a Windows network share (`\\server\share`, `\\?\UNC\...`) or a device
@@ -311,6 +320,8 @@ mod tests {
         assert!(rgba_from_raw(5, 0, Vec::new()).is_none());
         assert!(rgba_from_raw(2, 3, vec![0; 23]).is_none());
         assert!(rgba_from_raw(2, 3, vec![0; 25]).is_none());
+        // A long scrolling capture.
+        assert!(rgba_from_raw(8, 40_000, vec![0; 8 * 40_000 * 4]).is_some());
         assert!(rgba_from_raw(MAX_DIMENSION as usize + 1, 1, vec![0; (MAX_DIMENSION as usize + 1) * 4]).is_none());
         assert!(rgba_from_raw(1, MAX_DIMENSION as usize + 1, vec![0; (MAX_DIMENSION as usize + 1) * 4]).is_none());
         assert!(rgba_from_raw(usize::MAX, 1, Vec::new()).is_none());
@@ -333,6 +344,23 @@ mod tests {
         assert!(decode_limited(&[]).is_none());
         // Over the limit: the width is refused from the header, before any pixels are allocated.
         assert!(decode_limited(&png(MAX_DIMENSION + 1, 1)).is_none());
+    }
+
+    /// A photo beside text, or a Mac's screenshot, is as it is when its file is opened.
+    #[test]
+    fn clipboard_bytes_are_turned_and_in_srgb() {
+        use image::ImageEncoder;
+        let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        // TIFF data with nothing but the orientation 6: a quarter turn.
+        let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".to_vec();
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+        encoder.set_icc_profile(profile).unwrap();
+        encoder.set_exif_metadata(exif).unwrap();
+        encoder.write_image(&[200, 100, 50].repeat(2), 2, 1, image::ExtendedColorType::Rgb8).unwrap();
+        let decoded = decode_limited(&bytes).unwrap();
+        assert_eq!(decoded.dimensions(), (1, 2));
+        assert!(decoded.get_pixel(0, 0)[0] > 205, "{:?}", decoded.get_pixel(0, 0));
     }
 
     #[test]

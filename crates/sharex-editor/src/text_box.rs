@@ -241,7 +241,7 @@ pub fn text_box_element<H: TextBoxHost>(host: &H, to_window: impl Fn(sharex_anno
     let hidden_width = text_width + 2.0 * TEXTAREA_PADDING + 10.0;
     let hidden_height = layout.layout.lines.len() as f32 * line + 2.0 * TEXTAREA_PADDING;
     let hidden = div().absolute().left(origin.x - px(TEXTAREA_PADDING)).top(origin.y).w(px(hidden_width)).opacity(0.0).child(text_font(
-        Textarea::new(&tb.state).appearance(false).with_size(gpui::component::Size::XSmall).w(px(hidden_width)).flex_none().line_height(px(line)),
+        Textarea::new(&tb.state).appearance(false).aria_label(sharex_l10n::tr(sharex_l10n::image_editor::ToolbarCustomizationItemViewModel_Text)).with_size(gpui::component::Size::XSmall).w(px(hidden_width)).flex_none().line_height(px(line)),
         style,
         font_size,
     ));

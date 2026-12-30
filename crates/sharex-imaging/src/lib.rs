@@ -29,6 +29,12 @@ pub fn load_image(path: &Path) -> Result<RgbaImage> {
     decode_oriented(reader, rotate_by_exif_orientation()).with_context(|| format!("decoding {}", path.display()))
 }
 
+/// [`load_image`] from the bytes of a file (`SkiaImageHelpers.Decode`).
+pub fn load_image_from_memory(bytes: &[u8]) -> Result<RgbaImage> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    Ok(decode_oriented(reader, rotate_by_exif_orientation())?)
+}
+
 /// The size [`load_image`] gives the image of a file, read without decoding its pixels.
 pub fn image_size(path: &Path) -> Result<(u32, u32)> {
     use image::metadata::Orientation::{Rotate270, Rotate270FlipH, Rotate90, Rotate90FlipH};
@@ -158,10 +164,33 @@ pub fn save_image(image: &RgbaImage, path: &Path) -> Result<()> {
 
 /// [`save_image`] in `format`, whatever the extension.
 pub fn save_image_as(image: &RgbaImage, path: &Path, format: ImageFormat) -> Result<()> {
-    /// `JpegEncoder::new`'s quality.
-    const JPEG_QUALITY: u8 = 75;
-    std::fs::write(path, encode(image, format, JPEG_QUALITY)?)?;
+    /// What `SkiaImageHelpers.Save` saves with.
+    const JPEG_QUALITY: u8 = 100;
+    write_file(path, &encode(image, format, JPEG_QUALITY)?)?;
     Ok(())
+}
+
+/// Writes `bytes` to `path`, over anything that is there. A write that fails half way (the disk is full) leaves what was
+/// there before: the old file, or none.
+pub fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    write_or_restore(path, |file| file.write_all(bytes))
+}
+
+fn write_or_restore(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let new = !path.exists();
+    // Read rather than moved aside: the file stays the same one, with its dates, its permissions and the links to it.
+    let old = if path.is_file() { std::fs::read(path).ok() } else { None };
+    let mut file = std::fs::File::create(path)?;
+    write(&mut file).inspect_err(|_| {
+        drop(file);
+        if let Some(old) = old {
+            // The room it had is free again.
+            let _ = std::fs::write(path, old);
+        } else if new {
+            let _ = std::fs::remove_file(path);
+        }
+    })
 }
 
 /// An encoded image and its format.
@@ -204,6 +233,36 @@ pub fn encode(image: &RgbaImage, format: ImageFormat, jpeg_quality: u8) -> Resul
     Ok(out.into_inner())
 }
 
+/// `image::imageops::resize` with the colors weighted by their alpha ([`scale_by_alpha`]).
+pub fn resize_filtered(image: &RgbaImage, width: u32, height: u32, filter: image::imageops::FilterType) -> RgbaImage {
+    scale_by_alpha(image, |image| image::imageops::resize(image, width, height, filter))
+}
+
+/// `image::imageops::thumbnail`, the fast way to make an image much smaller, with the colors weighted by their alpha
+/// ([`scale_by_alpha`]).
+pub fn resize_thumbnail(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    scale_by_alpha(image, |image| image::imageops::thumbnail(image, width, height))
+}
+
+/// The `image` crate's scalers mix the four channels each on its own, so transparent pixels (black, mostly) would darken
+/// what is beside them. Skia scales premultiplied pixels, and so does this.
+fn scale_by_alpha(image: &RgbaImage, scale: impl FnOnce(&RgbaImage) -> RgbaImage) -> RgbaImage {
+    if image.pixels().all(|p| p[3] == 255) {
+        return scale(image);
+    }
+    let mut premultiplied = image.clone();
+    for p in premultiplied.pixels_mut() {
+        let a = u32::from(p[3]);
+        p.0[..3].iter_mut().for_each(|c| *c = ((u32::from(*c) * a + 127) / 255) as u8);
+    }
+    let mut scaled = scale(&premultiplied);
+    for p in scaled.pixels_mut() {
+        let a = u32::from(p[3]);
+        p.0[..3].iter_mut().for_each(|c| *c = (u32::from(*c) * 255 + a / 2).checked_div(a).unwrap_or(0).min(255) as u8);
+    }
+    scaled
+}
+
 /// Composites onto an opaque background color.
 pub fn flatten_onto(image: &RgbaImage, background: [u8; 3]) -> image::RgbImage {
     let mut out = image::RgbImage::new(image.width(), image.height());
@@ -229,6 +288,31 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_jpeg_keeps_its_detail() {
+        let path = sharex_test_support::temp_dir("save-jpeg").join("a.jpg");
+        // Colored lines a pixel wide, as in the text of a screenshot.
+        let image = RgbaImage::from_fn(64, 64, |x, _| image::Rgba(if x % 2 == 0 { [255, 255, 255, 255] } else { [200, 30, 30, 255] }));
+        save_image(&image, &path).unwrap();
+        let saved = load_image(&path).unwrap();
+        let most = image.as_raw().iter().zip(saved.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(most <= 4, "{most}");
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_what_was_there() {
+        use std::io::Write as _;
+        let path = sharex_test_support::temp_dir("write-file").join("a.png");
+        let full = |file: &mut std::fs::File| file.write_all(b"half").and(Err(std::io::ErrorKind::StorageFull.into()));
+        assert!(write_or_restore(&path, full).is_err());
+        assert!(!path.exists());
+        write_file(&path, b"the image").unwrap();
+        assert!(write_or_restore(&path, full).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"the image");
+        write_file(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    }
+
+    #[test]
     fn round_trips_png() {
         let dir = sharex_test_support::temp_dir("imaging");
         let path = dir.join("t.png");
@@ -236,6 +320,20 @@ mod tests {
         img.put_pixel(1, 1, image::Rgba([10, 20, 30, 40]));
         save_image(&img, &path).unwrap();
         assert_eq!(load_image(&path).unwrap(), img);
+    }
+
+    #[test]
+    fn transparent_pixels_do_not_darken_a_scaled_image() {
+        use image::imageops::FilterType;
+        // A white shape on nothing, its edge inside a pixel of the smaller image.
+        let shape = RgbaImage::from_fn(90, 90, |x, y| if x > 10 && y > 10 { image::Rgba([255; 4]) } else { image::Rgba([0; 4]) });
+        for scaled in [resize_thumbnail(&shape, 20, 20), resize_filtered(&shape, 20, 20, FilterType::Triangle), resize_filtered(&shape, 200, 200, FilterType::CatmullRom)] {
+            assert!(scaled.pixels().any(|p| (1..255).contains(&p[3])));
+            assert!(scaled.pixels().all(|p| p[3] == 0 || p.0[..3] == [255; 3]));
+        }
+        // Without any it is the plain scaler.
+        let opaque = RgbaImage::from_fn(90, 90, |x, y| image::Rgba([x as u8, y as u8, 7, 255]));
+        assert_eq!(resize_thumbnail(&opaque, 20, 20), image::imageops::thumbnail(&opaque, 20, 20));
     }
 
     #[test]
@@ -264,6 +362,7 @@ mod tests {
         let read = |rotate| decode_oriented(image::ImageReader::new(std::io::Cursor::new(&jpeg)).with_guessed_format().unwrap(), rotate).unwrap();
         assert_eq!(read(true).dimensions(), (2, 4));
         assert_eq!(read(false).dimensions(), (4, 2));
+        assert_eq!(load_image_from_memory(&jpeg).unwrap(), read(rotate_by_exif_orientation()));
     }
 
     fn expected_srgb_pixel(src_profile: &moxcms::ColorProfile, rgba: [u8; 4]) -> [u8; 4] {

@@ -81,6 +81,69 @@ pub fn show_window(window: &mut Window, cx: &App) {
     }
 }
 
+/// `CaptureHelpers.IsActiveWindowFullscreen`: whether the window in front covers its whole monitor, as a game or a
+/// video in full screen does.
+pub fn is_active_window_fullscreen() -> bool {
+    sharex_tools::inspect_window::is_active_window_fullscreen().unwrap_or_else(|| {
+        let Some((window, _)) = sharex_capture::active_window() else { return false };
+        let monitors = sharex_capture::monitors().unwrap_or_default();
+        monitors.iter().any(|m| {
+            // macOS keeps a full screen window below a MacBook's camera housing.
+            let obscured = (sharex_ui::native::obscured_top(m.id) * m.pixels_per_point()).ceil() as i32;
+            covers_monitor(window.bounds, m.bounds, obscured)
+        })
+    })
+}
+
+/// Whether `window` covers `monitor`, or all of it below the `obscured` pixels at its top.
+fn covers_monitor(window: sharex_capture::PixelRect, monitor: sharex_capture::PixelRect, obscured: i32) -> bool {
+    window.x <= monitor.x && window.y <= monitor.y + obscured && window.right() >= monitor.right() && window.bottom() >= monitor.bottom()
+}
+
+/// On Hyprland, focuses our own mapped window with the exact `title` via IPC when a tray menu click or tokenless
+/// activation cannot raise it. Runs off the UI thread with one 50 ms retry for freshly mapped windows.
+/// No-op outside Hyprland.
+pub fn focus_own_window_in_compositor(title: String, cx: &App) {
+    focus_own_window_in_compositor_inner(title, false, cx);
+}
+
+/// Like [`focus_own_window_in_compositor`], matching the main window's stable base title with an optional
+/// ` - <percentage>%` upload progress suffix so a changing percentage cannot strand the request.
+pub fn focus_own_main_window_in_compositor(base_title: String, cx: &App) {
+    focus_own_window_in_compositor_inner(base_title, true, cx);
+}
+
+fn focus_own_window_in_compositor_inner(title: String, allow_progress: bool, cx: &App) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if title.is_empty() || !sharex_capture::hyprland_focus_available() {
+            return;
+        }
+        let executor = cx.background_executor().clone();
+        let focus = move || {
+            if allow_progress {
+                sharex_capture::focus_own_main_window_by_title(&title)
+            } else {
+                sharex_capture::focus_own_window_by_title(&title)
+            }
+        };
+        executor
+            .clone()
+            .spawn(async move {
+                if focus() {
+                    return;
+                }
+                executor.timer(std::time::Duration::from_millis(50)).await;
+                let _ = focus();
+            })
+            .detach();
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        let _ = (title, allow_progress, cx);
+    }
+}
+
 /// Makes a window a plain popup without any frame (GPUI's popups are overlapped windows, which Windows gives a
 /// border), without Windows 11's border, rounded corners and shadow, and brings it to the front. `rect` (desktop
 /// pixels: x, y, width, height) places it exactly; otherwise it stays where its visible frame was. The new frame and
@@ -368,8 +431,22 @@ pub fn small_icon_size() -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{logical_area, work_area_on};
+    use super::{covers_monitor, logical_area, work_area_on};
     use gpui::{point, px};
+    use sharex_capture::PixelRect;
+
+    #[test]
+    fn a_window_in_full_screen_covers_its_monitor() {
+        let rect = |x, y, width, height| PixelRect { x, y, width, height };
+        let monitor = rect(1920, 0, 3024, 1964);
+        assert!(covers_monitor(monitor, monitor, 0));
+        // Not a maximized one, below a menu bar or a panel, nor the same area of another monitor.
+        assert!(!covers_monitor(rect(1920, 74, 3024, 1890), monitor, 0));
+        assert!(!covers_monitor(rect(0, 0, 1920, 1964), monitor, 0));
+        // Below the camera housing of a MacBook, whose menu bar is taller.
+        assert!(covers_monitor(rect(1920, 64, 3024, 1900), monitor, 64));
+        assert!(!covers_monitor(rect(1920, 74, 3024, 1890), monitor, 64));
+    }
 
     #[test]
     fn a_work_area_in_logical_pixels_starts_where_the_display_does() {

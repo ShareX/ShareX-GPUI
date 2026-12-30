@@ -109,7 +109,7 @@ pub fn show(cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(800.0), px(540.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -803,7 +803,7 @@ fn detail(view: &PropertyView, theme: &Theme, cx: &App) -> impl IntoElement {
                 .scaled_border(1.0)
                 .border_color(hsla(p.border))
                 .rounded(px(4.0))
-                .text_font(crate::main_window::monospace_font())
+                .text_font(sharex_ui::fonts::monospace())
                 .text_size(px(13.0))
                 .font_weight(FontWeight::NORMAL)
                 .text_color(hsla(p.text))
@@ -1183,7 +1183,7 @@ fn pick_point(
             is_minimizable: false,
             display_id: display.map(|d| d.id()),
             window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
+            app_id: sharex_ui::window_icon::app_id(),
             ..Default::default()
         };
         let s = state.clone();

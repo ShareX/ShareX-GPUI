@@ -1,6 +1,9 @@
-//! The desktop wallpaper on macOS (`MacOSDesktopWallpaperService`): the current desktop's picture from System Events
-//! (`osascript`), and its placement from the current Space's settings in the `com.apple.desktop` defaults (`defaults
-//! read`), Fill when they cannot be read.
+//! The desktop wallpaper on macOS (`MacOSDesktopWallpaperService`): the main screen's picture from AppKit, and its
+//! placement from the current Space's settings in the `com.apple.desktop` defaults (`defaults read`), Fill when they
+//! cannot be read. ShareX asks System Events for the picture (`osascript`), for which macOS asks the user whether ShareX
+//! may control that app.
+//!
+//! Apple's own pictures are HEIC, which the editor cannot decode: `sips`, a part of macOS, converts those to PNG once.
 //!
 //! The parsers take text and are tested on every system; only the commands need macOS.
 
@@ -8,22 +11,57 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use crate::{DesktopWallpaper, WallpaperLayout};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// How long a command may take (`WaitForExit(2000)`).
 const COMMAND_TIMEOUT: Duration = Duration::from_millis(2000);
 
-const APPLE_SCRIPT: &str = "tell application \"System Events\" to get POSIX path of (picture of current desktop as alias)";
+/// How long the conversion of a picture may take. Apple's have 36 million pixels.
+const CONVERSION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The main screen's picture when it was last asked for ([`note_picture`]).
+static PICTURE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Asks AppKit for the main screen's picture, for the next [`lookup`], which may run on another thread. Only the main
+/// thread may ask; on another one the last answer stays.
+#[cfg(target_os = "macos")]
+pub(crate) fn note_picture() {
+    use objc2_app_kit::{NSScreen, NSWorkspace};
+    let Some(main_thread) = objc2::MainThreadMarker::new() else { return };
+    let url = NSScreen::mainScreen(main_thread).and_then(|screen| NSWorkspace::sharedWorkspace().desktopImageURLForScreen(&screen));
+    let path = url.and_then(|url| url.path()).map(|path| PathBuf::from(path.to_string()));
+    *PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = path;
+}
 
 /// The desktop wallpaper (`TryGetDesktopWallpaper`).
 pub(crate) fn lookup() -> Option<DesktopWallpaper> {
-    let path = run("osascript", &["-e", APPLE_SCRIPT])?;
-    let path = PathBuf::from(path.trim());
-    if path.as_os_str().is_empty() || !path.is_file() {
-        return None;
-    }
+    let picture = PICTURE.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|p| p.is_file())?;
+    let path = if can_decode(&picture) { picture } else { crate::sys::wallpaper_convert::convert_in(&converted_folder()?, &picture, write_png)? };
     Some(DesktopWallpaper { path, layout: layout().unwrap_or(WallpaperLayout::Fill) })
+}
+
+/// Whether the editor can open the picture as it is.
+fn can_decode(picture: &Path) -> bool {
+    image::ImageFormat::from_path(picture).is_ok_and(|format| format.reading_enabled())
+}
+
+/// The folder of the converted wallpapers, in the user's own caches.
+fn converted_folder() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute())?;
+    Some(home.join("Library/Caches/com.getsharex.ShareX/wallpapers"))
+}
+
+/// Writes the picture `source` to `temp` and moves it to `output`, so there is never half a PNG there.
+fn write_png(source: &Path, temp: &Path, output: &Path) -> anyhow::Result<()> {
+    let args = ["-s".as_ref(), "format".as_ref(), "png".as_ref(), source.as_os_str(), "--out".as_ref(), temp.as_os_str()];
+    let converted = crate::sys::process::run("/usr/bin/sips", &args, CONVERSION_TIMEOUT).is_some_and(|r| r.success);
+    let done = if converted && temp.is_file() { std::fs::rename(temp, output).map_err(Into::into) } else { Err(anyhow::anyhow!("sips made no PNG")) };
+    if done.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    done
 }
 
 /// The current Space's wallpaper layout (`TryGetDesktopWallpaperLayout`).
@@ -133,6 +171,32 @@ pub(crate) fn assigned_value(block: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_pictures_the_editor_cannot_open_are_converted() {
+        for picture in ["/a/Beach.jpg", "/a/b.PNG", "/a/c.tiff"] {
+            assert!(can_decode(Path::new(picture)), "{picture}");
+        }
+        for picture in ["/System/Library/CoreServices/DefaultDesktop.heic", "/a/b.avif", "/a/none"] {
+            assert!(!can_decode(Path::new(picture)), "{picture}");
+        }
+    }
+
+    /// `sips` goes by what a file holds, so a PNG by another name stands in for a HEIC here.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_picture_is_converted_once() {
+        let dir = sharex_test_support::temp_dir("wallpaper-heic");
+        let source = dir.join("Dü ne.heic");
+        image::RgbImage::new(4, 3).save_with_format(&source, image::ImageFormat::Png).unwrap();
+        let cache = dir.join("cache");
+        let png = crate::sys::wallpaper_convert::convert_in(&cache, &source, write_png).unwrap();
+        assert_eq!(image::image_dimensions(&png).unwrap(), (4, 3));
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
+        std::fs::write(&source, b"not a picture").unwrap();
+        assert_eq!(crate::sys::wallpaper_convert::convert_in(&cache, &source, write_png), None);
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
+    }
 
     const SPACES: &str = r#"{
     SpacesDisplayConfiguration =     {

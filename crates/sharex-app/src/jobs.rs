@@ -60,10 +60,10 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         HotkeyType::AutoCapture => crate::auto_capture_window::show(task, cx),
         HotkeyType::StartAutoCapture => crate::auto_capture_window::start(task, cx),
         HotkeyType::StopAutoCapture => crate::auto_capture_window::stop(cx),
-        HotkeyType::ScreenRecorder => start_stop_recording(Output::FFmpeg, Start::Region, task, cx),
-        HotkeyType::ScreenRecorderActiveWindow => start_stop_recording(Output::FFmpeg, Start::ActiveWindow, task, cx),
-        HotkeyType::ScreenRecorderCustomRegion => start_stop_recording(Output::FFmpeg, Start::CustomRegion, task, cx),
-        HotkeyType::StartScreenRecorder => start_stop_recording(Output::FFmpeg, Start::LastRegion, task, cx),
+        HotkeyType::ScreenRecorder => start_stop_recording(Output::Video, Start::Region, task, cx),
+        HotkeyType::ScreenRecorderActiveWindow => start_stop_recording(Output::Video, Start::ActiveWindow, task, cx),
+        HotkeyType::ScreenRecorderCustomRegion => start_stop_recording(Output::Video, Start::CustomRegion, task, cx),
+        HotkeyType::StartScreenRecorder => start_stop_recording(Output::Video, Start::LastRegion, task, cx),
         HotkeyType::ScreenRecorderGIF => start_stop_recording(Output::GIF, Start::Region, task, cx),
         HotkeyType::ScreenRecorderGIFActiveWindow => start_stop_recording(Output::GIF, Start::ActiveWindow, task, cx),
         HotkeyType::ScreenRecorderGIFCustomRegion => start_stop_recording(Output::GIF, Start::CustomRegion, task, cx),
@@ -330,7 +330,8 @@ impl HiddenDesktopIcons {
     /// `CaptureAutoHideDesktopIcons`: hides the icons when they are visible, unless a full screen application is in
     /// front. `None` when they were left as they are.
     fn hide() -> Option<Self> {
-        (!sharex_tools::inspect_window::is_active_window_fullscreen() && sharex_capture::desktop_icons_visible() && sharex_capture::set_desktop_icons_visible(false))
+        // The icons first: where there are none, the active window isn't looked for at every capture.
+        (sharex_capture::desktop_icons_visible() && !crate::platform::is_active_window_fullscreen() && sharex_capture::set_desktop_icons_visible(false))
             .then_some(Self)
     }
 }
@@ -511,17 +512,23 @@ fn window_image(rect: PixelRect, task: &TaskSettings, screenshot: &Screenshot) -
     {
         let taskbar = sharex_capture::TaskbarHidden::over(rect);
         if taskbar.hidden() {
-            let mut image = sharex_capture::capture_rect(rect).map_err(|e| log::warn!("window capture failed: {e:#}")).ok()?;
+            let captured = sharex_capture::capture_rect(rect);
             drop(taskbar);
-            if c.hdr_screenshot_color_correction {
-                sharex_capture::correct_hdr(&mut image, (rect.x, rect.y));
+            match captured {
+                Ok(mut image) => {
+                    if c.hdr_screenshot_color_correction {
+                        sharex_capture::correct_hdr(&mut image, (rect.x, rect.y));
+                    }
+                    if c.show_cursor
+                        && let Some((cursor, (x, y))) = sharex_capture::cursor_image(None)
+                    {
+                        sharex_capture::draw_cursor(&mut image, &cursor, (x - rect.x) as i64, (y - rect.y) as i64);
+                    }
+                    return Some(image);
+                }
+                // Out of the screenshot then, with the taskbar over it.
+                Err(e) => log::warn!("capturing the window without the taskbar failed: {e:#}"),
             }
-            if c.show_cursor
-                && let Some((cursor, (x, y))) = sharex_capture::cursor_image(None)
-            {
-                sharex_capture::draw_cursor(&mut image, &cursor, (x - rect.x) as i64, (y - rect.y) as i64);
-            }
-            return Some(image);
         }
     }
     screenshot.crop(rect)
@@ -775,9 +782,7 @@ fn classic_ruler_now(task: &TaskSettings, cx: &mut App) {
         Ok(s) => s,
         Err(e) => return capture_failed(&e, task, cx),
     };
-    if let Err(e) = sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx) {
-        capture_failed(&e, task, cx);
-    }
+    sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx);
 }
 
 /// `ActiveMonitorMode`: only the monitor under the pointer, and the pointer stays on it.
@@ -802,11 +807,11 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
         options.cursor = sharex_capture::cursor_image(Some(&screenshot));
     }
     let editor_options = task.image_editor_options();
-    let failed = task.clone();
-    let result = sharex_region::start(screenshot, options, editor_options, cx, move |result, options, cx| {
+    let opened = editor_options.clone();
+    sharex_region::start(screenshot, options, editor_options, cx, move |result, options, cx| {
         save_region_options(&task, options, cx);
         if let Some(eo) = &options.editor_options {
-            editor_options_saver(Some(task.clone()))(eo, cx);
+            editor_options_saver(Some(task.clone()), opened)(eo, cx);
         }
         if let sharex_region::RegionResult::Captured { image, rect, regions, window, window_handle } = result {
             let state = AppState::get_mut(cx);
@@ -852,10 +857,6 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
             }
         }
     });
-    if let Err(e) = result {
-        sharex_capture::profile::finish("region capture failed");
-        capture_failed(&e, &failed, cx);
-    }
 }
 
 /// `TaskHelpers.OpenImageEditor`: opens the editor without an image, on its start screen (`ShowStartScreen = !taskMode`),
@@ -866,7 +867,7 @@ pub fn open_image_editor(cx: &mut App) {
     let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(move |url: &str| sharex_uploaders::http::download_bytes(&job, url, 100 * 1024 * 1024));
     let task = AppState::get(cx).config.default_task_settings.clone();
     let config = sharex_editor::EditorConfig {
-        on_options: Some(editor_options_saver(None)),
+        on_options: Some(editor_options_saver(None, options.clone())),
         show_start_screen: true,
         fetch_url: Some(fetch),
         services: editor_services(&task),
@@ -884,7 +885,7 @@ pub fn annotate_image(image: image::RgbaImage, cx: &mut App) {
     let task = AppState::get(cx).config.default_task_settings.clone();
     let options = task.image_editor_options();
     let config = sharex_editor::EditorConfig {
-        on_options: Some(editor_options_saver(None)),
+        on_options: Some(editor_options_saver(None, options.clone())),
         services: editor_services(&task),
         run_tasks: Some(editor_run_tasks(task)),
         ..Default::default()
@@ -924,7 +925,7 @@ fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, optio
             Ok(image) => {
                 let run_with = task.clone().unwrap_or_else(|| AppState::get(cx).config.default_task_settings.clone());
                 let config = sharex_editor::EditorConfig {
-                    on_options: Some(editor_options_saver(task)),
+                    on_options: Some(editor_options_saver(task, options.clone())),
                     services: editor_services(&run_with),
                     run_tasks: Some(editor_run_tasks(run_with)),
                     open_background_panel: background,
@@ -1036,7 +1037,10 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
     let hdr = task.capture().hdr_screenshot_color_correction;
     let show_cursor = task.capture().show_cursor;
     let rc = task.capture().region_capture_options;
-    let monitors = sharex_capture::monitors().unwrap_or_default();
+    let (monitors, no_monitors) = match sharex_capture::monitors() {
+        Ok(monitors) => (monitors, anyhow::anyhow!("no monitors")),
+        Err(e) => (Vec::new(), e),
+    };
     let all = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b));
     let screen = if rc.active_monitor_mode {
         let pointer = sharex_capture::cursor_position().unwrap_or((0, 0));
@@ -1045,7 +1049,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
         all
     };
     let Some(screen) = screen else {
-        log::error!("transparent region capture failed: no monitors");
+        capture_failed(&no_monitors, &task, cx);
         if restore_main_window {
             crate::main_window::restore_after_capture(true, cx);
         }
@@ -1113,16 +1117,17 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
     }
 }
 
-/// Keeps the options an editor closed with in the settings it came from (C# shares `ImageEditorOptions` with the
-/// task settings): the default task settings, or the hotkey's own tools settings.
-pub fn editor_options_saver(task: Option<TaskSettings>) -> sharex_editor::OptionsCallback {
+/// Keeps what changed in the options an editor was `opened` with in the settings it came from (C# shares
+/// `ImageEditorOptions` with the task settings): the default task settings, or the hotkey's own tools settings.
+pub fn editor_options_saver(task: Option<TaskSettings>, opened: sharex_annotate::EditorOptions) -> sharex_editor::OptionsCallback {
     std::rc::Rc::new(move |o: &sharex_annotate::EditorOptions, cx: &mut App| {
         let state = AppState::get_mut(cx);
         let settings = match task.as_ref() {
             Some(task) => state.tools_owner_mut(task),
             None => &mut state.config.default_task_settings,
         };
-        settings.set_image_editor_options(o);
+        let options = sharex_core::settings::with_changes(&opened, o, &settings.image_editor_options());
+        settings.set_image_editor_options(&options);
     })
 }
 
@@ -1134,7 +1139,7 @@ fn editor_run_tasks(task: TaskSettings) -> sharex_editor::ImageAction {
 
 /// The services the app gives the image editor (`AnnotateImageModern`'s `ImageEditorCallbacks`): upload through the
 /// task, pin to screen, and new from screenshot (`RegionCaptureTasks.GetRegionImageAsync`, `CaptureFullscreen`).
-/// Print opens the Print window (`TaskHelpers.PrintImage`); it prints on Windows only.
+/// Print opens the Print window (`TaskHelpers.PrintImage`); Linux has none.
 pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
     let upload_task = task.clone();
     let pin_task = task.clone();
@@ -1199,7 +1204,7 @@ fn save_image_creating_folder(image: &image::RgbaImage, path: &std::path::Path) 
     if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
         std::fs::create_dir_all(folder)?;
     }
-    sharex_imaging::save_image(image, path)
+    sharex_tools::image_converter::save_image(image, path)
 }
 
 /// Saves the editor's image off the UI thread (a 4K JPEG takes about 290 ms to encode; measured, dev profile), and shows
@@ -1282,28 +1287,14 @@ fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
     options.enable_annotations = false;
     let screenshot = restrict_to_active_monitor(screenshot, &options);
     let own = task.clone();
-    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
-    let finish = done.clone();
-    let result = sharex_region::start(screenshot, options, task.image_editor_options(), cx, move |result, options, cx| {
+    sharex_region::start(screenshot, options, task.image_editor_options(), cx, move |result, options, cx| {
         save_region_options(&own, options, cx);
         let selection = match result {
             sharex_region::RegionResult::Captured { image, rect, .. } => Some((image, (rect.x, rect.y))),
             _ => None,
         };
-        let done = finish.borrow_mut().take();
-        if let Some(done) = done {
-            done(selection, cx);
-        }
+        done(selection, cx);
     });
-    if let Err(e) = result {
-        sharex_capture::profile::finish("region capture failed");
-        capture_failed(&e, task, cx);
-        // The caller still hears that nothing was captured (a window hidden for the capture comes back).
-        let done = done.borrow_mut().take();
-        if let Some(done) = done {
-            done(None, cx);
-        }
-    }
 }
 
 /// `TaskHelpers.OpenScreenshotsFolder`: the screenshots folder with its sub folder when that exists, else the parent.

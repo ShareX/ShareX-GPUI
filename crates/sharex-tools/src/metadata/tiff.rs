@@ -83,8 +83,8 @@ impl Parser<'_> {
         self.add_gps_position(c);
     }
 
-    fn read_ifd(&mut self, offset: u32, group: &str, depth: i32, c: &mut Collector) -> u32 {
-        if depth > 8 || offset as i64 > self.data.len() as i64 - 2 || !self.visited.insert(offset) {
+    fn read_ifd(&mut self, offset: u32, group: &str, depth: u32, c: &mut Collector) -> u32 {
+        if depth > super::MAXIMUM_DEPTH || offset as i64 > self.data.len() as i64 - 2 || !self.visited.insert(offset) {
             return 0;
         }
         let mut pos = offset as usize;
@@ -215,7 +215,7 @@ impl Parser<'_> {
             };
             (!r.is_empty()).then_some(r)
         };
-        let n = |t: u16| numbers(self.gps.get(&t)?).filter(|v| !v.is_empty());
+        let n = |t: u16| self.gps.get(&t).map(numbers).filter(|v| !v.is_empty());
         let (Some(lat_ref), Some(lat), Some(lon_ref), Some(lon)) = (s(1), n(2), s(3), n(4)) else { return };
         if lat.len() < 3 || lon.len() < 3 {
             return;
@@ -234,12 +234,12 @@ impl Parser<'_> {
     }
 }
 
-fn numbers(r: &Raw) -> Option<Vec<f64>> {
+fn numbers(r: &Raw) -> Vec<f64> {
     match r {
-        Raw::Doubles(d) => Some(d.clone()),
-        Raw::Unsigned(u) => Some(u.iter().map(|&x| x as f64).collect()),
-        Raw::Signed(s) => Some(s.iter().map(|&x| x as f64).collect()),
-        _ => Some(Vec::new()),
+        Raw::Doubles(d) => d.clone(),
+        Raw::Unsigned(u) => u.iter().map(|&x| x as f64).collect(),
+        Raw::Signed(s) => s.iter().map(|&x| x as f64).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -272,7 +272,7 @@ fn format_value(group: &str, tag: u16, raw: &Raw, le: bool) -> Option<String> {
         }
         _ => {}
     }
-    let numbers = numbers(raw)?;
+    let numbers = numbers(raw);
     if numbers.is_empty() {
         return None;
     }

@@ -116,9 +116,9 @@ impl Decimal {
     }
 
     /// `decimal.TryParse(text, NumberStyles.Any, NumberFormatInfo)` with the en-US number format (C# uses the current
-    /// culture's; #358 tracks the system's decimal separator): white space around
-    /// it, a sign before or after it, parentheses for a negative number, a `$`, `,` between the digits before the
-    /// point, a `.` and an exponent. `None` for anything else, and for a number a `decimal` can't hold.
+    /// culture's; a typed decimal comma is made a point before, [`set_decimal_comma`]): white space around it, a sign
+    /// before or after it, parentheses for a negative number, a `$`, `,` between the digits before the point, a `.` and
+    /// an exponent. `None` for anything else, and for a number a `decimal` can't hold.
     pub fn parse(text: &str) -> Option<Self> {
         let is_white = |c: char| matches!(c, ' ' | '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r');
         // A trailing NUL is ignored, as .NET's number parser does.
@@ -325,6 +325,26 @@ impl fmt::Display for Decimal {
     }
 }
 
+/// Whether the region writes decimals with a comma ([`set_decimal_comma`]).
+static DECIMAL_COMMA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the number boxes that the region writes decimals with a comma: `1,5` typed in one is one and a half there, not
+/// 15 with a digit group. The boxes show a point everywhere, which is read as one everywhere too.
+pub fn set_decimal_comma(comma: bool) {
+    DECIMAL_COMMA.store(comma, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Typed text with its decimal comma as a point, where the region writes one.
+fn with_point(text: &str, comma: bool) -> std::borrow::Cow<'_, str> {
+    // More than one comma is no number there. A point beside a comma groups digits (`1.234,5`).
+    if comma && text.matches(',').count() == 1 { text.replace('.', "").replace(',', ".").into() } else { text.into() }
+}
+
+/// The finite number typed in a box that takes decimals.
+pub fn typed_number(text: &str) -> Option<f64> {
+    with_point(text.trim(), DECIMAL_COMMA.load(std::sync::atomic::Ordering::Relaxed)).parse().ok().filter(|v: &f64| v.is_finite())
+}
+
 /// The state a settings number box keeps besides its text: `NumericUpDown.Value`, whether the text typed last was
 /// refused (the spinner is stopped until the box is left), and whether it was being edited at the last render.
 #[derive(Clone, Debug)]
@@ -405,7 +425,8 @@ impl NumberBox {
             self.value = None;
             return None;
         }
-        match Decimal::parse(text).filter(|v| *v >= self.min && *v <= self.max) {
+        let text = with_point(text, DECIMAL_COMMA.load(std::sync::atomic::Ordering::Relaxed));
+        match Decimal::parse(&text).filter(|v| *v >= self.min && *v <= self.max) {
             Some(v) => {
                 self.refused = false;
                 if self.value == Some(v) {
@@ -550,6 +571,15 @@ mod tests {
         assert!(Decimal::parse("79228162514264337593543950335").is_some());
         assert!(Decimal::parse("79228162514264337593543950336").is_none());
         assert_eq!(d("100.0000000000000000000000000001").to_string(), "100.00000000000000000000000000");
+    }
+
+    #[test]
+    fn a_decimal_comma_is_read_where_the_region_writes_one() {
+        for (text, point, comma) in [("1,5", "1,5", "1.5"), ("1.5", "1.5", "1.5"), ("1.234,5", "1.234,5", "1234.5"), ("-0,25", "-0,25", "-0.25"), ("1,2,3", "1,2,3", "1,2,3"), ("12", "12", "12")] {
+            assert_eq!((with_point(text, false), with_point(text, true)), (point.into(), comma.into()), "{text}");
+        }
+        assert_eq!(typed_number(" 2.5 "), Some(2.5));
+        assert_eq!([typed_number("x"), typed_number("1e999")], [None, None]);
     }
 
     #[test]

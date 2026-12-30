@@ -24,6 +24,10 @@ fn reported_accent(native: Option<sharex_theme::Rgba8>) -> sharex_theme::Rgba8 {
 mod windows;
 #[cfg(windows)]
 pub use windows::*;
+#[cfg(windows)]
+mod raw_hotkeys_windows;
+#[cfg(windows)]
+pub use raw_hotkeys_windows::RawHotkeys;
 
 #[cfg(not(windows))]
 mod other;
@@ -256,8 +260,8 @@ pub mod hotkeys {
     pub use super::hotkeys_protocol::{PortalEvent, PortalShortcut};
 }
 
-/// Runtime Hyprland layer rule for `^sharex-region$` (`no_anim`, `animation = none`) so the region capture overlay
-/// maps without a `layersIn` fade-in animation.
+/// Runtime Hyprland layer rule for `^sharex-(region|toast|menu)$` (`no_anim`, `animation = none`) so the region capture
+/// overlay maps without a `layersIn` fade-in animation, and none of them still fades out in a screenshot.
 #[cfg(target_os = "linux")]
 pub mod hyprland_layer_rule;
 

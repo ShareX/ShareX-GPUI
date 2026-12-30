@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-files.workspace = true
 sharex-panic.workspace = true
 sharex-l10n.workspace = true
 tiny-skia.workspace = true
@@ -53,3 +54,7 @@ yeslogic-fontconfig-sys = "6.0"
 # Glyph masks, outlines and advances as Skia's FreeType scaler context makes them (`src/sys/freetype.rs`, #943): the
 # binding GPUI's font-kit already builds, linking the system's libfreetype as font-kit does.
 freetype-sys = "0.20"
+
+[dev-dependencies]
+# A colour profile for the tests; the version `sharex-imaging` uses.
+moxcms = "0.8"

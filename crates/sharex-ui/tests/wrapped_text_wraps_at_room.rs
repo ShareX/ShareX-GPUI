@@ -6,6 +6,8 @@
 
 mod common;
 
+use common::{last_name, state_name};
+
 /// Wrapping text areas drawn without the margin given back, each with why: the file (relative to `crates/`) and the
 /// state's name.
 const ALLOWED: &[(&str, &str, &str)] = &[
@@ -17,17 +19,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
 ];
 
 const WRAPS: &[&str] = &["text_area::wrap_room(", "text_area::clipped_wrapping(", "text_area_box("];
-
-/// The name a statement's line gives the state it makes: `let log = …`, `text = Some(…)`, `field: …`.
-fn state_name(line: &str) -> Option<&str> {
-    let line = line.trim_start();
-    let rest = line.strip_prefix("let ").map(|r| r.strip_prefix("mut ").unwrap_or(r)).unwrap_or(line);
-    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
-    let (name, after) = rest.split_at(end);
-    let after = after.trim_start();
-    let assigns = (after.starts_with('=') && !after.starts_with("==")) || (after.starts_with(':') && !after.starts_with("::"));
-    (!name.is_empty() && assigns).then_some(name)
-}
 
 /// The wrapping states a file makes, by name, and the line each is on: every `TextareaState::new` whose statement
 /// doesn't turn wrapping off.
@@ -111,11 +102,6 @@ fn wrapped(code: &str, at: usize) -> bool {
         let pos = at + i;
         !word(code[..pos].chars().next_back()) && !word(code[pos + var.len()..].chars().next()) && inside(code, pos, WRAPS)
     })
-}
-
-/// The last name in a `Textarea::new(…)` argument: `&self.text` is `text`.
-fn last_name(arg: &str) -> &str {
-    arg.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|s| !s.is_empty()).unwrap_or_default()
 }
 
 #[test]

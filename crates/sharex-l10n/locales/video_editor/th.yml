@@ -31,6 +31,7 @@ video_editor:
   ImportMedia: "นำเข้าสื่อ..."
   KeepClipsTogether: "ให้คลิปอยู่ติดกัน"
   LibrariesMissing: "ไม่สามารถโหลดไลบรารี FFmpeg ที่ ShareX ต้องใช้ ติดตั้ง ShareX ใหม่เพื่อกู้คืน {0}"
+  LibrariesNeedMacOS: "ไลบรารี FFmpeg ที่ ShareX ต้องใช้ทำงานได้เฉพาะบน macOS {0} หรือใหม่กว่า"
   LockTrack: "ล็อก"
   Media: "สื่อ"
   MediaFiles: "ไฟล์สื่อ"

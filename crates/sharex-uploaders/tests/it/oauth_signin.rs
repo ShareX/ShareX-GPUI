@@ -9,7 +9,7 @@ use sharex_uploaders::instance_oauth::{
 };
 use sharex_uploaders::instances::DestinationInstance;
 use sharex_uploaders::oauth::listener::{
-    LoopbackListener, MAX_REQUEST_LINE, OAuthListenerError, RequestOutcome, evaluate_request, sanitize_provider_text,
+    LoopbackListener, MAX_REQUEST_HEAD, MAX_REQUEST_LINE, OAuthListenerError, RequestOutcome, evaluate_request, sanitize_provider_text,
 };
 use sharex_uploaders::oauth::oauth2;
 use sharex_uploaders::oauth::pasted::normalize_pasted_code;
@@ -93,7 +93,7 @@ fn callback_parser_reports_provider_errors_with_clean_text() {
 fn callback_parser_rejects_duplicate_code_and_oversized_code() {
     let r = callback(evaluate_request(&req("/?code=a&code=b&state=S1"), "S1", &hosts()));
     assert!(matches!(r, Err(OAuthListenerError::AuthorizationFailed(_))), "{r:?}");
-    let big = format!("/?code={}&state=S1", "a".repeat(3000));
+    let big = format!("/?code={}&state=S1", "a".repeat(9000));
     assert!(matches!(callback(evaluate_request(&req(&big), "S1", &hosts())), Err(OAuthListenerError::AuthorizationFailed(_))));
 }
 
@@ -199,6 +199,17 @@ fn provider_error_ends_the_wait_with_a_clean_error() {
     assert!(!page.contains("No thanks"), "{page}");
 }
 
+/// Cookies don't know ports: those of the user's own servers on 127.0.0.1 come along with the callback.
+#[test]
+fn a_callback_with_many_cookies_is_taken() {
+    let l = LoopbackListener::bind().unwrap();
+    let (auth, state) = (authority(&l), l.state().to_string());
+    let t = wait(l);
+    let page = raw(&auth, &format!("GET /?code=real&state={state} HTTP/1.1\r\nHost: {auth}\r\nCookie: session={}\r\n\r\n", "c".repeat(16_000)));
+    assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+    assert_eq!(t.join().unwrap().unwrap(), "real");
+}
+
 #[test]
 fn stray_requests_do_not_end_the_wait() {
     let l = LoopbackListener::bind().unwrap();
@@ -207,9 +218,9 @@ fn stray_requests_do_not_end_the_wait() {
     assert!(get(&auth, "/favicon.ico").starts_with("HTTP/1.1 404"));
     assert!(raw(&auth, &format!("POST /?code=x&state={state} HTTP/1.1\r\nHost: {auth}\r\nContent-Length: 0\r\n\r\n")).starts_with("HTTP/1.1 405"));
     assert!(raw(&auth, &format!("GET /?code=x&state={state} HTTP/1.1\r\nHost: attacker.example\r\n\r\n")).starts_with("HTTP/1.1 400"));
-    assert!(get(&auth, &format!("/{}", "a".repeat(5000))).starts_with("HTTP/1.1 414"));
+    assert!(get(&auth, &format!("/{}", "a".repeat(MAX_REQUEST_LINE))).starts_with("HTTP/1.1 414"));
     // A head that never ends is cut at the size bound.
-    let huge = format!("GET /?code=x&state={state} HTTP/1.1\r\nHost: {auth}\r\nX-Pad: {}\r\n\r\n", "b".repeat(20000));
+    let huge = format!("GET /?code=x&state={state} HTTP/1.1\r\nHost: {auth}\r\nX-Pad: {}\r\n\r\n", "b".repeat(MAX_REQUEST_HEAD));
     let resp = raw(&auth, &huge);
     assert!(resp.starts_with("HTTP/1.1 431") || resp.starts_with("HTTP/1.1 414") || resp.is_empty(), "{resp}");
     assert!(!t.is_finished());

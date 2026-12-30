@@ -12,17 +12,23 @@ base="ShareX-$version-linux-$arch"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# The .deb and .rpm depend on the distribution's ffmpeg program and carry only FFmpeg's libraries, with their licence.
+# FFmpeg's libraries and their licence are in the folder, and nothing of the ffmpeg program.
+check_ffmpeg_libraries() {
+  local dir
+  dir="$(readlink -f "$1")"
+  test ! -e "$dir/ffmpeg"
+  test -z "$(find "$dir" -maxdepth 1 -name "libavdevice.so.*")"
+  test -f "$dir/Licenses/FFmpeg_license.txt"
+  test -n "$(find "$dir" -maxdepth 1 -name "libavcodec.so.*")"
+}
+
 echo "::group::.deb"
 # The runner image's package lists can name versions the mirror has already replaced.
 sudo apt-get update -qq
 sudo apt-get install -yq "$pkg_dir/$base.deb"
 /usr/bin/sharex --version
 /usr/bin/sharex-trigger --version
-test ! -e /usr/lib/sharex/app/ffmpeg
-test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
-test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
-command -v ffmpeg > /dev/null
+check_ffmpeg_libraries /usr/lib/sharex/app
 # Only the package goes: what it depends on stays for the tarball and the AppImage, which expect a desktop system.
 sudo apt-get remove -yq sharex
 echo "::endgroup::"
@@ -33,21 +39,25 @@ tar -C "$work/tar" -xzf "$pkg_dir/$base.tar.gz"
 HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" PREFIX="$work/local" "$work/tar/$base/install.sh"
 "$work/local/bin/sharex" --version
 "$work/local/bin/sharex-trigger" --version
-# A PREFIX outside ~/.local runs from the launcher's slots, which carry the bundled FFmpeg.
+# A PREFIX outside ~/.local runs from the launcher's slots, which carry FFmpeg's libraries.
 app="$work/local/lib/sharex/app"
 test -x "$app/sharex-launcher"
-test -x "$app/slot_a/ffmpeg"
-test -f "$app/slot_a/Licenses/FFmpeg_license.txt"
-"$app/slot_a/ffmpeg" -version > /dev/null
+check_ffmpeg_libraries "$app/slot_a"
+# Uninstalling takes the autostart entry that starts this install with it, and leaves another program's.
+mkdir -p "$work/home/.config/autostart"
+printf '[Desktop Entry]\nExec="%s" -silent\n' "$app/sharex" >"$work/home/.config/autostart/ShareX.desktop"
+printf '[Desktop Entry]\nExec=other\n' >"$work/home/.config/autostart/other.desktop"
+HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" PREFIX="$work/local" "$work/tar/$base/install.sh" --uninstall
+test ! -e "$app"
+test ! -e "$work/home/.config/autostart/ShareX.desktop"
+test -e "$work/home/.config/autostart/other.desktop"
 echo "::endgroup::"
 
 echo "::group::AppImage"
 (cd "$work" && "$pkg_dir/$base.AppImage" --appimage-extract > /dev/null)
 "$work/squashfs-root/AppRun" --version
 "$work/squashfs-root/AppRun" --trigger --version
-test -x "$work/squashfs-root/usr/lib/sharex/app/ffmpeg"
-test -f "$work/squashfs-root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
-"$work/squashfs-root/usr/lib/sharex/app/ffmpeg" -version > /dev/null
+check_ffmpeg_libraries "$work/squashfs-root/usr/lib/sharex/app"
 echo "::endgroup::"
 
 echo "::group::.deb on Debian 12"
@@ -62,9 +72,9 @@ docker run --rm \
     /usr/bin/sharex --version
     /usr/bin/sharex-trigger --version
     test ! -e /usr/lib/sharex/app/ffmpeg
+    test -z "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavdevice.so.*")"
     test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
     test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
-    command -v ffmpeg > /dev/null
   '
 echo "::endgroup::"
 
@@ -83,8 +93,8 @@ docker run --rm \
     /usr/bin/sharex --version
     /usr/bin/sharex-trigger --version
     test ! -e /usr/lib/sharex/app/ffmpeg
+    test -z "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavdevice.so.*")"
     test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
     test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
-    command -v ffmpeg > /dev/null
   '
 echo "::endgroup::"

@@ -14,9 +14,8 @@
 //! - [`IndexerOutput`] is `Enums.cs`'s `IndexerOutput`; [`output_choices`] is the view model's
 //!   output list with each choice's file extension.
 //! - Sizes are legacy's `NumberExtensions.ToSizeString`: decimal or binary units, two decimal
-//!   places, the unit picked by `floor(log(size, bytes))`, and rounding half away from zero on
-//!   the exact binary value, which is what .NET's custom `0.00` format does (Rust's `{:.2}`
-//!   rounds ties to even and would give `1.12 KB` where legacy gives `1.13 KB` for 1125 bytes).
+//!   places, the unit picked by `floor(log(size, bytes))`, and the rounding of .NET's custom
+//!   `0.00` format: the number's 15 significant digits, half away from zero.
 //!   The HTML folder summary formats counts with the `{0:n0}` group separators.
 //! - The HTML style is legacy's embedded `IndexerDefault.css`, and a custom CSS file replaces
 //!   it under the same conditions legacy checks (`UseCustomCSSFile`, a non-empty path, the file
@@ -42,7 +41,9 @@
 //!   `yyyy-MM-dd 'at' HH:mm:ss 'UTC'` shape, whatever the process locale is.
 //! - An entry that cannot be stat'ed while scanning (a broken symlink, a file deleted between
 //!   listing and stat) is skipped, where legacy surfaces .NET's error. A folder the process may
-//!   not read is still an empty node, like legacy's `catch (UnauthorizedAccessException)`.
+//!   not read is still an empty node, like legacy's `catch (UnauthorizedAccessException)`, and so is
+//!   a sub folder that can't be listed for another reason (deleted meanwhile, on a share or cloud
+//!   drive that went away), which ends legacy's whole index in an error.
 //! - A symlinked folder that points back at a folder already being scanned is listed but not
 //!   descended into; legacy follows every symlink, so such a loop ends in a stack overflow.
 //! - Characters XML 1.0 does not allow (control characters other than tab and line breaks, and
@@ -194,7 +195,8 @@ pub fn output_choices() -> [IndexerOutputChoice; 4] {
 /// files are sorted by name as they are read and folders by name after the recursion, and
 /// sizes and totals are summed bottom-up. Errors surface like legacy's exceptions: a folder
 /// that does not exist (or cannot be listed for a reason other than permissions) is an error
-/// the window shows, while a folder the process may not read is an empty node.
+/// the window shows, while a folder the process may not read, or any sub folder that cannot be
+/// listed, is an empty node.
 pub fn index(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     match settings.output {
         IndexerOutput::Html => index_html(folder_path, settings),
@@ -343,7 +345,10 @@ fn get_folder_info(
                     folder_info.folders.push(FolderInfo::new(&sub_path));
                     continue;
                 }
-                let sub_folder_info = get_folder_info(&sub_path, settings, level + 1, ancestors)?;
+                let sub_folder_info = get_folder_info(&sub_path, settings, level + 1, ancestors).unwrap_or_else(|error| {
+                log::warn!("a folder is indexed as empty: {error:#}");
+                FolderInfo::new(&sub_path)
+            });
                 folder_info.folders.push(sub_folder_info);
             } else if !settings.skip_files {
                 if settings.skip_hidden_files && hidden {
@@ -773,7 +778,7 @@ fn index_json(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
 }
 
 /// Newtonsoft's line break and indentation in indented output, before a member or element
-/// (`member_sep`) and before a closing bracket (`json_close`).
+/// ([`json_member_sep`]) and before a closing bracket ([`json_close`]).
 fn json_indent(out: &mut String, level: usize) {
     for _ in 0..level {
         out.push_str("  ");
@@ -951,58 +956,9 @@ fn to_size_string(size: i64, binary: bool, decimal_places: i32) -> String {
         SUFFIX_DECIMAL[place as usize]
     };
 
-    format!(
-        "{} {}",
-        format_decimal_fixed(num, decimal_places.clamp(0, 3) as u32),
-        suffix
-    )
-}
-
-/// .NET's custom fixed-point format (`NumberExtensions.ToDecimalString`'s `"0.00"`): the exact
-/// binary value of `number` with `decimals` digits after the point, ties rounded away from
-/// zero. `number` is never negative here, and Rust's `{:.prec$}` is not used because it rounds
-/// ties to even (1.125 would print "1.12" where .NET prints "1.13").
-fn format_decimal_fixed(number: f64, decimals: u32) -> String {
-    // number == mantissa * 2^exponent, exactly.
-    let bits = number.to_bits();
-    let raw_exponent = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1u64 << 52) - 1);
-    let (mantissa, exponent) = if raw_exponent == 0 {
-        (fraction, -1074)
-    } else {
-        (fraction | (1u64 << 52), raw_exponent - 1075)
-    };
-
-    // scaled == number * 10^decimals; round it half away from zero on the exact value.
-    let scale = 10u128.pow(decimals);
-    let scaled = (mantissa as u128) * scale;
-    let quotient = if exponent >= 0 || -exponent >= 100 {
-        // A number at or beyond 2^53 * 2^0, or subnormal dust: neither is reachable through
-        // ToSizeString (whose numbers sit in [1, 1000)), so fall back to std formatting.
-        let precision = decimals as usize;
-        return format!("{number:.precision$}");
-    } else {
-        let denominator = 1u128 << (-exponent);
-        let quotient = scaled / denominator;
-        let remainder = scaled % denominator;
-        if 2 * remainder >= denominator {
-            quotient + 1
-        } else {
-            quotient
-        }
-    };
-
-    if decimals == 0 {
-        return quotient.to_string();
-    }
-    let digits = quotient.to_string();
-    if (digits.len() as u32) <= decimals {
-        let pad = "0".repeat(decimals as usize - digits.len());
-        format!("0.{pad}{digits}")
-    } else {
-        let split = digits.len() - decimals as usize;
-        format!("{}.{}", &digits[..split], &digits[split..])
-    }
+    // `NumberExtensions.ToDecimalString`.
+    let format = ["0", "0.0", "0.00", "0.000"][decimal_places.clamp(0, 3) as usize];
+    format!("{} {suffix}", crate::metadata::number::fmt(num, format))
 }
 
 /// The DateTime format both footers use: `{0:yyyy-MM-dd 'at' HH:mm:ss 'UTC'}` of
@@ -1261,8 +1217,7 @@ mod tests {
             .all(|(choice, value)| choice.value == value));
     }
 
-    /// NumberExtensions.ToSizeString, decimal and binary, including the values that need the
-    /// exact-value half-away-from-zero rounding and the log-based place.
+    /// NumberExtensions.ToSizeString, decimal and binary, including halves and the log-based place.
     #[test]
     fn size_string_matches_legacy() {
         let size = |bytes: i64| to_size_string(bytes, false, 2);
@@ -1273,9 +1228,10 @@ mod tests {
         assert_eq!(size(1000), "1.00 KB");
         assert_eq!(size(1001), "1.00 KB");
         assert_eq!(size(1500), "1.50 KB");
-        // 1125 / 1000 is exactly 1.125: .NET's "0.00" format rounds it up (Rust's {:.2} would
-        // print "1.12", which is why this port has its own formatter).
+        // .NET rounds the 15 digits of a number, and a half up: 1.125, which Rust's {:.2} makes "1.12", and 1.005,
+        // which is a little less in binary.
         assert_eq!(size(1125), "1.13 KB");
+        assert_eq!(size(1005), "1.01 KB");
         assert_eq!(size(999999), "1000.00 KB");
         assert_eq!(size(1_000_000), "1.00 MB");
         assert_eq!(size(1_500_000), "1.50 MB");
@@ -2246,6 +2202,23 @@ mod tests {
             output,
             ["root [3 B]", "|___locked", "|___open.txt [3 B]"].join("\n")
         );
+    }
+
+    /// A sub folder that can't be listed doesn't end the index. One whose name is no Unicode text stands in for those
+    /// that vanish while they are scanned: its path is not found either.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_sub_folder_that_is_not_found_is_empty() {
+        #[cfg(windows)]
+        let name: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x61, 0xD800]);
+        #[cfg(unix)]
+        let name: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xFF]);
+        let base = test_dir("not-found");
+        let root = make_dir(&base, "root");
+        write_file(&root, "file.txt", 3);
+        std::fs::create_dir(root.join(name)).unwrap();
+        let output = index(&root.to_string_lossy(), &settings_with(IndexerOutput::Txt)).unwrap();
+        assert_eq!(output, ["root [3 B]", "|___a\u{FFFD}", "|___file.txt [3 B]"].join("\n"));
     }
 
     /// A tree deeper than the headings: the heading rank caps at h6, every folder shows its

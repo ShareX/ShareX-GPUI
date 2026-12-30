@@ -8,12 +8,28 @@ use crate::http::{self, Body, Job, Method, Multipart};
 use crate::result::UploadResult;
 use crate::url;
 use serde_json::Value;
+use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
 use std::path::Path;
 use std::sync::Arc;
 
 fn json(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok()
+}
+
+/// Whether a flag is set: `true`, or the `"true"` or `1` that some servers write, which Json.NET takes for a `bool`.
+fn is_true(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::String(s) => s.trim().eq_ignore_ascii_case("true"),
+        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
+        _ => false,
+    }
+}
+
+/// An integer, also as text (`"100"`).
+fn integer(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str()?.trim().parse().ok())
 }
 
 /// A non-empty string field of a JSON object.
@@ -35,7 +51,7 @@ pub fn pomf(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &s
     if send_file(job, &mut result, &upload_url, &[], "files[]", file_name, data, Vec::new())
         && let Some(response) = json(&result.response)
     {
-        let success = response.get("success").and_then(Value::as_bool).unwrap_or(false);
+        let success = response.get("success").is_some_and(is_true);
         if let Some(url) = response.get("files").and_then(|f| f.get(0)).and_then(|f| str_at(f, "url")).filter(|_| success) {
             let result_url = config.pomf_uploader.result_url.clone().unwrap_or_default();
             result.url = if !url::has_prefix(url) && !result_url.is_empty() { url::combine(&url::fix_prefix(&result_url), url) } else { url.to_string() };
@@ -69,7 +85,9 @@ pub fn owncloud(job: &Job, config: &UploadersConfig, data: UploadData, file_name
     }
     let dir = if config.own_cloud_path.is_empty() { "/" } else { config.own_cloud_path.as_str() };
     let path = url::combine(dir, file_name);
-    let encoded_path = url::combine(dir, &url::url_encode(file_name, false));
+    // The folder's other characters are escaped as the request is sent; these two would end the path.
+    let encoded_dir = dir.replace('#', "%23").replace('?', "%3F");
+    let encoded_path = url::combine(&encoded_dir, &url::url_encode(file_name, false));
     let upload_url = url::fix_prefix(&url::combine(&url::combine(&config.own_cloud_host, "remote.php/webdav"), &encoded_path));
     let headers = vec![basic_auth_header(&config.own_cloud_username, &config.own_cloud_password), ("OCS-APIREQUEST".into(), "true".into())];
     let body = Body::Stream { data, content_type: Some(http::mime_type(file_name)) };
@@ -113,7 +131,7 @@ pub fn owncloud(job: &Job, config: &UploadersConfig, data: UploadData, file_name
     if let Some(v) = json(&sr.text) {
         let ocs = v.get("ocs");
         let meta = ocs.and_then(|o| o.get("meta"));
-        let statuscode = meta.and_then(|m| m.get("statuscode")).and_then(Value::as_i64).unwrap_or(0);
+        let statuscode = meta.and_then(|m| m.get("statuscode")).and_then(integer).unwrap_or(0);
         if statuscode == 100 {
             if let Some(mut link) = ocs.and_then(|o| o.get("data")).and_then(|d| str_at(d, "url")).map(str::to_string) {
                 if config.own_cloud_use_preview_links && sharex_core::files::is_image_file(Path::new(&path)) {
@@ -353,8 +371,10 @@ impl LocalhostAccount {
         self.localhost_root.as_deref().unwrap_or("")
     }
 
+    /// The sub folder as it is on disk. C# makes it with the URL parser, which put `a b` into a folder named `a%20b`.
     fn sub_folder(&self) -> String {
-        sharex_core::name_parser::NameParser::parse_with(sharex_core::name_parser::NameParserType::Url, &self.sub_folder_path.as_deref().unwrap_or("").replace("%host", &expand_folder(self.root())))
+        let folder = self.sub_folder_path.as_deref().unwrap_or("").replace("%host", &expand_folder(self.root()));
+        NameParser::parse_with(NameParserType::FilePath, &folder)
     }
 
     fn remote_protocol(&self) -> &'static str {
@@ -366,6 +386,14 @@ impl LocalhostAccount {
             "sftp" => "sftp://",
             _ => "http://",
         }
+    }
+
+    /// The home path with the account's port after its host, unless it names one. C# puts the port after the whole path.
+    fn with_port(&self, home: &str) -> String {
+        let (host, rest) = home.split_at(home.find('/').unwrap_or(home.len()));
+        // The colons inside the brackets of an IPv6 address are not a port's.
+        let named = host.rsplit(']').next().is_some_and(|after| after.contains(':'));
+        if named || matches!(self.port, 0 | 80) { home.to_string() } else { format!("{host}:{}{rest}", self.port) }
     }
 
     /// `GetLocalhostPath`.
@@ -388,15 +416,13 @@ impl LocalhostAccount {
             auto_add = false;
         }
         let home = url::remove_prefix(&home);
-        let home = sharex_core::name_parser::NameParser::parse_with(sharex_core::name_parser::NameParserType::Url, &home.replace("%host", &expand_folder(self.root())));
+        // URL encoded by the parser. C# encodes it again, `%` signs and the port's colon included.
+        let home = NameParser::parse_with(NameParserType::Url, &home.replace("%host", &expand_folder(self.root())));
         let (mut path, protocol) = if home.is_empty() {
             (local_file_path(&expand_folder(self.root())), "file://")
         } else {
-            (url::url_encode(&home, true), self.remote_protocol())
+            (self.with_port(&home), self.remote_protocol())
         };
-        if self.port != 80 && self.port != 0 {
-            path = format!("{path}:{}", self.port);
-        }
         if auto_add {
             path = url::combine(&path, &sub);
         }
@@ -701,7 +727,12 @@ pub fn custom(
     // `CustomTextUploader`: a form data body with no file form name sends the arguments alone, and the text goes where
     // `{input}` is. The image and file uploaders ask for the file form name.
     let arguments_only = kind == CustomUploaderDestinationType::TextUploader && item.body == CustomUploaderBody::MultipartFormData && item.file_form_name.is_empty();
-    let data = if arguments_only { None } else { data };
+    // A text goes out as UTF-8, whatever the encoding of the file it came from.
+    let data = match kind {
+        _ if arguments_only => None,
+        k if k == CustomUploaderDestinationType::TextUploader => Some(UploadData::from(input.input.as_bytes().to_vec())),
+        _ => data,
+    };
     if let Some(response) = item.send(job, &input, data, interaction, &mut result) {
         item.parse_response(&mut result, &response, &input, kind == CustomUploaderDestinationType::URLShortener, interaction);
     }
@@ -722,6 +753,38 @@ pub(crate) fn login_required(service: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_and_numbers_are_read_as_servers_write_them() {
+        use serde_json::json;
+        assert!([json!(true), json!("true"), json!("True"), json!(1)].iter().all(is_true));
+        assert!(![json!(false), json!("false"), json!(0), json!(null), json!("1"), json!([true])].iter().any(is_true));
+        assert_eq!((integer(&json!(100)), integer(&json!("100")), integer(&json!("ok"))), (Some(100), Some(100), None));
+    }
+
+    #[test]
+    fn a_shared_folders_link_is_encoded_once() {
+        let account = |home: &str, sub: &str| LocalhostAccount {
+            localhost_root: Some("root".into()),
+            http_home_path: Some(home.into()),
+            sub_folder_path: Some(sub.into()),
+            http_home_path_auto_add_sub_folder_path: true,
+            ..Default::default()
+        };
+        let a = account("cdn.example.com/⇧ up", "my shots/é");
+        assert_eq!(a.uri("a b.png"), "http://cdn.example.com/%e2%87%a7%20up/my%20shots/%C3%A9/a%20b.png");
+        // The file goes to the folder the link names.
+        assert_eq!(a.local_path("a b.png"), Some(Path::new("root").join("my shots/é").join("a b.png")));
+        // Typed encoded already, and with a port.
+        assert_eq!(account("cdn.example.com:8080/a%20b", "").uri("x.png"), "http://cdn.example.com:8080/a%20b/x.png");
+        assert_eq!(account("example.com", "100%25").uri("x.png"), "http://example.com/100%2525/x.png");
+        // The account's own port goes to the host, which may name another one, and not into the link of a file.
+        let on_port = |home: &str| LocalhostAccount { port: 8080, ..account(home, "") }.uri("x.png");
+        assert_eq!(on_port("example.com/shots"), "http://example.com:8080/shots/x.png");
+        assert_eq!(on_port("[::1]"), "http://[::1]:8080/x.png");
+        assert_eq!(on_port("example.com:81/shots"), "http://example.com:81/shots/x.png");
+        assert!(!on_port("").contains("8080"));
+    }
 
     #[test]
     fn a_shared_folder_copy_reports_and_stops() {

@@ -6,6 +6,8 @@ use crate::name_parser::{NameParser, NameParserType};
 use crate::paths::{AppPaths, absolute_path};
 use crate::settings::{ApplicationConfig, TaskSettings};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// What is known about a capture (`TaskMetadata`).
 #[derive(Clone, Debug, Default)]
@@ -103,7 +105,11 @@ pub fn get_screenshots_folder(
 
 /// `FileHelpers.GetUniqueFilePath`: `name (2).png`, `name (3).png`, ...
 pub fn unique_file_path(path: &Path) -> PathBuf {
-    if !path.exists() {
+    unique_path(path, |p| p.exists())
+}
+
+fn unique_path(path: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    if !taken(path) {
         return path.to_path_buf();
     }
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -135,7 +141,7 @@ pub fn unique_file_path(path: &Path) -> PathBuf {
     loop {
         number += 1;
         let candidate = folder.join(format!("{stem} ({number}){ext}"));
-        if !candidate.exists() {
+        if !taken(&candidate) {
             return candidate;
         }
     }
@@ -150,17 +156,40 @@ pub enum ExistingFile {
     Cancel,
 }
 
-/// `TaskHelpers.HandleExistsFile` without the dialog.
+/// The paths [`handle_exists_file`] gave that have no file yet: it is written in the background, and another task that
+/// wanted the same name meanwhile would overwrite it.
+static PROMISED: Mutex<Vec<(PathBuf, Instant)>> = Mutex::new(Vec::new());
+/// How long a path stays promised when nothing says what became of it. A download can wait for others first.
+const PROMISE: Duration = Duration::from_secs(600);
+
+fn promised() -> std::sync::MutexGuard<'static, Vec<(PathBuf, Instant)>> {
+    PROMISED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || crate::sys::FILE_NAMES_IGNORE_CASE && crate::files::comparable_path(&a.to_string_lossy()) == crate::files::comparable_path(&b.to_string_lossy())
+}
+
+/// The task a path was given to by [`handle_exists_file`] has written its file, or won't: from now on the disk tells
+/// whether the name is free.
+pub fn path_settled(path: &Path) {
+    promised().retain(|(p, _)| !same_path(p, path));
+}
+
+/// `TaskHelpers.HandleExistsFile` without the dialog. The path is the caller's until [`path_settled`].
 pub fn handle_exists_file(path: PathBuf, action: FileExistAction) -> ExistingFile {
-    if !path.exists() {
-        return ExistingFile::Use(path);
-    }
-    match action {
-        FileExistAction::Ask => ExistingFile::Ask(path),
-        FileExistAction::Overwrite => ExistingFile::Use(path),
-        FileExistAction::UniqueName => ExistingFile::Use(unique_file_path(&path)),
-        FileExistAction::Cancel => ExistingFile::Cancel,
-    }
+    let mut promised = promised();
+    promised.retain(|(p, at)| at.elapsed() < PROMISE && !p.exists());
+    let taken = |path: &Path| path.exists() || promised.iter().any(|(p, _)| same_path(p, path));
+    let path = match action {
+        FileExistAction::Overwrite => return ExistingFile::Use(path),
+        _ if !taken(&path) => path,
+        FileExistAction::Ask => return ExistingFile::Ask(path),
+        FileExistAction::UniqueName => unique_path(&path, taken),
+        FileExistAction::Cancel => return ExistingFile::Cancel,
+    };
+    promised.push((path.clone(), Instant::now()));
+    ExistingFile::Use(path)
 }
 
 #[cfg(test)]
@@ -184,6 +213,26 @@ mod tests {
         let max = format!("shot ({}).png", u64::MAX);
         std::fs::write(dir.join(&max), b"x").unwrap();
         assert_eq!(unique_file_path(&dir.join(&max)), dir.join(format!("shot ({}) (2).png", u64::MAX)));
+    }
+
+    #[test]
+    fn a_name_is_not_given_twice_before_its_file_is_there() {
+        let dir = crate::test_support::temp_dir("promised");
+        let (a, second, third) = (dir.join("shot.png"), dir.join("shot (2).png"), dir.join("shot (3).png"));
+        let pick = |action| handle_exists_file(a.clone(), action);
+        assert_eq!(pick(FileExistAction::UniqueName), ExistingFile::Use(a.clone()));
+        assert_eq!(pick(FileExistAction::UniqueName), ExistingFile::Use(second.clone()));
+        assert_eq!(pick(FileExistAction::Ask), ExistingFile::Ask(a.clone()));
+        assert_eq!(pick(FileExistAction::Cancel), ExistingFile::Cancel);
+        assert_eq!(pick(FileExistAction::Overwrite), ExistingFile::Use(a.clone()));
+        // Written: the disk tells. Not written after all: the name is free again.
+        std::fs::write(&a, b"x").unwrap();
+        path_settled(&a);
+        assert_eq!(pick(FileExistAction::UniqueName), ExistingFile::Use(third));
+        path_settled(&second);
+        assert_eq!(pick(FileExistAction::UniqueName), ExistingFile::Use(second));
+        std::fs::remove_file(&a).unwrap();
+        assert_eq!(pick(FileExistAction::UniqueName), ExistingFile::Use(a.clone()));
     }
 
     #[test]

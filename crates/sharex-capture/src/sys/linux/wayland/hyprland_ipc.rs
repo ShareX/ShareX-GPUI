@@ -62,31 +62,61 @@ fn workspace_key(workspace: &Value) -> Option<String> {
     workspace["name"].as_str().filter(|n| !n.is_empty()).map(|n| format!("name:{n}"))
 }
 
-/// `ParseHyprlandClients` of the C# cross-platform app: mapped windows on a workspace that is on screen, pinned ones
-/// first, then floating, then tiled, as Hyprland draws them, each by `focusHistoryID` (the closest it has to Z order):
-/// the focused tiled window can be under a floating one. Hidden ones (the other tabs of a group) are left out.
+/// `ParseHyprlandClients` of the C# cross-platform app: mapped windows on a workspace that is on screen, topmost first
+/// ([`layer`]), each layer by `focusHistoryID` (the closest Hyprland has to Z order). Hidden ones (the other tabs of a
+/// group) are left out.
 fn parse_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
     let monitors: Value = serde_json::from_str(monitors).ok()?;
     let clients: Value = serde_json::from_str(clients).ok()?;
-    let monitors = monitors.as_array()?;
-    let visible: Vec<String> = monitors.iter().flat_map(|m| [workspace_key(&m["activeWorkspace"]), workspace_key(&m["specialWorkspace"])]).flatten().collect();
-    let mut found: Vec<((bool, bool, i64), Window)> = clients
-        .as_array()?
+    let (monitors, clients) = (monitors.as_array()?, clients.as_array()?);
+    let shown = |kind: &str| -> Vec<String> { monitors.iter().filter_map(|m| workspace_key(&m[kind])).collect() };
+    let (active, special) = (shown("activeWorkspace"), shown("specialWorkspace"));
+    let on_screen: Vec<(&Value, Option<String>)> = clients
         .iter()
-        .filter_map(|c| {
-            if c["mapped"].as_bool() == Some(false) || c["hidden"].as_bool() == Some(true) {
-                return None;
-            }
-            let pinned = c["pinned"].as_bool() == Some(true);
-            if !pinned && !workspace_key(&c["workspace"]).is_some_and(|w| visible.contains(&w)) {
-                return None;
-            }
-            let floating = c["floating"].as_bool() == Some(true);
-            Some(((!pinned, !floating, c["focusHistoryID"].as_i64().unwrap_or(i64::MAX)), on_monitor(c, monitors, true)?))
+        .filter(|c| c["mapped"].as_bool() != Some(false) && c["hidden"].as_bool() != Some(true))
+        .map(|c| (c, workspace_key(&c["workspace"])))
+        .filter(|(c, w)| is_pinned(c) || w.as_ref().is_some_and(|w| active.contains(w) || special.contains(w)))
+        .collect();
+    let mut found: Vec<((bool, bool, u8, i64), Window)> = on_screen
+        .iter()
+        .filter_map(|(c, workspace)| {
+            let fullscreen = on_screen.iter().find(|(other, w)| w == workspace && is_fullscreen(other)).map(|(other, _)| focus_order(other));
+            let on_special = workspace.as_ref().is_some_and(|w| special.contains(w));
+            Some(((!is_pinned(c), !on_special, layer(c, fullscreen), focus_order(c)), on_monitor(c, monitors, true)?))
         })
         .collect();
     found.sort_by_key(|(order, _)| *order);
     Some(found.into_iter().map(|(_, w)| w).collect())
+}
+
+fn is_pinned(client: &Value) -> bool {
+    client["pinned"].as_bool() == Some(true)
+}
+
+/// Whether a window is maximized or fullscreen: `fullscreen` is a number, a yes or no in older versions.
+fn is_fullscreen(client: &Value) -> bool {
+    client["fullscreen"].as_bool().unwrap_or_else(|| client["fullscreen"].as_i64().is_some_and(|mode| mode > 0))
+}
+
+/// 0 for the window that had the focus last.
+fn focus_order(client: &Value) -> i64 {
+    client["focusHistoryID"].as_i64().unwrap_or(i64::MAX)
+}
+
+/// Where Hyprland draws a window among those of its workspace, 0 on top. Floating windows are above tiled ones, even a
+/// focused one, and a fullscreen window (`fullscreen` is its [`focus_order`]) covers all but the floating windows
+/// opened over it, which had the focus since. Across workspaces, pinned windows are on top, then the special workspace.
+fn layer(client: &Value, fullscreen: Option<i64>) -> u8 {
+    let floating = client["floating"].as_bool() == Some(true);
+    if is_fullscreen(client) {
+        1
+    } else if floating && fullscreen.is_some_and(|f| focus_order(client) < f) {
+        0
+    } else if floating {
+        2
+    } else {
+        3
+    }
 }
 
 /// Every mapped window, whole, on any workspace, most recently focused first: `ParseHyprlandClients` without a
@@ -102,11 +132,52 @@ fn parse_all_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
     let mut found: Vec<(i64, Window)> = clients
         .as_array()?
         .iter()
-        .filter(|c| c["mapped"].as_bool() != Some(false))
+        .filter(|c| c["mapped"].as_bool() == Some(true))
         .filter_map(|c| Some((c["focusHistoryID"].as_i64().unwrap_or(i64::MAX), on_monitor(c, monitors, false)?)))
         .collect();
     found.sort_by_key(|(focus, _)| *focus);
     Some(found.into_iter().map(|(_, w)| w).collect())
+}
+
+/// Picks the most recently focused window owned by `pid` with the exact non-empty `title`.
+/// Expects `windows` to come from [`all_windows`] (mapped only, ordered by `focusHistoryID`).
+pub(crate) fn select_own_window_handle(windows: &[Window], pid: u32, title: &str) -> Option<u64> {
+    select_own_window_handle_inner(windows, pid, title, false)
+}
+
+/// Like [`select_own_window_handle`], also accepting the main window's ` - <percentage>%` upload progress suffix
+/// (including locale decimal separators such as `,` and `U+066B`) so a changing percentage cannot strand a focus request.
+pub(crate) fn select_own_window_handle_with_progress(windows: &[Window], pid: u32, base_title: &str) -> Option<u64> {
+    select_own_window_handle_inner(windows, pid, base_title, true)
+}
+
+fn select_own_window_handle_inner(windows: &[Window], pid: u32, title: &str, allow_progress: bool) -> Option<u64> {
+    if title.is_empty() {
+        return None;
+    }
+    windows
+        .iter()
+        .find(|w| w.pid == pid && w.handle != 0 && (w.title == title || (allow_progress && w.title.strip_prefix(title).is_some_and(is_progress_suffix))))
+        .map(|w| w.handle)
+}
+
+fn is_progress_suffix(rest: &str) -> bool {
+    let Some(num) = rest.strip_prefix(" - ").and_then(|r| r.strip_suffix('%')) else {
+        return false;
+    };
+    let (whole, frac) = match num.split_once(['.', ',', '\u{066B}']) {
+        Some((w, f)) => (w, Some(f)),
+        None => (num, None),
+    };
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    if let Some(f) = frac
+        && (f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    whole.parse::<u32>().is_ok_and(|w| w < 100 || (w == 100 && frac.is_none_or(|f| f.bytes().all(|b| b == b'0'))))
 }
 
 /// Focuses a window by its address, switching to its workspace (`HyprlandDispatcher.Focus`): a Lua configuration
@@ -296,6 +367,34 @@ mod tests {
     }
 
     #[test]
+    fn a_fullscreen_window_covers_all_but_what_was_opened_over_it() {
+        let shown = r#"{"name":"s4:4"}"#;
+        for fullscreen in ["2", "true"] {
+            let clients = [
+                client(shown, (0, 0), (100, 100), 0, r#","floating":true,"fullscreen":0"#),
+                client(shown, (0, 0), (100, 100), 1, &format!(r#","floating":false,"fullscreen":{fullscreen}"#)),
+                client(shown, (0, 0), (100, 100), 2, r#","floating":true,"fullscreen":false"#),
+                client(shown, (0, 0), (100, 100), 3, r#","floating":false"#),
+                client(shown, (0, 0), (100, 100), 4, r#","floating":true,"pinned":true"#),
+            ];
+            assert_eq!(titles(MONITORS, &clients), ["t4", "t0", "t1", "t2", "t3"]);
+        }
+    }
+
+    #[test]
+    fn the_special_workspace_is_above_the_active_one() {
+        let monitors = MONITORS.replace(r#""address":"","name":"""#, r#""address":"special","name":"special""#);
+        let (shown, special) = (r#"{"name":"s4:4"}"#, r#"{"name":"special"}"#);
+        let clients = [
+            client(shown, (0, 0), (100, 100), 0, r#","floating":true"#),
+            client(shown, (0, 0), (100, 100), 1, r#","fullscreen":2"#),
+            client(special, (0, 0), (100, 100), 2, r#","floating":false"#),
+            client(special, (0, 0), (100, 100), 3, r#","floating":true"#),
+        ];
+        assert_eq!(titles(&monitors, &clients), ["t3", "t2", "t0", "t1"]);
+    }
+
+    #[test]
     fn matches_workspaces_by_id_where_hyprland_reports_it() {
         let monitors = r#"[{"id":0,"name":"A","x":0,"y":0,"width":100,"height":100,"scale":1,
             "activeWorkspace":{"id":2,"name":"web"},"specialWorkspace":{"id":0,"name":""}}]"#;
@@ -334,13 +433,89 @@ mod tests {
     #[test]
     fn lists_every_mapped_window_for_the_window_menu() {
         let clients = format!(
-            "[{},{},{}]",
+            "[{},{},{},{}]",
             client(r#"{"name":"s22:1"}"#, (-50, 0), (100, 100), 2, ""),
             client(r#"{"name":"s4:4"}"#, (0, 0), (10, 10), 1, ""),
             client(r#"{"name":"s4:4"}"#, (0, 0), (10, 10), 0, "").replace(r#""mapped":true"#, r#""mapped":false"#),
+            client(r#"{"name":"s4:4"}"#, (0, 0), (10, 10), 3, "").replace(r#""mapped":true,"#, ""),
         );
         let found = parse_all_windows(MONITORS, &clients).unwrap();
         assert_eq!(found.iter().map(|w| w.title.as_str()).collect::<Vec<_>>(), ["t1", "t2"]);
         assert_eq!(found[1].rect, (-50.0, 0.0, 100.0, 100.0));
+    }
+
+    #[test]
+    fn selects_only_exact_mapped_window_of_own_process() {
+        let win = |pid, title: &str, handle| Window {
+            title: title.into(),
+            class: "ShareX".into(),
+            pid,
+            handle,
+            monitor: "eDP-1".into(),
+            rect: (0.0, 0.0, 800.0, 600.0),
+            monitor_size: (1920.0, 1080.0),
+        };
+        let windows = [
+            win(99, "ShareX", 0x11),
+            win(42, "ShareX Toast", 0x22),
+            win(42, "sharex", 0x33),
+            win(42, "ShareX", 0),
+            win(42, "ShareX", 0x44),
+            win(42, "ShareX", 0x55),
+        ];
+        assert_eq!(select_own_window_handle(&windows, 42, "ShareX"), Some(0x44));
+        assert_eq!(select_own_window_handle(&windows, 42, "ShareX Settings"), None);
+        assert_eq!(select_own_window_handle(&windows, 42, ""), None);
+        assert_eq!(select_own_window_handle(&windows, 100, "ShareX"), None);
+    }
+
+    #[test]
+    fn parse_all_windows_excludes_unmapped_own_window_before_selection() {
+        let clients = format!(
+            "[{},{}]",
+            client(r#"{"name":"s4:4"}"#, (0, 0), (100, 100), 0, "").replace(r#""mapped":true"#, r#""mapped":false"#).replace(r#""t0""#, r#""ShareX""#).replace(r#""0x1f""#, r#""0x10""#),
+            client(r#"{"name":"s71:2"}"#, (0, 0), (100, 100), 1, "").replace(r#""t1""#, r#""ShareX""#).replace(r#""0x1f""#, r#""0x20""#),
+        );
+        let found = parse_all_windows(MONITORS, &clients).unwrap();
+        assert_eq!(select_own_window_handle(&found, 7, "ShareX"), Some(0x20));
+    }
+
+    #[test]
+    fn progress_suffix_matcher_accepts_only_valid_upload_percentages() {
+        let win = |pid, title: &str, handle| Window {
+            title: title.into(),
+            class: "ShareX".into(),
+            pid,
+            handle,
+            monitor: "eDP-1".into(),
+            rect: (0.0, 0.0, 800.0, 600.0),
+            monitor_size: (1920.0, 1080.0),
+        };
+        let base = "ShareX Rust 0.5.0 Dev";
+        for ok in [
+            "ShareX Rust 0.5.0 Dev",
+            "ShareX Rust 0.5.0 Dev - 0.0%",
+            "ShareX Rust 0.5.0 Dev - 42.5%",
+            "ShareX Rust 0.5.0 Dev - 42,5%",
+            "ShareX Rust 0.5.0 Dev - 42\u{066B}5%",
+            "ShareX Rust 0.5.0 Dev - 100.0%",
+        ] {
+            let ws = [win(42, ok, 0x77)];
+            assert_eq!(select_own_window_handle_with_progress(&ws, 42, base), Some(0x77), "expected match for {ok}");
+            assert_eq!(select_own_window_handle_with_progress(&ws, 99, base), None, "wrong pid must not match {ok}");
+        }
+        // Exact matcher still rejects progress suffixes (used by settings windows).
+        assert_eq!(select_own_window_handle(&[win(42, "ShareX Rust 0.5.0 Dev - 42.5%", 0x77)], 42, base), None);
+        for bad in [
+            "ShareX Rust 0.5.0 Dev - 100.1%",
+            "ShareX Rust 0.5.0 Dev - 101%",
+            "ShareX Rust 0.5.0 Dev - 42.%",
+            "ShareX Rust 0.5.0 Dev - abc%",
+            "ShareX Rust 0.5.0 Dev - 42.5% extra",
+            "ShareX Rust 0.5.0 Dev - Debug log",
+            "ShareX Toast",
+        ] {
+            assert_eq!(select_own_window_handle_with_progress(&[win(42, bad, 0x77)], 42, base), None, "must reject {bad}");
+        }
     }
 }

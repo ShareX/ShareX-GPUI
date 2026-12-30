@@ -1,7 +1,6 @@
 //! The Adjustments effects (`ShareX.ImageEffectsLib/Adjustments`): color matrices from `SkiaColorMatrixManager`
 //! and the per-pixel color changes of `SkiaImageHelpers`.
 
-use crate::Applied;
 use image::RgbaImage;
 use sharex_core::image_effects::PresetEffect;
 use sharex_imaging::effects::skia;
@@ -174,7 +173,8 @@ fn selective_color(image: &RgbaImage, light: [u8; 3], dark: [u8; 3], palette_siz
     crate::filters::unlock(image.width(), image.height(), px)
 }
 
-pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
+/// The new image.
+pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> RgbaImage {
     let m = match effect.type_name() {
         "Alpha" => alpha(effect.float("Value"), effect.float("Addition")),
         "BlackWhite" => black_white(),
@@ -191,19 +191,19 @@ pub(crate) fn apply(effect: &PresetEffect, image: RgbaImage) -> Applied {
         "Polaroid" => polaroid(),
         "Saturation" => saturation(effect.float("Value")),
         "Sepia" => sepia(effect.float("Value")),
-        "Gamma" => return Applied::Done(Some(change_gamma(&image, effect.float("Value")))),
+        "Gamma" => return change_gamma(&image, effect.float("Value")),
         "ReplaceColor" => {
             let (s, t) = (effect.color("SourceColor"), effect.color("TargetColor"));
             let out = replace_color(&image, s.to_array(), t.to_array(), effect.bool("AutoSourceColor"), effect.int("Threshold"));
-            return Applied::Done(Some(out));
+            return out;
         }
         "SelectiveColor" => {
             let (l, d) = (effect.color("LightColor"), effect.color("DarkColor"));
             // `MathHelpers.Clamp(PaletteSize, 2, 100)` in `Apply`.
             let out = selective_color(&image, [l.r, l.g, l.b], [d.r, d.g, d.b], effect.int("PaletteSize").clamp(2, 100));
-            return Applied::Done(Some(out));
+            return out;
         }
-        _ => return Applied::NotPorted(image),
+        other => unreachable!("{other} is no adjustment"),
     };
-    Applied::Done(Some(apply_matrix(&image, &m)))
+    apply_matrix(&image, &m)
 }

@@ -113,9 +113,12 @@ mod tests {
         mixer.write(AudioMixer::SOURCE_MICROPHONE, start, 9600, &vec![1.5; 9600 * 2], 1.0, true);
         std::thread::sleep(Duration::from_millis(220));
         let mut out = Vec::new();
+        // Up to a moment ago, by the time that really passed: a busy machine can sleep much longer.
+        let frames = |elapsed: Duration| AudioMixer::ns_to_frames(crate::clock::duration_ns(elapsed - SoundCapture::DELAY)) as usize;
+        let before = frames(capture.elapsed());
         capture.read(&mut out);
-        let early = out.len();
-        assert!(early > 0 && early < 9600 * 2);
+        let early = out.len() / 2;
+        assert!(early > 0 && (before..=frames(capture.elapsed())).contains(&early));
         capture.finish(&mut out);
         assert!(out.len() >= 10_560 * 2);
         // The filter holds the last few.

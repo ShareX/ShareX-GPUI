@@ -81,9 +81,9 @@ pub enum Row {
     /// A row with the text it shows that the settings search can't read from it ([`Row::search_text`]).
     Searched { texts: Vec<SharedString>, row: Box<Row> },
     /// A row with a tooltip on its label and control (`Row(label, editor, tooltip)`: `ToolTip.SetTip` on both).
-    /// `when`: the tooltip shows only while it's true ([`Row::tooltip_when`]). `enabled`: whether a row built on render
-    /// is enabled, which the row can't say itself ([`Row::tooltip_while_enabled`]).
-    Tip { text: SharedString, when: Option<Get<bool>>, enabled: Option<Get<bool>>, row: Box<Row> },
+    /// `enabled`: whether a row built on render is enabled, which the row can't say itself
+    /// ([`Row::tooltip_while_enabled`]).
+    Tip { text: SharedString, enabled: Option<Get<bool>>, row: Box<Row> },
     /// Anything else, built on render.
     Custom(Build),
     /// A label with anything built on render in the control column (`Row(label, control)` with a control the
@@ -343,19 +343,13 @@ impl Row {
 
     /// Shows `text` as the row's tooltip ([`Row::Tip`]).
     pub fn tooltip(self, text: impl Into<SharedString>) -> Self {
-        Row::Tip { text: text.into(), when: None, enabled: None, row: Box::new(self) }
+        Row::Tip { text: text.into(), enabled: None, row: Box::new(self) }
     }
 
     /// [`Row::tooltip`] for a row built on render ([`Row::Custom`]) that is enabled only while `enabled` is true: no
     /// tooltip while it is off, but the text stays its help text.
     pub fn tooltip_while_enabled(self, text: impl Into<SharedString>, enabled: impl Fn(&App) -> bool + 'static) -> Self {
-        Row::Tip { text: text.into(), when: None, enabled: Some(Rc::new(enabled)), row: Box::new(self) }
-    }
-
-    /// [`Row::tooltip`] only while `when` is true (a `ToolTip.Tip` bound to a setting, null otherwise), whether the row
-    /// is enabled or not: `BindDisabledTip` (`ToolTip.ShowOnDisabled`) uses it to say why a control is off.
-    pub fn tooltip_when(self, text: impl Into<SharedString>, when: impl Fn(&App) -> bool + 'static) -> Self {
-        Row::Tip { text: text.into(), when: Some(Rc::new(when)), enabled: None, row: Box::new(self) }
+        Row::Tip { text: text.into(), enabled: Some(Rc::new(enabled)), row: Box::new(self) }
     }
 
     /// Whether the row's control is enabled now ([`Row::enabled_when`]). Rows built on render count as enabled.
@@ -445,6 +439,15 @@ impl Row {
             Row::Combo { label, .. } | Row::Text { label, .. } | Row::TextArea { label, .. } | Row::Menu { label, .. } | Row::Color { label, .. } => label.clone().unwrap_or_default(),
             Row::Visible { row, .. } | Row::Searched { row, .. } | Row::Tip { row, .. } => row.control_name(),
             _ => SharedString::default(),
+        }
+    }
+
+    /// The text of a check box row.
+    fn check_label(&self) -> Option<SharedString> {
+        match self {
+            Row::Check { label, .. } => Some(label.clone()),
+            Row::Visible { row, .. } | Row::Searched { row, .. } | Row::Tip { row, .. } => row.check_label(),
+            _ => None,
         }
     }
 
@@ -652,6 +655,9 @@ pub struct SettingsView {
     inputs: HashMap<String, (Entity<InputState>, Subscription)>,
     /// The states of the `Row::TextArea` boxes, by row key.
     text_areas: HashMap<String, (Entity<TextareaState>, Subscription)>,
+    /// The name screen readers read for a text box without a label while the rows are built: the check box right above
+    /// it, which turns it on, else its card's title.
+    unlabelled: SharedString,
     /// The stored value each `Row::TextButtons` box last showed, by row key.
     synced: HashMap<String, String>,
     /// The value of each `Row::Number` box, by row key.
@@ -799,6 +805,7 @@ impl SettingsView {
             color_buttons: Rc::default(),
             inputs: HashMap::new(),
             text_areas: HashMap::new(),
+            unlabelled: SharedString::default(),
             synced: HashMap::new(),
             numbers: HashMap::new(),
             focus: crate::focus::initial_focus(window, cx),
@@ -1121,7 +1128,7 @@ impl SettingsView {
                 step(e, window, cx);
             }
         };
-        let number_box = crate::form::number_box_spin(key, enabled, spin_dirs, 130.0, input, press(true), press(false), &p, &d);
+        let number_box = crate::form::number_box_spin(key, enabled, spin_dirs, 130.0, input, &state, press(true), press(false), &p, &d);
         spin.apply(div().id(SharedString::from(format!("{key}-number"))), gpui::Role::SpinButton, on_step)
             .flex()
             .child(with_suffix(number_box.into_any_element(), suffix, &p))
@@ -1229,7 +1236,7 @@ impl SettingsView {
                 // A disabled box takes no input and no pointer, so neither its menu nor its variables open, and Tab
                 // passes it by.
                 crate::focus::skip_input(&state, !enabled, cx);
-                let input = crate::text_menu::input(disabled_text(crate::a11y::text_input(frame_input(&state), row.control_name()), enabled, &p), &state);
+                let input = crate::text_menu::input(disabled_text(crate::a11y::text_input(frame_input(&state), if label.is_some() { row.control_name() } else { self.unlabelled.clone() }), enabled, &p), &state);
                 let input = match code_menu {
                     Some(entries) => input.code_menu(entries.clone()),
                     None => input,
@@ -1298,7 +1305,8 @@ impl SettingsView {
             }
             Row::Buttons { buttons, enabled } => {
                 let enabled = enabled.as_ref().is_none_or(|e| e(cx));
-                let mut row = div().my(px(self.compact_margin)).flex().gap(px(self.button_spacing));
+                // Onto a second line in a narrow window, where long translations don't fit beside each other.
+                let mut row = div().my(px(self.compact_margin)).flex().flex_wrap().gap(px(self.button_spacing));
                 for (i, (label, action)) in buttons.iter().enumerate() {
                     let action = action.clone();
                     row = row.child(settings_button_with(SharedString::from(format!("{key}-{i}")), label.clone(), enabled, &p, &d, move |w, cx| action(w, cx)));
@@ -1317,7 +1325,7 @@ impl SettingsView {
                 }
                 // A disabled box takes no input and no pointer, and Tab passes it by, as a disabled button does.
                 crate::focus::skip_input(&state, !enabled, cx);
-                let input = crate::text_menu::input(disabled_text(frame_input(&state), enabled, &p), &state);
+                let input = crate::text_menu::input(disabled_text(crate::a11y::text_input(frame_input(&state), self.unlabelled.clone()), enabled, &p), &state);
                 let mut row = div().flex().items_center().gap(px(*spacing)).child(takes_no_pointer(settings_text_box_for(&state.focus_handle(cx), enabled, &p, &d), enabled).min_w(px(300.0)).flex_1().when_some(*height, |b, h| b.h(px(h))).child(input).child(reveal_input(&state, cx)));
                 for (i, (label, action)) in buttons.iter().enumerate() {
                     let action = action.clone();
@@ -1480,19 +1488,15 @@ impl SettingsView {
                 line.into_any_element()
             }
             Row::Visible { row, .. } | Row::Searched { row, .. } => self.row(key, row, label_width, window, cx),
-            this_row @ Row::Tip { text, when, row, .. } => {
-                // A bound tip is there only while its condition holds, and then on a disabled row too
-                // (`BindDisabledTip`). Otherwise a disabled row shows none (`ToolTip.ShowOnDisabled` is off: a hotkey
-                // that inherits a section disables its card) but keeps the text as its help text.
-                let set = when.as_ref().is_none_or(|when| when(cx));
-                let shown = set && (when.is_some() || this_row.is_enabled(cx));
+            this_row @ Row::Tip { text, row, .. } => {
+                // A disabled row shows no tip (`ToolTip.ShowOnDisabled` is off: a hotkey that inherits a section disables
+                // its card) but keeps the text as its help text.
+                let shown = this_row.is_enabled(cx);
                 // A row with a label puts the tip on the label's text and on its control ([`labeled_row`]), as C# sets
                 // it on both, so the gap between them and the rest of the label's column show none.
                 let id = SharedString::from(format!("{key}-tip"));
                 let tip = Rc::new(RowTip { key: id.clone(), text: text.clone(), shown, taken: std::cell::Cell::new(false) });
-                let control = with_row_tip(tip.clone(), || {
-                    if set { crate::a11y::with_help(text.clone(), || self.row(key, row, label_width, window, cx)) } else { self.row(key, row, label_width, window, cx) }
-                });
+                let control = with_row_tip(tip.clone(), || crate::a11y::with_help(text.clone(), || self.row(key, row, label_width, window, cx)));
                 if tip.taken.get() {
                     return control;
                 }
@@ -2057,6 +2061,7 @@ impl Render for SettingsView {
                     let size = d.settings_section_title_font_size;
                     children.push(section_title(t.clone(), &p).mt(px(crate::layout_round::round(self.section_title_top, window.scale_factor()))).text_size(px(size)).line_height(px(crate::layout_round::round_up(size * theme.line_height, window.scale_factor()))).into_any_element());
                 }
+                self.unlabelled = card.title.clone().unwrap_or_default();
                 for (ri, row) in card.rows.iter().enumerate() {
                     let key = format!("{}-{ci}-{ri}", page.id);
                     if !row.is_visible(cx) {
@@ -2068,6 +2073,7 @@ impl Render for SettingsView {
                         continue;
                     }
                     children.push(self.row(key, row, card.label_width, window, cx).into_any_element());
+                    self.unlabelled = row.check_label().unwrap_or_else(|| card.title.clone().unwrap_or_default());
                 }
                 // A spacing between device pixels (the Tray actions card's 6 at 125%): Avalonia's `StackPanel` rounds
                 // each child's start, not each gap, so the gaps come from the rows' measured heights (#1123).
@@ -2169,7 +2175,7 @@ impl Render for SettingsView {
                                     .child(content.min_w_0().max_w(px(width + d.settings_page_margin.left + d.settings_page_margin.right))),
                                 None => content,
                             })
-                            .map(|d| crate::scroll_bar::reserve(d, &page_scroll, cx))
+                            .map(|d| crate::scroll_bar::page_keys(crate::scroll_bar::reserve(d, &page_scroll, cx), &page_scroll))
                             .child(page_bar),
                     ),
             )
@@ -2220,7 +2226,7 @@ pub fn open_settings_window(
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(gpui::size(px(width), px(SETTINGS_MIN_HEIGHT))),
-        app_id: Some("ShareX".into()),
+        app_id: crate::window_icon::app_id(),
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {

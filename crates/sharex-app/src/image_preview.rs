@@ -35,7 +35,7 @@ pub struct PreviewImage {
 pub(crate) fn preview_texture(image: &image::RgbaImage) -> Arc<RenderImage> {
     let (w, h) = image.dimensions();
     let (tw, th) = crate::image_viewer::model::texture_size((w, h), (w as f32, h as f32));
-    sharex_ui::to_render_image(if (tw, th) == (w, h) { image.clone() } else { image::imageops::thumbnail(image, tw, th) })
+    sharex_ui::to_render_image(if (tw, th) == (w, h) { image.clone() } else { sharex_imaging::resize_thumbnail(image, tw, th) })
 }
 
 impl PreviewImage {

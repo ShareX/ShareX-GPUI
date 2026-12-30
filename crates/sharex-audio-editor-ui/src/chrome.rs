@@ -323,8 +323,7 @@ impl AudioEditorWindow {
     /// The squares to choose a track's colour from.
     pub(crate) fn color_squares(&self, id: sharex_audio_editor::model::Id, now: u8, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div().flex().gap(px(5.0)).children((0..sharex_audio_editor::model::COLORS).map(|n| {
-            div()
-                .id(("ae-color", usize::from(n)))
+            sharex_ui::a11y::button(div().id(("ae-color", usize::from(n))), format!("{} {}", tr(sharex_l10n::image_effects::ImageEffectProperty_Color), n + 1))
                 .size(px(16.0))
                 .rounded(px(3.0))
                 .cursor_pointer()

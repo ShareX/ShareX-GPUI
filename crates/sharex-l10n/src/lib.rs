@@ -226,24 +226,11 @@ mod tests {
         set_language("en");
         assert_eq!(tr(main::StartScreen_RunAtLogin), "Run ShareX when you log in");
         assert_eq!(tr(main::ApplicationSettingsWindow_System), "System");
-        assert_eq!(tr(screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg_Unix), "Path to ffmpeg");
         for language in ["de", "ja-JP", "ar-YE"] {
             assert_eq!(set_language(language), language);
-            // These name no part of Windows.
-            for (key, windows) in [
-                (main::StartScreen_RunAtLogin, "Windows"),
-                (screen_capture::FFmpegOptionsWindow_No_devices_found_Unix, "DirectShow"),
-            ] {
-                assert!(!tr(key).contains(windows), "{language}");
-            }
+            // It names no part of Windows.
+            assert!(!tr(main::StartScreen_RunAtLogin).contains("Windows"), "{language}");
             assert_ne!(tr(main::StartScreen_RunAtLogin), "Run ShareX when you log in", "{language}");
-            for (rust_only, sharex) in [
-                (screen_capture::FFmpegOptionsWindow_Browse_for_ffmpeg_Unix, screen_capture::FFmpegOptionsWindow_Browse_for_ffmpeg),
-                (screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg_Unix, screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg),
-            ] {
-                assert!(tr(sharex).contains("ffmpeg.exe"), "{language}");
-                assert_eq!(tr(rust_only), tr(sharex).replace("ffmpeg.exe", "ffmpeg"), "{language}");
-            }
         }
         set_language("en");
     }

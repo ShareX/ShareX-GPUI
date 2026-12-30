@@ -38,12 +38,11 @@ pub(crate) fn items(has_selection: bool) -> &'static [Option<&'static str>] {
     }
 }
 
-/// An item's text and whether it shows enabled. The reference's items are plain `MenuItem`s with a click handler, so
-/// each shows enabled whatever the state, and `Execute` does nothing for one that can't run now (Reselect with no
-/// earlier selection, Undo with no history); only a command with no port yet shows disabled here.
-pub(crate) fn item(id: &str) -> Option<(String, bool)> {
-    let command = crate::commands::get(id)?;
-    Some((command.text.clone(), crate::actions::ported(id)))
+/// An item's text. The reference's items are plain `MenuItem`s with a click handler, so each shows enabled whatever the
+/// state, and `Execute` does nothing for one that can't run now (Reselect with no earlier selection, Undo with no
+/// history).
+fn text(id: &str) -> Option<String> {
+    crate::commands::get(id).map(|command| command.text.clone())
 }
 
 impl PhotoEditorWindow {
@@ -67,7 +66,7 @@ impl PhotoEditorWindow {
             .iter()
             .filter_map(|id| match id {
                 None => Some(FlyoutEntry::Separator),
-                Some(id) => item(id).map(|(text, enabled)| FlyoutEntry::item(text, "", Self::run_later(id, window)).enabled(enabled)),
+                Some(id) => text(id).map(|text| FlyoutEntry::item(text, "", Self::run_later(id, window))),
             })
             .collect();
         self.open_flyout(at, entries, true, cx);
@@ -79,7 +78,7 @@ mod tests {
     use super::*;
 
     fn texts(has_selection: bool) -> Vec<String> {
-        items(has_selection).iter().map(|id| id.map_or_else(|| "-".to_string(), |id| item(id).unwrap().0)).collect()
+        items(has_selection).iter().map(|id| id.map_or_else(|| "-".to_string(), |id| text(id).unwrap())).collect()
     }
 
     #[test]
@@ -105,15 +104,5 @@ mod tests {
     fn without_a_selection_the_menu_has_the_history_and_layer_commands() {
         let expected = ["All", "Reselect", "-", "Undo", "Redo", "Paste", "-", "Free Transform", "Duplicate Layer"];
         assert_eq!(texts(false), expected);
-    }
-
-    #[test]
-    fn every_item_is_ported_and_shows_enabled() {
-        // As the reference's plain `MenuItem`s: enabled in every state, also where the command can't run now.
-        for has_selection in [true, false] {
-            for id in items(has_selection).iter().flatten() {
-                assert_eq!(item(id).map(|(_, enabled)| enabled), Some(true), "{id}");
-            }
-        }
     }
 }

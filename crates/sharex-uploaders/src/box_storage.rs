@@ -25,42 +25,6 @@ pub struct BoxFileInfo {
     pub entries: Vec<BoxFileEntry>,
 }
 
-/// Builds Box's OAuth 2.0 authorization URL (`Box.GetAuthorizationURLAsync`).
-pub fn authorization_url(client_id: &str) -> String {
-    authorization_url_with(client_id, AUTHORIZE_URL)
-}
-
-pub fn authorization_url_with(client_id: &str, authorize_url: &str) -> String {
-    url::with_query(
-        authorize_url,
-        &[("response_type".into(), "code".into()), ("client_id".into(), client_id.into())],
-    )
-}
-
-/// Exchanges a Box authorization `code` against a configurable token endpoint, for tests.
-pub fn exchange_code_at(
-    job: &Job,
-    errors: &mut Vec<String>,
-    info: &mut OAuth2Info,
-    code: &str,
-    token_url: &str,
-) -> bool {
-    let form = Multipart::new(vec![
-        ("grant_type".into(), "authorization_code".into()),
-        ("code".into(), code.into()),
-        ("client_id".into(), info.client_id.clone()),
-        ("client_secret".into(), info.client_secret.clone()),
-    ]);
-    let Some(resp) = http::request(job, errors, Method::Post, token_url, &[], Body::Multipart(form)) else {
-        return false;
-    };
-    let Some(token) = crate::oauth::oauth2::token_from_response(&resp) else {
-        return false;
-    };
-    info.token = Some(token);
-    true
-}
-
 /// Refreshes an expired Box access token via multipart form data (`Box.RefreshAccessTokenAsync`).
 pub fn refresh_token(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info) -> bool {
     refresh_token_at(job, errors, info, TOKEN_URL)
@@ -325,11 +289,6 @@ mod tests {
 
     #[test]
     fn box_oauth_get_files_upload_share_and_fallback_url() {
-        assert_eq!(
-            authorization_url("box-cid"),
-            "https://www.box.com/api/oauth2/authorize?response_type=code&client_id=box-cid"
-        );
-
         let (base, recorded) = serve_sequence(vec![
             // 1. Exchange code
             ("200 OK", r#"{"access_token":"box-tok-1","refresh_token":"box-ref-1","expires_in":3600,"token_type":"bearer"}"#),
@@ -346,7 +305,9 @@ mod tests {
         let token_url = format!("{base}/token");
         let mut auth = OAuth2Info::new("box-cid", "box-sec");
         let mut errors = Vec::new();
-        assert!(exchange_code_at(&Job::default(), &mut errors, &mut auth, "box-code", &token_url));
+        let mut sign_in = crate::instance_oauth::oauth2_client_config_for("Box").unwrap();
+        sign_in.token_endpoint = token_url.clone();
+        assert!(crate::oauth::oauth2::exchange_code(&Job::default(), &mut errors, &mut auth, &sign_in, "box-code", None));
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(auth.token.as_ref().unwrap().access_token, "box-tok-1");
 
@@ -384,7 +345,7 @@ mod tests {
         assert_eq!(auth.token.as_ref().unwrap().access_token, "box-tok-2");
 
         let reqs = recorded.lock().unwrap();
-        assert!(reqs[0].contains("multipart/form-data") && reqs[0].contains("grant_type") && reqs[0].contains("authorization_code"), "{}", reqs[0]);
+        assert!(reqs[0].contains("grant_type=authorization_code") && reqs[0].contains("code=box-code"), "{}", reqs[0]);
         assert!(reqs[1].starts_with("GET /2.0/folders/99/items HTTP/1.1"), "{}", reqs[1]);
         assert!(reqs[2].starts_with("POST /api/2.0/files/content HTTP/1.1"), "{}", reqs[2]);
         assert!(reqs[2].contains("name=\"parent_id\"\r\n\r\n99\r\n"), "{}", reqs[2]);

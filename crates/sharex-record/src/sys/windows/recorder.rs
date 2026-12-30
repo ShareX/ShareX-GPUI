@@ -1,16 +1,16 @@
 //! Native Windows [`RecorderBackend`] implementation orchestrating WGC, D3D11, WASAPI, camera PiP,
-//! Media Foundation MP4, and shared adaptive GIF encoding.
+//! Media Foundation MP4, and shared GIF encoding.
 
 use super::audio::WasapiCapture;
 use super::camera::{CameraCapture, CameraOverlay};
 use super::capture::{GraphicsCapture, get_capture_targets};
-use super::devices::{ComGuard, MfGuard};
-use super::encoder::{GifFrameBridge, MediaFoundationWriter, VideoTexturePool};
+use super::devices::{ComGuard, MfGuard, SteadyTimers};
+use super::encoder::{MediaFoundationWriter, RecordingWriter, VideoTexturePool, open_writer};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice};
 use super::layout::ns_to_hns;
 use crate::audio_mixer::AudioPump;
 use crate::{
-    AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
+    AudioMixer, CameraCaptureInfo, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -348,6 +348,7 @@ fn run_worker(
 
     let result = (|| -> Result<RecordingResult> {
         let _com = ComGuard::init_mta(false)?;
+        let _timers = SteadyTimers::keep();
         let _mf = if !options.is_gif() || options.capture_camera {
             Some(MfGuard::startup()?)
         } else {
@@ -366,15 +367,16 @@ fn run_worker(
 
         let graphics = GraphicsDevice::new(targets[0].monitor)?;
 
-        let mut writer = if options.is_gif() {
-            None
-        } else {
-            let w = MediaFoundationWriter::create(&graphics, &options, width, height)?;
-            if let Some(note) = &w.adjustment_note {
-                callbacks.emit_diagnostic(note.clone());
-            }
-            Some(w)
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&shared.clock)));
+        // Media Foundation gets its pictures on the graphics card. The bridge copies them to main memory where it has to.
+        let (mut writer, mut bridge) = match open_writer(&graphics, &options, width, height, &shared.clock, &mixer)? {
+            RecordingWriter::MediaFoundation(writer) => (Some(writer), None),
+            RecordingWriter::Bridge(bridge) => (None, Some(bridge)),
         };
+        if let Some(note) = writer.as_ref().and_then(|w| w.adjustment_note.as_ref()) {
+            callbacks.emit_diagnostic(note.clone());
+        }
+        let on_adapter = writer.is_some() || bridge.as_ref().is_some_and(|b| b.takes_nv12());
 
         let fps = writer
             .as_ref()
@@ -384,17 +386,13 @@ fn run_worker(
         let out_h = writer.as_ref().map(|w| w.height).unwrap_or(height);
 
         let mut processor =
-            GpuVideoProcessor::new(&graphics, width, height, fps, !options.is_gif(), out_w, out_h)?;
-        let mut gif_bridge = if options.is_gif() {
-            Some(GifFrameBridge::new(&graphics, &options, width, height)?)
-        } else {
-            None
-        };
+            GpuVideoProcessor::new(&graphics, width, height, fps, on_adapter, out_w, out_h)?;
 
         let encoder_info = writer
             .as_ref()
             .map(|w| w.encoder.clone())
-            .unwrap_or_else(GifWriter::encoder_info);
+            .or_else(|| bridge.as_ref().map(|b| b.encoder_info()))
+            .context("the recording has no encoder")?;
         *shared.encoder.lock().unwrap() = Some(encoder_info.clone());
 
         let textures = if let Some(w) = &writer {
@@ -440,7 +438,6 @@ fn run_worker(
             }
         }
 
-        let mixer = Arc::new(AudioMixer::new(Arc::clone(&shared.clock)));
         let mut audio = if options.has_audio() {
             Some(WasapiCapture::new(&options, Arc::clone(&mixer))?)
         } else {
@@ -497,8 +494,10 @@ fn run_worker(
         let mut next_frame: i64 = 0;
         let mut written: u64 = 0;
         let mut dropped: u64 = 0;
-        let mut audio_pump = options.has_audio().then(|| AudioPump::new(Arc::clone(&mixer)));
+        let mut audio_pump = (options.has_audio() && writer.is_some()).then(|| AudioPump::new(Arc::clone(&mixer)));
         let mut discontinuity = false;
+        // Whether there is something to see that isn't written yet.
+        let mut changed = true;
         let mut next_camera_ns: i64 = 0;
         let mut last_camera_ns: i64 = 0;
         let timer = FrameTimer::new()?;
@@ -511,183 +510,198 @@ fn run_worker(
         };
         let mut resume_wait_start = 0i64;
 
-        while !shared.stop.is_signaled() {
-            if capture.has_ended() {
-                break;
-            }
-            if let Some(err) = audio.as_ref().and_then(|a| a.failure()) {
-                let message =
-                    format!("Windows audio capture failed (the endpoint may have changed or been disconnected): {err}");
-                if written == 0 {
-                    bail!(message);
-                }
-                // A microphone or headset that was unplugged: what is recorded is kept.
-                log::warn!("the recording ended early: {message}");
-                callbacks.emit_diagnostic(format!("Recording ended early: {message}"));
-                break;
-            }
-
-            if shared.clock.is_paused() {
-                let requested_region = {
-                    let ctrl = shared.control.lock().unwrap();
-                    if ctrl.resume_requested {
-                        ctrl.resume_region
-                    } else {
-                        None
-                    }
-                };
-                if let Some(region) = requested_region
-                    && current_region != Some(region)
-                {
-                    let mut moved_opts = options.clone();
-                    moved_opts.target = RecordingTarget::Region(region);
-                    let (moved_targets, _, _) = get_capture_targets(&moved_opts)?;
-                    capture.retarget(&graphics, &processor, moved_targets)?;
-                    current_region = Some(region);
-                    resume_wait_start = RecordingClock::now_ns();
-                }
-
-                // Drain WGC while paused so resume never renders stale frames.
-                capture.update(&graphics, &processor)?;
+        // An error here ends the loop only: what is recorded until then is kept.
+        let recorded = (|| -> Result<()> {
+            while !shared.stop.is_signaled() {
                 if capture.has_ended() {
                     break;
                 }
-                if !capture.has_frame()
-                    && resume_wait_start != 0
-                    && RecordingClock::now_ns() - resume_wait_start > FIRST_FRAME_TIMEOUT_NS
-                {
-                    bail!("Windows did not deliver a frame for the moved recording region.");
+                if let Some(err) = audio.as_ref().and_then(|a| a.failure()) {
+                    // Such as a microphone or headset that was unplugged.
+                    bail!("Windows audio capture failed (the endpoint may have changed or been disconnected): {err}");
                 }
-                write_audio_until(writer.as_ref(), &mut audio_pump, shared.clock.elapsed_ns(), false)?;
-                {
-                    let mut ctrl = shared.control.lock().unwrap();
-                    if ctrl.resume_requested
-                        && ctrl.resume_region == requested_region
-                        && capture.has_frame()
+
+                if shared.clock.is_paused() {
+                    let requested_region = {
+                        let ctrl = shared.control.lock().unwrap();
+                        if ctrl.resume_requested {
+                            ctrl.resume_region
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(region) = requested_region
+                        && current_region != Some(region)
                     {
-                        shared.clock.resume();
-                        ctrl.resume_requested = false;
-                        ctrl.resume_region = None;
+                        let mut moved_opts = options.clone();
+                        moved_opts.target = RecordingTarget::Region(region);
+                        let (moved_targets, _, _) = get_capture_targets(&moved_opts)?;
+                        capture.retarget(&graphics, &processor, moved_targets)?;
+                        changed = true;
+                        current_region = Some(region);
+                        resume_wait_start = RecordingClock::now_ns();
                     }
-                }
-                discontinuity = true;
-                if !shared.clock.is_paused() {
+
+                    // Drain WGC while paused so resume never renders stale frames.
+                    changed |= capture.update(&graphics, &processor)?;
+                    if capture.has_ended() {
+                        break;
+                    }
+                    if !capture.has_frame()
+                        && resume_wait_start != 0
+                        && RecordingClock::now_ns() - resume_wait_start > FIRST_FRAME_TIMEOUT_NS
+                    {
+                        bail!("Windows did not deliver a frame for the moved recording region.");
+                    }
+                    write_audio_until(writer.as_ref(), &mut audio_pump, shared.clock.elapsed_ns(), false)?;
+                    {
+                        let mut ctrl = shared.control.lock().unwrap();
+                        if ctrl.resume_requested
+                            && ctrl.resume_region == requested_region
+                            && capture.has_frame()
+                        {
+                            shared.clock.resume();
+                            ctrl.resume_requested = false;
+                            ctrl.resume_region = None;
+                        }
+                    }
+                    discontinuity = true;
+                    if !shared.clock.is_paused() {
+                        continue;
+                    }
+                    timer.arm_ns(20 * NS_PER_MS);
+                    if unsafe { WaitForMultipleObjects(&wait_handles, false, u32::MAX) }
+                        == WAIT_OBJECT_0
+                    {
+                        break;
+                    }
                     continue;
                 }
-                timer.arm_ns(20 * NS_PER_MS);
-                if unsafe { WaitForMultipleObjects(&wait_handles, false, u32::MAX) }
-                    == WAIT_OBJECT_0
-                {
+
+                let elapsed_ns = shared.clock.elapsed_ns();
+                if fixed_duration_ns > 0 && elapsed_ns >= fixed_duration_ns {
                     break;
                 }
-                continue;
-            }
+                let frame_time_ns = frame_ns(next_frame, fps);
+                if elapsed_ns >= frame_time_ns {
+                    let due_frame = (elapsed_ns as i128 * fps as i128 / NS_PER_SECOND as i128) as i64;
+                    if written > 0 && due_frame > next_frame {
+                        dropped += (due_frame - next_frame) as u64;
+                        next_frame = due_frame;
+                        discontinuity = true;
+                    }
+                    changed |= capture.update(&graphics, &processor)?;
+                    if capture.has_ended() {
+                        break;
+                    }
+                    let ts_ns = frame_ns(next_frame, fps);
+                    let end_ns = frame_ns(next_frame + 1, fps);
 
-            let elapsed_ns = shared.clock.elapsed_ns();
-            if fixed_duration_ns > 0 && elapsed_ns >= fixed_duration_ns {
-                break;
-            }
-            let frame_time_ns = frame_ns(next_frame, fps);
-            if elapsed_ns >= frame_time_ns {
-                let due_frame = (elapsed_ns as i128 * fps as i128 / NS_PER_SECOND as i128) as i64;
-                if written > 0 && due_frame > next_frame {
-                    dropped += (due_frame - next_frame) as u64;
-                    next_frame = due_frame;
-                    discontinuity = true;
-                }
-                capture.update(&graphics, &processor)?;
-                if capture.has_ended() {
-                    break;
-                }
-                let ts_ns = frame_ns(next_frame, fps);
-                let end_ns = frame_ns(next_frame + 1, fps);
-
-                let rented_slot = textures.as_ref().and_then(|pool| pool.try_rent());
-                if textures.is_none() || rented_slot.is_some() {
-                    // Non-fatal camera frame updates on camera's own cadence.
-                    if let Some(cam) = &camera {
-                        let cam_res = (|| -> Result<()> {
-                            if let Some(err) = cam.failure() {
-                                bail!("{err}");
-                            }
-                            if elapsed_ns >= next_camera_ns {
-                                if let Some(sample) = cam.take_latest_frame() {
-                                    if let Some(ov) = &mut camera_overlay {
-                                        ov.update(sample)?;
-                                    }
-                                    last_camera_ns = elapsed_ns;
+                    let rented_slot = textures.as_ref().and_then(|pool| pool.try_rent());
+                    if textures.is_none() || rented_slot.is_some() {
+                        // Non-fatal camera frame updates on camera's own cadence.
+                        if let Some(cam) = &camera {
+                            let cam_res = (|| -> Result<()> {
+                                if let Some(err) = cam.failure() {
+                                    bail!("{err}");
                                 }
-                                let cam_fps = options.camera_frames_per_second.max(1) as i128;
-                                let next_slot =
-                                    (elapsed_ns as i128 * cam_fps / NS_PER_SECOND as i128) + 1;
-                                next_camera_ns =
-                                    ((next_slot * NS_PER_SECOND as i128 + cam_fps - 1) / cam_fps)
-                                        as i64;
+                                if elapsed_ns >= next_camera_ns {
+                                    if let Some(sample) = cam.take_latest_frame() {
+                                        if let Some(ov) = &mut camera_overlay {
+                                            ov.update(sample)?;
+                                            changed = true;
+                                        }
+                                        last_camera_ns = elapsed_ns;
+                                    }
+                                    let cam_fps = options.camera_frames_per_second.max(1) as i128;
+                                    let next_slot =
+                                        (elapsed_ns as i128 * cam_fps / NS_PER_SECOND as i128) + 1;
+                                    next_camera_ns =
+                                        ((next_slot * NS_PER_SECOND as i128 + cam_fps - 1) / cam_fps)
+                                            as i64;
+                                }
+                                if elapsed_ns - last_camera_ns > CAMERA_STALL_TIMEOUT_NS {
+                                    bail!("The camera did not deliver a new frame for ten seconds.");
+                                }
+                                Ok(())
+                            })();
+                            if let Err(err) = cam_res {
+                                if let Some(ov) = &mut camera_overlay {
+                                    ov.disable();
+                                }
+                                changed = true;
+                                camera_overlay_disabled(&callbacks, err);
+                                camera = None;
                             }
-                            if elapsed_ns - last_camera_ns > CAMERA_STALL_TIMEOUT_NS {
-                                bail!("The camera did not deliver a new frame for ten seconds.");
-                            }
-                            Ok(())
-                        })();
-                        if let Err(err) = cam_res {
-                            if let Some(ov) = &mut camera_overlay {
-                                ov.disable();
-                            }
-                            camera_overlay_disabled(&callbacks, err);
-                            camera = None;
                         }
-                    }
 
-                    if let Some(gif) = &gif_bridge {
-                        let bgra_tex = processor.get_bgra_frame(camera_overlay.as_ref())?;
-                        if !gif.try_write_texture(&graphics, &bgra_tex, ts_ns)? {
+                        let accepted = if let Some(bridge) = &mut bridge {
+                            if !bridge.can_accept() {
+                                false
+                            } else {
+                                bridge.write_frame(&mut processor, next_frame as u32, camera_overlay.as_ref(), ts_ns, changed)?
+                            }
+                        } else if let (Some(pool), Some(slot_idx), Some(mf_writer)) =
+                            (&textures, rented_slot, &writer)
+                        {
+                            if let Err(err) = processor.convert(
+                                pool.view(slot_idx),
+                                next_frame as u32,
+                                camera_overlay.as_ref(),
+                            ) {
+                                pool.return_slot(slot_idx);
+                                return Err(err);
+                            }
+                            let sample = pool.create_sample(slot_idx)?;
+                            mf_writer.write_video(
+                                &sample,
+                                ns_to_hns(ts_ns),
+                                ns_to_hns(end_ns - ts_ns),
+                                discontinuity,
+                            )?;
+                            true
+                        } else {
+                            false
+                        };
+
+                        if accepted {
+                            written += 1;
+                            duration_ns = end_ns;
+                            discontinuity = false;
+                            changed = false;
+                            if let Some(tx) = start_tx.take() {
+                                let _ = tx.send(Ok(()));
+                            }
+                        } else {
                             dropped += 1;
-                            next_frame += 1;
-                            continue;
+                            discontinuity = true;
                         }
-                    } else if let (Some(pool), Some(slot_idx), Some(mf_writer)) =
-                        (&textures, rented_slot, &writer)
-                    {
-                        if let Err(err) = processor.convert(
-                            pool.view(slot_idx),
-                            next_frame as u32,
-                            camera_overlay.as_ref(),
-                        ) {
-                            pool.return_slot(slot_idx);
-                            return Err(err);
-                        }
-                        let sample = pool.create_sample(slot_idx)?;
-                        mf_writer.write_video(
-                            &sample,
-                            ns_to_hns(ts_ns),
-                            ns_to_hns(end_ns - ts_ns),
-                            discontinuity,
-                        )?;
+                    } else {
+                        dropped += 1;
+                        discontinuity = true;
                     }
-
-                    written += 1;
-                    duration_ns = end_ns;
-                    discontinuity = false;
-                    if let Some(tx) = start_tx.take() {
-                        let _ = tx.send(Ok(()));
-                    }
-                } else {
-                    dropped += 1;
-                    discontinuity = true;
+                    next_frame += 1;
                 }
-                next_frame += 1;
-            }
 
-            // Allow 50 ms for WASAPI packets to arrive before flushing audio blocks.
-            let audio_until = (shared.clock.elapsed_ns() - 50 * NS_PER_MS).max(0);
-            write_audio_until(writer.as_ref(), &mut audio_pump, audio_until, false)?;
+                // Allow 50 ms for WASAPI packets to arrive before flushing audio blocks.
+                let audio_until = (shared.clock.elapsed_ns() - 50 * NS_PER_MS).max(0);
+                write_audio_until(writer.as_ref(), &mut audio_pump, audio_until, false)?;
 
-            let next_target_ns = frame_ns(next_frame, fps);
-            let remaining_ns = next_target_ns - shared.clock.elapsed_ns();
-            timer.arm_ns(remaining_ns);
-            if unsafe { WaitForMultipleObjects(&wait_handles, false, u32::MAX) } == WAIT_OBJECT_0 {
-                break;
+                let next_target_ns = frame_ns(next_frame, fps);
+                let remaining_ns = next_target_ns - shared.clock.elapsed_ns();
+                timer.arm_ns(remaining_ns);
+                if unsafe { WaitForMultipleObjects(&wait_handles, false, u32::MAX) } == WAIT_OBJECT_0 {
+                    break;
+                }
             }
+            Ok(())
+        })();
+        if let Err(err) = recorded {
+            if written == 0 {
+                return Err(err);
+            }
+            log::warn!("the recording ended early: {err:#}");
+            callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
         }
 
         // Stop and drain audio before writing final audio blocks and finalizing container.
@@ -717,13 +731,13 @@ fn run_worker(
         if let Some(w) = &mut writer {
             w.finish()?;
         }
-        if let Some(gif) = &mut gif_bridge {
+        if let Some(bridge) = &mut bridge {
             drop(capture);
             drop(camera);
             drop(camera_overlay);
             let cb_progress = callbacks.clone();
             let abort_flag = Arc::clone(&shared);
-            gif.finish(
+            bridge.finish(
                 duration_ns,
                 move |pct| cb_progress.emit_encoding_progress(pct),
                 move || abort_flag.aborted.load(Ordering::Acquire),
@@ -808,6 +822,164 @@ mod tests {
             recorder.start().unwrap();
             let result = recorder.wait().unwrap();
             assert!(result.video_frames > 0, "{result:?}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 0);
+        }
+    }
+
+    /// In a virtual machine or a remote session. Run it alone: the switch is the process's.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop"]
+    fn records_without_video_support() {
+        super::super::graphics::WITHOUT_VIDEO.store(true, Ordering::SeqCst);
+        for name in ["software.mp4", "software.gif"] {
+            let path = sharex_test_support::temp_dir("record-software").join(name);
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 402, 300)),
+                capture_system_audio: false,
+                duration: Duration::from_secs(1),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap();
+            assert!(result.video_frames >= 25, "{result:?}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 0);
+            assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temporary file is left");
+        }
+        super::super::graphics::WITHOUT_VIDEO.store(false, Ordering::SeqCst);
+    }
+
+    /// Explicit x264 and x265 on Windows through the CPU-staged bridge path, leaving no stray files.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop"]
+    fn records_x264_and_x265() {
+        use sharex_core::enums::{FFmpegPreset, ScreenRecordVideoEncoder};
+
+        for (video_encoder, want_codec, min_frames) in [
+            (ScreenRecordVideoEncoder::FFmpegX264, "libx264", 15),
+            (ScreenRecordVideoEncoder::FFmpegX265, "libx265", 5),
+        ] {
+            let dir = sharex_test_support::temp_dir("record-builtin-choice");
+            let path = dir.join(format!("{want_codec}.mp4"));
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 403, 301)),
+                capture_system_audio: false,
+                video_encoder,
+                video_preset: FFmpegPreset::ultrafast,
+                video_crf: 26,
+                duration: Duration::from_secs(1),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap();
+            assert!(result.encoder.name.contains(want_codec), "{:?}: {}", video_encoder, result.encoder.name);
+            assert!(result.video_frames >= min_frames, "{video_encoder:?}: {result:?}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 1000, "{video_encoder:?}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left for {video_encoder:?}");
+        }
+    }
+
+    /// Chosen encoders of the graphics card record what was asked for. Those this computer doesn't have are passed over.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn records_with_every_graphics_card_encoder() {
+        
+        let usable = crate::usable_builtin_encoders().unwrap();
+        for encoder in usable.into_iter().filter(|e| !e.has_constant_quality()) {
+            let dir = sharex_test_support::temp_dir("record-graphics-card");
+            let path = dir.join("a.mp4");
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 643, 361)),
+                capture_system_audio: false,
+                video_encoder: encoder,
+                duration: Duration::from_secs(1),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap_or_else(|e| panic!("{encoder:?}: {e:#}"));
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap();
+            println!("{encoder:?}: {result:?}");
+            assert!(result.encoder.is_hardware_accelerated, "{encoder:?}: {result:?}");
+            assert!(result.video_frames >= 25, "{encoder:?}: {result:?}");
+            let file = sharex_ffmpeg::Input::open(&path).unwrap();
+            let video = file.best(sharex_ffmpeg::Kind::Video).unwrap();
+            let codec = if encoder.name().ends_with("H265") { "hevc" } else { "h264" };
+            assert_eq!(video.codec, codec, "{encoder:?}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left for {encoder:?}");
+        }
+    }
+
+    /// H.264 encoders of graphics cards end at 4096 pixels, and Media Foundation goes on with H.265.
+    #[test]
+    #[ignore = "opens the graphics card's encoders: needs a desktop and a graphics card"]
+    fn automatic_takes_another_encoder_for_a_large_recording() {
+        let _com = ComGuard::init_mta(true).unwrap();
+        let _mf = MfGuard::startup().unwrap();
+        let graphics = GraphicsDevice::new(Default::default()).unwrap();
+        let clock = Arc::new(RecordingClock::new());
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let dir = sharex_test_support::temp_dir("record-large");
+        let name = |width, height| {
+            let options = RecordingOptions { output_path: dir.join("a.mp4"), capture_system_audio: false, ..Default::default() };
+            match open_writer(&graphics, &options, width, height, &clock, &mixer).unwrap() {
+                RecordingWriter::MediaFoundation(writer) => writer.encoder.name.clone(),
+                RecordingWriter::Bridge(bridge) => bridge.encoder_info().name,
+            }
+        };
+        let (usual, large) = (name(1920, 1080), name(5120, 1440));
+        println!("{usual}, {large}");
+        assert!(large.contains("HEVC") || large.contains("H265") || large.contains("H.265"), "{large}");
+    }
+
+    /// Sizes a graphics card's encoder refuses.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn records_small_regions() {
+        for (width, height) in [(130, 70), (1000, 40), (100, 600), (2, 2)] {
+            let path = sharex_test_support::temp_dir("record-small").join("small.mp4");
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, width, height)),
+                capture_system_audio: false,
+                duration: Duration::from_millis(500),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap_or_else(|e| panic!("{width}x{height}: {e:#}"));
+            assert!(result.video_frames > 5, "{width}x{height}: {result:?}");
+        }
+    }
+
+    /// A region moved off every screen while paused can't be captured: what was recorded before is still finished.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn an_error_keeps_what_is_recorded() {
+        for name in ["kept.mp4", "kept.gif"] {
+            let path = sharex_test_support::temp_dir("record-error").join(name);
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 320, 240)),
+                capture_system_audio: false,
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            recorder.pause().unwrap();
+            recorder.resume(Some(PixelRect::new(-90_000, -90_000, 320, 240))).unwrap();
+            let result = recorder.wait().unwrap();
+            assert!(result.video_frames > 0, "{result:?}");
+            assert!(result.duration < Duration::from_secs(5), "{result:?}");
             assert!(std::fs::metadata(&path).unwrap().len() > 0);
         }
     }

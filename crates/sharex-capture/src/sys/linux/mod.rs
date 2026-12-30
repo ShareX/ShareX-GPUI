@@ -250,13 +250,14 @@ pub(crate) fn wayland_monitors() -> anyhow::Result<Vec<MonitorInfo>> {
     wayland::xdg_output::outputs_without_xcap()
 }
 
-/// The focused window from Hyprland or KDE and its client area: `Some(None)` when there is none, `None` elsewhere or when
-/// the compositor does not answer, for the caller to ask xcap.
+/// The focused window from Hyprland, KDE or Sway and its client area: `Some(None)` when there is none, `None`
+/// elsewhere or when the compositor does not answer, for the caller to ask xcap.
 pub(crate) fn compositor_active_window() -> Option<Option<(WindowInfo, PixelRect)>> {
     let active = match window_list_source() {
         WindowListSource::Hyprland => wayland::hyprland_ipc::active_window()?.into_iter().collect(),
         WindowListSource::Kde => wayland::kde_windows::active_window()?,
-        WindowListSource::Sway | WindowListSource::X11 => return None,
+        WindowListSource::Sway => wayland::sway_ipc::active_window()?.into_iter().collect(),
+        WindowListSource::X11 => return None,
     };
 
     if active.is_empty() {
@@ -268,7 +269,7 @@ pub(crate) fn compositor_active_window() -> Option<Option<(WindowInfo, PixelRect
     Some(with_client_area(found))
 }
 
-/// The window that comes first and its client area, which comes second. Hyprland only reports the whole window.
+/// The window that comes first and its client area, which comes second. Hyprland and Sway only report the whole window.
 fn with_client_area(found: Vec<WindowInfo>) -> Option<(WindowInfo, PixelRect)> {
     let mut found = found.into_iter();
     let window = found.next()?;
@@ -293,6 +294,41 @@ pub(crate) fn compositor_activate(handle: u64) -> Option<bool> {
         return Some(true);
     }
     wayland::hyprland_ipc::focus(handle).then_some(false)
+}
+
+fn hyprland_focus_available_for(signature: Option<&std::ffi::OsStr>) -> bool {
+    signature.is_some_and(|s| !s.is_empty())
+}
+
+/// Whether Hyprland's IPC socket is configured in this session.
+pub(crate) fn hyprland_focus_available() -> bool {
+    hyprland_focus_available_for(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref())
+}
+
+/// Focuses a mapped Hyprland window owned by this process with the exact non-empty `title`.
+/// Returns `false` outside Hyprland, when no window matches, or when the focus IPC call fails.
+pub(crate) fn focus_own_window_by_title(title: &str) -> bool {
+    focus_own_window(title, false)
+}
+
+/// Like [`focus_own_window_by_title`], also accepting the main window's ` - <percentage>%` progress suffix.
+pub(crate) fn focus_own_main_window_by_title(base_title: &str) -> bool {
+    focus_own_window(base_title, true)
+}
+
+fn focus_own_window(title: &str, allow_progress: bool) -> bool {
+    if !hyprland_focus_available() || title.is_empty() {
+        return false;
+    }
+    let Some(windows) = wayland::hyprland_ipc::all_windows() else { return false };
+    let pid = std::process::id();
+    let handle = if allow_progress {
+        wayland::hyprland_ipc::select_own_window_handle_with_progress(&windows, pid, title)
+    } else {
+        wayland::hyprland_ipc::select_own_window_handle(&windows, pid, title)
+    };
+    let Some(handle) = handle else { return false };
+    compositor_activate(handle).is_some()
 }
 
 /// `window` in the desktop pixels of `monitors`; `None` when its monitor is not among them.
@@ -524,6 +560,13 @@ mod tests {
         assert_eq!(found.iter().map(|w| (w.title.as_str(), w.pid)).collect::<Vec<_>>(), [("ShareX", own), ("Terminal", own + 1)]);
         assert_eq!(found[0].bounds, PixelRect { x: 265, y: 48, width: 3560, height: 2097 });
         assert!(collect_hyprland_windows(Vec::new(), &[monitor("eDP-1", 0)]).is_some_and(|w| w.is_empty()));
+    }
+
+    #[test]
+    fn hyprland_focus_is_disabled_without_signature() {
+        assert!(!hyprland_focus_available_for(None));
+        assert!(!hyprland_focus_available_for(Some(std::ffi::OsStr::new(""))));
+        assert!(hyprland_focus_available_for(Some(std::ffi::OsStr::new("instance-1"))));
     }
 
     #[test]

@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use sharex_ui::form::SpinKeys as _;
 use sharex_ui::text_undo::SetText as _;
 
 /// `TaskHelpers.OpenAnimatedGifTrimmer(inputFilePath, taskSettings)`: a new window, loading `file` when given.
@@ -43,7 +44,7 @@ pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
         window_min_size: Some(size(px(760.0), px(620.0))),
         is_resizable: true,
-        app_id: Some("ShareX".into()),
+        app_id: sharex_ui::window_icon::app_id(),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -830,7 +831,6 @@ impl GifTrimmerWindow {
                 cx.notify();
             })
         };
-        let (step_up, step_down) = (step(true), step(false));
         // A button stops at its end of the range (`SetValidSpinDirection`).
         let value = self.state.as_ref().map(|s| s.output_size()).map(|(w, h)| if height { h } else { w });
         let (can_up, can_down) = (enabled && value.is_some_and(|v| v < gif::MAX_OUTPUT_DIMENSION), enabled && value.is_some_and(|v| v > 1));
@@ -841,10 +841,11 @@ impl GifTrimmerWindow {
             .pr(px(0.0))
             .when(!enabled, |d| d.opacity(0.5))
             .child(div().flex_1().min_w_0().mr(px(8.0)).child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0().disabled(!enabled), name).text_center(), state)))
+            .spin_keys(state, can_up.then(|| step(true)), can_down.then(|| step(false)))
             .child(
                 sharex_ui::text_menu::keeps_press(div().h_full().flex())
-                    .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step_up))
-                    .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-down")), false, can_down, p, step_down)),
+                    .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-up")), true, can_up, p, step(true)))
+                    .child(sharex_ui::form::spin_button(SharedString::from(format!("{id}-down")), false, can_down, p, step(false))),
             )
             .into_any_element()
     }

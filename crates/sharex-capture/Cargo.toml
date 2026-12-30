@@ -15,6 +15,8 @@ rayon.workspace = true
 
 [dev-dependencies]
 sharex-test-support.workspace = true
+# The Linux wallpaper lookup, whose tests run everywhere.
+sharex-media.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Direct Wayland capture (`ext-image-copy-capture-v1`, direct `zwlr_screencopy_manager_v1`), SHM buffers, and fallback.
@@ -23,6 +25,8 @@ futures-lite = "2"
 libc = "0.2"
 memmap2 = "0.9"
 libwayshot-xcap = "0.3.3"
+# A JPEG XL wallpaper, read with FFmpeg's libraries.
+sharex-media.workspace = true
 # Hyprland's window list.
 serde_json.workspace = true
 wayland-client = "0.31"
@@ -33,6 +37,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13", default-features = false, features = ["randr", "xfixes", "xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# What to do about a missing Screen Recording permission.
+sharex-l10n.workspace = true
 # Scrolling capture's input: Quartz events for the keys and the wheel, and `NSRunningApplication` to bring the
 # target's app forward (the versions `sharex-record` and GPUI's dependencies already build).
 # The cursor's image drawn at the desktop's scale (`sys/macos/cursor.rs`): a bitmap context and its colour space.
@@ -40,13 +46,13 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 # The window list's layers (#1509): the dictionaries `CGWindowListCopyWindowInfo` returns (the version xcap builds).
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
 # `NSCursor.currentSystemCursor` and its image for the cursor in captures (`sys/macos/cursor.rs`).
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSRunningApplication", "NSCursor", "NSImage", "NSImageRep", "NSGraphicsContext", "NSScreen", "objc2-core-graphics", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSRunningApplication", "NSCursor", "NSImage", "NSImageRep", "NSGraphicsContext", "NSScreen", "NSWorkspace", "objc2-core-graphics", "objc2-core-foundation"] }
 # HDR screenshot colour correction (#1795): ScreenCaptureKit's local-display HDR screenshot.
 # The same objc2 generation `sharex-record` and xcap already build.
 objc2 = "0.6"
 block2 = "0.6"
 dispatch2 = "0.3"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSString", "NSURL"] }
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "alloc", "block2", "objc2-core-foundation", "objc2-core-graphics", "SCScreenshotManager", "SCShareableContent", "SCStream"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

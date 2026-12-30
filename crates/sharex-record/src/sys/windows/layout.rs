@@ -5,6 +5,7 @@
 
 use crate::PixelRect;
 use anyhow::{Result, bail};
+use sharex_core::enums::ScreenRecordVideoEncoder;
 use std::collections::HashSet;
 
 pub const MAX_D3D11_TEXTURE_DIM: u32 = 16_384;
@@ -96,6 +97,97 @@ pub const DEFAULT_HDR_PEAK_NITS: f32 = 1000.0;
 
 pub const HNS_PER_SECOND: i64 = 10_000_000;
 pub const NS_PER_HNS: i64 = 100;
+
+/// One way to write a Windows recording's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriterStep {
+    /// Windows' Media Foundation, with pictures that stay on the graphics card. Its software encoder is taken too, unless
+    /// hardware is required, as when there are other graphics cards to try.
+    MediaFoundation { require_hardware: bool },
+    /// The encoder of FFmpeg's that this names, with pictures that stay on the graphics card where it is the encoder's own.
+    FFmpeg(ScreenRecordVideoEncoder),
+    /// What works without a graphics card: a GIF, and for an MP4 FFmpeg's software H.264 at a bit rate.
+    Processor,
+}
+
+/// What Windows can record with, as far as it is known before anything is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriterChances<'a> {
+    /// The maker of the graphics adapter that shows what is recorded.
+    pub vendor: u32,
+    /// The makers of all graphics adapters.
+    pub vendors: &'a [u32],
+    /// Whether that adapter converts pictures for encoders, which Media Foundation's recording needs.
+    pub has_video: bool,
+}
+
+/// What to try for a recording of `width` by `height`, in order. The first that works records.
+///
+/// A chosen encoder is the only one. `Automatic` starts with the one of the adapter that shows what is recorded, by its
+/// maker's own interface, then takes Media Foundation, then the other adapters, and the processor last. Encoders whose maker
+/// has no adapter here are left out.
+///
+/// On an Intel adapter Media Foundation comes before Quick Sync, which is the same encoder but gets its pictures through
+/// main memory here. Not for a width that isn't a multiple of 16: there are reports of Intel's encoder crashing in Media
+/// Foundation that may come from those, which Quick Sync pads itself.
+pub fn writer_steps(is_gif: bool, encoder: ScreenRecordVideoEncoder, (width, height): (u32, u32), chances: WriterChances) -> Vec<WriterStep> {
+    use ScreenRecordVideoEncoder::{FFmpegAmfH264, FFmpegNvencH264, FFmpegQuickSyncH264};
+    use crate::sys::{AMD, INTEL, NVIDIA};
+    if is_gif {
+        return vec![WriterStep::Processor];
+    }
+    if encoder.is_media_foundation() && chances.has_video {
+        return vec![WriterStep::MediaFoundation { require_hardware: false }];
+    }
+    if encoder != ScreenRecordVideoEncoder::Automatic {
+        return vec![WriterStep::FFmpeg(encoder)];
+    }
+    let ffmpeg = [(NVIDIA, FFmpegNvencH264), (INTEL, FFmpegQuickSyncH264), (AMD, FFmpegAmfH264)];
+    let here = ffmpeg.into_iter().filter(|(vendor, _)| chances.vendors.contains(vendor));
+    let (own, others): (Vec<_>, Vec<_>) = here.partition(|(vendor, _)| *vendor == chances.vendor);
+    let steps = |list: Vec<(u32, ScreenRecordVideoEncoder)>| list.into_iter().map(|(_, encoder)| WriterStep::FFmpeg(encoder));
+    let mut order = Vec::new();
+    // Hardware encoders of Media Foundation get black bars around a region that is too small for them. The processor needs none.
+    let small = width < MIN_ENCODER_WIDTH || height < MIN_ENCODER_HEIGHT;
+    let windows = (chances.has_video && !small).then_some(WriterStep::MediaFoundation { require_hardware: true });
+    if chances.vendor == INTEL && width.is_multiple_of(16) {
+        order.extend(windows);
+        order.extend(steps(own));
+    } else {
+        order.extend(steps(own));
+        order.extend(windows);
+    }
+    order.extend(steps(others));
+    order.push(WriterStep::Processor);
+    if chances.has_video {
+        // Without FFmpeg's libraries Windows still has an encoder of its own.
+        order.push(WriterStep::MediaFoundation { require_hardware: false });
+    }
+    order
+}
+
+/// Gives the first of `steps` that `open` can, or an error that says why none could.
+pub fn first_that_opens<T>(steps: &[WriterStep], mut open: impl FnMut(WriterStep) -> Result<T>) -> Result<T> {
+    let mut failures = Vec::new();
+    for &step in steps {
+        match open(step) {
+            Ok(opened) => return Ok(opened),
+            // The one reason there is, as it is.
+            Err(err) if steps.len() == 1 => return Err(err),
+            Err(err) => {
+                let name = match step {
+                    WriterStep::MediaFoundation { .. } => "Media Foundation",
+                    WriterStep::FFmpeg(encoder) => encoder.name(),
+                    WriterStep::Processor => "Software H.264",
+                };
+                log::info!("{name} cannot record this: {err:#}");
+                failures.push(format!("{name}: {err:#}"));
+            }
+        }
+    }
+    let detail = if failures.is_empty() { "none was found".to_owned() } else { failures.join("; ") };
+    bail!("No working video encoder is available ({detail}).")
+}
 
 /// Clamps dimensions to even values for YUV 4:2:0 (NV12) MP4 encoding, or preserves exact pixels for GIF.
 pub fn effective_output_size(width: u32, height: u32, is_gif: bool) -> Result<(u32, u32)> {
@@ -354,14 +446,25 @@ pub struct EncoderAttempt {
     pub enable_hardware_transforms: bool,
 }
 
-/// Builds the ordered Media Foundation H.264/HEVC negotiation ladder (`MediaFoundationWriter.BuildAttempts`).
+/// Whether the encoder named `encoder` can encode this size. Windows' own ("Microsoft AVC DX12 Encoder HMFT"), which
+/// stands in where the graphics card's refuses a size as too small, takes the format and then fails on the first frame.
+pub fn encoder_takes_size(encoder: &str, width: u32, height: u32) -> bool {
+    !encoder.contains("DX12") || (width >= MIN_ENCODER_WIDTH && height >= MIN_ENCODER_HEIGHT)
+}
+
+/// Builds the ordered Media Foundation H.264/HEVC negotiation ladder (`MediaFoundationWriter.BuildAttempts`), of only one
+/// of the two when it was `chosen`.
 pub fn build_encoder_attempts(
     width: u32,
     height: u32,
     fps: u32,
     bitrate: u32,
     require_hardware_encoder: bool,
+    chosen: Option<EncoderCodec>,
 ) -> Vec<EncoderAttempt> {
+    if chosen == Some(EncoderCodec::Hevc) {
+        return build_hevc_attempts(width, height, fps, bitrate, require_hardware_encoder);
+    }
     let mut attempts = Vec::new();
     let mut seen = HashSet::new();
     let mut add = |codec: EncoderCodec,
@@ -380,7 +483,7 @@ pub fn build_encoder_attempts(
             full_media_type,
             enable_hardware_transforms,
         };
-        if seen.insert(candidate) {
+        if chosen.is_none_or(|chosen| chosen == codec) && seen.insert(candidate) {
             attempts.push(candidate);
         }
     };
@@ -400,7 +503,12 @@ pub fn build_encoder_attempts(
     add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, true, true);
     add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, false, true);
 
-    // 3. Pad small regions to hardware minimums (160x128) and align to 16-pixel macroblock boundaries.
+    // 3. A region under the hardware minimums: Windows' software encoder takes it as it is, without black bars.
+    if !require_hardware_encoder && (h264_w < MIN_ENCODER_WIDTH || h264_h < MIN_ENCODER_HEIGHT) {
+        add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, true, false);
+    }
+
+    // Else pad small regions to hardware minimums (160x128) and align to 16-pixel macroblock boundaries.
     let (aligned_w, aligned_h) = h264.align_and_pad(h264_w, h264_h, fps);
     add(EncoderCodec::H264, aligned_w, aligned_h, fps, bitrate, true, true);
     add(EncoderCodec::H264, aligned_w, aligned_h, fps, bitrate, false, true);
@@ -464,6 +572,43 @@ pub fn build_encoder_attempts(
         add(EncoderCodec::H264, w, h, fps30, baseline, false, false);
     }
 
+    attempts
+}
+
+/// The ladder of a chosen HEVC encoder: as asked for, then larger for encoders that refuse small sizes, then with less to
+/// do. Nothing in it is H.264.
+fn build_hevc_attempts(width: u32, height: u32, fps: u32, bitrate: u32, require_hardware_encoder: bool) -> Vec<EncoderAttempt> {
+    let limits = EncoderLimits::HEVC;
+    let mut attempts = Vec::new();
+    let mut add = |(width, height): (u32, u32), frames_per_second: u32, video_bitrate: u32, hardware: bool| {
+        for full_media_type in [true, false] {
+            let candidate = EncoderAttempt {
+                codec: EncoderCodec::Hevc,
+                width,
+                height,
+                frames_per_second,
+                video_bitrate,
+                full_media_type,
+                enable_hardware_transforms: hardware,
+            };
+            if !attempts.contains(&candidate) {
+                attempts.push(candidate);
+            }
+        }
+    };
+    let fitted = |rate: u32| limits.fit_size(width, height, rate, 2);
+    let padded = |rate: u32| {
+        let (w, h) = fitted(rate);
+        limits.align_and_pad(w, h, rate)
+    };
+    add(fitted(fps), fps, bitrate, true);
+    add(padded(fps), fps, bitrate, true);
+    let (slower, lower) = (fps.min(60), bitrate.min(COMPATIBILITY_BITRATE));
+    add(padded(slower), slower, lower, true);
+    if !require_hardware_encoder {
+        add(fitted(slower), slower, lower, false);
+        add(padded(slower), slower, lower, false);
+    }
     attempts
 }
 
@@ -632,9 +777,24 @@ mod tests {
     }
 
     #[test]
+    fn a_small_region_is_encoded_as_it_is_before_it_is_padded() {
+        let sizes = |hardware| -> Vec<(u32, u32, bool)> {
+            build_encoder_attempts(1000, 40, 30, 8_000_000, hardware, None).iter().map(|a| (a.width, a.height, a.enable_hardware_transforms)).collect()
+        };
+        let any = sizes(false);
+        let software = any.iter().position(|a| *a == (1000, 40, false)).unwrap();
+        assert!(software < any.iter().position(|a| *a == (1008, 128, true)).unwrap(), "{any:?}");
+        assert!(sizes(true).iter().all(|a| a.2), "a hardware encoder was asked for");
+        // Windows' stand-in for a card that refuses the size; the card's own is taken at its word.
+        assert!(!encoder_takes_size("Microsoft AVC DX12 Encoder HMFT", 1000, 40));
+        assert!(encoder_takes_size("Microsoft AVC DX12 Encoder HMFT", 1008, 128));
+        assert!(encoder_takes_size("NVIDIA H.264 Encoder MFT", 146, 50));
+    }
+
+    #[test]
     fn encoder_attempt_ladder_respects_hardware_requirement_and_limits() {
         // Standard 1080p@60 with require_hardware_encoder = true: no software attempts.
-        let hw_only = build_encoder_attempts(1920, 1080, 60, 8_000_000, true);
+        let hw_only = build_encoder_attempts(1920, 1080, 60, 8_000_000, true, None);
         assert!(!hw_only.is_empty());
         assert_eq!(hw_only[0].codec, EncoderCodec::H264);
         assert_eq!(EncoderCodec::H264.display_name(), "H.264");
@@ -643,12 +803,12 @@ mod tests {
         assert!(hw_only.iter().all(|a| a.enable_hardware_transforms));
 
         // Same with require_hardware_encoder = false includes software fallback at the end.
-        let with_sw = build_encoder_attempts(1920, 1080, 60, 8_000_000, false);
+        let with_sw = build_encoder_attempts(1920, 1080, 60, 8_000_000, false, None);
         assert!(with_sw.iter().any(|a| !a.enable_hardware_transforms));
         assert!(with_sw.first().unwrap().enable_hardware_transforms);
 
         // 5120x1440 ultrawide exceeds H264_MAX_WIDTH -> tries HEVC first, then downscaled H.264.
-        let ultrawide = build_encoder_attempts(5120, 1440, 60, 16_000_000, true);
+        let ultrawide = build_encoder_attempts(5120, 1440, 60, 16_000_000, true, None);
         assert_eq!(ultrawide[0].codec, EncoderCodec::Hevc);
         assert_eq!((ultrawide[0].width, ultrawide[0].height), (5120, 1440));
         assert!(
@@ -658,11 +818,35 @@ mod tests {
         );
 
         // Tiny 64x64 region gets padded attempt >= 160x128 for hardware minimums.
-        let tiny = build_encoder_attempts(64, 64, 30, 2_000_000, true);
+        let tiny = build_encoder_attempts(64, 64, 30, 2_000_000, true, None);
         assert!(
             tiny.iter()
                 .any(|a| a.width >= MIN_ENCODER_WIDTH && a.height >= MIN_ENCODER_HEIGHT)
         );
+    }
+
+    #[test]
+    fn a_chosen_h264_encoder_is_never_replaced_by_hevc() {
+        for (width, height) in [(1920, 1080), (5120, 1440), (3840, 2160)] {
+            let attempts = build_encoder_attempts(width, height, 60, 16_000_000, true, Some(EncoderCodec::H264));
+            assert!(!attempts.is_empty());
+            assert!(attempts.iter().all(|a| a.codec == EncoderCodec::H264));
+            let (w, h) = EncoderLimits::H264.fit_size(width, height, 60, 2);
+            assert_eq!((attempts[0].width, attempts[0].height), (w, h));
+        }
+    }
+
+    #[test]
+    fn a_chosen_hevc_encoder_is_never_replaced_by_h264() {
+        for (width, height) in [(1920, 1080), (5120, 1440), (64, 64)] {
+            for hardware in [false, true] {
+                let attempts = build_encoder_attempts(width, height, 120, 100_000_000, hardware, Some(EncoderCodec::Hevc));
+                assert!(attempts.iter().all(|a| a.codec == EncoderCodec::Hevc));
+                assert_eq!((attempts[0].width, attempts[0].height, attempts[0].frames_per_second), (width, height, 120));
+                assert_eq!(attempts.iter().all(|a| a.enable_hardware_transforms), hardware);
+                assert!(attempts.iter().any(|a| a.width >= MIN_ENCODER_WIDTH && a.height >= MIN_ENCODER_HEIGHT));
+            }
+        }
     }
 
     #[test]
@@ -705,6 +889,71 @@ mod tests {
         assert!(exact_raw < exact_mjpg);
         assert!(exact_mjpg < higher_fps);
         assert!(exact_mjpg < wrong_res);
+    }
+
+    #[test]
+    fn automatic_starts_with_the_adapter_that_shows_what_is_recorded() {
+        use ScreenRecordVideoEncoder::{Automatic, FFmpegAmfH264, FFmpegNvencH264, FFmpegQuickSyncH264};
+        use WriterStep::{FFmpeg, MediaFoundation, Processor};
+        use crate::sys::{AMD, INTEL, NVIDIA};
+        let all = [AMD, INTEL, NVIDIA];
+        let steps = |vendor, vendors: &[u32], has_video| writer_steps(false, Automatic, (1920, 1080), WriterChances { vendor, vendors, has_video });
+        let windows = MediaFoundation { require_hardware: true };
+        // The processor after everything else.
+        let and_last = |first: &[WriterStep]| [first, &[Processor, MediaFoundation { require_hardware: false }]].concat();
+
+        assert_eq!(steps(NVIDIA, &all, true), and_last(&[FFmpeg(FFmpegNvencH264), windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegAmfH264)]));
+        assert_eq!(steps(AMD, &all, true), and_last(&[FFmpeg(FFmpegAmfH264), windows, FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegQuickSyncH264)]));
+        assert_eq!(steps(INTEL, &all, true), and_last(&[windows, FFmpeg(FFmpegQuickSyncH264), FFmpeg(FFmpegNvencH264), FFmpeg(FFmpegAmfH264)]));
+
+        // Only what is there, and Windows' own first for the adapters of other makers.
+        assert_eq!(steps(INTEL, &[INTEL], true), and_last(&[windows, FFmpeg(FFmpegQuickSyncH264)]));
+        // A width that isn't a multiple of 16.
+        let intel = WriterChances { vendor: INTEL, vendors: &[INTEL], has_video: true };
+        assert_eq!(writer_steps(false, Automatic, (1366, 768), intel), and_last(&[FFmpeg(FFmpegQuickSyncH264), windows]));
+        assert_eq!(steps(0x5143, &[0x5143], true), and_last(&[windows]));
+        // A virtual machine or a remote session, whose adapter has no video support.
+        assert_eq!(steps(0x1414, &[0x1414], false), [Processor]);
+        assert_eq!(steps(0x1414, &[0x1414, NVIDIA], false), [FFmpeg(FFmpegNvencH264), Processor]);
+
+        // A region that Media Foundation would put black bars around.
+        let chances = WriterChances { vendor: NVIDIA, vendors: &[NVIDIA], has_video: true };
+        assert_eq!(writer_steps(false, Automatic, (100, 40), chances), and_last(&[FFmpeg(FFmpegNvencH264)]));
+    }
+
+    #[test]
+    fn a_chosen_encoder_and_a_gif_have_one_step() {
+        for has_video in [false, true] {
+            let chances = WriterChances { vendor: crate::sys::NVIDIA, vendors: &[crate::sys::NVIDIA], has_video };
+            for &encoder in ScreenRecordVideoEncoder::ALL {
+                let steps = |is_gif| writer_steps(is_gif, encoder, (640, 360), chances);
+                assert_eq!(steps(true), [WriterStep::Processor]);
+                if encoder.is_media_foundation() && has_video {
+                    assert_eq!(steps(false), [WriterStep::MediaFoundation { require_hardware: false }]);
+                } else if encoder != ScreenRecordVideoEncoder::Automatic {
+                    // Without video support FFmpeg's writer refuses Media Foundation's, with the reason.
+                    assert_eq!(steps(false), [WriterStep::FFmpeg(encoder)]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_step_that_opens_is_taken_and_every_failure_is_told() {
+        use ScreenRecordVideoEncoder::FFmpegNvencH264;
+        let steps = [WriterStep::FFmpeg(FFmpegNvencH264), WriterStep::MediaFoundation { require_hardware: true }, WriterStep::Processor];
+        let mut tried = Vec::new();
+        let opened = first_that_opens(&steps, |step| {
+            tried.push(step);
+            if step == steps[1] { Ok(step) } else { bail!("no") }
+        });
+        assert_eq!(opened.unwrap(), steps[1]);
+        assert_eq!(tried, steps[..2]);
+
+        let error = |steps: &[WriterStep]| first_that_opens(steps, |_| -> Result<()> { bail!("busy") }).unwrap_err().to_string();
+        assert_eq!(error(&steps), "No working video encoder is available (FFmpegNvencH264: busy; Media Foundation: busy; Software H.264: busy).");
+        assert_eq!(error(&steps[..1]), "busy");
+        assert!(error(&[]).contains("none was found"));
     }
 
     #[test]

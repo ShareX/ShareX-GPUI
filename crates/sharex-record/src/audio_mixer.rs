@@ -273,19 +273,37 @@ impl AudioMixer {
 }
 
 /// Takes the sound out of an [`AudioMixer`] from the start of the recording on, in blocks of 10 ms.
+#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) struct AudioPump {
     mixer: Arc<AudioMixer>,
     block: [i16; 480 * AudioMixer::CHANNELS],
     next_frame: i64,
 }
 
+#[cfg(any(windows, target_os = "macos", test))]
 impl AudioPump {
     pub(crate) fn new(mixer: Arc<AudioMixer>) -> Self {
         Self { mixer, block: [0; 480 * AudioMixer::CHANNELS], next_frame: 0 }
     }
 
+    /// The next block before `end_frame` with its first frame, or `None` when there is none yet. Only whole blocks are
+    /// read unless `partial`, which also reads the rest.
+    fn next_block(&mut self, end_frame: i64, partial: bool) -> Option<(i64, &[i16])> {
+        let block_frames = (self.block.len() / AudioMixer::CHANNELS) as i64;
+        let count = block_frames.min(end_frame - self.next_frame);
+        if count <= 0 || (count < block_frames && !partial) {
+            return None;
+        }
+        let first_frame = self.next_frame;
+        let out = &mut self.block[..count as usize * AudioMixer::CHANNELS];
+        self.mixer.read(first_frame, out);
+        self.next_frame += count;
+        Some((first_frame, out))
+    }
+
     /// Hands what there is up to timeline time `until_ns` to `write`, each block with its first frame. Only whole blocks
     /// are read unless `partial`, which also reads the rest.
+    #[cfg(windows)]
     pub(crate) fn drain_until(
         &mut self,
         until_ns: i64,
@@ -293,15 +311,124 @@ impl AudioPump {
         mut write: impl FnMut(&[i16], i64) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         let end_frame = AudioMixer::ns_to_frames(until_ns.max(0));
-        let block_frames = (self.block.len() / AudioMixer::CHANNELS) as i64;
-        while self.next_frame + block_frames <= end_frame || (partial && self.next_frame < end_frame) {
-            let count = block_frames.min(end_frame - self.next_frame);
-            let out = &mut self.block[..count as usize * AudioMixer::CHANNELS];
-            self.mixer.read(self.next_frame, out);
-            write(out, self.next_frame)?;
-            self.next_frame += count;
+        while let Some((first_frame, samples)) = self.next_block(end_frame, partial) {
+            write(samples, first_frame)?;
         }
         Ok(())
+    }
+}
+
+/// An [`AudioPump`] for a writer that can refuse a block for now: refused blocks are kept, in order, and tried again.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) struct PendingAudioPump {
+    pump: AudioPump,
+    pending: std::collections::VecDeque<(i64, Vec<i16>)>,
+    max_pending_chunks: usize,
+    overflow_logged: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl PendingAudioPump {
+    /// Up to 5 seconds of 10 ms 48 kHz stereo i16 chunks (~960 KB) retained during writer backpressure.
+    const DEFAULT_MAX_PENDING_CHUNKS: usize = 500;
+
+    pub(crate) fn new(mixer: Arc<AudioMixer>) -> Self {
+        Self::with_max_pending(mixer, Self::DEFAULT_MAX_PENDING_CHUNKS)
+    }
+
+    fn with_max_pending(mixer: Arc<AudioMixer>, max_pending_chunks: usize) -> Self {
+        Self {
+            pump: AudioPump::new(mixer),
+            pending: std::collections::VecDeque::new(),
+            max_pending_chunks,
+            overflow_logged: false,
+        }
+    }
+
+    #[cfg(test)]
+    fn pending_len(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Non-blocking drain up to `until_ns`: retries any retained chunks in FIFO order first, then reads newly due
+    /// blocks from the mixer. Zero heap allocations on the uncontended happy path.
+    ///
+    /// When `write` returns `Ok(false)` (backpressured or session not started yet), the chunk is retained in FIFO
+    /// order and subsequent due blocks are pulled from the mixer ring buffer so they cannot be overwritten before
+    /// the writer recovers.
+    pub(crate) fn try_drain_until(
+        &mut self,
+        until_ns: i64,
+        partial: bool,
+        mut write: impl FnMut(&[i16], i64) -> anyhow::Result<bool>,
+    ) -> anyhow::Result<()> {
+        while let Some((first_frame, samples)) = self.pending.front() {
+            if write(samples, *first_frame)? {
+                self.pending.pop_front();
+                if self.pending.is_empty() {
+                    self.overflow_logged = false;
+                }
+            } else {
+                break;
+            }
+        }
+
+        let end_frame = AudioMixer::ns_to_frames(until_ns.max(0));
+        let mut backpressured = !self.pending.is_empty();
+        while let Some((first_frame, samples)) = self.pump.next_block(end_frame, partial) {
+            if !backpressured && write(samples, first_frame)? {
+                continue;
+            }
+            backpressured = true;
+            let samples = samples.to_vec();
+            self.push_pending(first_frame, samples);
+        }
+        Ok(())
+    }
+
+    /// Final drain used after capture sources have stopped: drains through `until_ns` (including any partial tail)
+    /// and retries retained chunks with a short sleep until accepted or `timeout` elapses.
+    /// Returns the number of unaccepted chunks remaining when `timeout` expires.
+    pub(crate) fn flush_remaining_until(
+        &mut self,
+        until_ns: i64,
+        timeout: std::time::Duration,
+        mut write: impl FnMut(&[i16], i64) -> anyhow::Result<bool>,
+    ) -> anyhow::Result<usize> {
+        self.try_drain_until(until_ns, true, &mut write)?;
+        if self.pending.is_empty() {
+            return Ok(0);
+        }
+
+        let deadline = std::time::Instant::now() + timeout;
+        while !self.pending.is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.try_drain_until(until_ns, true, &mut write)?;
+        }
+
+        if !self.pending.is_empty() {
+            self.pump.mixer.mark_discontinuity();
+        }
+        Ok(self.pending.len())
+    }
+
+    fn push_pending(&mut self, first_frame: i64, samples: Vec<i16>) {
+        if self.pending.len() >= self.max_pending_chunks {
+            if self.max_pending_chunks == 0 {
+                self.pump.mixer.mark_discontinuity();
+                return;
+            }
+            self.pending.pop_front();
+            self.pump.mixer.mark_discontinuity();
+            if !self.overflow_logged {
+                self.overflow_logged = true;
+                log::warn!(
+                    "Audio encoder backpressure queue reached {} chunks; dropping oldest audio.",
+                    self.max_pending_chunks
+                );
+            }
+        }
+        self.pending.push_back((first_frame, samples));
     }
 }
 
@@ -453,5 +580,146 @@ mod tests {
         let mut out = vec![0i16; 128 * 2];
         mixer.read(0, &mut out);
         assert!(out.iter().all(|&s| s == 0));
+    }
+
+    #[test]
+    fn pending_pump_retains_and_retries_in_fifo_order_without_dropping() {
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+
+        // Write 50 ms of distinct per-chunk values so FIFO ordering and content integrity are verified.
+        for chunk_idx in 0..5i64 {
+            let val = (chunk_idx + 1) as f32 * 0.1;
+            let pkt = vec![val; 480 * AudioMixer::CHANNELS];
+            mixer.write(
+                AudioMixer::SOURCE_SYSTEM,
+                AudioMixer::frames_to_ns(chunk_idx * 480),
+                480,
+                &pkt,
+                1.0,
+                false,
+            );
+        }
+        // Flush filter lookahead for the last chunk.
+        let tail = vec![0.0f32; 480 * AudioMixer::CHANNELS];
+        mixer.write(
+            AudioMixer::SOURCE_SYSTEM,
+            AudioMixer::frames_to_ns(5 * 480),
+            480,
+            &tail,
+            1.0,
+            false,
+        );
+
+        let mut pump = PendingAudioPump::new(Arc::clone(&mixer));
+        let mut received: Vec<(i64, Vec<i16>)> = Vec::new();
+
+        // Simulate backpressure / session not started for the first 30 ms.
+        pump.try_drain_until(30_000_000, false, |_, _| Ok(false)).unwrap();
+        assert_eq!(pump.pending_len(), 3);
+        assert!(received.is_empty());
+
+        // Accept 2 chunks, then backpressure again while two more chunks become due (40 ms, 50 ms).
+        let mut budget = 2usize;
+        pump.try_drain_until(50_000_000, false, |pcm, first_frame| {
+            if budget == 0 {
+                return Ok(false);
+            }
+            budget -= 1;
+            received.push((first_frame, pcm.to_vec()));
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(received.len(), 2);
+        assert_eq!(pump.pending_len(), 3);
+
+        // Writer recovers: all remaining chunks drain in exact FIFO order without drops.
+        pump.try_drain_until(50_000_000, false, |pcm, first_frame| {
+            received.push((first_frame, pcm.to_vec()));
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(pump.pending_len(), 0);
+        assert_eq!(mixer.discontinuities(), 0);
+
+        let starts: Vec<i64> = received.iter().map(|(at, _)| *at).collect();
+        assert_eq!(starts, vec![0, 480, 960, 1440, 1920]);
+        for (idx, (_, pcm)) in received.iter().enumerate() {
+            assert_eq!(pcm.len(), 480 * AudioMixer::CHANNELS);
+            let expected = ((idx + 1) as f32 * 0.1 * 32767.0) as i16;
+            // Sample well inside the chunk (past the 16-tap filter warmup on chunk 0).
+            assert_eq!(pcm[200 * AudioMixer::CHANNELS], expected);
+        }
+    }
+
+    #[test]
+    fn pending_pump_overflow_bounds_queue_and_marks_discontinuity() {
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut pump = PendingAudioPump::with_max_pending(Arc::clone(&mixer), 3);
+
+        pump.try_drain_until(50_000_000, false, |_, _| Ok(false)).unwrap();
+        assert_eq!(pump.pending_len(), 3);
+        assert_eq!(mixer.discontinuities(), 2);
+
+        let mut starts = Vec::new();
+        pump.try_drain_until(50_000_000, false, |_, first_frame| {
+            starts.push(first_frame);
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(pump.pending_len(), 0);
+        assert_eq!(starts, vec![960, 1440, 1920]);
+    }
+
+    #[test]
+    fn pending_pump_propagates_error_without_dropping_front_chunk() {
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut pump = PendingAudioPump::new(Arc::clone(&mixer));
+
+        pump.try_drain_until(10_000_000, false, |_, _| Ok(false)).unwrap();
+        assert_eq!(pump.pending_len(), 1);
+
+        let err = pump
+            .try_drain_until(10_000_000, false, |_, _| anyhow::bail!("writer failed"))
+            .unwrap_err();
+        assert!(err.to_string().contains("writer failed"));
+        assert_eq!(pump.pending_len(), 1);
+    }
+
+    #[test]
+    fn pending_pump_flush_remaining_handles_partial_tail_and_timeout() {
+        let clock = Arc::new(RecordingClock::new());
+        clock.start(0);
+        let mixer = Arc::new(AudioMixer::new(Arc::clone(&clock)));
+        let mut pump = PendingAudioPump::new(Arc::clone(&mixer));
+
+        // 15 ms -> one 480-frame chunk and one 240-frame partial tail.
+        let mut attempts = 0usize;
+        let mut received = Vec::new();
+        let remaining = pump
+            .flush_remaining_until(15_000_000, std::time::Duration::from_millis(200), |pcm, first_frame| {
+                attempts += 1;
+                if attempts <= 2 {
+                    return Ok(false);
+                }
+                received.push((first_frame, pcm.len() / AudioMixer::CHANNELS));
+                Ok(true)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0);
+        assert_eq!(received, vec![(0, 480), (480, 240)]);
+        assert_eq!(mixer.discontinuities(), 0);
+
+        // Permanently backpressured writer with zero timeout reports remaining chunks and marks discontinuity.
+        let remaining = pump
+            .flush_remaining_until(25_000_000, std::time::Duration::ZERO, |_, _| Ok(false))
+            .unwrap();
+        assert_eq!(remaining, 1);
+        assert_eq!(mixer.discontinuities(), 1);
     }
 }

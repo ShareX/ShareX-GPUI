@@ -5,6 +5,7 @@ use anyhow::{bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 
 /// Gives the files a project names.
@@ -65,10 +66,13 @@ pub fn save<P: Serialize + Clone>(project: &P, version: u32, files: Files<P>, pa
         }
     }
     let json = serde_json::to_vec_pretty(&Written { version, project: &project })?;
+    let path = &sharex_files::linked(path);
     let mut name = path.file_name().context("the file has no name")?.to_os_string();
     name.push(".tmp");
     let temp = path.with_file_name(name);
-    std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, path)).inspect_err(|_| {
+    // On the disk before it replaces the old one: a power cut after an unflushed rename leaves an empty file.
+    let write = |mut file: std::fs::File| file.write_all(&json).and_then(|()| file.sync_all());
+    std::fs::File::create(&temp).and_then(write).and_then(|()| sharex_files::replace(&temp, path)).inspect_err(|_| {
         let _ = std::fs::remove_file(&temp);
     })?;
     Ok(())
