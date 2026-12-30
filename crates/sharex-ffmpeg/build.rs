@@ -78,7 +78,7 @@ fn main() {
                 continue;
             }
             let library = dir.join(name);
-            report(write_if_changed(bytes, &library), name);
+            report(write_if_changed(bytes, &library).map(|()| date_before_this_run(&library)), name);
             // The test binaries and examples run from folders of their own. The libraries are 190 MB, so those get links.
             for sub in ["deps", "examples"] {
                 let sub = dir.join(sub);

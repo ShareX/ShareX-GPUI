@@ -43,4 +43,5 @@ fn write_notice(notice: &str, profile_dir: &Path) {
     {
         panic!("could not write {}: {e}", target.display());
     }
+    date_before_this_run(&target);
 }

@@ -64,6 +64,18 @@ fn target_profile_dirs(build_profile: &std::path::Path) -> Vec<std::path::PathBu
         .collect()
 }
 
+/// Dates a file that a build script writes and watches to when the script was compiled. Cargo runs a script again when a
+/// file it watches is newer than the script's last start, and one the script has just written always is: the next Cargo
+/// command would build every package above the script's again. A copy that is deleted or changed later still runs the
+/// script. When the date can't be set, only that extra build is left.
+#[allow(dead_code)] // Not every script that includes this file writes with a new date.
+fn date_before_this_run(path: &std::path::Path) {
+    let compiled = std::env::current_exe().and_then(std::fs::metadata).and_then(|exe| exe.modified());
+    if let Ok(compiled) = compiled {
+        let _ = std::fs::File::options().write(true).open(path).and_then(|file| file.set_modified(compiled));
+    }
+}
+
 /// The nearest folder above the package whose `Cargo.toml` declares a workspace.
 fn workspace_root() -> Option<std::path::PathBuf> {
     let manifest_dir = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR")?);
