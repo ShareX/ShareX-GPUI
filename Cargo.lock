@@ -8428,7 +8428,6 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "windows 0.101.0",
- "windows-core 0.101.0",
  "windows-sys 0.101.0",
  "x11rb",
  "xcap",
