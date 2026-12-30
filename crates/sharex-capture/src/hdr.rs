@@ -20,6 +20,8 @@ use std::sync::LazyLock;
 const SCENE_REFERRED_SDR_WHITE_NITS: f32 = 80.0;
 /// The peak brightness assumed when the display reports none.
 pub const DEFAULT_HDR_PEAK_NITS: f32 = 1000.0;
+/// The brightest finite half float.
+const HALF_MAX: f32 = 65504.0;
 /// Where the tone curve starts bending.
 const TONE_MAP_KNEE: f32 = 0.75;
 /// How far above SDR white (1.0) the tone curve takes over in full. Between the two it is blended in: the curve gives
@@ -224,7 +226,9 @@ pub fn tone_map_shoulder(value: f32, relative_peak: f32) -> f32 {
 /// then brought into sRGB towards grey, keeping their luminance and hue direction. Just above SDR white the clipped
 /// colour is blended into that ([`TONE_MAP_BLEND`], not in ShareX), so the result has no step there.
 pub fn tone_map_and_compress_gamut(rgb: [f32; 3], relative_peak: f32) -> [f32; 3] {
-    let [mut r, mut g, mut b] = rgb.map(|c| c.max(0.0));
+    // A half float can hold infinity, which the curve would turn into NaN, and so into black: the brightest finite one
+    // instead. `clamp` would keep a NaN.
+    let [mut r, mut g, mut b] = rgb.map(|c| c.max(0.0).min(HALF_MAX));
     let brightest = r.max(g).max(b);
     if brightest <= 1.0 {
         return [r, g, b];
@@ -479,6 +483,15 @@ mod tests {
         }
         let grey = |v: f32| linear_to_srgb_byte(tone_map_and_compress_gamut([v; 3], 5.0)[0]);
         assert!((240..255).contains(&grey(1.25)) && grey(1.25) < grey(2.5), "{} {}", grey(1.25), grey(2.5));
+    }
+
+    /// An infinite channel is as bright as it gets, not black.
+    #[test]
+    fn infinite_highlights_are_not_black() {
+        let byte = |rgb: [f32; 3]| tone_map_and_compress_gamut(rgb, 5.0).map(linear_to_srgb_byte);
+        assert_eq!(byte([f32::INFINITY; 3]), [255; 3]);
+        assert_eq!(byte([f32::INFINITY, 0.0, 0.0])[0], 255);
+        assert_eq!(byte([f32::NAN, f32::NEG_INFINITY, 0.5])[..2], [0, 0]);
     }
 
     fn display(bounds: PixelRect, rotation: Rotation, sdr_white_scale: f32) -> HdrDisplay {
