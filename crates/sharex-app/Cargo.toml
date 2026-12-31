@@ -96,7 +96,7 @@ windows-sys = { version = "0.101", features = ["Win32_Devices_Display", "Win32_F
 windows = { version = "0.101", features = ["UI_ViewManagement", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-tray-icon = { version = "0.28", default-features = false }
+tray-icon = { version = "0.29", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The system accent color (`NSColor.controlAccentColor` in sRGB under `NSApp.effectiveAppearance`) and its change
