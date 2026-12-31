@@ -135,8 +135,9 @@ fn main() {
             }
         };
         for target in targets {
-            if let Err(e) = write_if_changed(&bytes, target) {
-                println!("cargo:warning={name} could not be copied: {e}");
+            match write_if_changed(&bytes, target) {
+                Ok(()) => date_before_this_run(target),
+                Err(e) => println!("cargo:warning={name} could not be copied: {e}"),
             }
         }
     }

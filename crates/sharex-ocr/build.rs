@@ -39,11 +39,17 @@ fn copy_models(source: &Path, profile_dir: &Path) {
             if is_same_file(&from, &to) {
                 continue;
             }
-            if let Err(e) = std::fs::copy(&from, &to) {
+            // With the original's date, as Windows copies it: Cargo takes a watched file newer than this run for a change.
+            if let Err(e) = std::fs::copy(&from, &to).and_then(|_| copy_date(&from, &to)) {
                 println!("cargo:warning=Models/{model}/{file} could not be copied next to the executable: {e}");
             }
         }
     }
+}
+
+fn copy_date(from: &Path, to: &Path) -> std::io::Result<()> {
+    let modified = std::fs::metadata(from)?.modified()?;
+    std::fs::File::options().write(true).open(to)?.set_modified(modified)
 }
 
 // The models are large, so a copy that already has the same size and is not older is kept.

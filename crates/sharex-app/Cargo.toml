@@ -87,7 +87,9 @@ futures-lite = "2"
 [target.'cfg(windows)'.dependencies]
 # Display diagnostics also reads monitors, DPI, the display configuration, taskbars and the registry (Devices_Display,
 # HiDpi, Shell, Registry, SystemInformation, Threading).
-windows-sys = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Media_Audio", "Win32_Storage_Xps", "Win32_System_Memory", "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+# `Win32_System_Pipes` and `Win32_System_RemoteDesktop` are only used by `sharex-ipc`. Without them here, building this
+# crate alone picks other features than the whole workspace, and CI's second test command compiles GPUI again.
+windows-sys = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Media_Audio", "Win32_Storage_Xps", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 # The system accent color and its change event (`UISettings`), as Avalonia reads them, and the taskbar button's
 # progress (`ITaskbarList3`, `TaskbarManager`), and the startup shortcut (`IShellLinkW`; `GetPath` needs
 # `Win32_Storage_FileSystem`). GPUI already builds this version with these features.
