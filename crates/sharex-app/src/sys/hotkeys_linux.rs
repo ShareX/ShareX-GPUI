@@ -14,9 +14,10 @@ use ashpd::desktop::global_shortcuts::{
 use ashpd::desktop::{CreateSessionOptions, Session};
 use futures_lite::StreamExt;
 use std::collections::HashMap;
+use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -171,6 +172,8 @@ async fn run_worker(
 
     let mut session: Option<Session<GlobalShortcuts>> = None;
     let mut current_specs: Vec<PortalShortcut> = Vec::new();
+    // Those of `current_specs` that no other running copy holds: the only ones this one registers or binds.
+    let mut own_specs: Vec<PortalShortcut> = Vec::new();
     let mut portal_bound_triggers: HashMap<String, String> = HashMap::new();
     // The shortcuts last reported as bound.
     let mut registered: Vec<String> = Vec::new();
@@ -231,6 +234,7 @@ async fn run_worker(
                     Command::UnregisterAll => {
                         cleanup(&mut session, hypr.as_mut()).await;
                         current_specs.clear();
+                        own_specs.clear();
                         portal_bound_triggers.clear();
                         registered.clear();
                         let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: Vec::new() }).await;
@@ -245,20 +249,24 @@ async fn run_worker(
                         current_specs = specs;
                         portal_bound_triggers.clear();
                         registered.clear();
+                        own_specs = match hypr.as_mut() {
+                            Some(h) => h.claim(&current_specs, registered_app_id.as_deref()),
+                            None => current_specs.clone(),
+                        };
 
-                        if current_specs.is_empty() {
+                        if own_specs.is_empty() {
                             let _ = evt_tx.send(PortalEvent::StatusUpdated { registered: Vec::new() }).await;
                             continue;
                         }
 
-                        match bind_portal_session(&portal, &current_specs).await {
+                        match bind_portal_session(&portal, &own_specs).await {
                             Ok((new_session, bound)) => {
                                 session = Some(new_session);
                                 for s in bound {
                                     portal_bound_triggers.insert(s.id().to_string(), s.trigger_description().to_string());
                                 }
                                 registered = sync_registered_state(
-                                    &current_specs,
+                                    &own_specs,
                                     &portal_bound_triggers,
                                     hypr.as_mut(),
                                     registered_app_id.as_deref(),
@@ -275,7 +283,7 @@ async fn run_worker(
             }
             LoopEvent::Activated(Some(act)) => {
                 let id = act.shortcut_id().to_string();
-                if current_specs.iter().any(|s| s.id == id) {
+                if own_specs.iter().any(|s| s.id == id) {
                     let _ = evt_tx.send(PortalEvent::Activated { id }).await;
                 }
             }
@@ -287,7 +295,7 @@ async fn run_worker(
                     portal_bound_triggers.insert(s.id().to_string(), s.trigger_description().to_string());
                 }
                 registered = sync_registered_state(
-                    &current_specs,
+                    &own_specs,
                     &portal_bound_triggers,
                     hypr.as_mut(),
                     registered_app_id.as_deref(),
@@ -298,14 +306,14 @@ async fn run_worker(
                 changed_pin = None;
             }
             LoopEvent::HyprReload => {
-                if !current_specs.is_empty() {
+                if !own_specs.is_empty() {
                     // Hyprland config reload dropped dynamic `keyword bindd` entries; clear our
                     // tracked list and re-apply any chords that remain free.
                     if let Some(h) = hypr.as_mut() {
                         h.clear_tracked();
                     }
                     registered = sync_registered_state(
-                        &current_specs,
+                        &own_specs,
                         &portal_bound_triggers,
                         hypr.as_mut(),
                         registered_app_id.as_deref(),
@@ -452,6 +460,11 @@ struct HyprIpc {
     event_socket: PathBuf,
     /// Bindings dynamically installed by this ShareX process and safe to unbind.
     owned_binds: Vec<OwnedHyprBind>,
+    /// Where running copies of ShareX say which shortcuts and chords are theirs.
+    claim_dir: PathBuf,
+    /// The locked files of this copy's claims, by name. The system unlocks them when the process ends, also when it
+    /// crashes, so what an earlier ShareX left behind is free again.
+    claims: HashMap<String, File>,
 }
 
 impl HyprIpc {
@@ -470,7 +483,58 @@ impl HyprIpc {
         if !cmd_socket.exists() {
             return None;
         }
-        Some(Self { cmd_socket, event_socket, owned_binds: Vec::new() })
+        let claim_dir = dir.join("sharex-hotkeys");
+        Some(Self { cmd_socket, event_socket, owned_binds: Vec::new(), claim_dir, claims: HashMap::new() })
+    }
+
+    /// The shortcuts of `specs` that are free for this copy, claiming them until the process ends or a later call
+    /// leaves them out. One that another running copy holds, by its portal name or by its keys, is left out:
+    /// registering it would take the other copy's key presses, and closing would leave that copy without them.
+    fn claim(&mut self, specs: &[PortalShortcut], app_id: Option<&str>) -> Vec<PortalShortcut> {
+        let names = |spec: &PortalShortcut| {
+            let mut names = vec![format!("{}.{}", app_id.unwrap_or_default(), spec.id)];
+            if let Some(key) = xkb_keysym(spec.info.hotkey.key_code()) {
+                names.push(format!("keys.{}.{}", hypr_modmask(&spec.info), key.to_ascii_lowercase()));
+            }
+            names
+        };
+        let wanted: Vec<String> = specs.iter().flat_map(&names).collect();
+        self.claims.retain(|name, _| wanted.contains(name));
+        let mut own = Vec::new();
+        for spec in specs {
+            let mut taken = Vec::new();
+            let free = names(spec).into_iter().all(|name| {
+                if self.claims.contains_key(&name) {
+                    return true;
+                }
+                match lock_claim(&self.claim_dir, &name) {
+                    Ok(Some(file)) => {
+                        self.claims.insert(name.clone(), file);
+                        taken.push(name);
+                        true
+                    }
+                    Ok(None) => false,
+                    // Without the file there is nothing to go by; the shortcuts still work for a single copy.
+                    Err(e) => {
+                        log::warn!("cannot claim the hotkey {name}: {e}");
+                        true
+                    }
+                }
+            });
+            if free {
+                own.push(spec.clone());
+            } else {
+                for name in taken {
+                    self.claims.remove(&name);
+                }
+                log::warn!(
+                    "hotkey {} ({}) could not be registered: another running ShareX has it",
+                    spec.info.display(),
+                    spec.id
+                );
+            }
+        }
+        own
     }
 
     fn send(&self, request: &str) -> Option<String> {
@@ -595,6 +659,17 @@ impl HyprIpc {
     }
 }
 
+/// Locks the claim file `name` in `dir`, or `None` when another copy of ShareX holds it.
+fn lock_claim(dir: &Path, name: &str) -> std::io::Result<Option<File>> {
+    std::fs::create_dir_all(dir)?;
+    let file = File::options().create(true).truncate(false).write(true).open(dir.join(name))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,7 +715,13 @@ mod tests {
                 preferred_trigger: "CTRL+F11".into(),
             })
             .collect();
-        let mut hypr = HyprIpc { cmd_socket: path.clone(), event_socket: path.clone(), owned_binds: Vec::new() };
+        let mut hypr = HyprIpc {
+            cmd_socket: path.clone(),
+            event_socket: path.clone(),
+            owned_binds: Vec::new(),
+            claim_dir: PathBuf::new(),
+            claims: HashMap::new(),
+        };
 
         let registered = sync_registered_state(&specs, &HashMap::new(), Some(&mut hypr), Some("app"));
 
@@ -650,6 +731,38 @@ mod tests {
         assert_eq!(registered, ["sharex-A"]);
         assert_eq!(hypr.owned_binds.len(), 1, "{requests:?}");
         assert!(!requests.iter().any(|r| r.contains("unbind")), "{requests:?}");
+    }
+
+    /// A second running copy gets neither a shortcut the first one has, by name or by keys, nor, once the first one is
+    /// gone (quit or crashed), is it kept from them.
+    #[test]
+    fn a_second_copy_leaves_the_shortcuts_of_a_running_one_alone() {
+        let dir = sharex_test_support::temp_dir("hotkey-claims");
+        let copy = || HyprIpc {
+            cmd_socket: PathBuf::new(),
+            event_socket: PathBuf::new(),
+            owned_binds: Vec::new(),
+            claim_dir: dir.clone(),
+            claims: HashMap::new(),
+        };
+        let spec = |id: &str, key: i32| PortalShortcut {
+            id: id.to_string(),
+            index: 0,
+            info: HotkeyInfo { hotkey: InputKey::new(key, true, false, false), win: false },
+            description: "Capture".into(),
+            preferred_trigger: String::new(),
+        };
+        let ids = |own: Vec<PortalShortcut>| own.into_iter().map(|s| s.id).collect::<Vec<_>>();
+        let (mut first, mut second) = (copy(), copy());
+        assert_eq!(ids(first.claim(&[spec("sharex-A", 122)], Some("app"))), ["sharex-A"]);
+        // The same name on other keys, another name on the same keys, and one that is free.
+        let wanted = [spec("sharex-A", 120), spec("sharex-B", 122), spec("sharex-C", 121)];
+        assert_eq!(ids(second.claim(&wanted, Some("app"))), ["sharex-C"]);
+        // Asking again (a changed or re-enabled hotkey) keeps what each already has.
+        assert_eq!(ids(first.claim(&[spec("sharex-A", 122)], Some("app"))), ["sharex-A"]);
+        drop(first);
+        assert_eq!(ids(second.claim(&wanted, Some("app"))), ["sharex-A", "sharex-B", "sharex-C"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
