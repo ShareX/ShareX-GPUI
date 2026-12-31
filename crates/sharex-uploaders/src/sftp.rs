@@ -197,8 +197,12 @@ fn offered() -> russh::Preferred {
         [first, older].concat().into()
     }
     let own = russh::Preferred::DEFAULT;
+    // russh 0.67 dropped these groups from its own choice; they go back where they were, ahead of group 14.
+    let mut newer = own.kex.to_vec();
+    let at = newer.iter().position(|k| *k == kex::DH_G14_SHA256).unwrap_or(newer.len());
+    newer.splice(at..at, [kex::DH_G18_SHA512, kex::DH_G17_SHA512, kex::DH_G16_SHA512, kex::DH_G15_SHA512]);
     russh::Preferred {
-        kex: with(&own.kex, &[kex::ECDH_SHA2_NISTP256, kex::ECDH_SHA2_NISTP384, kex::ECDH_SHA2_NISTP521, kex::DH_GEX_SHA1, kex::DH_G14_SHA1]),
+        kex: with(&newer, &[kex::ECDH_SHA2_NISTP256, kex::ECDH_SHA2_NISTP384, kex::ECDH_SHA2_NISTP521, kex::DH_GEX_SHA1, kex::DH_G14_SHA1]),
         cipher: with(&own.cipher, &[cipher::AES_128_GCM, cipher::AES_256_CBC, cipher::AES_192_CBC, cipher::AES_128_CBC]),
         mac: with(&own.mac, &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]),
         ..own

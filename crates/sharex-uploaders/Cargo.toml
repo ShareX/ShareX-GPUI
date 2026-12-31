@@ -33,7 +33,8 @@ getrandom = { version = "0.4", features = ["std"] }
 indexmap = { version = "2", features = ["serde"] }
 suppaftp = { version = "13", default-features = false, features = ["rustls-ring", "deprecated"] }
 # Since 0.66 the algorithms are features; these are the ones 0.65 always built (all but DSA, 3DES and ML-DSA), so
-# encrypted keys, ECDSA keys and the ECDH, DH and AES-CTR/CBC servers still offer keep working.
+# encrypted keys, ECDSA keys and the ECDH, DH and AES-CTR/CBC servers still offer keep working. 0.67 no longer offers
+# DH groups 15 to 18 by default, so `sftp.rs` adds them back.
 russh = { version = "=0.67.1", default-features = false, features = [
     "ring", "rsa", "key-encryption", "key-ecdsa", "kex-ecdh", "kex-dh", "kex-mlkem", "kex-mlkem-nistp",
     "cipher-aes-ctr", "cipher-aes-cbc", "cipher-aes-gcm", "hash-sha1",

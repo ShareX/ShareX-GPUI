@@ -342,6 +342,18 @@ fn an_older_server_is_connected_to() {
     }
 }
 
+/// russh 0.67 offers no Diffie-Hellman group above 14 by itself.
+#[test]
+fn a_server_that_offers_only_a_sha512_dh_group_still_takes_uploads() {
+    let hosts = known_hosts("dh16");
+    let kex = vec![russh::kex::DH_G16_SHA512];
+    let s = start_with(8, russh::Preferred { kex: kex.into(), ..russh::Preferred::DEFAULT });
+    let r = upload(&Job::default(), &account(s.port), &opts(&hosts), &UploadData::from(b"dh16"), "a.txt");
+    assert!(r.is_success, "{:?}", r.errors);
+    assert_eq!(s.fs.lock().unwrap().files.get("up/sub/a.txt"), Some(&b"dh16".to_vec()));
+    let _ = std::fs::remove_file(hosts);
+}
+
 #[test]
 fn without_a_known_hosts_file_the_connection_is_refused() {
     let a = start(2);
