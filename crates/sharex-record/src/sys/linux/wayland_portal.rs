@@ -9,7 +9,7 @@ use crate::sys::linux::StreamReady;
 use crate::sys::linux::pixel::{FrameFormat, blit_scaled_to_bgra, convert_and_crop_to_bgra, fill_opaque_black};
 use crate::sys::linux::portal_tokens::{
     ErrorAction, StartDecision, TargetMonitor, TokenStore, TokenUpdate, decide_after_error,
-    decide_after_start, default_token_store_path, plan_attempt, stream_matches_monitor,
+    decide_after_start, plan_attempt, stream_matches_monitor,
 };
 use crate::sys::linux::wayland_screencopy::{output_place, target_monitor_for_region};
 use crate::{PixelRect, RecordingTarget};
@@ -31,6 +31,7 @@ use pipewire::spa::utils::{Direction, Fraction, Rectangle, SpaTypes};
 use pipewire::stream::{StreamFlags, StreamRc, StreamState};
 use std::io::Cursor;
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
@@ -110,7 +111,13 @@ pub struct PortalScreenCastCapturer {
 
 impl PortalScreenCastCapturer {
     /// Opens an `xdg-desktop-portal` ScreenCast session and connects a PipeWire video stream.
-    pub fn open(target: RecordingTarget, include_cursor: bool, fps: u32) -> Result<Self> {
+    /// Restore tokens are read from and saved to `token_store`; with `None` the permission is not remembered.
+    pub fn open(
+        target: RecordingTarget,
+        include_cursor: bool,
+        fps: u32,
+        token_store: Option<PathBuf>,
+    ) -> Result<Self> {
         let is_window_stream = matches!(target, RecordingTarget::Window(_));
         let target_monitor: Option<TargetMonitor> = match target {
             RecordingTarget::Region(region) => target_monitor_for_region(region),
@@ -142,9 +149,7 @@ impl PortalScreenCastCapturer {
                             SourceType::MONITOR
                         };
 
-                        let store_path = (!is_window_stream)
-                            .then(default_token_store_path)
-                            .flatten();
+                        let store_path = token_store.filter(|_| !is_window_stream);
                         let mut store = store_path
                             .as_deref()
                             .map(TokenStore::load)
@@ -160,6 +165,7 @@ impl PortalScreenCastCapturer {
                                 target_key,
                                 saved_token,
                                 allow_token,
+                                store_path.is_some(),
                             );
 
                             let session = proxy

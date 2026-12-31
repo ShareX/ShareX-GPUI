@@ -125,6 +125,20 @@ pub struct RecordingOptions {
     pub video_crf: u8,
     /// Fixed duration limit; `Duration::ZERO` records until stopped.
     pub duration: Duration,
+    /// The file the Linux ScreenCast portal's restore tokens are kept in. `None` writes no file and does not ask the
+    /// portal to remember the permission.
+    pub portal_token_store: Option<PathBuf>,
+}
+
+/// The name of the file that holds the ScreenCast portal's restore tokens.
+pub const PORTAL_TOKEN_STORE_FILE: &str = "portal-screencast-tokens.json";
+
+/// ShareX's per-user file for the ScreenCast portal's restore tokens; `None` off Linux, or with no usable home folder.
+pub fn default_portal_token_store() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return sys::default_token_store_path();
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 impl Default for RecordingOptions {
@@ -155,6 +169,7 @@ impl Default for RecordingOptions {
             video_preset: FFmpegPreset::veryfast,
             video_crf: 28,
             duration: Duration::ZERO,
+            portal_token_store: None,
         }
     }
 }
@@ -205,6 +220,7 @@ impl RecordingOptions {
             video_preset: capture.screen_record_video_preset,
             video_crf: capture.screen_record_video_crf.clamp(0, 51) as u8,
             duration,
+            portal_token_store: None,
         }
     }
 

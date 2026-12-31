@@ -1,9 +1,9 @@
 //! Per-monitor storage and decision logic for `xdg-desktop-portal` ScreenCast restore tokens.
 //!
-//! Tokens are single-use secrets issued by the compositor/portal. They are stored in ShareX's
-//! per-user Linux data directory (`$XDG_DATA_HOME/sharex/portal-screencast-tokens.json`, falling
-//! back to `$HOME/.local/share/sharex/portal-screencast-tokens.json`) with mode `0600`, written
-//! atomically without following symlinks, and never logged or printed in `Debug` output.
+//! Tokens are single-use secrets issued by the compositor/portal. The caller says where they are kept
+//! ([`crate::RecordingOptions::portal_token_store`]; usually [`default_token_store_path`], in ShareX's
+//! per-user Linux data directory), or that they are not kept at all. The file has mode `0600`, is written
+//! atomically without following symlinks, and tokens are never logged or printed in `Debug` output.
 
 use crate::PixelRect;
 use ashpd::desktop::PersistMode;
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// and `restore_token`.
 pub const SCREENCAST_PERSIST_MIN_VERSION: u32 = 4;
 
-const STORE_FILE_NAME: &str = "portal-screencast-tokens.json";
+use crate::PORTAL_TOKEN_STORE_FILE as STORE_FILE_NAME;
 const STORE_SCHEMA_VERSION: u64 = 1;
 const MAX_STORE_BYTES: u64 = 64 * 1024;
 const MAX_TOKENS: usize = 64;
@@ -200,8 +200,10 @@ pub fn plan_attempt(
     target_key: Option<&str>,
     saved_token: Option<&str>,
     allow_token: bool,
+    has_store: bool,
 ) -> PersistencePlan {
-    if portal_version < SCREENCAST_PERSIST_MIN_VERSION || is_window || target_key.is_none() {
+    // With nowhere to keep a token, the portal is not asked to remember the permission either.
+    if !has_store || portal_version < SCREENCAST_PERSIST_MIN_VERSION || is_window || target_key.is_none() {
         return PersistencePlan {
             persist_mode: PersistMode::DoNot,
             restore_token: None,
@@ -585,47 +587,60 @@ mod tests {
     #[test]
     fn plan_attempt_respects_portal_version_window_and_retry() {
         assert_eq!(
-            plan_attempt(3, false, Some("m1"), Some("tok"), true),
+            plan_attempt(3, false, Some("m1"), Some("tok"), true, true),
             PersistencePlan {
                 persist_mode: PersistMode::DoNot,
                 restore_token: None,
             }
         );
         assert_eq!(
-            plan_attempt(4, true, Some("m1"), Some("tok"), true),
+            plan_attempt(4, true, Some("m1"), Some("tok"), true, true),
             PersistencePlan {
                 persist_mode: PersistMode::DoNot,
                 restore_token: None,
             }
         );
         assert_eq!(
-            plan_attempt(4, false, None, Some("tok"), true),
+            plan_attempt(4, false, None, Some("tok"), true, true),
             PersistencePlan {
                 persist_mode: PersistMode::DoNot,
                 restore_token: None,
             }
         );
         assert_eq!(
-            plan_attempt(4, false, Some("m1"), Some("tok"), true),
+            plan_attempt(4, false, Some("m1"), Some("tok"), true, true),
             PersistencePlan {
                 persist_mode: PersistMode::ExplicitlyRevoked,
                 restore_token: Some("tok".into()),
             }
         );
         assert_eq!(
-            plan_attempt(4, false, Some("m1"), Some("tok"), false),
+            plan_attempt(4, false, Some("m1"), Some("tok"), false, true),
             PersistencePlan {
                 persist_mode: PersistMode::ExplicitlyRevoked,
                 restore_token: None,
             }
         );
         assert_eq!(
-            plan_attempt(5, false, Some("m1"), Some("   "), true),
+            plan_attempt(5, false, Some("m1"), Some("   "), true, true),
             PersistencePlan {
                 persist_mode: PersistMode::ExplicitlyRevoked,
                 restore_token: None,
             }
         );
+    }
+
+    #[test]
+    fn plan_attempt_without_a_store_neither_restores_nor_persists() {
+        for allow_token in [true, false] {
+            assert_eq!(
+                plan_attempt(5, false, Some("m1"), Some("tok"), allow_token, false),
+                PersistencePlan {
+                    persist_mode: PersistMode::DoNot,
+                    restore_token: None,
+                }
+            );
+        }
     }
 
     #[test]

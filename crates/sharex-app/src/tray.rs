@@ -924,9 +924,18 @@ fn draw_app_icon(key: &str, color: Option<[u8; 4]>, cx: &App) -> Option<(TrayIma
     let template = is_template(color, cx);
     let drawn_for = (!template).then(|| light_tray(cx));
     let light = drawn_for.unwrap_or(true);
+    let asked = color;
     let color = color.unwrap_or(if light { [0, 0, 0, 255] } else { [255, 255, 255, 255] });
-    let bitmap = sharex_icons::rasterize(key, sharex_ui::Theme::get(cx).icon_pack, !light, color, tray_image_size())?;
+    let pack = tray_icon_pack(sharex_ui::Theme::get(cx).icon_pack, asked);
+    let bitmap = sharex_icons::rasterize(key, pack, !light, color, tray_image_size())?;
     Some(((bitmap.rgba, bitmap.width, bitmap.height), drawn_for))
+}
+
+/// The pack a tray's app icon is drawn from when the theme's is `pack`, in a colour of its caller's or not. A vivid
+/// picture has colours of its own, which would hide one that says something, such as the recording's red.
+fn tray_icon_pack(pack: sharex_icons::IconPack, color: Option<[u8; 4]>) -> sharex_icons::IconPack {
+    use sharex_icons::IconPack;
+    if color.is_some() && pack == IconPack::Vivid { IconPack::Modern } else { pack }
 }
 
 impl ToolTrayIcon {
@@ -1089,6 +1098,32 @@ mod tests {
         assert!(!template_icon(true, None, IconPack::Vivid));
         assert!(!template_icon(true, None, IconPack::Legacy));
         assert!(!template_icon(false, None, IconPack::Modern));
+    }
+
+    /// With the default, vivid, pack the recording's tray icon still comes out red while recording and gold while
+    /// waiting or paused.
+    #[test]
+    fn the_recording_tray_icon_keeps_its_state_colour() {
+        use crate::screen_recording::record_tray::{GOLD, RED, RecordTrayImage};
+        use sharex_icons::IconPack;
+        for (image, expected) in [(RecordTrayImage::Video, RED), (RecordTrayImage::VideoOff, GOLD)] {
+            let (key, color) = image.app_icon().unwrap();
+            for pack in [IconPack::Vivid, IconPack::Modern] {
+                let bitmap = sharex_icons::rasterize(key, tray_icon_pack(pack, color), false, color.unwrap(), 32).unwrap();
+                let solid: Vec<_> = bitmap.rgba.chunks(4).filter(|p| p[3] == 255).collect();
+                assert!(!solid.is_empty(), "{image:?} {pack:?}");
+                assert!(solid.iter().all(|p| p[..3] == expected[..3]), "{image:?} {pack:?}");
+            }
+        }
+    }
+
+    /// Without a colour of its caller's, a tray icon keeps the pack's picture.
+    #[test]
+    fn a_tray_icon_without_a_colour_keeps_its_pack() {
+        use sharex_icons::IconPack;
+        for pack in [IconPack::Vivid, IconPack::Legacy, IconPack::Modern] {
+            assert_eq!(tray_icon_pack(pack, None), pack);
+        }
     }
 
     /// A tool's tray icon is drawn again only when the tray's mode is no longer the one it was drawn for, so a change
