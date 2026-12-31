@@ -957,6 +957,18 @@ fn begin_live_recording(
     .detach();
 }
 
+/// Where the screen-sharing permission of a Wayland recording is remembered: nowhere with `-sandbox`, the personal
+/// folder in portable mode, ShareX's per-user data folder otherwise.
+fn portal_token_store(paths: &sharex_core::paths::AppPaths) -> Option<PathBuf> {
+    if paths.sandbox {
+        None
+    } else if paths.portable {
+        Some(paths.personal_folder.join(sharex_record::PORTAL_TOKEN_STORE_FILE))
+    } else {
+        sharex_record::default_portal_token_store()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn launch_recording_window_and_runner(
     is_gif: bool,
@@ -971,6 +983,7 @@ fn launch_recording_window_and_runner(
 ) {
     let capture = task.capture();
     let pointer_folder = super::pointer_log::folder(&crate::state::AppState::get(cx).paths);
+    let token_store = portal_token_store(&crate::state::AppState::get(cx).paths);
 
     let mut control_state = RecordControlState::new(region);
     control_state.capture_window = capture_window;
@@ -1048,7 +1061,8 @@ fn launch_recording_window_and_runner(
             .name("sharex-screen-record".into())
             .spawn(move || {
                 let _awake = sharex_record::KeepAwake::start(tr(m::TaskSettingsWindow_Recording));
-                let session = RecordingSession::new(config, move |opts, cbs| {
+                let session = RecordingSession::new(config, move |mut opts, cbs| {
+                    opts.portal_token_store = token_store.clone();
                     let noted = opts.clone();
                     let recorder = sharex_record::create_native_recorder(opts, cbs)?;
                     Ok(super::pointer_log::wrap(recorder, &noted, pointer_folder.clone()))
@@ -1267,6 +1281,33 @@ pub fn maybe_rename_recording(path: PathBuf, custom_file_name: &str) -> PathBuf 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn token_paths(portable: bool, sandbox: bool) -> sharex_core::paths::AppPaths {
+        sharex_core::paths::AppPaths { personal_folder: PathBuf::from("personal"), portable, sandbox }
+    }
+
+    #[test]
+    fn the_sandbox_keeps_no_screen_sharing_token() {
+        assert_eq!(portal_token_store(&token_paths(false, true)), None);
+        assert_eq!(portal_token_store(&token_paths(true, true)), None);
+    }
+
+    #[test]
+    fn portable_mode_keeps_the_screen_sharing_token_in_the_personal_folder() {
+        assert_eq!(
+            portal_token_store(&token_paths(true, false)),
+            Some(PathBuf::from("personal").join("portal-screencast-tokens.json"))
+        );
+    }
+
+    #[test]
+    fn a_normal_start_keeps_the_screen_sharing_token_in_the_user_data_folder() {
+        let store = portal_token_store(&token_paths(false, false));
+        assert_eq!(store, sharex_record::default_portal_token_store());
+        if cfg!(target_os = "linux") {
+            assert!(store.is_some_and(|path| path.ends_with("sharex/portal-screencast-tokens.json")));
+        }
+    }
     use sharex_record::FakeRecorder;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicBool;

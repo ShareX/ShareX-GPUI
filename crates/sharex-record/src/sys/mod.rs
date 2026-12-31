@@ -74,7 +74,7 @@ mod native {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::has_va_api_device;
+pub(crate) use linux::{default_token_store_path, has_va_api_device};
 #[cfg(all(target_os = "linux", test))]
 pub(crate) use linux::discover_render_devices;
 

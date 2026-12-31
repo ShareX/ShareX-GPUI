@@ -22,6 +22,7 @@ pub(crate) use audio::{
 pub(crate) use awake::KeepAwake;
 pub(crate) use camera::list_cameras;
 pub(crate) use encoder::has_va_api_device;
+pub(crate) use portal_tokens::default_token_store_path;
 #[cfg(test)]
 pub(crate) use encoder::discover_render_devices;
 
@@ -244,6 +245,7 @@ fn open_capturer(options: &RecordingOptions) -> Result<(ActiveCapturer, u32, u32
                     options.target,
                     options.include_cursor,
                     options.frames_per_second,
+                    options.portal_token_store.clone(),
                 ) {
                     Ok(cap) => {
                         let (w, h) = match options.target {
