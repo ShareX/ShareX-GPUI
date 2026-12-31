@@ -271,7 +271,10 @@ fn start_with(seed: u8, preferred: russh::Preferred) -> Server {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let config = Arc::new(russh::server::Config { keys: vec![host_key(seed)], preferred, ..Default::default() });
+            let mut config = russh::server::Config::default();
+            config.keys = vec![host_key(seed)];
+            config.preferred = preferred;
+            let config = Arc::new(config);
             let _ = server.run_on_socket(config, &listener).await;
         });
     });
