@@ -271,7 +271,10 @@ fn start_with(seed: u8, preferred: russh::Preferred) -> Server {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let config = Arc::new(russh::server::Config { keys: vec![host_key(seed)], preferred, ..Default::default() });
+            let mut config = russh::server::Config::default();
+            config.keys = vec![host_key(seed)];
+            config.preferred = preferred;
+            let config = Arc::new(config);
             let _ = server.run_on_socket(config, &listener).await;
         });
     });
@@ -337,6 +340,18 @@ fn an_older_server_is_connected_to() {
         let result = test_connection(&Job::default(), &account(server.port), &opts(&hosts));
         assert!(result.ok, "{kex:?} {cipher:?} {mac:?}: {}", result.message);
     }
+}
+
+/// russh 0.67 offers no Diffie-Hellman group above 14 by itself.
+#[test]
+fn a_server_that_offers_only_a_sha512_dh_group_still_takes_uploads() {
+    let hosts = known_hosts("dh16");
+    let kex = vec![russh::kex::DH_G16_SHA512];
+    let s = start_with(8, russh::Preferred { kex: kex.into(), ..russh::Preferred::DEFAULT });
+    let r = upload(&Job::default(), &account(s.port), &opts(&hosts), &UploadData::from(b"dh16"), "a.txt");
+    assert!(r.is_success, "{:?}", r.errors);
+    assert_eq!(s.fs.lock().unwrap().files.get("up/sub/a.txt"), Some(&b"dh16".to_vec()));
+    let _ = std::fs::remove_file(hosts);
 }
 
 #[test]
@@ -579,6 +594,20 @@ mod remote_storage {
         assert_eq!(p.url(&file("Docs/renamed.bin")).as_deref(), Some("http://files.example.com/Docs/renamed.bin"));
         assert_eq!(p.url(&folder("Docs")), None);
         assert_eq!(p.display_path("Docs/Sub"), format!("sftp://127.0.0.1:{}/Docs/Sub", s.port));
+    }
+
+    /// Larger than the SSH channel window (2 MiB), so the window has to be refilled on the way.
+    #[test]
+    fn a_file_larger_than_the_channel_window_downloads_whole() {
+        let hosts = known_hosts("storage-large");
+        let s = start(14);
+        let data: Vec<u8> = (0..=250u8).cycle().take(5 * 1024 * 1024).collect();
+        s.fs.lock().unwrap().files.insert("large.bin".into(), data.clone());
+        let p = ftp_provider(account(s.port), opts(&hosts), false);
+        let mut out = Vec::new();
+        p.download(&Job::default(), &file("large.bin"), &mut out).unwrap();
+        assert_eq!(out.len(), data.len());
+        assert!(out == data, "the downloaded bytes differ");
     }
 
     #[test]
