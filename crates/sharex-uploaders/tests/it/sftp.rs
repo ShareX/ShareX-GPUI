@@ -596,6 +596,20 @@ mod remote_storage {
         assert_eq!(p.display_path("Docs/Sub"), format!("sftp://127.0.0.1:{}/Docs/Sub", s.port));
     }
 
+    /// Larger than the SSH channel window (2 MiB), so the window has to be refilled on the way.
+    #[test]
+    fn a_file_larger_than_the_channel_window_downloads_whole() {
+        let hosts = known_hosts("storage-large");
+        let s = start(14);
+        let data: Vec<u8> = (0..=250u8).cycle().take(5 * 1024 * 1024).collect();
+        s.fs.lock().unwrap().files.insert("large.bin".into(), data.clone());
+        let p = ftp_provider(account(s.port), opts(&hosts), false);
+        let mut out = Vec::new();
+        p.download(&Job::default(), &file("large.bin"), &mut out).unwrap();
+        assert_eq!(out.len(), data.len());
+        assert!(out == data, "the downloaded bytes differ");
+    }
+
     #[test]
     fn a_cancelled_job_connects_to_nothing_and_uploads_can_be_turned_off() {
         let hosts = known_hosts("storage-off");
