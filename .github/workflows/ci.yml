@@ -203,11 +203,12 @@ jobs:
           if [ "$packages" = "--workspace" ] || [[ " $packages " == *" -p sharex-app "* ]]; then
             app="cargo test -p sharex-app --lib --locked --profile ci"
             names=""
-            if [ "$CHOSEN" = "true" ]; then
-              # Tests the feature adds (in its list, not in the default one), then the shared ones that reach code it
-              # changes. If a list fails, more tests run, not fewer.
-              $app -- --list --format terse | sort > "$RUNNER_TEMP/default.txt" || true
-              $app --features routes-ui -- --list --format terse | sort > "$RUNNER_TEMP/routes.txt" || true
+            # The tests the feature adds (in its list, not in the default one), then the shared ones that reach code it
+            # changes. Only when both lists are complete: a partial one would drop tests, so then every test runs.
+            if [ "$CHOSEN" = "true" ] &&
+              $app -- --list --format terse | sort > "$RUNNER_TEMP/default.txt" &&
+              $app --features routes-ui -- --list --format terse | sort > "$RUNNER_TEMP/routes.txt" &&
+              [ -s "$RUNNER_TEMP/default.txt" ]; then
               names="$({
                 comm -13 "$RUNNER_TEMP/default.txt" "$RUNNER_TEMP/routes.txt"
                 grep -E '^(destination_form|single_instance_windows|window_tests::task_settings)' "$RUNNER_TEMP/routes.txt"
