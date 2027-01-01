@@ -1006,6 +1006,10 @@ pub fn set_auto_close(on: bool) {
 /// `SaveSettingsAfterTaskCompleted` the settings are saved.
 pub fn task_completed(cx: &mut App) {
     if !any_busy(cx) && AUTO_CLOSE.load(std::sync::atomic::Ordering::Relaxed) {
+        // A capture still waiting for its picture is a task to come.
+        if crate::screen_grab::after_pending(cx, task_completed) {
+            return;
+        }
         // After the caller is done with the task (its history entry, its notification).
         cx.defer(crate::exit);
         return;
