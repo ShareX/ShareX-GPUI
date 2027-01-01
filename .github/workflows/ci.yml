@@ -173,6 +173,8 @@ jobs:
       # --tests --bins: skip compiling examples, which have no tests. --tests takes in the libraries; --lib would fail for a
       # package without one (sharex).
       # --no-fail-fast: run every test binary (and the routes-ui run) even after one fails; the step still fails.
+      # The default build is the one that ships, so all its tests run. Pull requests and pushes then run with routes-ui
+      # only the tests that feature adds or changes; nightly, manual and ci:full runs repeat every sharex-app test with it.
       # --profile ci (Cargo.toml): no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
       # and a debug build needed about 22 GB, more than the Linux runner has free.
       - name: Test
@@ -190,7 +192,20 @@ jobs:
           # $packages is split on purpose: it holds several arguments.
           cargo test $packages --tests --bins --locked --profile ci --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
           if [ "$packages" = "--workspace" ] || [[ " $packages " == *" -p sharex-app "* ]]; then
-            cargo test -p sharex-app --features routes-ui --lib --locked --profile ci --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/test.log" || status=$?
+            app="cargo test -p sharex-app --lib --locked --profile ci"
+            names=""
+            if [ "$CHOSEN" = "true" ]; then
+              # Tests the feature adds (in its list, not in the default one), then the shared ones that reach code it
+              # changes. If a list fails, more tests run, not fewer.
+              $app -- --list --format terse | sort > "$RUNNER_TEMP/default.txt" || true
+              $app --features routes-ui -- --list --format terse | sort > "$RUNNER_TEMP/routes.txt" || true
+              names="$({
+                comm -13 "$RUNNER_TEMP/default.txt" "$RUNNER_TEMP/routes.txt"
+                grep -E '^(destination_form|single_instance_windows|window_tests::task_settings)' "$RUNNER_TEMP/routes.txt"
+              } | sed -n 's/: test$//p' | sort -u)" || true
+            fi
+            # $names is split on purpose; with none, every test runs.
+            $app --features routes-ui --no-fail-fast -- ${names:+--exact} $names 2>&1 | tee -a "$RUNNER_TEMP/test.log" || status=$?
           fi
           # The failures again, at the end of the log: the output of the tests after them hides them otherwise.
           if [ "$status" -ne 0 ]; then
