@@ -230,12 +230,12 @@ pub(crate) fn portal_capture(monitors: &[MonitorInfo]) -> anyhow::Result<Option<
     if !wayland_display() || wayland::kwin::is_kde_session() {
         return Ok(None);
     }
-    one_portal_capture(wayland::portal::request_screenshot, |uri| wayland::portal::read_screenshot(&uri, monitors))
+    one_portal_capture(wayland::portal::request_screenshot, |picture| wayland::portal::read_screenshot(picture, monitors))
 }
 
-fn one_portal_capture(
-    request: impl FnOnce() -> anyhow::Result<String>,
-    read: impl FnOnce(String) -> anyhow::Result<Vec<RgbaImage>>,
+fn one_portal_capture<T>(
+    request: impl FnOnce() -> anyhow::Result<T>,
+    read: impl FnOnce(T) -> anyhow::Result<Vec<RgbaImage>>,
 ) -> anyhow::Result<Option<Vec<RgbaImage>>> {
     match request() {
         Ok(uri) => {
