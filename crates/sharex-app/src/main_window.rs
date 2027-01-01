@@ -411,7 +411,7 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
         .unwrap_or_else(|| sharex_ui::window_place::centered_with_own_title_bar(None, client, cx));
     let maximized = closed_view.as_ref().is_some_and(|v| v.maximized);
     let mut options = WindowOptions {
-        window_bounds: Some(if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
+        window_bounds: Some(if maximized { sharex_ui::window_place::maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
         titlebar: Some(TitlebarOptions { title: Some(crate::progress_ui::shown_title(cx).into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_WIDTH), px(height))),
         app_id: sharex_ui::window_icon::app_id(),
@@ -458,7 +458,7 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
                 combine: Default::default(),
                 topmost: false,
                 min_height: height,
-                placement: sharex_ui::window_place::TrackedPlacement::opening(false),
+                placement: sharex_ui::window_place::TrackedPlacement::opening(maximized),
                 x11_sampled: false,
             }
         });
@@ -466,7 +466,10 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
         // before its state says so.
         view.update(cx, |this, cx| {
             this.x11_sampled = sharex_ui::native::wm_places_windows(window);
-            this.remember_bounds(window, cx);
+            // A window opening maximized may not say so yet; its size is not the normal one to keep.
+            if !maximized {
+                this.remember_bounds(window, cx);
+            }
             cx.observe_window_bounds(window, |_, window, cx| {
                 cx.on_next_frame(window, |this: &mut MainWindow, window, cx| this.remember_bounds(window, cx));
             })
@@ -532,7 +535,7 @@ fn keep_for_next_window(window: &mut Window, cx: &mut App) {
     let closed = window.root::<MainWindow>().flatten().map(|view| {
         let view = view.read(cx);
         let (filter, search) = view.task_bar.kept(cx);
-        ClosedView { maximized: window.is_maximized(), topmost: view.topmost, filter, search }
+        ClosedView { maximized: sharex_ui::window_place::is_maximized(window), topmost: view.topmost, filter, search }
     });
     let global = cx.default_global::<MainWindowGlobal>();
     global.handle = None;
