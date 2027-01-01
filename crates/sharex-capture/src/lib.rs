@@ -12,6 +12,7 @@ pub mod hdr;
 pub mod health;
 pub mod input;
 pub mod profile;
+mod resize;
 pub mod scrolling;
 pub mod transparent;
 mod sys;
@@ -635,7 +636,7 @@ fn compose(bounds: PixelRect, infos: &[MonitorInfo], mut shots: Vec<RgbaImage>) 
     let fits = |info: &MonitorInfo, shot: &RgbaImage| shot.width() == info.bounds.width && shot.height() == info.bounds.height;
     for (info, shot) in infos.iter().zip(&mut shots) {
         if !fits(info, shot) {
-            *shot = image::imageops::resize(shot, info.bounds.width, info.bounds.height, image::imageops::FilterType::Triangle);
+            *shot = resize::triangle(shot, info.bounds.width, info.bounds.height);
         }
     }
     if let [info] = infos
