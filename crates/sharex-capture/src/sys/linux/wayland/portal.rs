@@ -96,7 +96,12 @@ pub(crate) fn read_screenshot(picture: Picture, monitors: &[MonitorInfo]) -> Res
     let path = file_uri_to_path(&picture.0)?;
     let decoded = image::open(&path)
         .with_context(|| format!("failed to read portal screenshot at {}", path.display()))
-        .map(|img| img.to_rgba8());
+        .map(|img| {
+            let mut picture = img.to_rgba8();
+            // GNOME leaves pixels partly transparent at window corners; a screen has none.
+            picture.pixels_mut().for_each(|pixel| pixel.0[3] = u8::MAX);
+            picture
+        });
     drop(picture);
     let desktop = decoded?;
 
@@ -548,6 +553,20 @@ mod tests {
         });
         assert!(panicked.join().is_err());
         assert!(Asking::claim(busy).is_some());
+    }
+
+    #[test]
+    fn the_portals_picture_is_read_opaque_and_its_file_deleted() {
+        let dir = sharex_test_support::temp_dir("portal-opaque");
+        let path = dir.join("shot.png");
+        RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 40])).save(&path).unwrap();
+        let picture = Picture(format!("file://{}", path.display()));
+        let monitors = [monitor("DP-1", (0.0, 0.0, 2.0, 2.0), rect(0, 0, 2, 2), 1.0)];
+
+        let images = read_screenshot(picture, &monitors).unwrap();
+
+        assert_eq!(images, [RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 255]))]);
+        assert!(!path.exists());
     }
 
     #[test]
