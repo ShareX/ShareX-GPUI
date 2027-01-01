@@ -147,12 +147,21 @@ jobs:
           restore-keys: |
             pinned-libraries-${{ runner.os }}-
 
+      # Faster than link.exe; release.yml links with it too. Before the cache step on purpose: cargo rebuilds every
+      # dependency when the linker changes, and rust-cache puts this variable in its key, so each linker has its own cache.
+      - name: Link with lld-link
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          command -v lld-link || echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link" >> "$GITHUB_ENV"
+
       # Only whole-workspace runs on rust (nightly or by hand) save the build cache; everything else restores it. A
       # push builds only the packages it reaches, and a cache key is saved once, so it would fill the cache with a few
       # packages until the next lock change. Bump the prefix when the ci profile changes.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          prefix-key: v4-ci
+          prefix-key: v5-ci
           save-if: ${{ github.ref == 'refs/heads/rust' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
 
       - name: Check third-party notices can be written
@@ -173,7 +182,9 @@ jobs:
       # --tests --bins: skip compiling examples, which have no tests. --tests takes in the libraries; --lib would fail for a
       # package without one (sharex).
       # --no-fail-fast: run every test binary (and the routes-ui run) even after one fails; the step still fails.
-      # --profile ci (Cargo.toml): no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
+      # The default build is the one that ships, so all its tests run. Pull requests and pushes then run with routes-ui
+      # only the tests that feature adds or changes; nightly, manual and ci:full runs repeat every sharex-app test with it.
+      # --profile ci (Cargo.toml): almost no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
       # and a debug build needed about 22 GB, more than the Linux runner has free.
       - name: Test
         shell: bash
@@ -190,7 +201,21 @@ jobs:
           # $packages is split on purpose: it holds several arguments.
           cargo test $packages --tests --bins --locked --profile ci --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
           if [ "$packages" = "--workspace" ] || [[ " $packages " == *" -p sharex-app "* ]]; then
-            cargo test -p sharex-app --features routes-ui --lib --locked --profile ci --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/test.log" || status=$?
+            app="cargo test -p sharex-app --lib --locked --profile ci"
+            names=""
+            # The tests the feature adds (in its list, not in the default one), then the shared ones that reach code it
+            # changes. Only when both lists are complete: a partial one would drop tests, so then every test runs.
+            if [ "$CHOSEN" = "true" ] &&
+              $app -- --list --format terse | sort > "$RUNNER_TEMP/default.txt" &&
+              $app --features routes-ui -- --list --format terse | sort > "$RUNNER_TEMP/routes.txt" &&
+              [ -s "$RUNNER_TEMP/default.txt" ]; then
+              names="$({
+                comm -13 "$RUNNER_TEMP/default.txt" "$RUNNER_TEMP/routes.txt"
+                grep -E '^(destination_form|single_instance_windows|window_tests::task_settings)' "$RUNNER_TEMP/routes.txt"
+              } | sed -n 's/: test$//p' | sort -u)" || true
+            fi
+            # $names is split on purpose; with none, every test runs.
+            $app --features routes-ui --no-fail-fast -- ${names:+--exact} $names 2>&1 | tee -a "$RUNNER_TEMP/test.log" || status=$?
           fi
           # The failures again, at the end of the log: the output of the tests after them hides them otherwise.
           if [ "$status" -ne 0 ]; then
