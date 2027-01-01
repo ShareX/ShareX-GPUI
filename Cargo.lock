@@ -11521,8 +11521,7 @@ dependencies = [
 [[package]]
 name = "xcap"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8facf798212c56a0e03277f71e84f468fb4a219fd0984daa0ada73f8e424730d"
+source = "git+https://github.com/ShareX/xcap?rev=f5756fa83630efe6772c4e426bcdcc7ab3aeec5a#f5756fa83630efe6772c4e426bcdcc7ab3aeec5a"
 dependencies = [
  "ashpd 0.14.3",
  "async-io",
