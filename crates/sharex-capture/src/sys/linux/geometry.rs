@@ -107,6 +107,9 @@ pub(crate) fn apply_wayland(infos: &mut [MonitorInfo], outputs: &[Output]) {
 /// A rectangle in Xwayland's coordinates as desktop pixels: through the XRandR monitor that holds its centre (else the
 /// nearest) and the desktop monitor of the same name, else of the same output id. Names come first: a Wayland monitor's id
 /// is not a RandR output id, so the two numbers can meet by chance. Unchanged without such a pair.
+///
+/// Mutter at mixed scales places XWayland's monitors and windows on the desktop's grid but reports the monitors' sizes
+/// unscaled. Rectangles stay as they are then: every monitor paired, every origin the same, not all at zero.
 pub(crate) fn from_xwayland(rect: PixelRect, x_monitors: &[XMonitor], infos: &[MonitorInfo]) -> PixelRect {
     let (cx, cy) = (rect.x as i64 + rect.width as i64 / 2, rect.y as i64 + rect.height as i64 / 2);
     let distance = |r: &PixelRect| {
@@ -114,15 +117,21 @@ pub(crate) fn from_xwayland(rect: PixelRect, x_monitors: &[XMonitor], infos: &[M
         let dy = (r.y as i64 - cy).max(cy - (r.bottom() as i64 - 1)).max(0);
         dx * dx + dy * dy
     };
-    let pair = x_monitors
+    let pairs: Vec<(PixelRect, PixelRect)> = x_monitors
         .iter()
         .filter(|x| x.rect.width > 0 && x.rect.height > 0)
         .filter_map(|x| {
             let named = infos.iter().find(|m| !x.name.is_empty() && m.name == x.name);
             named.or_else(|| infos.iter().find(|m| x.outputs.contains(&m.id))).map(|m| (x.rect, m.bounds))
         })
-        .min_by_key(|(x, _)| distance(x));
-    let Some((from, to)) = pair else { return rect };
+        .collect();
+    let on_desktop_grid = pairs.len() == x_monitors.len()
+        && pairs.iter().all(|(x, m)| (x.x, x.y) == (m.x, m.y))
+        && pairs.iter().any(|(x, _)| (x.x, x.y) != (0, 0));
+    if on_desktop_grid {
+        return rect;
+    }
+    let Some((from, to)) = pairs.into_iter().min_by_key(|(x, _)| distance(x)) else { return rect };
     if from.width == 0 || from.height == 0 {
         return rect;
     }
@@ -193,6 +202,28 @@ mod tests {
         let x = [XMonitor { outputs: vec![60], name: "B".into(), rect: rect(1920, 0, 1920, 1080) }];
         let infos = [info(60, "A", rect(0, 0, 1920, 1080)), info(61, "B", rect(1920, 0, 1920, 1080))];
         assert_eq!(from_xwayland(rect(2000, 10, 400, 300), &x, &infos), rect(2000, 10, 400, 300));
+    }
+
+    /// GNOME 48 at mixed scales: windows are shown where XWayland puts them. 1920 x 1200 at scale 1 left of
+    /// 3840 x 2160 at scale 2 first.
+    #[test]
+    fn xwayland_rectangles_already_on_the_desktop_grid_stay() {
+        let x = [
+            XMonitor { outputs: vec![], name: "A".into(), rect: rect(0, 0, 1920, 1200) },
+            XMonitor { outputs: vec![], name: "B".into(), rect: rect(3840, 0, 3840, 2160) },
+        ];
+        let infos = [info(1, "A", rect(0, 0, 3840, 2400)), info(2, "B", rect(3840, 0, 3840, 2160))];
+        assert_eq!(from_xwayland(rect(500, 438, 300, 300), &x, &infos), rect(500, 438, 300, 300));
+        assert_eq!(from_xwayland(rect(3940, 118, 400, 200), &x, &infos), rect(3940, 118, 400, 200));
+
+        // The scales the other way round: 1920 x 1200 at scale 2 left of 1920 x 1080 at scale 1.
+        let x = [
+            XMonitor { outputs: vec![], name: "A".into(), rect: rect(0, 0, 1920, 1200) },
+            XMonitor { outputs: vec![], name: "B".into(), rect: rect(1920, 0, 1920, 1080) },
+        ];
+        let infos = [info(1, "A", rect(0, 0, 1920, 1200)), info(2, "B", rect(1920, 0, 3840, 2160))];
+        assert_eq!(from_xwayland(rect(500, 438, 300, 300), &x, &infos), rect(500, 438, 300, 300));
+        assert_eq!(from_xwayland(rect(3940, 118, 400, 200), &x, &infos), rect(3940, 118, 400, 200));
     }
 
     #[test]
