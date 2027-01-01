@@ -819,7 +819,8 @@ impl MainWindow {
                 self.flyout = None;
                 cx.notify();
             }
-            KeyRoute::CloseWindow => super::close(window, cx),
+            // After this update: closing to the tray reads the view, which is being updated here.
+            KeyRoute::CloseWindow => window.defer(cx, super::close),
             KeyRoute::Run(command) => {
                 let tasks = self.selected_tasks(cx);
                 self.run_command(command, &tasks, window, cx);
