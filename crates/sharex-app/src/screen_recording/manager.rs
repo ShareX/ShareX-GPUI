@@ -681,56 +681,16 @@ fn start_recording(
     match start_method {
         ScreenRecordStartMethod::Region => {
             set_phase(ActivePhase::SelectingRegion, cx);
+            let settings = task.clone();
             // `RegionCaptureTasks.CaptureAsync`: no cursor in the picture the region is selected on.
-            let screenshot = match crate::jobs::capture_screen_for_region(&task, false) {
-                Ok(s) => s,
+            let grab = move || crate::jobs::capture_screen_for_region(&settings, false);
+            crate::screen_grab::grab(cx, grab, move |screenshot, cx| match screenshot {
+                Ok(screenshot) => select_region_on(screenshot, output, start_method, task, cx),
                 Err(e) => {
                     crate::jobs::capture_failed(&e, &task, cx);
                     set_phase(ActivePhase::Idle, cx);
-                    return;
                 }
-            };
-            let mut options = crate::jobs::region_options(&task.capture().region_capture_options);
-            options.allow_multiple_regions = false;
-            options.enable_annotations = false;
-            let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
-            let editor_options = task.image_editor_options();
-            sharex_region::start(
-                screenshot,
-                options,
-                editor_options,
-                cx,
-                move |result, opts, cx| {
-                    crate::jobs::save_region_options(&task, opts, cx);
-                    match result {
-                        sharex_region::RegionResult::Captured { rect, window, .. } => {
-                            // `TaskMetadata.UpdateInfo(selection.WindowInfo)`: the window's title and its process's
-                            // name, which Region Capture's window list leaves out (as for an image region capture).
-                            let meta = match window {
-                                Some(w) => TaskMetadata {
-                                    window_title: Some(w.title),
-                                    process_name: Some(region_window_process(w.app_name, w.pid)),
-                                    ..Default::default()
-                                },
-                                None => TaskMetadata::default(),
-                            };
-                            let pr = PixelRect::new(rect.x, rect.y, rect.width, rect.height);
-                            continue_after_selection(
-                                output,
-                                start_method,
-                                task,
-                                pr,
-                                None,
-                                meta,
-                                cx,
-                            );
-                        }
-                        _ => {
-                            set_phase(ActivePhase::Idle, cx);
-                        }
-                    }
-                },
-            );
+            });
         }
         ScreenRecordStartMethod::ActiveWindow => {
             let Some((window, client)) = sharex_capture::active_window() else {
@@ -781,6 +741,57 @@ fn start_recording(
             );
         }
     }
+}
+
+/// Region Capture over `screenshot`, and the recording of what is selected.
+fn select_region_on(
+    screenshot: sharex_capture::Screenshot,
+    output: ScreenRecordOutput,
+    start_method: ScreenRecordStartMethod,
+    task: TaskSettings,
+    cx: &mut App,
+) {
+    let mut options = crate::jobs::region_options(&task.capture().region_capture_options);
+    options.allow_multiple_regions = false;
+    options.enable_annotations = false;
+    let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
+    let editor_options = task.image_editor_options();
+    sharex_region::start(
+        screenshot,
+        options,
+        editor_options,
+        cx,
+        move |result, opts, cx| {
+            crate::jobs::save_region_options(&task, opts, cx);
+            match result {
+                sharex_region::RegionResult::Captured { rect, window, .. } => {
+                    // `TaskMetadata.UpdateInfo(selection.WindowInfo)`: the window's title and its process's
+                    // name, which Region Capture's window list leaves out (as for an image region capture).
+                    let meta = match window {
+                        Some(w) => TaskMetadata {
+                            window_title: Some(w.title),
+                            process_name: Some(region_window_process(w.app_name, w.pid)),
+                            ..Default::default()
+                        },
+                        None => TaskMetadata::default(),
+                    };
+                    let pr = PixelRect::new(rect.x, rect.y, rect.width, rect.height);
+                    continue_after_selection(
+                        output,
+                        start_method,
+                        task,
+                        pr,
+                        None,
+                        meta,
+                        cx,
+                    );
+                }
+                _ => {
+                    set_phase(ActivePhase::Idle, cx);
+                }
+            }
+        },
+    );
 }
 
 /// The process name of the window a region was selected on: Region Capture's window list leaves it empty on

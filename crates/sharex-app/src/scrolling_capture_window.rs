@@ -385,8 +385,11 @@ impl ScrollingCaptureWindow {
         let editor_options = self.task.image_editor_options();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(250)).await;
+            let (send, grabbed) = async_channel::bounded(1);
+            let _ = cx.update(|_, cx| crate::screen_grab::grab(cx, sharex_capture::capture_all, move |screenshot, _| drop(send.try_send(screenshot))));
+            let Ok(grabbed) = grabbed.recv().await else { return };
             let _ = this.update_in(cx, move |this, window, cx| {
-                let screenshot = match sharex_capture::capture_all() {
+                let screenshot = match grabbed {
                     Ok(mut s) => {
                         if hdr {
                             s.correct_hdr();

@@ -696,9 +696,12 @@ pub fn pages(cx: &App) -> Vec<Page> {
 /// preview-only mode as a modal dialog of Application settings.
 fn show_image_print_settings(window: &mut gpui::Window, cx: &mut App) {
     let task = AppState::get(cx).config.default_task_settings.clone();
-    let Some(image) = crate::jobs::capture_active_monitor(&task) else { return };
-    let settings = crate::print::PrintSettings::load(&AppState::get(cx).config);
-    crate::print_window::show(std::sync::Arc::new(image), settings, true, Some(window.window_handle()), cx);
+    let owner = window.window_handle();
+    let show = move |image, cx: &mut App| {
+        let settings = crate::print::PrintSettings::load(&AppState::get(cx).config);
+        crate::print_window::show(std::sync::Arc::new(image), settings, true, Some(owner), cx);
+    };
+    crate::jobs::capture_active_monitor(task, show, cx);
 }
 
 /// The open Application settings window: opening it again brings it to the front (`ApplicationSettingsIntegration.Show`).

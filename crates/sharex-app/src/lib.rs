@@ -95,6 +95,7 @@ pub mod quick_task_menu_editor;
 pub mod response_window;
 pub mod ruler;
 pub mod screen_color_picker;
+mod screen_grab;
 mod screen_overlay;
 pub mod screen_recording;
 pub mod scrolling_capture_window;

@@ -187,7 +187,7 @@ impl QrCodeWindow {
             cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
             cx.update(|cx| {
                 // The decode, which tries hard and inverted over the whole desktop, runs off the UI thread; the window
-                // comes back with what it found. The capture stays where every capture runs.
+                // comes back with what it found. The capture runs where every capture does.
                 let scan = move |image: Option<RgbaImage>, cx: &mut App| {
                     let work = sharex_ui::large_stack::spawn("qr-scan", move || image.map(|i| qr::scan(&i)).unwrap_or_default());
                     cx.spawn(async move |cx| {
@@ -207,11 +207,13 @@ impl QrCodeWindow {
                 };
                 match mode {
                     Scan::Screen => {
-                        let image = sharex_capture::capture_all().map(|s| s.image).map_err(|e| {
-                            let task = AppState::get(cx).default_task_settings();
-                            crate::jobs::capture_failed(&e, &task, cx);
+                        crate::screen_grab::grab(cx, sharex_capture::capture_all, move |screenshot, cx| {
+                            let image = screenshot.map(|s| s.image).map_err(|e| {
+                                let task = AppState::get(cx).default_task_settings();
+                                crate::jobs::capture_failed(&e, &task, cx);
+                            });
+                            scan(image.ok(), cx);
                         });
-                        scan(image.ok(), cx);
                     }
                     Scan::Region => {
                         let task = AppState::get(cx).default_task_settings();
