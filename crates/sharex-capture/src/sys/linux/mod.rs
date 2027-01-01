@@ -48,6 +48,11 @@ pub(crate) fn fallback_monitors() -> Option<anyhow::Result<Vec<MonitorInfo>>> {
     wayland::xdg_output::fallback_monitors()
 }
 
+/// [`wayland::xdg_output::mark_primary`].
+pub(crate) fn mark_primary(monitors: &mut [MonitorInfo]) {
+    wayland::xdg_output::mark_primary(monitors);
+}
+
 /// Replaces xcap's monitor geometry with the real one ([`geometry`]).
 pub(crate) fn correct_monitors(monitors: &mut [MonitorInfo]) {
     if wayland::xdg_output::session_uses_wayland() {

@@ -195,10 +195,15 @@ fn monitors_from_wl_outputs(outputs: &[RawWlOutput]) -> Vec<MonitorInfo> {
         let logical = (out.x as f32, out.y as f32, width as f32 / scale, height as f32 / scale);
         monitors.push(MonitorInfo { id: 0, name, primary: false, bounds, scale_factor: scale, logical });
     }
+    mark_primary(&mut monitors);
+    monitors
+}
+
+/// Where no X server says which monitor is primary: the one at the desktop's origin, else the first.
+pub(crate) fn mark_primary(monitors: &mut [MonitorInfo]) {
     if let Some(primary_idx) = monitors.iter().position(|m| m.bounds.contains(0, 0)).or((!monitors.is_empty()).then_some(0)) {
         monitors[primary_idx].primary = true;
     }
-    monitors
 }
 
 struct Probe;
