@@ -72,6 +72,18 @@ impl TaskBar {
         .detach();
         Self { search, query: String::new(), filter: TaskFilter::All, newest: None }
     }
+
+    /// The filter and the search box's text, for the window that takes over from this one.
+    pub(super) fn kept(&self, cx: &App) -> (TaskFilter, String) {
+        (self.filter, self.search.read(cx).value().to_string())
+    }
+
+    /// Sets what [`Self::kept`] gave.
+    pub(super) fn restore(&mut self, filter: TaskFilter, search: &str, window: &mut Window, cx: &mut App) {
+        self.filter = filter;
+        self.query = normalize(search);
+        self.search.set_text(search.to_string(), window, cx);
+    }
 }
 
 /// The search text as it is matched: without the spaces around it, in lower case.

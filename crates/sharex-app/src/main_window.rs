@@ -57,11 +57,28 @@ struct MainWindowGlobal {
     handle: Option<WindowHandle<MainWindow>>,
     /// Hidden for a capture started from it.
     hidden_for_capture: bool,
+    /// The view of a window closed to the tray ([`CLOSES_TO_TRAY`]), for the window that opens next.
+    closed_view: Option<ClosedView>,
+    /// The xdg-activation token of a second launch that has to open the window ([`show_with_activation_token`]).
+    activation_token: Option<String>,
 }
+
+/// What the window opened after one closed to the tray takes over from it, as a hidden window would still have it. Its
+/// size and position come from the settings, and the tasks are the app's.
+struct ClosedView {
+    maximized: bool,
+    topmost: bool,
+    filter: task_bar::TaskFilter,
+    search: String,
+}
+
+/// Whether closing to the tray closes the main window. On Linux a window can't be hidden: a minimized one keeps its
+/// taskbar entry, and Hyprland ignores the request.
+const CLOSES_TO_TRAY: bool = cfg!(all(unix, not(target_os = "macos")));
 
 impl Global for MainWindowGlobal {}
 
-/// The main window, while it is open (even hidden in the tray).
+/// The main window, while it is open (even hidden in the tray; not while it is closed to it, [`CLOSES_TO_TRAY`]).
 fn main_window(cx: &App) -> Option<WindowHandle<MainWindow>> {
     cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)
 }
@@ -119,6 +136,15 @@ fn opening_size(remember: bool, saved: (i32, i32), fitting_height: f32) -> (f32,
 }
 
 impl MainWindow {
+    /// Takes over what a window closed to the tray showed.
+    fn restore(&mut self, closed: ClosedView, window: &mut Window, cx: &mut Context<Self>) {
+        self.topmost = closed.topmost;
+        if closed.topmost {
+            crate::platform::set_topmost(window, true);
+        }
+        self.task_bar.restore(closed.filter, &closed.search, window, cx);
+    }
+
     /// `SaveWindowBounds`: the position and client size of the window while it is neither maximized nor minimized,
     /// kept in `MainFormPosition` and `MainFormSize` whether or not they are used, as ShareX keeps them.
     fn remember_bounds(&mut self, window: &Window, cx: &mut App) {
@@ -364,6 +390,7 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
     }) else {
         return Ok(());
     };
+    let closed_view = cx.global_mut::<MainWindowGlobal>().closed_view.take();
     // A silent start has no window to observe the system's colors with until now.
     crate::theme::system_colors_changed(cx);
     // At the scale of the display it opens on, where that is known before it opens; at 100% otherwise.
@@ -372,15 +399,19 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
     // `RestoreWindowBounds`: the remembered size and position, when they are kept and the position is on a screen.
     let config = &AppState::get(cx).config;
     let saved_size = config.main_form_size;
-    let (width, opening_height) = opening_size(config.remember_main_form_size, (saved_size.width, saved_size.height), height);
+    // A window closed to the tray comes back as it was, whether or not the next start would.
+    let reopening = closed_view.is_some();
+    let remember_size = reopening || config.remember_main_form_size;
+    let (width, opening_height) = opening_size(remember_size, (saved_size.width, saved_size.height), height);
     // On Linux the window draws its frame around the client area the settings keep (`own_frame`).
     let client = sharex_ui::own_frame::outer_size(size(px(width), px(opening_height)));
-    let saved_position = config.remember_main_form_position.then_some((config.main_form_position.x, config.main_form_position.y));
+    let saved_position = (reopening || config.remember_main_form_position).then_some((config.main_form_position.x, config.main_form_position.y));
     let bounds = saved_position
         .and_then(|position| sharex_ui::window_place::at_saved_frame_position_with_own_title_bar(position, client, cx))
         .unwrap_or_else(|| sharex_ui::window_place::centered_with_own_title_bar(None, client, cx));
+    let maximized = closed_view.as_ref().is_some_and(|v| v.maximized);
     let mut options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(if maximized { sharex_ui::window_place::maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
         titlebar: Some(TitlebarOptions { title: Some(crate::progress_ui::shown_title(cx).into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(MIN_WIDTH), px(height))),
         app_id: sharex_ui::window_icon::app_id(),
@@ -427,7 +458,7 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
                 combine: Default::default(),
                 topmost: false,
                 min_height: height,
-                placement: sharex_ui::window_place::TrackedPlacement::opening(false),
+                placement: sharex_ui::window_place::TrackedPlacement::opening(maximized),
                 x11_sampled: false,
             }
         });
@@ -435,11 +466,17 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
         // before its state says so.
         view.update(cx, |this, cx| {
             this.x11_sampled = sharex_ui::native::wm_places_windows(window);
-            this.remember_bounds(window, cx);
+            // A window opening maximized may not say so yet; its size is not the normal one to keep.
+            if !maximized {
+                this.remember_bounds(window, cx);
+            }
             cx.observe_window_bounds(window, |_, window, cx| {
                 cx.on_next_frame(window, |this: &mut MainWindow, window, cx| this.remember_bounds(window, cx));
             })
             .detach();
+            if let Some(closed) = closed_view {
+                this.restore(closed, window, cx);
+            }
         });
         view
     });
@@ -447,6 +484,14 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
     opening.when_open(opened, cx, |opened, cx| match opened {
         Ok(handle) => {
             drop::register(handle, cx);
+            if let Some(token) = cx.global_mut::<MainWindowGlobal>().activation_token.take() {
+                let _ = handle.update(cx, |_, window, _| {
+                    // Never the token itself in the log: it is the compositor's.
+                    let sent = sharex_ui::native::activate_with_token(window, &token);
+                    log::debug!("main window: activation with the second launch's token {}", if sent { "sent" } else { "not sent" });
+                    window.activate_window();
+                });
+            }
             crate::icon_pack_prompt::main_window_opened(cx);
         }
         Err(e) => log::error!("opening the main window failed: {e:#}"),
@@ -454,22 +499,26 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `OnClosing`: with the tray icon the window hides (`FirstTimeMinimizeToTray`); without it ShareX exits. Returns
-/// whether the window goes.
+/// `OnClosing`: with the tray icon the window hides (`FirstTimeMinimizeToTray`), on Linux by closing it
+/// ([`CLOSES_TO_TRAY`]); without it ShareX exits. Returns whether the window goes.
 fn closing(window: &mut Window, cx: &mut App) -> bool {
     // `HideToTray` and `OnClosed`: `SaveWindowBounds` once more, for a move the next frame hasn't kept yet.
     store_bounds(normal_bounds(window), cx);
     if crate::tray::is_active(cx) {
-        crate::platform::set_window_visible(window, false, cx);
-        // Hidden, not closed, so the trim after a close is scheduled here.
-        crate::idle_trim::schedule(cx);
+        if CLOSES_TO_TRAY {
+            keep_for_next_window(window, cx);
+        } else {
+            crate::platform::set_window_visible(window, false, cx);
+            // Hidden, not closed, so the trim after a close is scheduled here.
+            crate::idle_trim::schedule(cx);
+        }
         let state = AppState::get_mut(cx);
         if state.config.first_time_minimize_to_tray {
             state.config.first_time_minimize_to_tray = false;
             state.save();
             cx.defer(|cx| crate::notification::show_tip(tr(m::ShareXIsMinimizedToTheSystemTray), "ShareX", Some(8000), cx));
         }
-        false
+        CLOSES_TO_TRAY
     } else if crate::screen_recording::manager::is_recording_active(cx) || crate::unsaved::any(cx) {
         // `OnClosing` cancels the close and posts `ForceClose`, which asks about the recording and unsaved changes.
         cx.defer(crate::force_close);
@@ -478,6 +527,19 @@ fn closing(window: &mut Window, cx: &mut App) -> bool {
         crate::exit(cx);
         true
     }
+}
+
+/// Keeps the view of the window that is about to close to the tray and forgets its handle, so that whatever shows the
+/// main window next opens one ([`open`]).
+fn keep_for_next_window(window: &mut Window, cx: &mut App) {
+    let closed = window.root::<MainWindow>().flatten().map(|view| {
+        let view = view.read(cx);
+        let (filter, search) = view.task_bar.kept(cx);
+        ClosedView { maximized: sharex_ui::window_place::is_maximized(window), topmost: view.topmost, filter, search }
+    });
+    let global = cx.default_global::<MainWindowGlobal>();
+    global.handle = None;
+    global.closed_view = closed;
 }
 
 /// The maximize button's tooltip names what a click does now: Restore while the window is maximized, else Maximize.
@@ -671,6 +733,9 @@ pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) 
             }
             return Ok(());
         }
+    }
+    if let Some(token) = activation_token {
+        cx.default_global::<MainWindowGlobal>().activation_token = Some(token.to_string());
     }
     open(cx)
 }
@@ -1548,5 +1613,56 @@ mod height_tests {
                 assert_eq!((reference_height(parts, scale) * scale).round() as i32, device, "{parts} at {scale}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod close_to_tray_tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use sharex_core::paths::AppPaths;
+
+    #[gpui::test]
+    fn a_window_closed_to_the_tray_opens_again_as_it_was(cx: &mut TestAppContext) {
+        let dir = crate::test_support::temp_dir("close-to-tray");
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            let mut state = AppState::load(AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true });
+            // The size and position come back even when the next start would not use them.
+            state.config.remember_main_form_size = false;
+            state.config.remember_main_form_position = false;
+            cx.set_global(state);
+            open(cx).unwrap();
+        });
+        cx.run_until_parked();
+        let first = cx.update(|cx| main_window(cx)).expect("the window is open");
+        first
+            .update(cx, |view, window, cx| {
+                view.topmost = true;
+                view.task_bar.restore(task_bar::TaskFilter::Images, "Shot", window, cx);
+            })
+            .unwrap();
+
+        // What `closing` does with a tray icon, which tests don't have.
+        cx.update_window(first.into(), |_, window, cx| {
+            keep_for_next_window(window, cx);
+            window.remove_window();
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        assert!(!cx.update(|cx| is_open(cx)));
+
+        cx.update(show).unwrap();
+        cx.run_until_parked();
+        let second = cx.update(|cx| main_window(cx)).expect("a window is open again");
+        assert_ne!(second.window_id(), first.window_id());
+        second
+            .update(cx, |view, _, cx| {
+                assert!(view.topmost);
+                assert_eq!(view.task_bar.kept(cx), (task_bar::TaskFilter::Images, "Shot".to_string()));
+            })
+            .unwrap();
     }
 }
