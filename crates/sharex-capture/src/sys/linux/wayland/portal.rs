@@ -97,7 +97,7 @@ pub(crate) fn read_screenshot(picture: Picture, monitors: &[MonitorInfo]) -> Res
     let decoded = image::open(&path)
         .with_context(|| format!("failed to read portal screenshot at {}", path.display()))
         .map(|img| {
-            let mut picture = img.to_rgba8();
+            let mut picture = img.into_rgba8();
             // GNOME leaves pixels partly transparent at window corners; a screen has none.
             picture.pixels_mut().for_each(|pixel| pixel.0[3] = u8::MAX);
             picture
