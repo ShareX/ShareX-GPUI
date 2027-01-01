@@ -178,9 +178,9 @@ fn try_direct_capture(monitors: &[MonitorInfo], include_cursor: bool, deadline: 
 }
 
 /// Every monitor's pixels on KDE Wayland (#120), from one request for the whole desktop: KWin's ScreenShot2, else the
-/// portal. xcap would ask the portal once per monitor, and every request takes a second or more. `None` outside KDE
-/// Wayland or when neither works, for the caller to capture through xcap; an error when the portal refused
-/// (the user said no), so they are not asked again. `monitors` must be all of the session's monitors.
+/// portal. xcap 0.11 has no screenshot portal, and its KWin screencast is restricted. `None` outside KDE Wayland or when
+/// neither works, for the caller to capture through xcap; an error when the portal ends the capture ([`wayland::portal`]:
+/// a refusal, or no answer in time), so the user is not asked again. `monitors` must be all of the session's monitors.
 ///
 /// KWin draws the cursor only with `include_cursor`; the portal has no such option and always draws it.
 /// `SHAREX_CAPTURE_DIRECT=0` skips KWin.
@@ -230,12 +230,12 @@ pub(crate) fn portal_capture(monitors: &[MonitorInfo]) -> anyhow::Result<Option<
     if !wayland_display() || wayland::kwin::is_kde_session() {
         return Ok(None);
     }
-    one_portal_capture(wayland::portal::request_screenshot, |uri| wayland::portal::read_screenshot(&uri, monitors))
+    one_portal_capture(wayland::portal::request_screenshot, |picture| wayland::portal::read_screenshot(picture, monitors))
 }
 
-fn one_portal_capture(
-    request: impl FnOnce() -> anyhow::Result<String>,
-    read: impl FnOnce(String) -> anyhow::Result<Vec<RgbaImage>>,
+fn one_portal_capture<T>(
+    request: impl FnOnce() -> anyhow::Result<T>,
+    read: impl FnOnce(T) -> anyhow::Result<Vec<RgbaImage>>,
 ) -> anyhow::Result<Option<Vec<RgbaImage>>> {
     match request() {
         Ok(uri) => {
@@ -541,7 +541,7 @@ mod tests {
         assert_eq!((images[0].get_pixel(0, 0)[0], from_portal), (2, true));
         assert!(first_kde_capture(refused, || Err(anyhow::anyhow!("no portal"))).unwrap().is_none());
 
-        // Turned down by the user: xcap would only ask them again, once per monitor.
+        // Turned down by the user: going on to xcap could ask them again.
         for answer in [ResponseError::Cancelled, ResponseError::Other] {
             let denied = || Err(anyhow::Error::from(ashpd::Error::Response(answer)).context("portal"));
             assert!(first_kde_capture(refused, denied).is_err());
