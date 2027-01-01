@@ -580,18 +580,30 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
                 profile::mark("capture: monitors grabbed (direct)");
                 (direct.images, direct.pointer)
             }
-            None => {
-                let shots = sys::grab_monitors(&list, &infos)?;
-                profile::mark("capture: monitors grabbed (xcap)");
-                (shots, None)
-            }
+            None => match sys::portal_capture(&infos)? {
+                Some(shots) => {
+                    profile::mark("capture: monitors grabbed (portal)");
+                    (shots, None)
+                }
+                None => {
+                    let shots = sys::grab_monitors(&list, &infos)?;
+                    profile::mark("capture: monitors grabbed (xcap)");
+                    (shots, None)
+                }
+            },
         },
         // No xcap list (no X server, #1423): the compositor is the only source, or the capture fails saying why.
-        (None, None) => {
-            let direct = sys::direct_capture_required(&infos, include_cursor)?;
-            profile::mark("capture: monitors grabbed (direct, no xcap)");
-            (direct.images, direct.pointer)
-        }
+        (None, None) => match sys::direct_capture_required(&infos, include_cursor) {
+            Ok(direct) => {
+                profile::mark("capture: monitors grabbed (direct, no xcap)");
+                (direct.images, direct.pointer)
+            }
+            // The portal needs no X server either.
+            Err(error) => match sys::portal_capture(&infos)? {
+                Some(shots) => (shots, None),
+                None => return Err(error),
+            },
+        },
     };
     adopt_captured_sizes(&mut infos, &shots);
     let bounds = infos.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).context("no monitors")?;

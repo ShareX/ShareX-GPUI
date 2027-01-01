@@ -18,7 +18,12 @@ pub(crate) fn capture_monitors(monitors: &[MonitorInfo]) -> Result<Vec<RgbaImage
     if monitors.is_empty() {
         return Ok(Vec::new());
     }
-    let path = request_screenshot()?;
+    read_screenshot(&request_screenshot()?, monitors)
+}
+
+/// Reads the file behind the portal's `uri`, deletes it and crops each monitor from it.
+pub(crate) fn read_screenshot(uri: &str, monitors: &[MonitorInfo]) -> Result<Vec<RgbaImage>> {
+    let path = file_uri_to_path(uri)?;
     let decoded = image::open(&path)
         .with_context(|| format!("failed to read portal screenshot at {}", path.display()))
         .map(|img| img.to_rgba8());
@@ -41,8 +46,9 @@ pub(crate) fn refused(error: &anyhow::Error) -> bool {
     matches!(error.downcast_ref::<Error>(), Some(Error::Response(_) | Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))))
 }
 
-/// Issues a single non-interactive screenshot portal request and returns its validated local file path.
-fn request_screenshot() -> Result<PathBuf> {
+/// Issues a single non-interactive screenshot portal request and returns the picture's URI. An error is a refusal
+/// ([`refused`]) or a request that got no picture.
+pub(crate) fn request_screenshot() -> Result<String> {
     let response = futures_lite::future::block_on(async {
         let request = Screenshot::request()
             .interactive(false)
@@ -54,7 +60,7 @@ fn request_screenshot() -> Result<PathBuf> {
             .response()
             .context("org.freedesktop.portal.Screenshot response failed")
     })?;
-    file_uri_to_path(response.uri().as_str())
+    Ok(response.uri().as_str().to_owned())
 }
 
 /// Parses a `file://` URI into a local filesystem path without extra dependencies.

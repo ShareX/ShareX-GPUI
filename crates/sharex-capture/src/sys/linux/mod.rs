@@ -18,7 +18,7 @@
 //! | [`wayland::kde_windows`] | a KWin script, for the window list and the active window | KDE Plasma 6 |
 //! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, with a `.desktop` file for this program ([`wayland::kwin_entry`] writes one) |
 //! | [`wayland::xdg_output`] | the registry check that keeps xcap's libwayshot from panicking | Wayland |
-//! | [`wayland::portal`] | xdg-desktop-portal Screenshot, once for all monitors | KDE Plasma, when KWin refuses |
+//! | [`wayland::portal`] | xdg-desktop-portal Screenshot, once for all monitors | KDE Plasma when KWin refuses; GNOME and other compositors with no direct grab |
 //!
 //! Rule: a module is named after a protocol or an interface, never after a distribution. A compositor gets its own
 //! module only when it has an interface nobody else has, as KDE does.
@@ -213,6 +213,36 @@ pub(crate) fn prepare_kde_capture() {
 /// Removes what [`prepare_kde_capture`] wrote.
 pub(crate) fn release_kde_capture() {
     wayland::kwin_entry::remove();
+}
+
+/// Every monitor's pixels from one portal screenshot, for the Wayland compositors other than KDE that have no direct
+/// grab (GNOME), before xcap, whose Wayland capture has no screenshot portal. `None` outside Wayland, on KDE
+/// ([`kde_capture`] has asked already) or when the request gets no picture, for the caller to capture through xcap. An
+/// error ends the capture: the user said no, or the portal answered with a picture that can't be used, so xcap would
+/// ask them again.
+pub(crate) fn portal_capture(monitors: &[MonitorInfo]) -> anyhow::Result<Option<Vec<RgbaImage>>> {
+    if !wayland_display() || wayland::kwin::is_kde_session() {
+        return Ok(None);
+    }
+    one_portal_capture(wayland::portal::request_screenshot, |uri| wayland::portal::read_screenshot(&uri, monitors))
+}
+
+fn one_portal_capture(
+    request: impl FnOnce() -> anyhow::Result<String>,
+    read: impl FnOnce(String) -> anyhow::Result<Vec<RgbaImage>>,
+) -> anyhow::Result<Option<Vec<RgbaImage>>> {
+    match request() {
+        Ok(uri) => {
+            let images = read(uri)?;
+            log::debug!("captured through one portal screenshot");
+            Ok(Some(images))
+        }
+        Err(e) if wayland::portal::refused(&e) => Err(e),
+        Err(e) => {
+            log::warn!("no portal screenshot, using xcap: {e:#}");
+            Ok(None)
+        }
+    }
 }
 
 /// The first of the two that works, and whether it was the portal.
@@ -510,6 +540,20 @@ mod tests {
             let denied = || Err(anyhow::Error::from(ashpd::Error::Response(answer)).context("portal"));
             assert!(first_kde_capture(refused, denied).is_err());
         }
+    }
+
+    #[test]
+    fn one_portal_shot_comes_before_xcap_unless_the_request_gets_no_picture() {
+        use ashpd::desktop::ResponseError;
+        let uri = || Ok("file:///tmp/shot.png".to_owned());
+        let image = |_| Ok(vec![RgbaImage::new(1, 1)]);
+
+        assert_eq!(one_portal_capture(uri, image).unwrap().unwrap().len(), 1);
+        assert!(one_portal_capture(|| Err(anyhow::anyhow!("no portal")), image).unwrap().is_none());
+        let denied = || Err(anyhow::Error::from(ashpd::Error::Response(ResponseError::Cancelled)).context("portal"));
+        assert!(one_portal_capture(denied, image).is_err());
+        // The user has answered: a picture that can't be used does not go on to xcap.
+        assert!(one_portal_capture(uri, |_| Err(anyhow::anyhow!("unreadable"))).is_err());
     }
 
     #[test]
