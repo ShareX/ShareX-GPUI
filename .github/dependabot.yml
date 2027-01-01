@@ -26,6 +26,8 @@ updates:
       # patch unused. They move by hand.
       - dependency-name: "gpui*"
       - dependency-name: accesskit_atspi_common
+      # Pinned by rev to the ShareX fork: a registry version would drop its two fixes. It moves by hand.
+      - dependency-name: xcap
       # ureq 3 always tunnels through an http proxy with CONNECT, also to plain http targets, which a default squid
       # refuses, so uploads stay on ureq 2.
       - dependency-name: ureq

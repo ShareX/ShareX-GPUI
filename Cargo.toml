@@ -67,7 +67,9 @@ rxing = { version = "0.9.4", default-features = false, features = ["encoders", "
 # `sharex-onnx`'s build script puts next to the executables. Not pyke's static build: it needs AVX before `main` (#679).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 resvg = "0.49"
-xcap = "0.10"
+# Our fork until an upstream release has both of its fixes (`PATCHES.md` there: 8-bit X11 capture speed, X11 windows on
+# Wayland).
+xcap = { git = "https://github.com/ShareX/xcap", rev = "f5756fa83630efe6772c4e426bcdcc7ab3aeec5a" }
 # Boolean operations on Bézier paths (the Photo editor's path combine), and the path type its API takes and returns.
 linesweeper = "0.5"
 kurbo = "0.13"

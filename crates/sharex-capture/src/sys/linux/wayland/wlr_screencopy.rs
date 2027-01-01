@@ -1,16 +1,15 @@
-//! `wlr-screencopy-unstable-v1`: capture on wlroots compositors and Hyprland, through libwayshot (the version xcap
-//! already builds for its own last rung).
+//! `wlr-screencopy-unstable-v1`: capture on wlroots compositors and Hyprland, through libwayshot.
 //!
-//! xcap on Wayland asks GNOME Shell, then the desktop portal (which on wlroots runs a screenshot tool that writes a PNG
-//! that xcap decodes), and only then screencopy: about 600 ms for one 4K output. Grabbing each output here straight
-//! into shared memory takes under 100 ms. The monitor list still comes from xcap ([`crate::monitors`]), so the frames
+//! Grabbing each output here straight into shared memory takes under 100 ms for one 4K output. xcap has a screencopy
+//! path of its own; this one has a deadline, can draw the cursor and is checked against the monitor list, and it keeps
+//! the portal out of compositors that don't need it. The monitor list still comes from xcap ([`crate::monitors`]), so the frames
 //! must fit it: each output is matched to an xcap monitor and its upright frame must be the monitor's size (to a
 //! couple of pixels, which xcap loses to integer division at fractional scales). Anything unexpected (a protocol
 //! missing, an unmatched output, a padded stride, a flipped 90/270 transform) returns an error and the caller takes
 //! the xcap path, so this rung can only make a capture faster, never different.
 //!
 //! Known gap: libwayshot ignores the frame's `flags` event, so a compositor that sends the frame upside down
-//! (`y_invert`) would give an upside-down screenshot. xcap's own wlroots rung has the same gap; the wlroots compositors
+//! (`y_invert`) would give an upside-down screenshot. The wlroots compositors
 //! and Hyprland send shared memory frames upright. libwayshot also waits for the compositor without a timeout, so
 //! [`super::super::direct_capture`] runs this on a thread with a deadline.
 //!

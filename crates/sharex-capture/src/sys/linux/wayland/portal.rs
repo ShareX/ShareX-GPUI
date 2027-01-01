@@ -1,8 +1,8 @@
 //! Single-shot `org.freedesktop.portal.Screenshot` capture.
 //!
 //! Works on every desktop (including sandboxed KDE/GNOME and when `org.kde.KWin.ScreenShot2` is denied), as the last
-//! rung of the Wayland capture ladder. Unlike xcap (which invokes the portal once per monitor), this captures the whole
-//! desktop once and crops each monitor from that single image.
+//! rung of the Wayland capture ladder. It captures the whole desktop once and crops each monitor
+//! from that single image.
 
 use crate::MonitorInfo;
 use anyhow::{Context, Result, bail};
@@ -18,7 +18,12 @@ pub(crate) fn capture_monitors(monitors: &[MonitorInfo]) -> Result<Vec<RgbaImage
     if monitors.is_empty() {
         return Ok(Vec::new());
     }
-    let path = request_screenshot()?;
+    read_screenshot(&request_screenshot()?, monitors)
+}
+
+/// Reads the file behind the portal's `uri`, deletes it and crops each monitor from it.
+pub(crate) fn read_screenshot(uri: &str, monitors: &[MonitorInfo]) -> Result<Vec<RgbaImage>> {
+    let path = file_uri_to_path(uri)?;
     let decoded = image::open(&path)
         .with_context(|| format!("failed to read portal screenshot at {}", path.display()))
         .map(|img| img.to_rgba8());
@@ -35,14 +40,24 @@ pub(crate) fn capture_monitors(monitors: &[MonitorInfo]) -> Result<Vec<RgbaImage
 }
 
 /// Whether the portal answered with a refusal, so asking it again would only prompt the user again. A denied permission
-/// comes back as `Other`, not `Cancelled`, so any answer but success counts.
+/// comes back as `Other`, not `Cancelled`, so any answer but success counts. So does an answer that can't be read, such
+/// as a "yes" with no file address: the user may already have been asked.
 pub(crate) fn refused(error: &anyhow::Error) -> bool {
-    use ashpd::{Error, PortalError};
-    matches!(error.downcast_ref::<Error>(), Some(Error::Response(_) | Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))))
+    use ashpd::{Error, PortalError, zbus};
+    matches!(
+        error.downcast_ref::<Error>(),
+        Some(
+            Error::Response(_)
+                | Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))
+                // The ways zbus says a message did not hold what was expected. A failed call is another variant.
+                | Error::Zbus(zbus::Error::Failure(_) | zbus::Error::IncorrectType | zbus::Error::SignatureMismatch(..))
+        )
+    )
 }
 
-/// Issues a single non-interactive screenshot portal request and returns its validated local file path.
-fn request_screenshot() -> Result<PathBuf> {
+/// Issues a single non-interactive screenshot portal request and returns the picture's URI. An error is a refusal
+/// ([`refused`]) or a request that got no picture.
+pub(crate) fn request_screenshot() -> Result<String> {
     let response = futures_lite::future::block_on(async {
         let request = Screenshot::request()
             .interactive(false)
@@ -54,7 +69,7 @@ fn request_screenshot() -> Result<PathBuf> {
             .response()
             .context("org.freedesktop.portal.Screenshot response failed")
     })?;
-    file_uri_to_path(response.uri().as_str())
+    Ok(response.uri().as_str().to_owned())
 }
 
 /// Parses a `file://` URI into a local filesystem path without extra dependencies.
@@ -283,6 +298,17 @@ mod tests {
         ] {
             assert!(file_uri_to_path(bad).is_err(), "expected error for URI {bad:?}");
         }
+    }
+
+    #[test]
+    fn a_yes_with_no_file_address_ends_the_capture() {
+        use ashpd::zbus;
+        let answer = zbus::Message::method_call("/", "Response")
+            .build(&(0u32, std::collections::HashMap::<&str, zbus::Variant>::new()))
+            .unwrap();
+        let error = answer.body().deserialize::<ashpd::desktop::Response<Screenshot>>().unwrap_err();
+        assert!(refused(&anyhow::Error::from(ashpd::Error::from(error)).context("portal")));
+        assert!(!refused(&anyhow::anyhow!("no portal")));
     }
 
     #[test]

@@ -11531,16 +11531,17 @@ dependencies = [
 
 [[package]]
 name = "xcap"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "644846c2224dba19aceea68bd1c6dc60bb1381a583540851adb1642315aafd99"
+version = "0.11.0"
+source = "git+https://github.com/ShareX/xcap?rev=f5756fa83630efe6772c4e426bcdcc7ab3aeec5a#f5756fa83630efe6772c4e426bcdcc7ab3aeec5a"
 dependencies = [
  "ashpd 0.14.3",
+ "async-io",
+ "bitflags 2.13.2",
  "block2 0.6.2",
  "dispatch2",
+ "futures-lite",
  "image",
  "libc",
- "libwayshot-xcap",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -11550,16 +11551,21 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-screen-capture-kit",
- "percent-encoding",
  "pipewire",
  "pollster 1.0.3",
- "rand 0.10.5",
+ "rustix 1.1.6",
  "scopeguard",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "url",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+ "wayland-scanner",
  "widestring",
- "windows 0.62.2",
+ "windows 0.101.0",
  "xcb",
 ]
 

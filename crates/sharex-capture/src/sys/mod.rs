@@ -223,6 +223,18 @@ pub(crate) fn kde_capture(_monitors: &[crate::MonitorInfo], _include_cursor: boo
 #[cfg(target_os = "linux")]
 pub(crate) use linux::kde_capture;
 
+/// [`linux::portal_capture`]; only Linux has a desktop portal.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn portal_capture(_monitors: &[crate::MonitorInfo]) -> anyhow::Result<Option<Vec<image::RgbaImage>>> {
+    Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::portal_capture;
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::mark_primary;
+
 /// [`linux::wayland_display`]; only Linux has a Wayland session.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn wayland_display() -> bool {

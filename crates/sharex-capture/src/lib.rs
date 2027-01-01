@@ -1,7 +1,7 @@
 //! Screen capture: monitors, the virtual screen and top-level windows.
 //!
-//! Captures use xcap (Windows: GDI, macOS: CoreGraphics, Linux: X11 or the XDG desktop portal on Wayland), and
-//! ext-image-copy-capture or wlr-screencopy directly on Wayland compositors that have one.
+//! Captures use xcap (Windows: GDI, macOS: CoreGraphics, Linux: X11). On Wayland they come from ext-image-copy-capture
+//! or wlr-screencopy where the compositor has one, else KWin or the XDG desktop portal, and from xcap as the last resort.
 //! The virtual screen is composed in capture pixels, the physical pixels on Windows and Linux; on macOS monitor
 //! positions are in points and are scaled by the largest monitor scale.
 
@@ -296,8 +296,8 @@ pub fn monitors() -> Result<Vec<MonitorInfo>> {
 enum MonitorSource {
     /// xcap's list, as everywhere xcap can list them (X11, Wayland with Xwayland, Windows, macOS).
     Xcap,
-    /// The compositor's outputs: xcap's Linux `Monitor::all` asks XCB and RandR even on Wayland, so with no X server it
-    /// fails and the session is still a working Wayland one (#1423).
+    /// The compositor's outputs, where xcap can't list the monitors: on a Wayland session that is still a working one
+    /// (#1423).
     WaylandOutputs,
     /// Nothing else to ask: xcap's own error is the answer.
     XcapError,
@@ -353,15 +353,31 @@ fn xcap_monitors() -> Result<Vec<xcap::Monitor>> {
 fn monitor_infos(list: &[xcap::Monitor]) -> Result<Vec<MonitorInfo>> {
     let max_scale = list.iter().filter_map(|m| m.scale_factor().ok()).fold(1.0f32, f32::max);
     let mut out = Vec::with_capacity(list.len());
+    let mut primary_answers = Vec::with_capacity(list.len());
+    // On Linux xcap asks X for it, and with no DISPLAY it looks up a host of that name, once per monitor.
+    let ask_primary = !cfg!(target_os = "linux") || std::env::var_os("DISPLAY").is_some();
     for m in list {
         let scale = m.scale_factor().unwrap_or(1.0);
         let raw = (m.x()?, m.y()?, m.width()?, m.height()?);
         let (bounds, logical) = monitor_geometry(std::env::consts::OS, raw, scale, max_scale);
-        out.push(MonitorInfo { id: m.id().unwrap_or(0), name: m.name().unwrap_or_default(), primary: m.is_primary().unwrap_or(false), bounds, scale_factor: scale, logical });
+        let primary = if ask_primary { m.is_primary().ok() } else { None };
+        primary_answers.push(primary);
+        out.push(MonitorInfo { id: m.id().unwrap_or(0), name: m.name().unwrap_or_default(), primary: primary.unwrap_or(false), bounds, scale_factor: scale, logical });
     }
     sys::correct_monitors(&mut out);
     close_linux_monitor_gaps(&mut out);
+    #[cfg(target_os = "linux")]
+    if primary_unknown(&primary_answers) {
+        sys::mark_primary(&mut out);
+    }
     Ok(out)
+}
+
+/// Whether nothing could say which monitor is primary, as xcap 0.11 on Wayland with no X server. An X server that
+/// names none has answered.
+#[cfg(any(target_os = "linux", test))]
+fn primary_unknown(answers: &[Option<bool>]) -> bool {
+    !answers.is_empty() && answers.iter().all(Option::is_none)
 }
 
 /// While it is kept, windows opened on this thread appear without the system's open animation (Windows:
@@ -580,18 +596,30 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
                 profile::mark("capture: monitors grabbed (direct)");
                 (direct.images, direct.pointer)
             }
-            None => {
-                let shots = sys::grab_monitors(&list, &infos)?;
-                profile::mark("capture: monitors grabbed (xcap)");
-                (shots, None)
-            }
+            None => match sys::portal_capture(&infos)? {
+                Some(shots) => {
+                    profile::mark("capture: monitors grabbed (portal)");
+                    (shots, None)
+                }
+                None => {
+                    let shots = sys::grab_monitors(&list, &infos)?;
+                    profile::mark("capture: monitors grabbed (xcap)");
+                    (shots, None)
+                }
+            },
         },
         // No xcap list (no X server, #1423): the compositor is the only source, or the capture fails saying why.
-        (None, None) => {
-            let direct = sys::direct_capture_required(&infos, include_cursor)?;
-            profile::mark("capture: monitors grabbed (direct, no xcap)");
-            (direct.images, direct.pointer)
-        }
+        (None, None) => match sys::direct_capture_required(&infos, include_cursor) {
+            Ok(direct) => {
+                profile::mark("capture: monitors grabbed (direct, no xcap)");
+                (direct.images, direct.pointer)
+            }
+            // The portal needs no X server either.
+            Err(error) => match sys::portal_capture(&infos)? {
+                Some(shots) => (shots, None),
+                None => return Err(error),
+            },
+        },
     };
     adopt_captured_sizes(&mut infos, &shots);
     let bounds = infos.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).context("no monitors")?;
@@ -1318,6 +1346,23 @@ impl Screenshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_primary_is_chosen_only_when_nothing_could_say() {
+        assert!(primary_unknown(&[None, None]));
+        assert!(!primary_unknown(&[Some(false), Some(false)]));
+        assert!(!primary_unknown(&[None, Some(true)]));
+        assert!(!primary_unknown(&[]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_monitor_at_the_origin_is_the_fallback_primary() {
+        let at = |x| MonitorInfo { id: 0, name: String::new(), primary: false, bounds: PixelRect { x, y: 0, width: 100, height: 100 }, scale_factor: 1.0, logical: (0.0, 0.0, 0.0, 0.0) };
+        let mut monitors = [at(-100), at(0)];
+        sys::mark_primary(&mut monitors);
+        assert_eq!(monitors.map(|m| m.primary), [false, true]);
+    }
 
     #[test]
     fn a_window_is_found_by_its_title_in_any_case() {
