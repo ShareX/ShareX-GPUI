@@ -105,7 +105,8 @@ pub(crate) fn apply_wayland(infos: &mut [MonitorInfo], outputs: &[Output]) {
 }
 
 /// A rectangle in Xwayland's coordinates as desktop pixels: through the XRandR monitor that holds its centre (else the
-/// nearest) and the desktop monitor of the same name. Unchanged without such a pair.
+/// nearest) and the desktop monitor of the same name, else of the same output id. Names come first: a Wayland monitor's id
+/// is not a RandR output id, so the two numbers can meet by chance. Unchanged without such a pair.
 pub(crate) fn from_xwayland(rect: PixelRect, x_monitors: &[XMonitor], infos: &[MonitorInfo]) -> PixelRect {
     let (cx, cy) = (rect.x as i64 + rect.width as i64 / 2, rect.y as i64 + rect.height as i64 / 2);
     let distance = |r: &PixelRect| {
@@ -116,7 +117,10 @@ pub(crate) fn from_xwayland(rect: PixelRect, x_monitors: &[XMonitor], infos: &[M
     let pair = x_monitors
         .iter()
         .filter(|x| x.rect.width > 0 && x.rect.height > 0)
-        .filter_map(|x| infos.iter().find(|m| (!x.name.is_empty() && m.name == x.name) || x.outputs.contains(&m.id)).map(|m| (x.rect, m.bounds)))
+        .filter_map(|x| {
+            let named = infos.iter().find(|m| !x.name.is_empty() && m.name == x.name);
+            named.or_else(|| infos.iter().find(|m| x.outputs.contains(&m.id))).map(|m| (x.rect, m.bounds))
+        })
         .min_by_key(|(x, _)| distance(x));
     let Some((from, to)) = pair else { return rect };
     if from.width == 0 || from.height == 0 {
@@ -181,6 +185,14 @@ mod tests {
         let mut two = [info(1, "A", rect(0, 0, 10, 10)), info(2, "B", rect(10, 0, 10, 10))];
         apply_wayland(&mut two, &[output("A", (0, 0, 100, 100), (100, 100)), output("C", (100, 0, 100, 100), (100, 100))]);
         assert_eq!((two[0].bounds, two[1].bounds), (rect(0, 0, 10, 10), rect(10, 0, 10, 10)));
+    }
+
+    /// The first monitor's Wayland id is the second's RandR output.
+    #[test]
+    fn a_name_pairs_monitors_before_an_id_does() {
+        let x = [XMonitor { outputs: vec![60], name: "B".into(), rect: rect(1920, 0, 1920, 1080) }];
+        let infos = [info(60, "A", rect(0, 0, 1920, 1080)), info(61, "B", rect(1920, 0, 1920, 1080))];
+        assert_eq!(from_xwayland(rect(2000, 10, 400, 300), &x, &infos), rect(2000, 10, 400, 300));
     }
 
     #[test]
