@@ -40,10 +40,19 @@ pub(crate) fn read_screenshot(uri: &str, monitors: &[MonitorInfo]) -> Result<Vec
 }
 
 /// Whether the portal answered with a refusal, so asking it again would only prompt the user again. A denied permission
-/// comes back as `Other`, not `Cancelled`, so any answer but success counts.
+/// comes back as `Other`, not `Cancelled`, so any answer but success counts. So does an answer that can't be read, such
+/// as a "yes" with no file address: the user may already have been asked.
 pub(crate) fn refused(error: &anyhow::Error) -> bool {
-    use ashpd::{Error, PortalError};
-    matches!(error.downcast_ref::<Error>(), Some(Error::Response(_) | Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))))
+    use ashpd::{Error, PortalError, zbus};
+    matches!(
+        error.downcast_ref::<Error>(),
+        Some(
+            Error::Response(_)
+                | Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))
+                // The ways zbus says a message did not hold what was expected. A failed call is another variant.
+                | Error::Zbus(zbus::Error::Failure(_) | zbus::Error::IncorrectType | zbus::Error::SignatureMismatch(..))
+        )
+    )
 }
 
 /// Issues a single non-interactive screenshot portal request and returns the picture's URI. An error is a refusal
@@ -289,6 +298,17 @@ mod tests {
         ] {
             assert!(file_uri_to_path(bad).is_err(), "expected error for URI {bad:?}");
         }
+    }
+
+    #[test]
+    fn a_yes_with_no_file_address_ends_the_capture() {
+        use ashpd::zbus;
+        let answer = zbus::Message::method_call("/", "Response")
+            .build(&(0u32, std::collections::HashMap::<&str, zbus::Variant>::new()))
+            .unwrap();
+        let error = answer.body().deserialize::<ashpd::desktop::Response<Screenshot>>().unwrap_err();
+        assert!(refused(&anyhow::Error::from(ashpd::Error::from(error)).context("portal")));
+        assert!(!refused(&anyhow::anyhow!("no portal")));
     }
 
     #[test]
