@@ -161,7 +161,7 @@ jobs:
       # packages until the next lock change. Bump the prefix when the ci profile changes.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          prefix-key: v4-ci
+          prefix-key: v5-ci
           save-if: ${{ github.ref == 'refs/heads/rust' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
 
       - name: Check third-party notices can be written
@@ -184,7 +184,7 @@ jobs:
       # --no-fail-fast: run every test binary (and the routes-ui run) even after one fails; the step still fails.
       # The default build is the one that ships, so all its tests run. Pull requests and pushes then run with routes-ui
       # only the tests that feature adds or changes; nightly, manual and ci:full runs repeat every sharex-app test with it.
-      # --profile ci (Cargo.toml): no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
+      # --profile ci (Cargo.toml): almost no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
       # and a debug build needed about 22 GB, more than the Linux runner has free.
       - name: Test
         shell: bash

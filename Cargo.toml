@@ -175,7 +175,7 @@ debug = true
 [profile.debug-full.package."*"]
 debug = true
 
-# CI builds and tests with nothing optimised and no debug info. Compiling every dependency at opt-level 2+ (above, for
+# CI builds and tests with nothing optimised (three crates aside) and no debug info. Compiling every dependency at opt-level 2+ (above, for
 # GPUI's speed when running locally) is what made cold CI runs take 35 to 43 minutes. Use: cargo test --profile ci.
 [profile.ci]
 inherits = "dev"
@@ -184,6 +184,18 @@ debug = false
 
 [profile.ci.package."*"]
 opt-level = 0
+
+# Unoptimised, these made sharex-render's image tests the slowest in CI. They come from the build cache, so optimising
+# them costs a run nothing. Our own image crates stay at 0: every run rebuilds those, and optimising them made typical
+# pull requests slower.
+[profile.ci.package.bytemuck]
+opt-level = 2
+
+[profile.ci.package.tiny-skia]
+opt-level = 2
+
+[profile.ci.package.tiny-skia-path]
+opt-level = 2
 
 [profile.ci.package.sharex-imaging]
 opt-level = 0
