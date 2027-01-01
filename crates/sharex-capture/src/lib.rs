@@ -1,7 +1,7 @@
 //! Screen capture: monitors, the virtual screen and top-level windows.
 //!
-//! Captures use xcap (Windows: GDI, macOS: CoreGraphics, Linux: X11 or the XDG desktop portal on Wayland), and
-//! ext-image-copy-capture or wlr-screencopy directly on Wayland compositors that have one.
+//! Captures use xcap (Windows: GDI, macOS: CoreGraphics, Linux: X11). On Wayland they come from ext-image-copy-capture
+//! or wlr-screencopy where the compositor has one, else KWin or the XDG desktop portal, and from xcap as the last resort.
 //! The virtual screen is composed in capture pixels, the physical pixels on Windows and Linux; on macOS monitor
 //! positions are in points and are scaled by the largest monitor scale.
 
@@ -296,8 +296,8 @@ pub fn monitors() -> Result<Vec<MonitorInfo>> {
 enum MonitorSource {
     /// xcap's list, as everywhere xcap can list them (X11, Wayland with Xwayland, Windows, macOS).
     Xcap,
-    /// The compositor's outputs: xcap's Linux `Monitor::all` asks XCB and RandR even on Wayland, so with no X server it
-    /// fails and the session is still a working Wayland one (#1423).
+    /// The compositor's outputs, where xcap can't list the monitors: on a Wayland session that is still a working one
+    /// (#1423).
     WaylandOutputs,
     /// Nothing else to ask: xcap's own error is the answer.
     XcapError,

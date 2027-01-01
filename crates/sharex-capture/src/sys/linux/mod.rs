@@ -1,8 +1,9 @@
-//! Linux. The monitor list comes from xcap, which uses X11 on X11 sessions and the XDG desktop portal on Wayland
-//! for the pixels too. On Wayland the pixels are grabbed directly where the compositor allows it: the whole desktop
+//! Linux. The monitor list comes from xcap, which grabs the pixels too: through X11 on X11 sessions, and on Wayland
+//! through screencopy or KWin's screencast. On Wayland the pixels are grabbed directly where the compositor allows it: the whole desktop
 //! through [`wayland::ext_copy`] (ext-image-copy-capture, else wlr-screencopy, [`try_direct_wayland_desktop`]) and
 //! chosen monitors through [`wayland::wlr_screencopy`] ([`direct_capture`]). KDE offers neither protocol, so there the
-//! whole desktop comes from KWin's own interface, else from one portal screenshot ([`kde_capture`]). The modules below
+//! whole desktop comes from KWin's own interface, else from one portal screenshot ([`kde_capture`]). Other compositors
+//! with neither protocol (GNOME) get one portal screenshot too, before xcap ([`portal_capture`]). The modules below
 //! are the native backends of R002 P3's capability ladder, one file per rung. `sharex-session` plans the order for the running session (`sharex --diagnose` prints it), but this
 //! crate doesn't read that plan yet: it tries the grabs in this order and falls back to xcap.
 //!

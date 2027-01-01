@@ -1,6 +1,5 @@
-//! `zxdg_output_manager_v1` version 3, which libwayshot (inside xcap) binds. xcap calls libwayshot on Wayland
-//! sessions to read the output scale (`Monitor::{scale_factor, x, y, width, height}`) and as the last rung of its
-//! Wayland capture, and libwayshot `panic!`s when the compositor lacks the global or offers an older version (WSLg's
+//! `zxdg_output_manager_v1` version 3, which libwayshot binds (our direct grab; xcap 0.10 called it too), and
+//! libwayshot `panic!`s when the compositor lacks the global or offers an older version (WSLg's
 //! Weston offers xdg-output below version 3). A panic there takes the whole app down at startup, so every xcap monitor
 //! call is checked here first: when xdg-output 3 is unavailable, `monitors()` falls back to `wl_output` and capture
 //! returns an error instead of calling xcap.
@@ -38,8 +37,8 @@ pub(crate) fn fallback_monitors() -> Option<Result<Vec<MonitorInfo>>> {
     }
 }
 
-/// The monitors from `wl_output` for a session where xcap can't list them at all because there is no X server to ask
-/// (#1423: xcap's Linux `Monitor::all` goes through XCB and RandR even on Wayland). The caller gives them the geometry
+/// The monitors from `wl_output` for a session where xcap can't list them at all as can happen with no X
+/// server (#1423). The caller gives them the geometry
 /// the xcap list gets (`correct_monitors`: xdg-output's logical rectangles where libwayshot can read them).
 pub(crate) fn outputs_without_xcap() -> Result<Vec<MonitorInfo>> {
     let version = probe_xdg_output_version().ok().flatten();

@@ -1,8 +1,8 @@
 //! Single-shot `org.freedesktop.portal.Screenshot` capture.
 //!
 //! Works on every desktop (including sandboxed KDE/GNOME and when `org.kde.KWin.ScreenShot2` is denied), as the last
-//! rung of the Wayland capture ladder. Unlike xcap (which invokes the portal once per monitor), this captures the whole
-//! desktop once and crops each monitor from that single image.
+//! rung of the Wayland capture ladder. It captures the whole desktop once and crops each monitor
+//! from that single image.
 
 use crate::MonitorInfo;
 use anyhow::{Context, Result, bail};
