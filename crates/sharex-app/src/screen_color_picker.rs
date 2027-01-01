@@ -357,11 +357,14 @@ pub fn pick(options: ScreenColorPickerOptions, cx: &mut App, done: impl FnOnce(O
     cx.spawn(async move |cx| {
         cx.background_executor().timer(CAPTURE_DELAY).await;
         cx.update(move |cx| {
-            if let Err((e, done)) = try_open(options, done, cx) {
-                log::error!("screen color picker: {e:#}");
-                cx.default_global::<PickerOpen>().0 = false;
-                done(None, cx);
-            }
+            crate::screen_grab::grab(cx, sharex_capture::capture_all, move |screenshot, cx| match screenshot {
+                Ok(screenshot) => show(screenshot, options, done, cx),
+                Err(e) => {
+                    log::error!("screen color picker: {e:#}");
+                    cx.default_global::<PickerOpen>().0 = false;
+                    done(None, cx);
+                }
+            });
         });
     })
     .detach();
@@ -369,15 +372,6 @@ pub fn pick(options: ScreenColorPickerOptions, cx: &mut App, done: impl FnOnce(O
 
 /// How long the screen copy waits for a closed menu or popup to go.
 const CAPTURE_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
-
-fn try_open(options: ScreenColorPickerOptions, done: Done, cx: &mut App) -> Result<(), (anyhow::Error, Done)> {
-    let screenshot = match sharex_capture::capture_all() {
-        Ok(s) => s,
-        Err(e) => return Err((e, done)),
-    };
-    show(screenshot, options, done, cx);
-    Ok(())
-}
 
 /// Opens the picker over `screenshot`.
 fn show(screenshot: Screenshot, options: ScreenColorPickerOptions, done: Done, cx: &mut App) {

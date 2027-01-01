@@ -450,15 +450,17 @@ fn show_error(e: &anyhow::Error, cx: &mut App) {
 pub fn open(cx: &mut App) {
     // Picked in the tray menu, the screen it measures is read without the menu.
     crate::tray_menu::after_menu_gone(cx, |cx| {
-        if let Err(e) = try_open(cx) {
-            log::error!("ruler: {e:#}");
-            show_error(&e, cx);
-        }
+        crate::screen_grab::grab(cx, sharex_capture::capture_all, |screenshot, cx| match screenshot {
+            Ok(screenshot) => open_over(screenshot, cx),
+            Err(e) => {
+                log::error!("ruler: {e:#}");
+                show_error(&e, cx);
+            }
+        });
     });
 }
 
-fn try_open(cx: &mut App) -> anyhow::Result<()> {
-    let screenshot = sharex_capture::capture_all()?;
+fn open_over(screenshot: sharex_capture::Screenshot, cx: &mut App) {
     let (w, h) = screenshot.image.dimensions();
     let screen = ScreenPixels::from_rgba(Point::new(screenshot.origin.0, screenshot.origin.1), w, h, screenshot.image.as_raw());
     let windows = OverlayWindows::new(screenshot.monitors, cx);
@@ -472,7 +474,6 @@ fn try_open(cx: &mut App) -> anyhow::Result<()> {
         RulerOverlay { ruler, windows, geometry, status: None, status_generation: 0 }
     });
     screen_overlay::open(view, tr(t::RulerWindow_ShareX_Ruler), cx);
-    Ok(())
 }
 
 #[cfg(test)]

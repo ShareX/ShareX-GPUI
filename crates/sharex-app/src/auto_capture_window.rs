@@ -349,14 +349,15 @@ impl AutoCaptureWindow {
         }));
     }
 
-    /// `OnScreenshotTimerTick`: waits a second more while tasks run (Wait until tasks complete), else captures and
+    /// `OnScreenshotTimerTick`: waits a second more while tasks run (Wait until tasks complete) or another capture is on its way, else captures and
     /// waits the repeat time.
     fn tick(&mut self, cx: &mut Context<Self>) {
         if !self.running {
             return;
         }
         let busy = AppState::get(cx).tasks.iter().any(|t| crate::tasks::is_busy(t.status));
-        if self.wait_uploads && busy {
+        // Another capture is on its way: the desktop portal would turn this one away.
+        if (self.wait_uploads && busy) || crate::screen_grab::pending(cx) {
             self.schedule(Duration::from_secs(1), cx);
             return;
         }

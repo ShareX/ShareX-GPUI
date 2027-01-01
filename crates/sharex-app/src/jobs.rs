@@ -362,20 +362,19 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
                     if cx.update(hold_notifications) {
                         cx.background_executor().timer(NOTIFICATION_GONE).await;
                     }
-                    cx.update(|cx| {
-                        run_capture(kind, task, false, cx);
-                        crate::notification::release(cx);
-                    });
+                    cx.update(|cx| run_capture(kind, task, false, crate::notification::release, cx));
                 })
                 .detach();
                 return;
             }
             crate::notification::hold(cx);
         }
-        run_capture(kind, task, false, cx);
-        if auto_hide_notification {
-            crate::notification::release(cx);
-        }
+        let captured = move |cx: &mut App| {
+            if auto_hide_notification {
+                crate::notification::release(cx);
+            }
+        };
+        run_capture(kind, task, false, captured, cx);
         return;
     }
     cx.spawn(async move |cx| {
@@ -417,18 +416,20 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
         }
         cx.update(|cx| {
             let overlay = opens_overlay(&kind, cx);
-            run_capture(kind, task, hide, cx);
-            if auto_hide_notification {
-                crate::notification::release(cx);
-            }
-            if hide {
-                // A capture without an overlay brought the window back already, unless it failed. Region Capture's
-                // overlay opens right after this and takes the keyboard, so the window is only shown again.
-                crate::main_window::restore_after_capture(!overlay, cx);
-            }
+            let captured = move |cx: &mut App| {
+                if auto_hide_notification {
+                    crate::notification::release(cx);
+                }
+                if hide {
+                    // A capture without an overlay brought the window back already, unless it failed. Region Capture's
+                    // overlay opens right after this and takes the keyboard, so the window is only shown again.
+                    crate::main_window::restore_after_capture(!overlay, cx);
+                }
+                // The screen has been read by now (a region capture works on the screenshot it took as it opened).
+                drop(hidden_icons);
+            };
+            run_capture(kind, task, hide, captured, cx);
         });
-        // The screen has been read by now (a region capture works on the screenshot it took as it opened).
-        drop(hidden_icons);
     })
     .detach();
 }
@@ -462,21 +463,22 @@ pub(crate) fn capture_failed(e: &anyhow::Error, task: &TaskSettings, cx: &mut Ap
 }
 
 /// `TaskHelpers.GetScreenshot().CaptureActiveMonitor()`: the monitor under the pointer, with the cursor when the
-/// task's capture settings ask for it.
-pub(crate) fn capture_active_monitor(task: &TaskSettings) -> Option<image::RgbaImage> {
-    let mut screenshot = match capture_screen(task) {
-        Ok(s) => s,
-        Err(e) => {
-            log::error!("capture failed: {e:#}");
-            return None;
-        }
-    };
+/// task's capture settings ask for it. `done` gets it, and isn't called when the capture fails.
+pub(crate) fn capture_active_monitor(task: TaskSettings, done: impl FnOnce(image::RgbaImage, &mut App) + 'static, cx: &mut App) {
+    let settings = task.clone();
+    crate::screen_grab::grab(cx, move || capture_screen(&settings), move |screenshot, cx| match screenshot {
+        Ok(screenshot) => done(active_monitor_image(screenshot, &task), cx),
+        Err(e) => log::error!("capture failed: {e:#}"),
+    });
+}
+
+fn active_monitor_image(mut screenshot: Screenshot, task: &TaskSettings) -> image::RgbaImage {
     let cursor = screenshot.pointer();
     if task.capture().show_cursor {
         draw_cursor(&mut screenshot);
     }
     let (x, y) = cursor.unwrap_or(screenshot.origin);
-    screenshot.monitor_at(x, y).and_then(|m| screenshot.crop(m.bounds)).or(Some(screenshot.image))
+    screenshot.monitor_at(x, y).and_then(|m| screenshot.crop(m.bounds)).unwrap_or(screenshot.image)
 }
 
 /// `CaptureActiveWindowTransparent` and `CaptureWindowTransparent`: the window with transparent corners (and its shadow)
@@ -554,14 +556,25 @@ fn opens_overlay(kind: &CaptureKind, cx: &App) -> bool {
 }
 
 /// With `restore_main_window` (the main window was hidden for this capture), a capture without an overlay brings the
-/// window back to the front once the screen and the foreground window have been read.
-fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: bool, cx: &mut App) {
+/// window back to the front once the screen and the foreground window have been read. `captured` runs at the end,
+/// whether the capture worked or not.
+fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: bool, captured: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     // `CaptureBase.Capture`: "Only apply effects to region capture" leaves the effects out of every other capture.
     if task.image().image_effect_only_region_capture && !matches!(kind, CaptureKind::Region | CaptureKind::LastRegion) {
         task.after_capture_job.set(sharex_core::AfterCaptureTasks::AddImageEffects, false);
     }
     let interactive = opens_overlay(&kind, cx);
-    let mut screenshot = match if interactive { capture_screen_for_region(&task, task.capture().show_cursor) } else { capture_screen(&task) } {
+    let settings = task.clone();
+    let grab = move || if interactive { capture_screen_for_region(&settings, settings.capture().show_cursor) } else { capture_screen(&settings) };
+    crate::screen_grab::grab(cx, grab, move |screenshot, cx| {
+        use_screenshot(screenshot, kind, task, interactive, restore_main_window, cx);
+        captured(cx);
+    });
+}
+
+/// The rest of [`run_capture`], with the screen read: cuts out what `kind` asks for, or opens the overlay.
+fn use_screenshot(screenshot: anyhow::Result<Screenshot>, kind: CaptureKind, task: TaskSettings, interactive: bool, restore_main_window: bool, cx: &mut App) {
+    let mut screenshot = match screenshot {
         Ok(s) => s,
         Err(e) => {
             sharex_capture::profile::finish("capture failed");
@@ -778,11 +791,11 @@ fn classic_ruler(task: &TaskSettings, cx: &mut App) {
 }
 
 fn classic_ruler_now(task: &TaskSettings, cx: &mut App) {
-    let screenshot = match sharex_capture::capture_all() {
-        Ok(s) => s,
-        Err(e) => return capture_failed(&e, task, cx),
-    };
-    sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx);
+    let task = task.clone();
+    crate::screen_grab::grab(cx, sharex_capture::capture_all, move |screenshot, cx| match screenshot {
+        Ok(s) => sharex_region::classic_ruler(s, region_options(&task.capture().region_capture_options), cx),
+        Err(e) => capture_failed(&e, &task, cx),
+    });
 }
 
 /// `ActiveMonitorMode`: only the monitor under the pointer, and the pointer stays on it.
@@ -1077,13 +1090,15 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
             if let Some(left) = cx.update(crate::tray_menu::time_to_leave) {
                 cx.background_executor().timer(left).await;
             }
-            cx.update(|cx| {
-                let screenshot = sharex_capture::capture_all_with_cursor(show_cursor).map(|mut s| {
+            let grab = move || {
+                sharex_capture::capture_all_with_cursor(show_cursor).map(|mut s| {
                     if hdr {
                         s.correct_hdr();
                     }
                     s
-                });
+                })
+            };
+            let captured = move |screenshot: anyhow::Result<Screenshot>, cx: &mut App| {
                 drop(hidden_icons);
                 if auto_hide_notification {
                     crate::notification::release(cx);
@@ -1105,7 +1120,8 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_i
                 AppState::get_mut(cx).last_regions = vec![rect];
                 crate::sound::play(sharex_core::NotificationSound::Capture, &task);
                 tasks::run_capture_task(image, meta, task, cx);
-            });
+            };
+            cx.update(|cx| crate::screen_grab::grab(cx, grab, captured));
         })
         .detach();
     });
@@ -1252,13 +1268,17 @@ fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, d
 /// A full screen screenshot for the editors (`GetScreenshot(taskSettings).CaptureFullscreen()`), with the cursor when
 /// the task shows it.
 pub(crate) fn capture_fullscreen_image(task: &TaskSettings, done: Box<dyn FnOnce(Option<image::RgbaImage>, &mut App)>, cx: &mut App) {
-    let image = capture_screen(task).map_err(|e| capture_failed(&e, task, cx)).ok().map(|mut s| {
-        if task.capture().show_cursor {
-            draw_cursor(&mut s);
-        }
-        s.image
+    let task = task.clone();
+    let settings = task.clone();
+    crate::screen_grab::grab(cx, move || capture_screen(&settings), move |screenshot, cx| {
+        let image = screenshot.map_err(|e| capture_failed(&e, &task, cx)).ok().map(|mut s| {
+            if task.capture().show_cursor {
+                draw_cursor(&mut s);
+            }
+            s.image
+        });
+        done(image, cx);
     });
-    done(image, cx);
 }
 
 /// A region screenshot for the editor (`GetRegionImageAsync`): Region Capture with the task's options, handing back the
@@ -1276,13 +1296,18 @@ pub fn select_region(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
 
 fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::RgbaImage, (i32, i32))>, &mut App)>, cx: &mut App) {
     // `RegionCaptureTasks.CaptureAsync`: no annotation tools, and no cursor in a picture that is read or pinned.
-    let screenshot = match capture_screen_for_region(task, false) {
-        Ok(s) => s,
+    let task = task.clone();
+    let settings = task.clone();
+    crate::screen_grab::grab(cx, move || capture_screen_for_region(&settings, false), move |screenshot, cx| match screenshot {
+        Ok(screenshot) => select_region_on(screenshot, &task, done, cx),
         Err(e) => {
-            capture_failed(&e, task, cx);
-            return done(None, cx);
+            capture_failed(&e, &task, cx);
+            done(None, cx);
         }
-    };
+    });
+}
+
+fn select_region_on(screenshot: Screenshot, task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::RgbaImage, (i32, i32))>, &mut App)>, cx: &mut App) {
     let mut options = region_options(&task.capture().region_capture_options);
     options.enable_annotations = false;
     let screenshot = restrict_to_active_monitor(screenshot, &options);
