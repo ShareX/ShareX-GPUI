@@ -354,11 +354,13 @@ fn monitor_infos(list: &[xcap::Monitor]) -> Result<Vec<MonitorInfo>> {
     let max_scale = list.iter().filter_map(|m| m.scale_factor().ok()).fold(1.0f32, f32::max);
     let mut out = Vec::with_capacity(list.len());
     let mut primary_answers = Vec::with_capacity(list.len());
+    // On Linux xcap asks X for it, and with no DISPLAY it looks up a host of that name, once per monitor.
+    let ask_primary = !cfg!(target_os = "linux") || std::env::var_os("DISPLAY").is_some();
     for m in list {
         let scale = m.scale_factor().unwrap_or(1.0);
         let raw = (m.x()?, m.y()?, m.width()?, m.height()?);
         let (bounds, logical) = monitor_geometry(std::env::consts::OS, raw, scale, max_scale);
-        let primary = m.is_primary().ok();
+        let primary = if ask_primary { m.is_primary().ok() } else { None };
         primary_answers.push(primary);
         out.push(MonitorInfo { id: m.id().unwrap_or(0), name: m.name().unwrap_or_default(), primary: primary.unwrap_or(false), bounds, scale_factor: scale, logical });
     }
