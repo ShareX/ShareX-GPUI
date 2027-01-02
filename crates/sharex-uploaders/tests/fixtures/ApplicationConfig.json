@@ -670,6 +670,8 @@
   "RecentTasksShowInMainWindow": true,
   "RecentTasksShowInTrayMenu": true,
   "RecentTasksTrayMenuMostRecentFirst": false,
+  "TaskListLimitEnabled": false,
+  "TaskListLimit": 10,
   "BinaryUnits": false,
   "ShowMostRecentTaskFirst": false,
   "ShowNewestTaskFirst": true,
