@@ -146,6 +146,7 @@ pub fn init(cx: &mut App) {
             let id = state.alloc_task_id();
             state.tasks.push(history_task(id, task));
         }
+        crate::tasks::trim_task_list(cx);
     }
     cx.set_global(Recent(items));
 }

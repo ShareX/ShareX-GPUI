@@ -540,6 +540,11 @@ pub fn pages(cx: &App) -> Vec<Page> {
                         check!(m::ApplicationSettingsWindow_ShowRecentTasksInMainWindowOnStartup, recent_tasks_show_in_main_window),
                         check!(m::ApplicationSettingsWindow_ShowRecentTasksInTrayMenu, recent_tasks_show_in_tray_menu),
                         check!(m::ApplicationSettingsWindow_InTrayMenuShowMostRecentTasksFirst, recent_tasks_tray_menu_most_recent_first),
+                        check!(m::ApplicationSettingsWindow_LimitTasksInMainWindow, task_list_limit_enabled),
+                        number(tr(m::ApplicationSettingsWindow_MaximumTasksInMainWindowLabel), 0.0, 10000.0, |cx| AppState::get(cx).config.task_list_limit as f64, |v, cx| {
+                            AppState::get_mut(cx).config.task_list_limit = v as i32
+                        })
+                        .enabled_when(|cx| AppState::get(cx).config.task_list_limit_enabled),
                     ],
                 )
                 .label_width(230.0),
@@ -710,6 +715,12 @@ struct OpenWindow(Option<gpui::WindowHandle<sharex_ui::settings::SettingsView>>)
 
 impl gpui::Global for OpenWindow {}
 
+/// Whether the Application settings window is open.
+pub(crate) fn is_open(cx: &App) -> bool {
+    let handle = cx.try_global::<OpenWindow>().and_then(|w| w.0);
+    handle.is_some_and(|handle| cx.windows().contains(&handle.into()))
+}
+
 /// Selects the open window's first page (General), as `Reload` does after an import or reset. Deferred, so it can
 /// be called while the window is being updated.
 fn select_first_page(cx: &mut App) {
@@ -741,6 +752,10 @@ pub fn open(cx: &mut App) {
     opening.when_open(opened, cx, |opened, cx| match opened {
         Ok(handle) => {
             cx.set_global(OpenWindow(Some(handle)));
+            // `OnClosed`: `TaskManager.TrimTaskList()`, which waits for the window to close.
+            let _ = handle.update(cx, |_, _, cx| {
+                cx.on_release(|_, cx| cx.defer(crate::tasks::trim_task_list)).detach();
+            });
             // `Reload` and opening the Integration page read the startup state again (`RefreshStartWithWindows`).
             crate::startup::refresh(cx);
             let _ = handle.update(cx, |view, window, cx| {

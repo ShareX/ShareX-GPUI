@@ -1013,6 +1013,8 @@ pub fn set_auto_close(on: bool) {
 /// when it was started with `-AutoClose`; otherwise the next queued task starts, and with
 /// `SaveSettingsAfterTaskCompleted` the settings are saved.
 pub fn task_completed(cx: &mut App) {
+    // After the caller is done with the task, which it may still look up in the list.
+    cx.defer(trim_task_list);
     if !any_busy(cx) && AUTO_CLOSE.load(std::sync::atomic::Ordering::Relaxed) {
         // A capture still waiting for its picture is a task to come.
         if crate::screen_grab::after_pending(cx, task_completed) {
@@ -1032,6 +1034,30 @@ pub fn task_completed(cx: &mut App) {
     }
     // A task done from the tray (a hotkey capture uploaded) leaves ShareX idle without a window closing.
     crate::idle_trim::schedule(cx);
+}
+
+/// `TaskManager.TrimTaskList`: with "Limit how many finished tasks stay in the main window" on, takes the oldest
+/// finished tasks over the limit off the list. Their recent tasks (the tray menu) and history stay. Not while the
+/// Application settings window is open: its number box sets the limit at every key, so a half typed number would remove
+/// tasks that the whole one keeps. The window trims the list when it closes.
+pub(crate) fn trim_task_list(cx: &mut App) {
+    let state = AppState::get(cx);
+    if !state.config.task_list_limit_enabled || crate::app_settings::is_open(cx) {
+        return;
+    }
+    let over = over_limit(&state.tasks, usize::try_from(state.config.task_list_limit).unwrap_or(0));
+    if over.is_empty() {
+        return;
+    }
+    AppState::get_mut(cx).tasks.retain(|t| !over.contains(&t.id));
+    crate::main_window::refresh(cx);
+}
+
+/// The oldest finished tasks beyond the last `limit`. Failed tasks are not among them, so an error stays until the user
+/// removes it, nor are queued and running ones.
+fn over_limit(tasks: &[TaskItem], limit: usize) -> std::collections::HashSet<u64> {
+    let finished = |t: &&TaskItem| matches!(t.status, TaskStatus::Completed | TaskStatus::Stopped | TaskStatus::History);
+    tasks.iter().rev().filter(finished).skip(limit).map(|t| t.id).collect()
 }
 
 /// `WorkerTask.Dispose` (`KeepImage` off) and `ThumbnailItemViewModel.RefreshFromOwnedImage`: a finished task lets go
@@ -1655,6 +1681,61 @@ mod tests {
         // A second release (a stopped task released again) has nothing more to do, nor has one of a task not listed.
         assert!(release_plan(&tasks, 1, default_size, 2.0).is_none());
         assert!(release_plan(&tasks, 99, default_size, 2.0).is_none());
+    }
+
+    /// A sandbox's state with `tasks`, listed from 1, and the limit.
+    fn limited(tasks: &[TaskStatus], limit: i32, cx: &mut gpui::TestAppContext) {
+        let dir = temp_dir("task-list-limit");
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            let mut state = AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true });
+            state.config.task_list_limit_enabled = true;
+            state.config.task_list_limit = limit;
+            state.tasks = (1..).zip(tasks).map(|(id, status)| TaskItem { id, status: *status, ..item(None) }).collect();
+            cx.set_global(state);
+        });
+    }
+
+    fn listed(cx: &mut gpui::TestAppContext) -> Vec<u64> {
+        cx.update(|cx| AppState::get(cx).tasks.iter().map(|t| t.id).collect())
+    }
+
+    #[gpui::test]
+    fn a_completed_task_takes_the_oldest_finished_ones_over_the_limit_off_the_list(cx: &mut gpui::TestAppContext) {
+        use TaskStatus::{Completed, Failed, History, InQueue, Stopped, Working};
+        let tasks = [History, Failed, Completed, Working, Stopped, InQueue, Completed];
+        for (limit, left) in [(2, &[2, 4, 5, 6, 7][..]), (0, &[2, 4, 6]), (-1, &[2, 4, 6]), (4, &[1, 2, 3, 4, 5, 6, 7])] {
+            limited(&tasks, limit, cx);
+            cx.update(|cx| {
+                task_completed(cx);
+                assert_eq!(AppState::get(cx).tasks.len(), 7, "only once the caller is done");
+            });
+            assert_eq!(listed(cx), left, "limit {limit}");
+        }
+        limited(&tasks, 0, cx);
+        cx.update(|cx| {
+            AppState::get_mut(cx).config.task_list_limit_enabled = false;
+            task_completed(cx);
+        });
+        assert_eq!(listed(cx).len(), 7, "the limit is off");
+    }
+
+    #[gpui::test]
+    fn the_list_keeps_its_tasks_until_application_settings_closes(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        limited(&[TaskStatus::Completed; 5], 1, cx);
+        cx.update(crate::app_settings::open);
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1);
+        // A task ends with only the first digit of the limit typed.
+        cx.update(task_completed);
+        assert_eq!(listed(cx).len(), 5);
+        cx.update(|cx| AppState::get_mut(cx).config.task_list_limit = 3);
+        cx.windows()[0].update(cx, |_, window, _| window.remove_window()).unwrap();
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        assert_eq!(listed(cx), [3, 4, 5]);
     }
 
     #[test]
