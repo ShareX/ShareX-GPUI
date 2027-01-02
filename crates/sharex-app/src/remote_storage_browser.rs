@@ -59,7 +59,7 @@ pub fn open(cx: &mut App) {
         providers.push(Arc::from(sharex_uploaders::remote_storage::ftp_provider(account.clone(), options.clone(), allow_upload)));
     }
     if providers.is_empty() {
-        let caption = format!("ShareX - {}", trim_ellipsis(tr(m::MainMenuBuilder_RemoteStorageBrowser)));
+        let caption = format!("ShareX - {}", tr(m::MainMenuBuilder_RemoteStorageBrowser));
         let mb = MessageBox::new(tr(m::TaskHelpers_RemoteStorageNotConfigured), caption, Buttons::Ok).icon(Icon::Information);
         sharex_ui::message_box::show_over_active(mb, |_, _, _| {}, cx);
         return;

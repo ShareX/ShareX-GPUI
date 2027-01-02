@@ -252,29 +252,33 @@ impl Widths {
     }
 }
 
-/// A text's width before the grid is laid out: shaped as the window shapes it, rounded up.
+/// A text's width before the grid is laid out: shaped as the window shapes it, rounded up to device pixels.
 fn char_width(s: &str, size: f32, weight: FontWeight, cx: &App) -> f32 {
     let font = gpui::Font { weight, ..crate::fonts::font(Theme::get(cx).font_family) };
-    crate::fonts::Shaper::new(cx).width(s, &font, size).ceil()
+    crate::layout_round::round_up(crate::fonts::Shaper::new(cx).width(s, &font, size), crate::border::scale())
 }
 
-/// A text's shaped width (with kerning), rounded to whole pixels like Avalonia's layout rounding.
+/// A text's shaped width (with kerning), rounded up to device pixels like Avalonia's layout rounding. Rounded down, the
+/// widest name would not fit its own column and would be cut off with an ellipsis.
 fn shaped_width(s: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
     let font = gpui::Font { weight, ..crate::fonts::font(Theme::get(cx).font_family) };
-    crate::fonts::line_width(window.text_system(), s, &font, size).round()
+    crate::layout_round::round_up(crate::fonts::line_width(window.text_system(), s, &font, size), window.scale_factor())
 }
 
-/// The width of a column: the widest button (`UniformGrid` makes every cell as wide as its widest child).
+/// The width of a column: the widest button (`UniformGrid` makes every cell as wide as its widest child). Each part is
+/// rounded to device pixels on its own, as it is drawn, so at 125% the parts do not add up to more than the column.
 fn column_width(categories: &[ToolCategory], editing: bool, width_of: impl Fn(&str, f32, FontWeight) -> f32, cx: &App) -> f32 {
     let d = &Theme::get(cx).density;
-    let (spacing, padding) = (d.tool_grid_item_spacing, d.tool_grid_button_padding.left + d.tool_grid_button_padding.right);
+    let round = |value: f32| crate::layout_round::round(value, crate::border::scale());
+    let spacing = round(d.tool_grid_item_spacing);
+    let padding = round(d.tool_grid_button_padding.left) + round(d.tool_grid_button_padding.right);
     categories
         .iter()
         .flat_map(|c| c.entries.iter())
         .map(|e| {
-            let badge = e.badge.as_ref().map(|b| spacing + 12.0 + width_of(b, 10.0, FontWeight::SEMIBOLD)).unwrap_or(0.0);
-            let switch = if editing { 40.0 + 2.0 } else { 0.0 };
-            padding + switch + icon_size(Theme::get(cx)) + spacing + width_of(&e.label, 13.0, FontWeight::NORMAL) + badge
+            let badge = e.badge.as_ref().map(|b| spacing + 2.0 * round(6.0) + width_of(b, 10.0, FontWeight::SEMIBOLD)).unwrap_or(0.0);
+            let switch = if editing { round(40.0) + round(2.0) } else { 0.0 };
+            padding + switch + round(icon_size(Theme::get(cx))) + spacing + width_of(&e.label, 13.0, FontWeight::NORMAL) + badge
         })
         .fold(0.0f32, f32::max)
 }
@@ -359,7 +363,7 @@ impl Render for ToolGrid {
                 }
                 cell = cell
                     .child(div().flex_none().mr(px(d.tool_grid_item_spacing)).child(if has_pictures(&theme) { icon(entry.picture, PICTURE_SIZE, sharex_theme::Rgba8::WHITE) } else { icon(entry.icon, ICON_SIZE, p.accent_icon) }))
-                    .child(div().min_w_0().flex_shrink(1.0).whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(hsla(fg)).child(entry.label.clone()))
+                    .child(div().debug_selector(|| "tool-name".into()).min_w_0().flex_shrink(1.0).whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(hsla(fg)).child(entry.label.clone()))
                     .children(entry.badge.clone().map(|b| {
                         div()
                             .flex_none()
@@ -582,6 +586,44 @@ mod tests {
                 assert_eq!((drawn.width + px(2.0), drawn.height + px(2.0)), (size.width, size.height), "{pack:?}: {counts:?} on {screen}");
                 assert_eq!(grid.columns(&grid.shown(cx), grid.widths.get().unwrap(), cx), columns, "{pack:?}: {counts:?} on {screen}");
             });
+        }
+    }
+
+    /// The widest name, which the columns are sized by, fits its button at every scale, so it is not cut off with an
+    /// ellipsis ("Remote storage browse...").
+    #[gpui::test]
+    fn the_widest_name_is_shown_whole(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.set_global(Theme::new(sharex_theme::ThemeKind::Dark)));
+        let shown = Rc::new(std::cell::RefCell::new((SharedString::default(), None::<SharedString>)));
+        let tool = shown.clone();
+        let categories = Rc::new(move |_: &App| {
+            let (label, badge) = tool.borrow().clone();
+            let entry = ToolEntry { id: "tool", label, icon: "", picture: "", badge, visible: true, enabled: true, action: Rc::new(|_: &mut App| {}) };
+            vec![ToolCategory::new("", vec![entry])]
+        });
+        let source = ToolGridSource { categories, set_visible: Rc::new(|_, _, _| {}) };
+        let window = cx.open_window(gpui::size(px(800.0), px(400.0)), move |_, cx| Host {
+            grid: cx.new(|_| ToolGrid::new(source, 8.0, Rc::new(|_: &mut Window, _: &mut App| {}))),
+        });
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        for pack in [sharex_icons::IconPack::Modern, sharex_icons::IconPack::Vivid] {
+            cx.update(|_, cx| cx.set_global(Theme { icon_pack: pack, ..Theme::new(sharex_theme::ThemeKind::Dark) }));
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                cx.simulate_scale_factor_change(scale);
+                for (length, badge) in (1..=20).flat_map(|n| [(n, None), (n, Some("New".into()))]) {
+                    let label = SharedString::from("m".repeat(length));
+                    *shown.borrow_mut() = (label.clone(), badge.clone());
+                    window.update(&mut cx, |host, _, cx| host.grid.update(cx, |_, cx| cx.notify())).unwrap();
+                    cx.update(|window, cx| window.draw(cx).clear(cx));
+                    cx.run_until_parked();
+                    let room = f32::from(cx.debug_bounds("tool-name").expect("drawn").size.width);
+                    let text = cx.update(|window, cx| {
+                        let font = crate::fonts::font(Theme::get(cx).font_family);
+                        crate::fonts::line_width(window.text_system(), &label, &font, 13.0)
+                    });
+                    assert!(room + 1e-3 >= text, "{pack:?} at {scale}, {length} letters, badge {badge:?}: {text} in {room}");
+                }
+            }
         }
     }
 

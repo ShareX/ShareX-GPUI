@@ -906,6 +906,28 @@ mod tests {
         (ocr.action)(cx);
     }
 
+    /// The tools are shown by name, without the "..." of a menu item that opens a window, which reads as a name cut off
+    /// in the grid. The catalogs are read as files because the shown language is shared with the other tests.
+    #[test]
+    fn tool_names_have_no_ellipsis_in_any_language() {
+        let state = test_state(false);
+        let (platform, _) = crate::sys::test_platform::SilentStartupPlatform::new();
+        sharex_ui::launch::run_on(gpui::Application::with_platform(platform), move |cx| {
+            cx.set_global(state);
+            let tools: Vec<&str> = tool_categories(cx, false).into_iter().flat_map(|c| c.entries).map(|e| e.id).collect();
+            assert!(!tools.is_empty());
+            let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sharex-l10n/locales/main");
+            for code in sharex_l10n::LANGUAGES {
+                let catalog = std::fs::read_to_string(catalogs.join(format!("{code}.yml"))).unwrap();
+                for tool in &tools {
+                    let name = catalog.lines().find_map(|l| l.trim().strip_prefix(tool)?.strip_prefix(": "));
+                    let name = name.unwrap_or_else(|| panic!("{code} has no {tool}")).trim_matches('"');
+                    assert!(!name.is_empty() && !name.ends_with(['.', '…', ' ']), "{code} {tool}: {name}");
+                }
+            }
+        });
+    }
+
     #[test]
     fn every_tool_and_sidebar_section_has_its_own_picture() {
         let state = test_state(false);
