@@ -77,6 +77,8 @@ impl EditorView {
         changes |= self.editor.select(None);
         self.apply(changes | Changes::CONTENT, window, cx);
         let (w, h) = (self.editor.document.width() as f32, self.editor.document.height() as f32);
+        // The frame is shown with the image where it rests.
+        self.overdrag = gpui::Point::default();
         let mut saved_zoom = None;
         let host = self.placement.host.size;
         let (hw, hh) = (f32::from(host.width), f32::from(host.height));

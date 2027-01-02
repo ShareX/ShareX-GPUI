@@ -3,6 +3,7 @@
 
 use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
 use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
+use crate::canvas_pan::Span;
 use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
 use crate::surface::{self, ImageTile};
 use crate::toolbar::{self, Popup, ToolbarHost};
@@ -202,6 +203,10 @@ pub struct EditorView {
     zoom_to_fit_pending: bool,
     /// Scroll offset into the zoomed content, in logical pixels.
     pub(crate) scroll: Point<f32>,
+    /// How far a pan dragged the content past where it rests, in logical pixels ([`crate::canvas_pan`]).
+    pub(crate) overdrag: Point<f32>,
+    /// The image's size at the last layout: an image of another size goes back to where it rests.
+    laid_out_image: (u32, u32),
     tiles: Vec<ImageTile>,
     tiles_key: sharex_render::ImageKey,
     layers: AnnotationLayers,
@@ -216,6 +221,7 @@ pub struct EditorView {
     pressed_at: sharex_annotate::Point,
     /// The pointer over the canvas, in image pixels, for the hover outline; `None` once it leaves or while dragging.
     hover_point: Option<sharex_annotate::Point>,
+    /// Where the middle button was pressed, and the content's place in the canvas then.
     panning: Option<(Point<Pixels>, Point<f32>)>,
     pub(crate) toolbars_hidden: bool,
     /// Where the compact toolbar has the tool options.
@@ -367,6 +373,8 @@ impl EditorView {
             dpi_scale: 1.0,
             zoom_to_fit_pending,
             scroll: Point::default(),
+            overdrag: Point::default(),
+            laid_out_image: (0, 0),
             tiles: Vec::new(),
             tiles_key: Default::default(),
             layers: AnnotationLayers::default(),
@@ -469,7 +477,27 @@ impl EditorView {
         let ratio = self.dpi_scale / scale;
         self.dpi_scale = scale;
         self.scroll = Point { x: self.scroll.x * ratio, y: self.scroll.y * ratio };
+        self.overdrag = Point { x: self.overdrag.x * ratio, y: self.overdrag.y * ratio };
         self.layer_dirty = true;
+    }
+
+    /// The content and the canvas `host` along both axes.
+    fn spans(&self, host: Bounds<Pixels>) -> (Span, Span) {
+        let (cw, ch) = self.content_size();
+        (Span { content: cw, view: f32::from(host.size.width) }, Span { content: ch, view: f32::from(host.size.height) })
+    }
+
+    /// The content's place in the canvas `host`.
+    fn content_place(&self, host: Bounds<Pixels>) -> Point<f32> {
+        let (h, v) = self.spans(host);
+        Point { x: h.place(self.scroll.x, self.overdrag.x), y: v.place(self.scroll.y, self.overdrag.y) }
+    }
+
+    /// Moves the content to `place` in the canvas `host`, as far as it goes.
+    fn place_content(&mut self, place: Point<f32>, host: Bounds<Pixels>) {
+        let (h, v) = self.spans(host);
+        (self.scroll.x, self.overdrag.x) = h.split(place.x);
+        (self.scroll.y, self.overdrag.y) = v.split(place.y);
     }
 
     fn layout(&mut self, window: &Window) -> Placement {
@@ -477,22 +505,18 @@ impl EditorView {
         self.bg_layout = self.background_layout();
         let zoom = self.effective_zoom();
         let image_origin = self.bg_layout.map_or((0.0, 0.0), |l| (l.image_origin.0 * zoom, l.image_origin.1 * zoom));
-        let (cw, ch) = self.content_size();
-        let (hw, hh) = (f32::from(host.size.width), f32::from(host.size.height));
         let scale = window.scale_factor();
         // Avalonia's layout rounding (`Math.Round`) takes a half to the even pixel.
         let snap = |v: f32| (v * scale).round_ties_even() / scale;
-        let place = |content: f32, available: f32, scroll: &mut f32| -> f32 {
-            if content <= available {
-                *scroll = 0.0;
-                snap((available - content) / 2.0)
-            } else {
-                *scroll = scroll.clamp(0.0, content - available);
-                snap(-*scroll)
-            }
-        };
-        let x = place(cw, hw, &mut self.scroll.x);
-        let y = place(ch, hh, &mut self.scroll.y);
+        // A crop or a resize shows its result from where it rests, and the canvas size tool has room of its own.
+        let image = (self.editor.document.width(), self.editor.document.height());
+        if std::mem::replace(&mut self.laid_out_image, image) != image || self.room != (0.0, 0.0) {
+            self.overdrag = Point::default();
+        }
+        // The window or the content may have changed since it was placed.
+        self.place_content(self.content_place(host), host);
+        let place = self.content_place(host);
+        let (x, y) = (snap(place.x), snap(place.y));
         let placement = Placement { host, origin: point(host.origin.x + px(x + self.room.0 + image_origin.0), host.origin.y + px(y + self.room.1 + image_origin.1)), zoom };
         self.placement = placement;
         placement
@@ -512,7 +536,12 @@ impl EditorView {
         let ax = f32::from(anchor.x - pl.host.origin.x);
         let ay = f32::from(anchor.y - pl.host.origin.y);
         let io = self.bg_layout.map_or((0.0, 0.0), |l| l.image_origin);
-        self.scroll = Point { x: (image_point.x + io.0) * z + self.room.0 - ax, y: (image_point.y + io.1) * z + self.room.1 - ay };
+        let scroll = Point { x: (image_point.x + io.0) * z + self.room.0 - ax, y: (image_point.y + io.1) * z + self.room.1 - ay };
+        // Overdragged content stays under the anchor too; other content goes no further than it scrolls.
+        let (h, v) = self.spans(pl.host);
+        let zoomed = |span: Span, scroll: f32, overdrag: f32| if overdrag == 0.0 { (scroll, 0.0) } else { span.split(-scroll) };
+        (self.scroll.x, self.overdrag.x) = zoomed(h, scroll.x, self.overdrag.x);
+        (self.scroll.y, self.overdrag.y) = zoomed(v, scroll.y, self.overdrag.y);
         self.layer_dirty = true;
         cx.notify();
     }
@@ -540,6 +569,7 @@ impl EditorView {
     pub fn zoom_to_fit(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.sync_dpi_scale(window);
         self.zoom = self.fitting_zoom(window, FIT_MAX_ZOOM);
+        self.overdrag = Point::default();
         self.layer_dirty = true;
         cx.notify();
     }
@@ -603,7 +633,7 @@ impl EditorView {
         }
         match e.button {
             MouseButton::Middle => {
-                self.panning = Some((e.position, self.scroll));
+                self.panning = Some((e.position, self.content_place(self.placement.host)));
                 cx.notify();
             }
             MouseButton::Right => {
@@ -723,8 +753,9 @@ impl EditorView {
         if self.panning.is_none() && self.canvas_size_mouse_move(e, cx) {
             return;
         }
-        if let Some((start, scroll)) = self.panning {
-            self.scroll = Point { x: scroll.x - f32::from(e.position.x - start.x), y: scroll.y - f32::from(e.position.y - start.y) };
+        if let Some((start, place)) = self.panning {
+            let place = Point { x: place.x + f32::from(e.position.x - start.x), y: place.y + f32::from(e.position.y - start.y) };
+            self.place_content(place, self.placement.host);
             self.layer_dirty = true;
             cx.notify();
             return;
@@ -834,12 +865,12 @@ impl EditorView {
     }
 
     fn set_axis_scroll(&mut self, axis: Axis, value: f32, cx: &mut Context<Self>) {
-        let v = match axis {
-            Axis::Horizontal => &mut self.scroll.x,
-            Axis::Vertical => &mut self.scroll.y,
+        let (scroll, overdrag) = match axis {
+            Axis::Horizontal => (&mut self.scroll.x, &mut self.overdrag.x),
+            Axis::Vertical => (&mut self.scroll.y, &mut self.overdrag.y),
         };
-        if *v != value {
-            *v = value;
+        if *scroll != value || *overdrag != 0.0 {
+            (*scroll, *overdrag) = (value, 0.0);
             self.layer_dirty = true;
             cx.notify();
         }
@@ -932,8 +963,9 @@ impl EditorView {
             return;
         }
         let (dx, dy) = if e.modifiers.shift && dx == 0.0 { (dy, 0.0) } else { (dx, dy) };
-        self.scroll.x -= dx;
-        self.scroll.y -= dy;
+        let host = self.placement.host;
+        let (place, (h, v)) = (self.content_place(host), self.spans(host));
+        self.place_content(Point { x: h.wheel(place.x, dx), y: v.wheel(place.y, dy) }, host);
         self.layer_dirty = true;
         cx.notify();
     }
@@ -1618,6 +1650,7 @@ impl EditorView {
         self.zoom = 1.0;
         self.zoom_to_fit_pending = self.editor.options.zoom_to_fit_on_open;
         self.scroll = Point::default();
+        self.overdrag = Point::default();
         self.layer_dirty = true;
         window.set_window_title(&self.title());
         // A window still waiting to size itself does it for the image it now shows (`HasPreviewImage` -> `QueueAutoSize`).
@@ -2361,6 +2394,7 @@ impl EditorView {
             let z = self.effective_zoom();
             self.scroll.x += left as f32 * z;
             self.scroll.y += top as f32 * z;
+            self.laid_out_image = (self.editor.document.width(), self.editor.document.height());
             self.apply(changes, window, cx);
         }
     }
@@ -3228,6 +3262,67 @@ mod tests {
         cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
         cx.simulate_mouse_move(at + point(px(5.0), px(0.0)), None, Default::default());
         assert!(view.read_with(cx, |v, _| v.panning.is_none()), "a move without the button ends the pan");
+    }
+
+    /// A pan with the middle button goes past the image's edges, whether the image fits the canvas or not, and leaves a
+    /// part of it in view. Zoom to fit, an image of another size and the canvas size tool put it back.
+    #[gpui::test]
+    fn a_pan_drags_the_image_past_its_edges(cx: &mut gpui::TestAppContext) {
+        for (width, height) in [(400, 300), (4000, 3000)] {
+            let (view, cx) = editor_of(width, height, false, cx);
+            draw_frame(cx);
+            let origin = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.placement.origin);
+            let pan = |cx: &mut VisualTestContext, x: f32, y: f32| {
+                let from = view.read_with(cx, |v, _| v.placement.host.center());
+                cx.simulate_mouse_down(from, MouseButton::Middle, Default::default());
+                cx.simulate_mouse_move(from + point(px(x), px(y)), MouseButton::Middle, Default::default());
+                cx.simulate_mouse_up(from + point(px(x), px(y)), MouseButton::Middle, Default::default());
+                draw_frame(cx);
+            };
+            let rest = origin(cx);
+            pan(cx, 60.0, 40.0);
+            assert_eq!(origin(cx), rest + point(px(60.0), px(40.0)), "{width}: the image follows the pointer and stays there");
+
+            // A zoom keeps the image point under the pointer, in the overdragged place too.
+            let anchor = rest + point(px(160.0), px(140.0));
+            let before = view.read_with(cx, |v, _| v.placement.to_image(anchor));
+            view.update(cx, |v, cx| v.step_zoom(true, Some(anchor), cx));
+            draw_frame(cx);
+            let after = view.read_with(cx, |v, _| v.placement.to_image(anchor));
+            assert!((before.x - after.x).abs() < 1.0 && (before.y - after.y).abs() < 1.0, "{width}: {before:?} -> {after:?}");
+
+            for far in [-20000.0, 20000.0] {
+                pan(cx, far, far);
+                view.read_with(cx, |v, _| {
+                    let (w, h) = v.content_size();
+                    let seen = Bounds::new(v.placement.origin, size(px(w), px(h))).intersect(&v.placement.host).size;
+                    let host = v.placement.host.size;
+                    assert!(f32::from(seen.width) >= w.min(f32::from(host.width) * 0.25) - 1.0, "{width}: {seen:?}");
+                    assert!(f32::from(seen.height) >= h.min(f32::from(host.height) * 0.25) - 1.0, "{width}: {seen:?}");
+                });
+            }
+
+            let over = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.overdrag != Point::default());
+            assert!(over(cx));
+            view.update_in(cx, |v, window, cx| v.zoom_to_fit(window, cx));
+            draw_frame(cx);
+            assert!(!over(cx), "{width}: zoom to fit");
+            pan(cx, 9000.0, 9000.0);
+            assert!(over(cx));
+            view.update_in(cx, |v, window, cx| v.toggle_canvas_size(window, cx));
+            draw_frame(cx);
+            assert!(!over(cx), "{width}: the canvas size tool");
+            view.update(cx, |v, cx| v.cancel_canvas_size(cx));
+            draw_frame(cx);
+            pan(cx, 9000.0, 9000.0);
+            assert!(over(cx));
+            view.update_in(cx, |v, window, cx| {
+                let changes = v.editor.resize_canvas(-10, 0, 0, 0, v.editor.options.canvas_fill_color);
+                v.apply(changes, window, cx);
+            });
+            draw_frame(cx);
+            assert!(!over(cx), "{width}: an image of another size");
+        }
     }
 
     /// A shape whose release the window never saw, as another program had the mouse, is finished as it was last drawn, in
