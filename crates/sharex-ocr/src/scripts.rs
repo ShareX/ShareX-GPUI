@@ -228,6 +228,8 @@ impl ScriptModel {
             result.push(c.clone());
         }
         result.extend(spaces);
+        // Only now: which reading wins is decided by the letters as they were read.
+        mend_latin_words(&mut result);
         line.chars = result;
         true
     }
@@ -345,6 +347,11 @@ const LOOKALIKES: [(char, char); 26] = [
     ('Ӏ', 'l'),
 ];
 
+/// Latin letters that the Cyrillic model writes as Cyrillic ones in a Latin word: "һ", which is drawn like "h", and the
+/// ones whose italic form looks like a Latin letter ("т" like "m"). Apart from `LOOKALIKES`, which also says what letters
+/// are only Cyrillic, as these still are.
+const MISREAD_LATIN: [(char, char); 4] = [('һ', 'h'), ('г', 'r'), ('и', 'u'), ('т', 'm')];
+
 fn to_latin(c: char) -> Option<char> {
     LOOKALIKES.iter().find(|(cyrillic, _)| *cyrillic == c).map(|(_, latin)| *latin)
 }
@@ -371,6 +378,27 @@ fn unmix_words(chars: &mut [ReadChar]) {
         };
         for c in word {
             if let Some(converted) = letter(c).and_then(convert) {
+                c.text = converted.to_string();
+            }
+        }
+    }
+}
+
+/// Puts into Latin letters each word with Latin ones whose Cyrillic letters are all lookalikes or known misreadings
+/// ("Ethеrеuт"). It takes two signs of a Latin word, as "таm" is more likely a Russian "там": letters that only Latin
+/// has, or "һ", which is not a Russian letter.
+fn mend_latin_words(chars: &mut [ReadChar]) {
+    let letter = |c: &ReadChar| c.text.chars().next().filter(|c| c.is_alphabetic());
+    let latin = |c: char| to_latin(c).or_else(|| MISREAD_LATIN.iter().find(|(cyrillic, _)| *cyrillic == c).map(|(_, latin)| *latin));
+    for word in chars.split_mut(|c| letter(c).is_none()) {
+        let letters = || word.iter().filter_map(letter);
+        let latin_only = |c: char| c.is_ascii_alphabetic() && to_cyrillic(c).is_none();
+        let signs = letters().filter(|&c| latin_only(c) || c == 'һ').count();
+        if !letters().any(latin_only) || signs < 2 || letters().any(|c| (CYRILLIC.has_letter)(c) && latin(c).is_none()) {
+            continue;
+        }
+        for c in word {
+            if let Some(converted) = letter(c).and_then(latin) {
                 c.text = converted.to_string();
             }
         }
@@ -417,6 +445,33 @@ mod tests {
         assert_eq!(unmixed("Привет world, а сор IDшник"), "Привет world, а сор IDшник");
         // Neither alphabet's own letters: a Latin "H" and a Cyrillic "е".
         assert_eq!(unmixed("H\u{435}"), "Не");
+    }
+
+    #[test]
+    fn latin_words_with_misread_letters_become_latin() {
+        let mended = |text: &str| {
+            let mut reading = line(text, 1.0);
+            mend_latin_words(&mut reading.chars);
+            reading.text()
+        };
+        // "һ" for "h", "т" for "m", "и" for "u" and "г" for "r", among lookalikes.
+        assert_eq!(mended("S\u{4bb}\u{430}reX"), "ShareX");
+        assert_eq!(mended("Eth\u{435}r\u{435}u\u{442}"), "Ethereum");
+        assert_eq!(mended("G\u{4c0}\u{430}mst\u{435}rd\u{430}\u{442}"), "Glamsterdam");
+        assert_eq!(mended("Sh\u{430}\u{433}\u{435}\u{425}, \u{415}th\u{435}\u{433}\u{435}\u{438}\u{442}"), "ShareX, Ethereum");
+        assert_eq!(mended("S\u{4bb}\u{430}\u{433}\u{435}\u{425}"), "ShareX");
+        // Those letters stay Cyrillic in Russian words, also beside one stray Latin letter.
+        assert_eq!(mended("три пути, и итог, \u{442}\u{430}m"), "три пути, и итог, \u{442}\u{430}m");
+        // A Cyrillic letter that is not one of them leaves the word mixed.
+        assert_eq!(mended("IDшник USBти\u{43a}"), "IDшник USBти\u{43a}");
+    }
+
+    #[test]
+    fn a_misread_latin_word_is_mended_in_the_line() {
+        let filled_line = filled(CYRILLIC, "____ ________", "\u{421}еть Eth\u{435}r\u{435}u\u{442}");
+        assert_eq!(filled_line, "Сеть Ethereum");
+        // The main model read the word but for its last letter.
+        assert_eq!(filled(CYRILLIC, "____ Ethereu_", "\u{421}еть Ether\u{435}\u{438}\u{442}"), "Сеть Ethereum");
     }
 
     #[test]
