@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "Журнал изменений"
   AboutWindow_CheckingForUpdates: "Проверка обновлений..."
   AboutWindow_Copyright: "Авторские права © 2007–2026 Команда ShareX"
+  AboutWindow_CoreContributor: "Основной участник"
   AboutWindow_Donate: "Пожертвовать"
   AboutWindow_Links: "Ссылки"
   AboutWindow_NewVersionAvailable: "Доступна более новая версия ShareX"

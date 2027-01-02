@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "更新日志"
   AboutWindow_CheckingForUpdates: "正在检查更新..."
   AboutWindow_Copyright: "版权所有 © 2007–2026 ShareX 团队"
+  AboutWindow_CoreContributor: "核心贡献者"
   AboutWindow_Donate: "捐赠"
   AboutWindow_Links: "链接"
   AboutWindow_NewVersionAvailable: "有更新版本的 ShareX 可用"

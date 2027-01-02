@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "Változásnapló"
   AboutWindow_CheckingForUpdates: "Frissítések keresése..."
   AboutWindow_Copyright: "Szerzői jog © 2007–2026 ShareX csapat"
+  AboutWindow_CoreContributor: "Fő közreműködő"
   AboutWindow_Donate: "Adományozás"
   AboutWindow_Links: "Hivatkozások"
   AboutWindow_NewVersionAvailable: "A ShareX újabb verziója érhető el"

@@ -1,6 +1,6 @@
 //! The About window (`ShareX/Presentation/About/AboutWindow.axaml`): the ShareX logo, the product name and copyright in
-//! a side panel, and the Team and Links sections with clickable links. One window at a time
-//! (`AboutWindowIntegration.Show`); Esc closes it.
+//! a side panel, and the Team, Core Contributor and Links sections with clickable links. One
+//! window at a time (`AboutWindowIntegration.Show`); Esc closes it.
 //!
 //! Not ported: the ShareX Clicker easter egg (SW-05, dropped). The update status under the product name (AS-11, #37)
 //! is checked when the window opens: "Checking for updates...", then "ShareX is up to date.", "Update check failed." or
@@ -29,6 +29,7 @@ mod links {
     pub const GITHUB: &str = "https://github.com/ShareX/ShareX";
     pub const JAEX: &str = "https://github.com/Jaex";
     pub const MCORED: &str = "https://github.com/McoreD";
+    pub const MICHAEL_BURR: &str = "https://github.com/CubityFirst";
     pub const DISCORD: &str = "https://discord.gg/ShareX";
     pub const X: &str = "https://x.com/ShareX";
     pub const REDDIT: &str = "https://www.reddit.com/r/sharex";
@@ -54,10 +55,11 @@ fn link(label: &'static str, url: &'static str) -> AboutLink {
     AboutLink { label, url }
 }
 
-/// `AboutWindow.CreateSections`.
+/// `AboutWindow.CreateSections`, with the Rust port's own Core Contributor section.
 pub fn sections() -> Vec<AboutSection> {
     vec![
         AboutSection { title: tr(m::AboutWindow_Team), items: vec![link("Jaex", links::JAEX), link("McoreD", links::MCORED)] },
+        AboutSection { title: tr(m::AboutWindow_CoreContributor), items: vec![link("Michael Burr", links::MICHAEL_BURR)] },
         AboutSection {
             title: tr(m::AboutWindow_Links),
             items: vec![
@@ -433,11 +435,13 @@ mod tests {
     #[test]
     fn sections_match_sharex() {
         let s = sections();
-        assert_eq!(s.len(), 2);
+        assert_eq!(s.len(), 3);
         assert_eq!(s[0].title, "Team");
         assert_eq!(s[0].items, vec![link("Jaex", "https://github.com/Jaex"), link("McoreD", "https://github.com/McoreD")]);
-        assert_eq!(s[1].title, "Links");
-        let labels: Vec<_> = s[1].items.iter().map(|l| l.label).collect();
+        assert_eq!(s[1].title, "Core Contributor");
+        assert_eq!(s[1].items, vec![link("Michael Burr", "https://github.com/CubityFirst")]);
+        assert_eq!(s[2].title, "Links");
+        let labels: Vec<_> = s[2].items.iter().map(|l| l.label).collect();
         assert_eq!(
             labels,
             ["Website", "Project page", "Changelog", "Privacy policy", "Donate", "X", "Discord", "Reddit", "Steam", "Microsoft Store"]

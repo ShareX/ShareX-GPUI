@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "Değişiklik günlüğü"
   AboutWindow_CheckingForUpdates: "Güncellemeler denetleniyor..."
   AboutWindow_Copyright: "Telif hakkı © 2007–2026 ShareX Ekibi"
+  AboutWindow_CoreContributor: "Çekirdek katkıda bulunan"
   AboutWindow_Donate: "Bağış yap"
   AboutWindow_Links: "Bağlantılar"
   AboutWindow_NewVersionAvailable: "ShareX'in daha yeni bir sürümü kullanılabilir"
