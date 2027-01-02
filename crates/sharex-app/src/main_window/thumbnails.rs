@@ -292,11 +292,10 @@ enum Source {
 /// or its image in memory (`RefreshFromOwnedImage`) when there is no file yet or the file has been deleted.
 /// `exists` says whether the task's file is on disk.
 fn task_source(task: &TaskItem, exists: impl Fn(&Path) -> bool) -> Option<Source> {
-    match (&task.file_path, &task.image) {
-        (Some(path), _) if is_image_file(path) && exists(path) => Some(Source::File(path.clone())),
-        (Some(path), _) if is_video_file(path) && exists(path) => Some(Source::Shell(path.clone())),
-        (_, Some(_)) => Some(Source::Image),
-        _ => None,
+    match &task.file_path {
+        Some(path) if is_image_file(path) && exists(path) => Some(Source::File(path.clone())),
+        Some(path) if is_video_file(path) && exists(path) => Some(Source::Shell(path.clone())),
+        _ => task.has_image().then_some(Source::Image),
     }
 }
 
@@ -517,26 +516,30 @@ impl MainWindow {
             None => Thumb::Loading,
         };
         self.thumbnails.images.entries.insert(task.id, Entry { source: source.clone(), size: pixels, thumb });
-        let (id, image, (max_w, max_h)) = (task.id, task.image.clone(), pixels);
+        let (id, image, kept, (max_w, max_h)) = (task.id, task.image.clone(), task.kept_image.clone(), pixels);
         let decode = sharex_ui::large_stack::spawn_fallible("task-thumbnail", move || {
-            let rgba = match (&source, image) {
-                (Source::File(path), _) => {
+            let rgba = match &source {
+                Source::File(path) => {
                     // By its content: a file saved with another extension keeps the encoder's format.
                     let decoded = sharex_imaging::load_image(path)?;
                     let (w, h) = decode_size(decoded.width(), decoded.height(), max_w, max_h);
                     resized(&decoded, w, h)
                 }
                 // `GetFileThumbnail` at the box's pixel size, then `CreatePreview` (the shell may return a larger one).
-                (Source::Shell(path), _) => {
+                Source::Shell(path) => {
                     let thumbnail = sharex_ui::file_thumbnail(path, max_w, max_h, true).ok_or_else(|| anyhow::anyhow!("no shell thumbnail"))?;
                     let (w, h) = preview_size(thumbnail.width(), thumbnail.height(), max_w, max_h);
                     resized(&thumbnail, w, h)
                 }
-                (Source::Image, Some(image)) => {
+                Source::Image => {
+                    let image = match (image, kept) {
+                        (Some(image), _) => image,
+                        (None, Some(kept)) => Arc::new(sharex_imaging::load_image_from_memory(&kept)?),
+                        (None, None) => anyhow::bail!("no image"),
+                    };
                     let (w, h) = preview_size(image.width(), image.height(), max_w, max_h);
                     resized(&image, w, h)
                 }
-                (Source::Image, None) => anyhow::bail!("no image"),
             };
             let (w, h) = rgba.dimensions();
             anyhow::Ok((source, to_render_image(rgba), w, h))

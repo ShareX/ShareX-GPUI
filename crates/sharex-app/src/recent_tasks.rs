@@ -146,6 +146,7 @@ pub fn init(cx: &mut App) {
             let id = state.alloc_task_id();
             state.tasks.push(history_task(id, task));
         }
+        crate::tasks::trim_task_list(cx);
     }
     cx.set_global(Recent(items));
 }
@@ -164,6 +165,7 @@ fn history_task(id: u64, task: &RecentTask) -> TaskItem {
         status: TaskStatus::History,
         error: None,
         image: None,
+        kept_image: None,
         thumbnail_file: None,
         started: ended,
         data_kind: kind,

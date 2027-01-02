@@ -90,6 +90,9 @@ pub struct ApplicationConfig {
     pub recent_tasks_show_in_main_window: bool,
     pub recent_tasks_show_in_tray_menu: bool,
     pub recent_tasks_tray_menu_most_recent_first: bool,
+    /// Whether the main window keeps only the last `task_list_limit` finished tasks (ShareX/ShareX#9209).
+    pub task_list_limit_enabled: bool,
+    pub task_list_limit: i32,
 
     // Advanced
     pub binary_units: bool,
@@ -209,6 +212,8 @@ impl Default for ApplicationConfig {
             recent_tasks_show_in_main_window: true,
             recent_tasks_show_in_tray_menu: true,
             recent_tasks_tray_menu_most_recent_first: false,
+            task_list_limit_enabled: false,
+            task_list_limit: 10,
             binary_units: false,
             show_newest_task_first: true,
             workflows_only_show_edited: false,
