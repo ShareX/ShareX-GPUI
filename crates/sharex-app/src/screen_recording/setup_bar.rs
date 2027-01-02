@@ -2,7 +2,8 @@
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use sharex_ui::tooltip::TooltipExt as _;
+use sharex_ui::tooltip::{TipOn, TooltipExt as _};
+use super::bar_tip::{self, BarTip, TippedBar};
 use super::manager;
 use super::region_border::{BorderAccent, RegionOutlineWindow};
 use crate::actions_toolbar::{self, Rect};
@@ -834,7 +835,15 @@ pub struct ScreenRecorderBarWindow {
     refits_on_move: bool,
     focus: FocusHandle,
     panel_scroll: ScrollHandle,
+    /// The toolbar button whose tooltip is open.
+    tip: BarTip,
     _subscriptions: Vec<Subscription>,
+}
+
+impl TippedBar for ScreenRecorderBarWindow {
+    fn bar_tip(&mut self) -> &mut BarTip {
+        &mut self.tip
+    }
 }
 
 /// What the bar opens with, on a layer surface or in a popup.
@@ -884,6 +893,7 @@ impl Setup {
                 refits_on_move,
                 focus,
                 panel_scroll: ScrollHandle::new(),
+                tip: BarTip::default(),
                 _subscriptions: subscriptions,
             }
         });
@@ -1643,6 +1653,25 @@ impl ScreenRecorderBarWindow {
         });
     }
 
+    /// `ToolTip.SetTip` on a button of the toolbar, `height` high: shown clear of the bar, which has no room for it.
+    #[allow(clippy::too_many_arguments)]
+    fn with_tip(
+        &self,
+        button: gpui::Stateful<gpui::Div>,
+        id: &'static str,
+        height: f32,
+        text: impl Into<SharedString>,
+        on: TipOn,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let text = text.into();
+        let gap = (BAR_BASE_HEIGHT - height) / 2.0 + bar_tip::TIP_GAP;
+        // `TwoLineToolTip` is centred; on one line it makes no difference.
+        let tip = (self.tip.open() == Some(id)).then(|| bar_tip::above_or_below(&text, on, true, height, gap, window, cx));
+        bar_tip::tipped(button.relative(), id, &text, cx).children(tip)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_toggle_button(
         &self,
@@ -1655,6 +1684,8 @@ impl ScreenRecorderBarWindow {
         tooltip_text: String,
         split_left: bool,
         p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let glyph = if checked { icon_key } else { off_icon(icon_key) };
         let fg = if checked && enabled {
@@ -1690,7 +1721,7 @@ impl ScreenRecorderBarWindow {
             .text_color(hsla(fg))
             // Start delay and the sources: `TwoLineToolTip`, centred. The cursor and highlighter's one line is the same
             // either way. None on a disabled toggle (a missing source that is off), which keeps it as its help text.
-            .map(|d| if enabled { d.centered_tip(tooltip_text.clone()) } else { sharex_ui::a11y::help_text(d, tooltip_text.clone()) })
+            .map(|d| if enabled { self.with_tip(d, id, BUTTON_HEIGHT, tooltip_text, TipOn::Other, window, cx) } else { sharex_ui::a11y::help_text(d, tooltip_text) })
             .child(icon(glyph, CONTROL_ICON, icon_fg));
 
         if show_labels {
@@ -1716,6 +1747,8 @@ impl ScreenRecorderBarWindow {
         id: &'static str,
         label: &'static str,
         p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let tip = tr(m::ScreenRecorderBar_SourceOptions).replace("{0}", label);
         let hover_bg = hsla(p.control_background_hover);
@@ -1734,7 +1767,7 @@ impl ScreenRecorderBarWindow {
             .bg(hsla(p.control_background))
             .hover(move |s| s.bg(hover_bg))
             .cursor_pointer()
-            .button_tip(tip)
+            .map(|d| self.with_tip(d, id, BUTTON_HEIGHT, tip, TipOn::Button, window, cx))
             .child(icon(i::CHEVRON_DOWN, CONTROL_ICON, p.text))
     }
 
@@ -2330,7 +2363,10 @@ impl Render for ScreenRecorderBarWindow {
                     .on_click(cx.listener(|this, _, window, cx| this.request_record(window, cx)))
             })
             .when(!can_record, |d| d.opacity(0.35))
-            .button_tip_if_enabled(can_record, tr(m::ScreenRecorderBar_Record))
+            .map(|d| {
+                let tip = tr(m::ScreenRecorderBar_Record);
+                if can_record { self.with_tip(d, "sr-bar-record", BUTTON_HEIGHT, tip, TipOn::Button, window, cx) } else { sharex_ui::a11y::help_text(d, tip) }
+            })
             .child(icon(i::CIRCLE, 16.0, Rgba8::WHITE))
             .when(show_labels, |d| {
                 d.child(div().whitespace_nowrap().child(tr(m::ScreenRecorderBar_Record)))
@@ -2363,6 +2399,8 @@ impl Render for ScreenRecorderBarWindow {
                     delay_tip,
                     true,
                     &p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     let c = &mut this.draft.borrow_mut().capture;
@@ -2375,6 +2413,8 @@ impl Render for ScreenRecorderBarWindow {
                     "sr-bar-delay-arrow",
                     tr(m::ScreenRecorderBar_StartDelay),
                     &p,
+                    window,
+                    cx,
                 )
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2442,6 +2482,8 @@ impl Render for ScreenRecorderBarWindow {
                                     tip,
                                     true,
                                     &p,
+                                    window,
+                                    cx,
                                 )
                                 .when(interactive, |d| {
                                     d.on_click(cx.listener(move |this, _, window, cx| {
@@ -2465,7 +2507,7 @@ impl Render for ScreenRecorderBarWindow {
                                 }),
                             )
                             .child(
-                                self.render_split_arrow(arrow_id, kind.label(), &p).on_click(
+                                self.render_split_arrow(arrow_id, kind.label(), &p, window, cx).on_click(
                                     cx.listener(move |this, _, window, cx| {
                                         this.toggle_panel(panel_id, window, cx);
                                     }),
@@ -2487,6 +2529,8 @@ impl Render for ScreenRecorderBarWindow {
                                 tr(m::ScreenRecorderBar_Cursor).to_string(),
                                 false,
                                 &p,
+                                window,
+                                cx,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let c = &mut this.draft.borrow_mut().capture;
@@ -2515,6 +2559,8 @@ impl Render for ScreenRecorderBarWindow {
                                     tr(m::MouseHighlighter).to_string(),
                                     true,
                                     &p,
+                                    window,
+                                    cx,
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let c = &mut this.draft.borrow_mut().capture;
@@ -2528,6 +2574,8 @@ impl Render for ScreenRecorderBarWindow {
                                     "sr-bar-highlighter-arrow",
                                     tr(m::MouseHighlighter),
                                     &p,
+                                    window,
+                                    cx,
                                 )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.toggle_panel(ActivePanel::Highlighter, window, cx);
@@ -2557,7 +2605,7 @@ impl Render for ScreenRecorderBarWindow {
             .items_center()
             .gap(px(6.0))
             .text_color(hsla(p.text))
-            .button_tip(tr(m::ScreenRecorderBar_Options))
+            .map(|d| self.with_tip(d, "sr-bar-options", BUTTON_HEIGHT, tr(m::ScreenRecorderBar_Options), TipOn::Button, window, cx))
             .child(icon(i::SETTINGS, 16.0, p.text))
             .when(show_labels, |d| {
                 d.child(div().whitespace_nowrap().child(tr(m::ScreenRecorderBar_Options)))
@@ -2577,7 +2625,7 @@ impl Render for ScreenRecorderBarWindow {
             .justify_center()
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
-            .button_tip(tr(m::TaskSettingsWindow_Cancel))
+            .map(|d| self.with_tip(d, "sr-bar-cancel", CLOSE_SIZE, tr(m::TaskSettingsWindow_Cancel), TipOn::Button, window, cx))
             .child(icon(i::CLOSE, 16.0, p.text))
             .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx)));
 

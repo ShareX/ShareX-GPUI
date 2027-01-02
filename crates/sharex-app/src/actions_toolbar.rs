@@ -153,11 +153,11 @@ impl Rect {
         Self { x, y, width, height }
     }
 
-    fn right(&self) -> i32 {
+    pub(crate) fn right(&self) -> i32 {
         self.x + self.width
     }
 
-    fn bottom(&self) -> i32 {
+    pub(crate) fn bottom(&self) -> i32 {
         self.y + self.height
     }
 

@@ -91,13 +91,17 @@ pub fn measure(text: &SharedString, window: &mut Window, cx: &App) -> (f32, f32)
 
 /// [`measure`] for a box in `style`.
 pub fn measure_styled(text: &SharedString, style: &TooltipStyle, window: &mut Window, cx: &App) -> (f32, f32) {
-    let theme = Theme::get(cx);
-    let font = gpui::Font { weight: style.weight, ..crate::fonts::font(theme.font_family) };
-    let width = crate::fonts::line_width(window.text_system(), text, &font, style.text_size).ceil();
-    // The 1px border on each side, as `scaled_border` lays it out.
-    let border = 2.0 * crate::border::width_at(1.0, window.scale_factor());
-    let (pad_x, pad_y) = (style.padding[0] + style.padding[2] + border, style.padding[1] + style.padding[3] + border);
-    ((width + pad_x).min(style.max_width), (style.text_size * theme.line_height).ceil() + pad_y)
+    let font = style.font(cx);
+    let width = crate::fonts::line_width(window.text_system(), text, &font, style.text_size);
+    style.box_size(width, window.scale_factor(), cx)
+}
+
+/// The size that holds the box of any of `texts` in `style`, each on one line, in a window at `scale` that isn't open
+/// yet.
+pub fn measure_largest(texts: &[&str], style: &TooltipStyle, scale: f32, cx: &App) -> (f32, f32) {
+    let (font, shaper) = (style.font(cx), crate::fonts::Shaper::new(cx));
+    let width = texts.iter().map(|text| shaper.width(text, &font, style.text_size)).fold(0.0, f32::max);
+    style.box_size(width, scale, cx)
 }
 
 pub struct Tooltip {
@@ -105,8 +109,6 @@ pub struct Tooltip {
     style: Option<TooltipStyle>,
     /// Pads the box for GPUI's pointer placement (`gpui_placement`); off for a box its caller places.
     at_pointer: bool,
-    /// Each line centred in the text's width ([`TooltipExt::centered_tip`]).
-    centered: bool,
 }
 
 /// A window's own `ToolTip` style, for windows that restyle it (the Photo editor's light tooltips).
@@ -150,6 +152,19 @@ impl TooltipStyle {
     /// module's notes).
     pub fn with_weight(self, weight: FontWeight) -> Self {
         Self { weight, ..self }
+    }
+
+    fn font(&self, cx: &App) -> gpui::Font {
+        gpui::Font { weight: self.weight, ..crate::fonts::font(Theme::get(cx).font_family) }
+    }
+
+    /// The size of the box around one line of text `width` wide, at the display scale `scale`.
+    fn box_size(&self, width: f32, scale: f32, cx: &App) -> (f32, f32) {
+        // The 1px border on each side, as `scaled_border` lays it out.
+        let border = 2.0 * crate::border::width_at(1.0, scale);
+        let [left, top, right, bottom] = self.padding;
+        let line = (self.text_size * Theme::get(cx).line_height).ceil();
+        ((width.ceil() + left + right + border).min(self.max_width), line + top + bottom + border)
     }
 
     /// The empty box of a tooltip in this style, its lines `line` high.
@@ -232,7 +247,7 @@ impl Tooltip {
     }
 
     fn make(text: SharedString, style: Option<TooltipStyle>, at_pointer: bool, cx: &mut App) -> AnyView {
-        cx.new(|_| Tooltip { text, style, at_pointer, centered: false }).into()
+        cx.new(|_| Tooltip { text, style, at_pointer }).into()
     }
 }
 
@@ -349,17 +364,23 @@ fn wrapped_text_width(text: &SharedString, style: &TooltipStyle, window: &mut Wi
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::border::set_scale(window);
-        let theme = Theme::get(cx);
-        let style = self.style.clone().unwrap_or_else(|| TooltipStyle::theme(theme));
-        let (line, below) = text_lines(style.text_size * theme.line_height);
-        let wrapped = wrapped_text_width(&self.text, &style, window, cx);
-        let boxed = style
-            .frame(line, theme)
-            .text_color(hsla(style.foreground))
-            .child(div().pb(px(below)).when_some(wrapped, |d, w| d.w(px(w))).when(self.centered, |d| d.text_center()).child(self.text.clone()));
+        let style = self.style.clone().unwrap_or_else(|| TooltipStyle::theme(Theme::get(cx)));
+        let boxed = tip_box(&self.text, &style, false, window, cx);
         let pad = POINTER_OFFSET - GPUI_POINTER_GAP;
         div().when(self.at_pointer, |d| d.py(px(pad))).child(boxed.when(self.at_pointer, |b| b.relative().left(px(-GPUI_POINTER_GAP))))
     }
+}
+
+/// A tooltip's box around `text` in `style`, its lines `centered` on the widest (`TextAlignment="Center"`) or not, for a caller that draws it in an
+/// element of its own rather than in a view ([`Tooltip::content_styled`]).
+pub fn tip_box(text: &SharedString, style: &TooltipStyle, centered: bool, window: &mut Window, cx: &App) -> gpui::Div {
+    let theme = Theme::get(cx);
+    let (line, below) = text_lines(style.text_size * theme.line_height);
+    let wrapped = wrapped_text_width(text, style, window, cx);
+    style
+        .frame(line, theme)
+        .text_color(hsla(style.foreground))
+        .child(div().pb(px(below)).when_some(wrapped, |d, w| d.w(px(w))).when(centered, |d| d.text_center()).child(text.clone()))
 }
 
 /// The line height to give GPUI for tooltip text whose font's line is `exact` pixels, and the padding below the text.
@@ -380,12 +401,12 @@ pub trait TooltipExt: StatefulInteractiveElement + Sized {
     /// the tooltip in the theme's style, its text SemiBold, after [`SHOW_DELAY`], and `text` as the element's
     /// description for screen readers ([`crate::a11y::help_text`]).
     fn tip(self, text: impl Into<SharedString>) -> Self {
-        attach(self, text.into(), Look::On(TipOn::Other), false)
+        attach(self, text.into(), Look::On(TipOn::Other))
     }
 
     /// [`TooltipExt::tip`] on a `Button` or on something inside one: its text Regular.
     fn button_tip(self, text: impl Into<SharedString>) -> Self {
-        attach(self, text.into(), Look::On(TipOn::Button), false)
+        attach(self, text.into(), Look::On(TipOn::Button))
     }
 
     /// [`TooltipExt::tip`] while `enabled`. A disabled control shows no tooltip (`ToolTip.ShowOnDisabled` is off) but
@@ -399,15 +420,9 @@ pub trait TooltipExt: StatefulInteractiveElement + Sized {
         if enabled { self.button_tip(text) } else { crate::a11y::help_text(self, text) }
     }
 
-    /// [`TooltipExt::tip`] whose `ToolTip.Tip` is a `TextBlock` with `TextAlignment="Center"`: each line of `text`
-    /// centred on the widest (the screen recorder bar's two-line tooltips).
-    fn centered_tip(self, text: impl Into<SharedString>) -> Self {
-        attach(self, text.into(), Look::On(TipOn::Other), true)
-    }
-
     /// [`TooltipExt::tip`] in a window's own tooltip style.
     fn tip_styled(self, text: impl Into<SharedString>, style: TooltipStyle) -> Self {
-        attach(self, text.into(), Look::Styled(style), false)
+        attach(self, text.into(), Look::Styled(style))
     }
 }
 
@@ -488,7 +503,7 @@ impl Render for ShutTip {
     }
 }
 
-fn attach<E: StatefulInteractiveElement>(mut element: E, text: SharedString, look: Look, centered: bool) -> E {
+fn attach<E: StatefulInteractiveElement>(mut element: E, text: SharedString, look: Look) -> E {
     let tip = text.clone();
     let tip_text = text.clone();
     let id = element.interactivity().element_id.clone();
@@ -512,7 +527,7 @@ fn attach<E: StatefulInteractiveElement>(mut element: E, text: SharedString, loo
                 Look::Styled(style) => style.clone(),
             };
             let text = tip.clone();
-            cx.new(|_| Tooltip { text, style: Some(style), at_pointer: true, centered }).into()
+            cx.new(|_| Tooltip { text, style: Some(style), at_pointer: true }).into()
         })
         .tooltip_show_delay(SHOW_DELAY);
     crate::a11y::help_text(element, tip_text)
