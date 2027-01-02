@@ -54,7 +54,7 @@ impl TaskFilter {
         let gif = name.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
         match self {
             TaskFilter::All => true,
-            TaskFilter::Images => (is_image_file(&name) && !gif) || (task.file_path.is_none() && task.image.is_some()),
+            TaskFilter::Images => (is_image_file(&name) && !gif) || (task.file_path.is_none() && task.has_image()),
             TaskFilter::Videos => is_video_file(&name) || gif,
         }
     }

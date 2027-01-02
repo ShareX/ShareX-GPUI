@@ -164,6 +164,7 @@ fn history_task(id: u64, task: &RecentTask) -> TaskItem {
         status: TaskStatus::History,
         error: None,
         image: None,
+        kept_image: None,
         thumbnail_file: None,
         started: ended,
         data_kind: kind,

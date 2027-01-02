@@ -21,9 +21,11 @@ pub struct TaskItem {
     pub url: Option<String>,
     pub status: TaskStatus,
     pub error: Option<String>,
-    /// The captured image, for the thumbnail until the task has an image file. A finished task keeps only a copy
-    /// scaled down to the thumbnail (`release_image`).
+    /// The captured image, for the thumbnail until the task has an image file. A finished task has `kept_image` instead
+    /// (`release_image`).
     pub image: Option<Arc<image::RgbaImage>>,
+    /// What a finished task keeps of its image: a copy scaled down to the thumbnail, compressed ([`compressed`]).
+    pub kept_image: Option<Arc<[u8]>>,
     pub thumbnail_file: Option<PathBuf>,
     pub started: chrono::DateTime<chrono::Local>,
     pub data_kind: sharex_uploaders::DataKind,
@@ -54,6 +56,7 @@ impl TaskItem {
             status,
             error: None,
             image,
+            kept_image: None,
             thumbnail_file: None,
             started: chrono::Local::now(),
             data_kind: kind,
@@ -66,6 +69,11 @@ impl TaskItem {
             downloading: false,
             upload_result: None,
         }
+    }
+
+    /// Whether the task holds an image, in full or as the copy a finished task keeps.
+    pub fn has_image(&self) -> bool {
+        self.image.is_some() || self.kept_image.is_some()
     }
 }
 
@@ -1029,7 +1037,7 @@ pub fn task_completed(cx: &mut App) {
 /// `WorkerTask.Dispose` (`KeepImage` off) and `ThumbnailItemViewModel.RefreshFromOwnedImage`: a finished task lets go
 /// of its full captured image and keeps a copy scaled down to the thumbnail instead, as the legacy scales the image
 /// to the thumbnail and disposes it. A full screen capture is tens of MB, and the task stays listed until it is
-/// removed. The copy is what the thumbnail comes from when the task has no image file (clipboard only, upload only, a
+/// removed. The copy is compressed, as even a scaled one is up to 4 MB of pixels at 200%. It is what the thumbnail comes from when the task has no image file (clipboard only, upload only, a
 /// deleted, cancelled or failed save), and when its file is deleted before the thumbnail was ever drawn (the window
 /// hidden in the tray, the card scrolled out of view, or the window closed and reopened). A task whose image file is
 /// on disk keeps a copy at the configured thumbnail size; one without keeps the largest the settings allow, so the
@@ -1043,36 +1051,53 @@ pub(crate) fn release_image(id: u64, cx: &mut App) {
     };
     let original = Arc::downgrade(&image);
     // A full screen capture takes a while to scale: off the UI thread, and the full image is dropped when it is done.
-    let work = sharex_ui::large_stack::spawn_opt("task-release-image", move || crate::main_window::thumbnails::shrunk_for_thumbnail(&image, bound));
-    cx.spawn(async move |cx| {
-        if let Some(small) = work.await {
-            cx.update(|cx| {
-                install_shrunk(&mut AppState::get_mut(cx).tasks, id, &original, small);
-            });
-        }
+    let work = sharex_ui::large_stack::spawn_fallible("task-release-image", move || kept_copy(&image, bound));
+    cx.spawn(async move |cx| match work.await {
+        Ok(kept) => cx.update(|cx| {
+            install_kept(&mut AppState::get_mut(cx).tasks, id, &original, kept);
+        }),
+        Err(e) => log::warn!("task image: {e:#}"),
     })
     .detach();
 }
 
 /// The image of task `id` to scale down, and the pixel box to scale it within: the configured thumbnail size when the
 /// task's image file is on disk (the file test is the one `MainWindow::task_thumbnail` uses to read the thumbnail from
-/// the file, so the two must stay the same), or the largest thumbnail size otherwise. `None` when there is nothing to
-/// scale: the task is gone, has no image, or has one within that box already.
+/// the file, so the two must stay the same), or the largest thumbnail size otherwise. `None` when the task is gone or
+/// has no full image.
 fn release_plan(tasks: &[TaskItem], id: u64, size: sharex_core::drawing::DSize, scale: f32) -> Option<(Arc<image::RgbaImage>, (u32, u32))> {
-    use crate::main_window::thumbnails::{largest_thumbnail_pixels, shrunk_size, thumbnail_pixels};
+    use crate::main_window::thumbnails::{largest_thumbnail_pixels, thumbnail_pixels};
     let task = tasks.iter().find(|t| t.id == id)?;
     let image = task.image.as_ref()?;
     let has_file = task.file_path.as_deref().is_some_and(|p| sharex_core::files::is_image_file(p) && p.is_file());
     let bound = if has_file { thumbnail_pixels(size, scale) } else { largest_thumbnail_pixels(size, scale) };
-    shrunk_size(image.width(), image.height(), bound).is_some().then(|| (image.clone(), bound))
+    Some((image.clone(), bound))
 }
 
-/// Makes `small` the image of task `id`, dropping the task's reference to the full `original`. Not when the task is
+/// The copy of `image` a finished task keeps: scaled down to fit `bound`, and [`compressed`].
+fn kept_copy(image: &image::RgbaImage, bound: (u32, u32)) -> anyhow::Result<Arc<[u8]>> {
+    let small = crate::main_window::thumbnails::shrunk_for_thumbnail(image, bound);
+    compressed(small.as_ref().unwrap_or(image))
+}
+
+/// `image` as a JPEG, or as a PNG when it has transparency, which a JPEG can't hold. Read back with
+/// [`sharex_imaging::load_image_from_memory`].
+fn compressed(image: &image::RgbaImage) -> anyhow::Result<Arc<[u8]>> {
+    let opaque = image.pixels().all(|p| p[3] == 255);
+    let format = if opaque { image::ImageFormat::Jpeg } else { image::ImageFormat::Png };
+    Ok(sharex_imaging::encode(image, format, KEPT_IMAGE_QUALITY)?.into())
+}
+
+/// The JPEG quality of [`compressed`]: high, as the thumbnail is the picture's only copy when the task has no file.
+const KEPT_IMAGE_QUALITY: u8 = 90;
+
+/// Makes `kept` the image of task `id`, dropping the task's reference to the full `original`. Not when the task is
 /// gone or has another image since.
-fn install_shrunk(tasks: &mut [TaskItem], id: u64, original: &std::sync::Weak<image::RgbaImage>, small: image::RgbaImage) -> bool {
+fn install_kept(tasks: &mut [TaskItem], id: u64, original: &std::sync::Weak<image::RgbaImage>, kept: Arc<[u8]>) -> bool {
     match tasks.iter_mut().find(|t| t.id == id) {
         Some(t) if t.image.as_ref().is_some_and(|i| std::ptr::eq(Arc::as_ptr(i), original.as_ptr())) => {
-            t.image = Some(Arc::new(small));
+            t.image = None;
+            t.kept_image = Some(kept);
             true
         }
         _ => false,
@@ -1535,14 +1560,20 @@ mod tests {
     fn release(tasks: &mut [TaskItem], id: u64, size: sharex_core::drawing::DSize, scale: f32) {
         if let Some((full, bound)) = release_plan(tasks, id, size, scale) {
             let original = Arc::downgrade(&full);
-            let small = crate::main_window::thumbnails::shrunk_for_thumbnail(&full, bound).unwrap();
+            let kept = kept_copy(&full, bound).unwrap();
             drop(full);
-            assert!(install_shrunk(tasks, id, &original, small));
+            assert!(install_kept(tasks, id, &original, kept));
         }
     }
 
+    /// The copy a finished task keeps, read back.
+    fn kept(task: &TaskItem) -> Option<image::RgbaImage> {
+        task.kept_image.as_ref().map(|bytes| sharex_imaging::load_image_from_memory(bytes).unwrap())
+    }
+
+    /// The size of the image a task holds: the full one, else the copy it keeps.
     fn dimensions(task: &TaskItem) -> Option<(u32, u32)> {
-        task.image.as_ref().map(|i| i.dimensions())
+        task.image.as_ref().map(|i| i.dimensions()).or_else(|| kept(task).map(|i| i.dimensions()))
     }
 
     #[test]
@@ -1615,20 +1646,34 @@ mod tests {
     }
 
     #[test]
-    fn a_task_whose_image_fits_a_thumbnail_keeps_it_as_it_is() {
+    fn a_task_whose_image_fits_a_thumbnail_keeps_its_size() {
         let default_size = sharex_core::drawing::DSize { width: 200, height: 150 };
-        let mut tasks = vec![captured(1, None), big(2, None)];
-        assert!(release_plan(&tasks, 1, default_size, 2.0).is_none(), "a 4 x 4 image is no larger than the thumbnail");
-        let before = tasks[0].image.clone().unwrap();
+        let mut tasks = vec![captured(1, None)];
         release(&mut tasks, 1, default_size, 2.0);
-        assert!(Arc::ptr_eq(tasks[0].image.as_ref().unwrap(), &before));
-        // Once scaled, a second release (a stopped task released again) has nothing more to do.
-        release(&mut tasks, 2, default_size, 2.0);
-        assert!(release_plan(&tasks, 2, default_size, 2.0).is_none());
-        // No image, or not listed.
-        tasks[0].image = None;
+        assert!(tasks[0].image.is_none() && tasks[0].has_image());
+        assert_eq!(dimensions(&tasks[0]), Some((4, 4)));
+        // A second release (a stopped task released again) has nothing more to do, nor has one of a task not listed.
         assert!(release_plan(&tasks, 1, default_size, 2.0).is_none());
         assert!(release_plan(&tasks, 99, default_size, 2.0).is_none());
+    }
+
+    #[test]
+    fn a_kept_image_is_compressed_and_keeps_its_transparency() {
+        // Flat areas with lines in them, as a screenshot has.
+        let shot = |alpha: u8| image::RgbaImage::from_fn(900, 900, |x, y| {
+            let c = if y % 20 < 2 && x % 7 < 4 { 40 } else { 240 };
+            image::Rgba([c, c, 250, if x < 450 { alpha } else { 255 }])
+        });
+        for alpha in [255, 0, 128] {
+            let full = shot(alpha);
+            let mut tasks = vec![TaskItem { image: Some(Arc::new(full.clone())), ..captured(1, None) }];
+            release(&mut tasks, 1, sharex_core::drawing::DSize { width: 200, height: 150 }, 2.0);
+            let bytes = tasks[0].kept_image.as_ref().unwrap().len();
+            assert!(bytes * 4 < full.as_raw().len(), "alpha {alpha}: {bytes} bytes");
+            let kept = kept(&tasks[0]).unwrap();
+            let same_alpha = kept.pixels().zip(full.pixels()).all(|(a, b)| a[3] == b[3]);
+            assert!(same_alpha && kept.dimensions() == (900, 900), "alpha {alpha}");
+        }
     }
 
     #[test]
@@ -1649,13 +1694,13 @@ mod tests {
         let mut tasks = vec![big(1, None)];
         let (full, bound) = release_plan(&tasks, 1, sharex_core::drawing::DSize { width: 200, height: 150 }, 2.0).unwrap();
         let original = Arc::downgrade(&full);
-        let small = crate::main_window::thumbnails::shrunk_for_thumbnail(&full, bound).unwrap();
+        let kept = kept_copy(&full, bound).unwrap();
         drop(full);
         // The task got another image, or was removed, while the copy was scaled.
         tasks[0].image = Some(Arc::new(image::RgbaImage::new(5120, 1440)));
-        assert!(!install_shrunk(&mut tasks, 1, &original, small.clone()));
+        assert!(!install_kept(&mut tasks, 1, &original, kept.clone()));
         assert_eq!(dimensions(&tasks[0]), Some((5120, 1440)));
-        assert!(!install_shrunk(&mut tasks, 99, &original, small));
+        assert!(!install_kept(&mut tasks, 99, &original, kept));
     }
 
     #[test]
@@ -1664,13 +1709,13 @@ mod tests {
         let default_size = sharex_core::drawing::DSize { width: 200, height: 150 };
         let mut tasks = vec![big(1, None)];
         release(&mut tasks, 1, default_size, 2.0);
-        let kept = tasks[0].image.clone().unwrap();
+        let kept = kept(&tasks[0]).unwrap();
         assert_eq!(kept.dimensions(), (1000, 281));
         // The thumbnail size set to 500 x 400 at 200%, and to 100 x 80 at 100%: the copy still has the pixels for both
         // (`task_thumbnail` scales it to the box, never larger than the copy).
         for (w, h, expected) in [(1000, 800, (1000, 281)), (400, 300, (400, 112)), (100, 80, (100, 28))] {
             let (tw, th) = preview_size(kept.width(), kept.height(), w, h);
-            let rebuilt = image::imageops::thumbnail(&*kept, tw, th);
+            let rebuilt = image::imageops::thumbnail(&kept, tw, th);
             assert_eq!(rebuilt.dimensions(), expected);
         }
         let max_bound = largest_thumbnail_pixels(default_size, 2.0);
