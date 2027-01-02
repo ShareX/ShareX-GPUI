@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "Registro modifiche"
   AboutWindow_CheckingForUpdates: "Ricerca aggiornamenti..."
   AboutWindow_Copyright: "Copyright © 2007–2026 Team ShareX"
+  AboutWindow_CoreContributor: "Collaboratore principale"
   AboutWindow_Donate: "Dona"
   AboutWindow_Links: "Collegamenti"
   AboutWindow_NewVersionAvailable: "È disponibile una versione più recente di ShareX"

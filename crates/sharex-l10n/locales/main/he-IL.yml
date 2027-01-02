@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "יומן שינויים"
   AboutWindow_CheckingForUpdates: "בודק עדכונים..."
   AboutWindow_Copyright: "זכויות יוצרים © 2007–2026 צוות ShareX"
+  AboutWindow_CoreContributor: "תורם ליבה"
   AboutWindow_Donate: "תרומה"
   AboutWindow_Links: "קישורים"
   AboutWindow_NewVersionAvailable: "זמינה גרסה חדשה יותר של ShareX"

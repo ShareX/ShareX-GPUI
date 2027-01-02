@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "Catatan perubahan"
   AboutWindow_CheckingForUpdates: "Memeriksa pembaruan..."
   AboutWindow_Copyright: "Hak Cipta © 2007–2026 Tim ShareX"
+  AboutWindow_CoreContributor: "Kontributor inti"
   AboutWindow_Donate: "Donasi"
   AboutWindow_Links: "Tautan"
   AboutWindow_NewVersionAvailable: "Versi ShareX yang lebih baru tersedia"

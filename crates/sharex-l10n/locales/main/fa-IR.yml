@@ -2,6 +2,7 @@ main:
   AboutWindow_Changelog: "گزارش تغییرات"
   AboutWindow_CheckingForUpdates: "در حال بررسی به‌روزرسانی‌ها..."
   AboutWindow_Copyright: "حق نشر © 2007–2026 تیم ShareX"
+  AboutWindow_CoreContributor: "مشارکت‌کنندهٔ اصلی"
   AboutWindow_Donate: "کمک مالی"
   AboutWindow_Links: "پیوندها"
   AboutWindow_NewVersionAvailable: "نسخه جدیدتری از ShareX موجود است"
