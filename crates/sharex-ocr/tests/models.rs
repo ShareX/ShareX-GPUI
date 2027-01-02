@@ -79,6 +79,20 @@ fn latin_codes_beside_cyrillic_stay_latin() {
     assert_eq!(text, "Status: Готово; ABC-123\nAB123 / готово");
 }
 
+/// The Cyrillic model writes letters of Latin words as Cyrillic ones ("SһагеХ" for "ShareX").
+#[test]
+fn latin_words_in_russian_text_come_out_in_latin_letters() {
+    let image = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/latin-words.png")).unwrap().to_rgba8();
+    let mut engine = engine_with_script_models();
+    let [cyrillic, _] = DOWNLOADABLE_MODELS;
+    for chosen in [None, Some(cyrillic)] {
+        assert_eq!(
+            engine.recognize_trusting(&image, DEFAULT_MIN_SCORE, chosen).unwrap().text(false, false, "\n"),
+            "Мы используем ShareX каждый день.\nСеть Ethereum ждёт обновление.\nОбновление Glamsterdam выйдет скоро."
+        );
+    }
+}
+
 /// A chosen language has its model read every line, which must not spell what is not in its script differently.
 #[test]
 fn a_chosen_language_leaves_the_rest_of_the_text_as_it_is() {
