@@ -2,7 +2,8 @@
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use sharex_ui::tooltip::TooltipExt as _;
+use sharex_ui::tooltip::{TipOn, TooltipStyle};
+use super::bar_tip::{self, BarTip, TipPlacement, TippedBar};
 use super::record_tray::{RecordTray, RecordTrayCommand, RecordTrayImage, PROGRESS_FILL};
 use crate::tray::ToolTrayIcon;
 use sharex_ui::flyout::FlyoutEntry;
@@ -36,6 +37,13 @@ pub const COMPACT_ACTION_BUTTON_WIDTH: f32 = 40.0;
 pub const ACTION_BUTTON_COUNT: usize = 4;
 pub const TOOLBAR_WIDTH: f32 = 461.0;
 pub const TOOLBAR_HEIGHT: f32 = 42.0;
+/// Each action button's place in the bar, from the left.
+const START: usize = 0;
+const PAUSE: usize = 1;
+const RESTART: usize = 2;
+const ABORT: usize = 3;
+/// A tooltip's corner radius ([`TooltipStyle::theme`]).
+const TIP_RADIUS: f32 = 5.0;
 
 /// High-level recording lifecycle status (`ScreenRecordingStatus`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,16 +140,40 @@ pub struct RecordWindowGeometry {
     pub toolbar_height_px: i32,
     pub toolbar_above: bool,
     pub scale: f32,
+    /// Where the buttons' tooltips go, in desktop pixels, while the bar has any.
+    pub tips: Option<TipPlacement>,
+}
+
+/// The action button at `index` in a bar without button labels: where it starts in the bar and its width, in pixels.
+/// The buttons end at the bar's 1px border, with 1px between them.
+fn compact_button(index: usize, toolbar_width_px: i32, scale: f32) -> (i32, i32) {
+    let after = (ACTION_BUTTON_COUNT - index) as f32;
+    let from_right = 1.0 + after * COMPACT_ACTION_BUTTON_WIDTH + (after - 1.0);
+    (toolbar_width_px - (from_right * scale).round() as i32, (COMPACT_ACTION_BUTTON_WIDTH * scale).round() as i32)
+}
+
+/// A tooltip's `size` in whole pixels at `scale`.
+fn tip_pixels(size: (f32, f32), scale: f32) -> (i32, i32) {
+    ((size.0 * scale - 1e-3).ceil() as i32, (size.1 * scale - 1e-3).ceil() as i32)
 }
 
 impl RecordWindowGeometry {
+    /// `largest_tip` is the logical size the largest of the buttons' tooltips needs, for a bar that has them.
     pub fn compute(
         region: PixelRect,
         toolbar_logical_width: f32,
         work_area: Option<Rect>,
         scale: f32,
+        largest_tip: Option<(f32, f32)>,
     ) -> Self {
-        let geometry = Self::compute_in_pixels(region, toolbar_logical_width, work_area, scale);
+        let mut geometry = Self::compute_in_pixels(region, toolbar_logical_width, work_area, scale);
+        if let Some(largest) = largest_tip {
+            let bar = geometry.toolbar_rect();
+            // The screen the bar is on, which a region across two screens needn't start on.
+            let middle = (bar.x + bar.width / 2, bar.y + bar.height / 2);
+            let area = super::region_border::desktop_screen_at(middle).map(|(work, _)| work).or(work_area);
+            geometry = geometry.with_tip_room(largest, area);
+        }
         if crate::sys::WINDOWS_PLACED_IN_POINTS {
             geometry.on_whole_points()
         } else {
@@ -220,6 +252,51 @@ impl RecordWindowGeometry {
             toolbar_height_px,
             toolbar_above,
             scale,
+            tips: None,
+        }
+    }
+
+    /// The bar in desktop pixels.
+    fn toolbar_rect(&self) -> Rect {
+        Rect::new(
+            self.window_origin_px.0 + self.toolbar_left_px,
+            self.window_origin_px.1 + self.toolbar_top_px,
+            self.toolbar_width_px,
+            self.toolbar_height_px,
+        )
+    }
+
+    /// The same layout in a window that also has room for each button's tooltip, in `area` of the screen. The room is
+    /// there all the time, as a window that grew with a tooltip would move the bar in it; it is transparent, and cut
+    /// out of the window ([`Self::shown_region`]) while no tooltip is in it.
+    fn with_tip_room(self, largest: (f32, f32), area: Option<Rect>) -> Self {
+        let bar = self.toolbar_rect();
+        let (x, y) = self.window_origin_px;
+        let region = Rect::new(x + self.frame_left_px, y + self.frame_top_px, self.frame_width_px, self.frame_height_px);
+        let largest = tip_pixels(largest, self.scale);
+        // No screen is known: as much room as a tooltip can take on any side.
+        let area = area.unwrap_or_else(|| {
+            let (w, h) = (largest.0 * 2, largest.1 * 2);
+            Rect::new(bar.x - w, bar.y - h, bar.width + 2 * w, bar.height + 2 * h)
+        });
+        let tips = TipPlacement { bar, region, area, scale: self.scale, largest };
+        let (width, height) = (self.window_width_logical * self.scale, self.window_height_logical * self.scale);
+        let (right, bottom) = (x + width.ceil() as i32, y + height.ceil() as i32);
+        let rooms = [START, PAUSE, RESTART, ABORT].map(|index| tips.tip(compact_button(index, bar.width, self.scale), largest));
+        let left_more = rooms.iter().map(|r| x - r.x).fold(0, i32::max);
+        let top_more = rooms.iter().map(|r| y - r.y).fold(0, i32::max);
+        let right_more = rooms.iter().map(|r| r.right() - right).fold(0, i32::max);
+        let bottom_more = rooms.iter().map(|r| r.bottom() - bottom).fold(0, i32::max);
+        Self {
+            window_origin_px: (x - left_more, y - top_more),
+            window_width_logical: (width + (left_more + right_more) as f32) / self.scale,
+            window_height_logical: (height + (top_more + bottom_more) as f32) / self.scale,
+            frame_left_px: self.frame_left_px + left_more,
+            frame_top_px: self.frame_top_px + top_more,
+            toolbar_left_px: self.toolbar_left_px + left_more,
+            toolbar_top_px: self.toolbar_top_px + top_more,
+            tips: Some(tips),
+            ..self
         }
     }
 
@@ -250,9 +327,10 @@ impl RecordWindowGeometry {
     }
 
     /// What the window shows and takes the pointer over (device pixels from its top left, with each part's corner
-    /// radius): the bar and, unless `border` is off, the four 1px strips of the border, so a click inside the region
-    /// goes to the window under it, as through C#'s hollow `ScreenRecordWindow`.
-    pub fn shown_region(&self, border: bool) -> Vec<(sharex_ui::native::Rect, f32)> {
+    /// radius): the bar, its open tooltip (`tip`, in desktop pixels) and, unless `border` is off, the four 1px strips
+    /// of the border, so a click inside the region goes to the window under it, as through C#'s hollow
+    /// `ScreenRecordWindow`.
+    pub fn shown_region(&self, border: bool, tip: Option<Rect>) -> Vec<(sharex_ui::native::Rect, f32)> {
         let radius = (8.0 * self.scale).round();
         let mut parts = vec![(
             (self.toolbar_left_px, self.toolbar_top_px, self.toolbar_width_px, self.toolbar_height_px),
@@ -267,6 +345,10 @@ impl RecordWindowGeometry {
                 ((x, y + b, b, h - 2 * b), 0.0),
                 ((x + w - b, y + b, b, h - 2 * b), 0.0),
             ]);
+        }
+        if let Some(tip) = tip {
+            let at = (tip.x - self.window_origin_px.0, tip.y - self.window_origin_px.1, tip.width, tip.height);
+            parts.push((at, (TIP_RADIUS * self.scale).round()));
         }
         parts
     }
@@ -352,6 +434,22 @@ impl RecordControlState {
             self.status,
             ScreenRecordingStatus::Recording | ScreenRecordingStatus::Paused
         )
+    }
+
+    fn start_label(&self) -> &'static str {
+        match self.status {
+            ScreenRecordingStatus::Working | ScreenRecordingStatus::Recording | ScreenRecordingStatus::Paused => {
+                tr(sc::ScreenRecordForm_Stop)
+            }
+            _ => tr(sc::ScreenRecordWindow_Start),
+        }
+    }
+
+    fn pause_label(&self) -> &'static str {
+        match self.status {
+            ScreenRecordingStatus::Waiting | ScreenRecordingStatus::Paused => tr(sc::Resume),
+            _ => tr(sc::ScreenRecordWindow_Pause),
+        }
     }
 
     /// Attempts to move the recording region while waiting or paused, rejecting moves that would
@@ -560,6 +658,35 @@ pub struct ScreenRecordWindow {
     tray_state: RecordTray,
     /// What it shows now.
     tray_shown: Option<RecordTray>,
+    /// The button whose tooltip is open.
+    tip: BarTip,
+}
+
+impl TippedBar for ScreenRecordWindow {
+    fn bar_tip(&mut self) -> &mut BarTip {
+        &mut self.tip
+    }
+}
+
+/// The logical size that holds any of the buttons' tooltips at `scale`, or `None` while the bar has none: the buttons
+/// show their labels, or the question before an abort is in their place.
+fn largest_tip(state: &RecordControlState, scale: f32, cx: &App) -> Option<(f32, f32)> {
+    if state.show_button_labels || state.abort_confirmation_visible {
+        return None;
+    }
+    let labels = [
+        tr(sc::ScreenRecordWindow_Start),
+        tr(sc::ScreenRecordForm_Stop),
+        tr(sc::ScreenRecordWindow_Pause),
+        tr(sc::Resume),
+        tr(sc::ScreenRecordWindow_Restart),
+        tr(sc::ScreenRecordWindow_Abort),
+    ];
+    Some(sharex_ui::tooltip::measure_largest(&labels, &tip_style(cx), scale, cx))
+}
+
+fn tip_style(cx: &App) -> TooltipStyle {
+    TooltipStyle::on(Theme::get(cx), TipOn::Button)
 }
 
 #[derive(Clone, Copy)]
@@ -604,6 +731,7 @@ impl ScreenRecordWindow {
             state.displayed_toolbar_width(),
             work,
             scale,
+            largest_tip(&state, scale, cx),
         );
         let title = SharedString::from(tr(sc::ScreenRecordWindow_Title));
         let exclude = state.exclude_from_capture;
@@ -772,6 +900,7 @@ impl ScreenRecordWindow {
                 tray: None,
                 tray_state: RecordTray::new(),
                 tray_shown: None,
+                tip: BarTip::default(),
             }
         });
         let weak = view.downgrade();
@@ -979,6 +1108,7 @@ impl ScreenRecordWindow {
             self.state.displayed_toolbar_width(),
             work,
             scale,
+            largest_tip(&self.state, scale, cx),
         );
         if self.layer_monitor.is_some() {
             return;
@@ -1017,6 +1147,22 @@ impl ScreenRecordWindow {
                 window.resize(target);
             }
         }
+    }
+
+    /// The place in the bar and the tooltip of the button `id`, or `None` while the bar shows none for it.
+    fn tip_label(&self, id: &str) -> Option<(usize, SharedString)> {
+        let state = &self.state;
+        if state.show_button_labels || state.encoding || state.abort_confirmation_visible {
+            return None;
+        }
+        let (index, label) = match id {
+            "sr-win-start" => (START, state.start_label()),
+            "sr-win-pause" => (PAUSE, state.pause_label()),
+            "sr-win-restart" if state.can_restart() => (RESTART, tr(sc::ScreenRecordWindow_Restart)),
+            "sr-win-abort" => (ABORT, tr(sc::ScreenRecordWindow_Abort)),
+            _ => return None,
+        };
+        Some((index, label.into()))
     }
 
     fn pointer_px(&self, pos: gpui::Point<Pixels>, window: &Window) -> (i32, i32) {
@@ -1082,6 +1228,7 @@ impl ScreenRecordWindow {
         left_rounded: bool,
         right_rounded: bool,
         p: &Palette,
+        cx: &Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let show_labels = self.state.show_button_labels;
         let width = if show_labels {
@@ -1106,8 +1253,11 @@ impl ScreenRecordWindow {
             .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
             .when(!enabled, |d| d.bg(hsla(p.control_background_disabled)))
             .text_color(hsla(fg))
-            .when(!show_labels, |d| {
-                d.button_tip_if_enabled(enabled, label)
+            // `UpdateActionToolTips`: none beside the labels, nor on a disabled button, which keeps it as help text.
+            .map(|d| match (show_labels, enabled) {
+                (true, _) => d,
+                (false, true) => bar_tip::tipped(d, id, &label.into(), cx),
+                (false, false) => sharex_ui::a11y::help_text(d, label),
             })
             // `StackPanel.action-content Spacing="7"`: `IconPresenter.action-icon` (15) and the label, which takes no
             // spacing while it is hidden.
@@ -1130,6 +1280,13 @@ impl Render for ScreenRecordWindow {
         let p = theme.palette.clone();
         let scale = self.geometry.scale;
 
+        // The bar may have stopped showing a button, or enabling it, with the pointer still there.
+        if self.tip.hovered().is_some_and(|id| self.tip_label(id).is_none()) {
+            self.tip.forget();
+        }
+        let tip_label = self.tip.open().and_then(|id| self.tip_label(id));
+        // The open tooltip and its bounds in the window.
+        let mut tip: Option<(SharedString, (f32, f32, f32, f32))> = None;
         let (frame_left, frame_top, frame_w, frame_h, toolbar_left, toolbar_top, toolbar_w) =
             if let Some(lm) = self.layer_monitor {
                 let border_rect = monitor_local_border_rect(
@@ -1142,6 +1299,23 @@ impl Render for ScreenRecordWindow {
                 if self.last_input_rect != Some(tb_bounds) {
                     crate::sys::layer_record::set_input_region(window, Some(&[tb_bounds]));
                     self.last_input_rect = Some(tb_bounds);
+                }
+                if let Some((index, label)) = tip_label {
+                    // In the output's own pixels. The input region stays the bar's, so clicks go through the tooltip.
+                    let rect = |b: Bounds<Pixels>| {
+                        let at = |v: Pixels| (f32::from(v) * lm.scale).round() as i32;
+                        Rect::new(at(b.origin.x), at(b.origin.y), at(b.size.width), at(b.size.height))
+                    };
+                    let largest = largest_tip(&self.state, lm.scale, cx).unwrap_or_default();
+                    let placement = TipPlacement {
+                        bar: rect(tb_bounds),
+                        region: rect(border_rect),
+                        area: Rect::new(0, 0, (lm.logical.2 * lm.scale) as i32, (lm.logical.3 * lm.scale) as i32),
+                        scale: lm.scale,
+                        largest: tip_pixels(largest, lm.scale),
+                    };
+                    let at = tip_rect(&placement, index, &label, window, cx);
+                    tip = Some((label, in_window(at, (0, 0), lm.scale)));
                 }
                 (
                     f32::from(border_rect.origin.x),
@@ -1162,8 +1336,14 @@ impl Render for ScreenRecordWindow {
                     size(px(self.state.displayed_toolbar_width()), px(TOOLBAR_HEIGHT)),
                 );
                 crate::sys::pass_pointer_except(window, &[tb_bounds]);
-                // Windows and X11: the window is cut to the border and the bar, so the region inside is hollow.
-                let shown = self.geometry.shown_region(!self.state.encoding);
+                // Windows and X11: the window is cut to the border, the bar and its open tooltip, so the region inside
+                // is hollow.
+                let tip_at = tip_label.zip(self.geometry.tips).map(|((index, label), placement)| {
+                    let at = tip_rect(&placement, index, &label, window, cx);
+                    tip = Some((label, in_window(at, self.geometry.window_origin_px, scale)));
+                    at
+                });
+                let shown = self.geometry.shown_region(!self.state.encoding, tip_at);
                 if self.shown_region.as_ref() != Some(&shown)
                     && sharex_ui::native::set_shown_region(window, &shown, cx)
                 {
@@ -1279,17 +1459,16 @@ impl Render for ScreenRecordWindow {
                 .into_any_element()
         } else {
             let status = self.state.status;
-            let (start_label, start_icon) = match status {
+            let (start_label, pause_label) = (self.state.start_label(), self.state.pause_label());
+            let start_icon = match status {
                 ScreenRecordingStatus::Working
                 | ScreenRecordingStatus::Recording
-                | ScreenRecordingStatus::Paused => (tr(sc::ScreenRecordForm_Stop), i::STOP),
-                _ => (tr(sc::ScreenRecordWindow_Start), i::CIRCLE_PLAY),
+                | ScreenRecordingStatus::Paused => i::STOP,
+                _ => i::CIRCLE_PLAY,
             };
-            let (pause_label, pause_icon) = match status {
-                ScreenRecordingStatus::Waiting | ScreenRecordingStatus::Paused => {
-                    (tr(sc::Resume), i::PLAY)
-                }
-                _ => (tr(sc::ScreenRecordWindow_Pause), i::PAUSE),
+            let pause_icon = match status {
+                ScreenRecordingStatus::Waiting | ScreenRecordingStatus::Paused => i::PLAY,
+                _ => i::PAUSE,
             };
             let dot_color = match status {
                 ScreenRecordingStatus::Recording => RECORDING_RED,
@@ -1346,6 +1525,7 @@ impl Render for ScreenRecordWindow {
                             start_left_rounded,
                             false,
                             &p,
+                            cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.start_stop(cx))),
                     )
@@ -1358,6 +1538,7 @@ impl Render for ScreenRecordWindow {
                             false,
                             false,
                             &p,
+                            cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.pause_resume(cx))),
                     )
@@ -1370,6 +1551,7 @@ impl Render for ScreenRecordWindow {
                             false,
                             false,
                             &p,
+                            cx,
                         )
                         .when(can_restart, |d| {
                             d.on_click(cx.listener(|this, _, window, cx| this.restart(window, cx)))
@@ -1384,6 +1566,7 @@ impl Render for ScreenRecordWindow {
                             false,
                             true,
                             &p,
+                            cx,
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.request_abort(window, cx))),
                     ),
@@ -1429,7 +1612,20 @@ impl Render for ScreenRecordWindow {
             )
             .when(!self.state.encoding, |d| d.child(border_layer))
             .child(toolbar)
+            .children(tip.map(|(label, at)| bar_tip::placed(&label, &tip_style(cx), at, window, cx)))
     }
+}
+
+/// Where the tooltip `label` of the action button at `index` goes, in `placement`'s pixels.
+fn tip_rect(placement: &TipPlacement, index: usize, label: &SharedString, window: &mut Window, cx: &App) -> Rect {
+    let size = sharex_ui::tooltip::measure_styled(label, &tip_style(cx), window, cx);
+    placement.tip(compact_button(index, placement.bar.width, placement.scale), tip_pixels(size, placement.scale))
+}
+
+/// `rect` in logical pixels from a window at `origin`.
+fn in_window(rect: Rect, origin: (i32, i32), scale: f32) -> (f32, f32, f32, f32) {
+    let logical = |v: i32| v as f32 / scale;
+    (logical(rect.x - origin.0), logical(rect.y - origin.1), logical(rect.width), logical(rect.height))
 }
 
 #[cfg(test)]
@@ -1481,7 +1677,7 @@ mod tests {
     fn shown_region_is_the_bar_and_the_border_strips_only() {
         let work = Rect::new(0, 0, 1920, 1080);
         let g = RecordWindowGeometry::compute_in_pixels(PixelRect::new(200, 200, 640, 360), TOOLBAR_WIDTH, Some(work), 1.0);
-        let parts = g.shown_region(true);
+        let parts = g.shown_region(true, None);
         assert_eq!(parts[0], ((g.toolbar_left_px, g.toolbar_top_px, 461, 42), 8.0));
         let strips: Vec<_> = parts[1..].iter().map(|p| p.0).collect();
         assert_eq!(strips, vec![(0, 0, 642, 1), (0, 361, 642, 1), (0, 1, 1, 360), (641, 1, 1, 360)]);
@@ -1491,7 +1687,62 @@ mod tests {
             assert!(!parts.iter().any(|p| inside(p.0, px, py)), "({px}, {py})");
         }
         // While encoding there is no border, only the bar.
-        assert_eq!(g.shown_region(false), parts[..1].to_vec());
+        assert_eq!(g.shown_region(false, None), parts[..1].to_vec());
+    }
+
+    fn holds(outer: Rect, inner: Rect) -> bool {
+        inner.x >= outer.x && inner.y >= outer.y && inner.right() <= outer.right() && inner.bottom() <= outer.bottom()
+    }
+
+    fn window_rect(g: &RecordWindowGeometry) -> Rect {
+        let px = |logical: f32| (logical * g.scale).ceil() as i32;
+        Rect::new(g.window_origin_px.0, g.window_origin_px.1, px(g.window_width_logical), px(g.window_height_logical))
+    }
+
+    /// The reported bug: the window was cut to the bar, and a tooltip drawn in it to the bar's edge.
+    #[test]
+    fn the_window_has_room_for_every_buttons_whole_tooltip_and_shows_it() {
+        let work = Rect::new(0, 0, 1920, 1040);
+        let regions = [
+            PixelRect::new(0, 0, 1920, 1080),
+            PixelRect::new(600, 300, 640, 360),
+            PixelRect::new(600, 600, 640, 400),
+            PixelRect::new(600, 540, 640, 452),
+            PixelRect::new(0, 0, 60, 60),
+            PixelRect::new(1860, 980, 60, 60),
+        ];
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for (region, width) in regions.iter().flat_map(|r| [(*r, 277.0), (*r, 165.0)]) {
+                let plain = RecordWindowGeometry::compute_in_pixels(region, width, Some(work), scale);
+                let g = plain.with_tip_room((150.0, 32.0), Some(work));
+                // The bar and the border stay where they were on screen, in a window that still holds them.
+                assert_eq!(g.toolbar_rect(), plain.toolbar_rect());
+                assert_eq!(g.region_for_origin(g.window_origin_px, (region.width, region.height)), region);
+                assert!(holds(window_rect(&g), window_rect(&plain)));
+                let tips = g.tips.unwrap();
+                for index in [START, PAUSE, RESTART, ABORT] {
+                    for size in [(40.0, 32.0), (150.0, 32.0)] {
+                        let tip = tips.tip(compact_button(index, g.toolbar_width_px, scale), tip_pixels(size, scale));
+                        assert!(holds(window_rect(&g), tip) && holds(work, tip), "{region:?} {scale} {tip:?} {g:?}");
+                        // All of it is shown while it is open, and none of its place otherwise.
+                        let (x, y) = (tip.x - g.window_origin_px.0, tip.y - g.window_origin_px.1);
+                        let part = ((x, y, tip.width, tip.height), (TIP_RADIUS * scale).round());
+                        assert_eq!(g.shown_region(true, Some(tip)).last(), Some(&part));
+                        assert!(!g.shown_region(true, None).contains(&part));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_buttons_are_where_the_bar_draws_them() {
+        // Border 1, timer 112, then 40 wide buttons 1 apart, and the border again: 277.
+        let at = |scale: f32| [START, PAUSE, RESTART, ABORT].map(|i| compact_button(i, (277.0 * scale).ceil() as i32, scale));
+        assert_eq!(at(1.0), [(113, 40), (154, 40), (195, 40), (236, 40)]);
+        assert_eq!(at(2.0), [(226, 80), (308, 80), (390, 80), (472, 80)]);
+        // Without the timer.
+        assert_eq!(compact_button(START, 165, 1.0), (1, 40));
     }
 
     #[test]

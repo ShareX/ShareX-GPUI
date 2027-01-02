@@ -1,6 +1,7 @@
 //! Screen recording workflow, setup bar, live control bar and region border (`ScreenRecordManager`,
 //! `ScreenRecorderBarWindow`, `ScreenRecordWindow`, `RecordingRegionBorder`).
 
+mod bar_tip;
 pub mod manager;
 pub mod pointer_log;
 pub mod record_tray;
