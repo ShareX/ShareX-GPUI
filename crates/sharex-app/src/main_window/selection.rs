@@ -120,6 +120,17 @@ impl Selection {
         }
     }
 
+    /// A middle press on the thumbnail at `index` (`Panel_MouseDown` in the WinForms `TaskThumbnailView`, which took any
+    /// button): Ctrl and Shift select as with a left press, and a plain press keeps a selection that has the task, as
+    /// a right press does.
+    fn middle_press(&mut self, items: &[u64], index: usize, ctrl: bool, shift: bool) {
+        if ctrl || shift {
+            self.press(items, index, ctrl, shift);
+        } else if let Some(&id) = items.get(index) {
+            self.right_press(id);
+        }
+    }
+
     /// A press on the empty area clears the selection and the anchor (`OnMainContentPointerPressed`).
     pub(super) fn press_empty(&mut self) {
         self.clear();
@@ -247,6 +258,21 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// A middle press on a card: it selects the task and takes the keyboard focus, so the shortcuts work on it at once.
+    /// Unlike a left press it runs no click action and drags nothing, and unlike a right press it opens no menu.
+    pub(super) fn middle_press_task(&mut self, id: u64, modifiers: &Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.selection.keyboard_focus = None;
+        // Cmd on macOS, as Ctrl elsewhere.
+        let ctrl = modifiers.control || modifiers.platform;
+        let ids = self.ordered_ids(cx);
+        if let Some(index) = ids.iter().position(|&x| x == id) {
+            self.selection.selection.middle_press(&ids, index, ctrl, modifiers.shift);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     /// Moves the selection with `key`, as `TryMoveListSelection` does with the keyboard focus in the task area, and
     /// moves the focus adorner to the task. Returns the task's index in display order.
     pub(super) fn move_selection(&mut self, key: NavKey, extend: bool, cx: &mut Context<Self>) -> Option<usize> {
@@ -321,6 +347,27 @@ mod tests {
     }
 
     #[test]
+    fn middle_press_selects_like_the_other_buttons() {
+        let items = [1, 2, 3, 4];
+        let mut s = Selection::default();
+        s.middle_press(&items, 1, false, false);
+        assert_eq!(s.selected(), &[2]);
+        // Another task replaces the selection, and is the anchor of the next range.
+        s.middle_press(&items, 0, false, false);
+        assert_eq!(s.selected(), &[1]);
+        s.middle_press(&items, 2, false, true);
+        assert_eq!(s.selected(), &[1, 2, 3]);
+        // A plain press on a selected task keeps the selection.
+        s.middle_press(&items, 1, false, false);
+        assert_eq!(s.selected(), &[1, 2, 3]);
+        // Ctrl toggles.
+        s.middle_press(&items, 1, true, false);
+        assert_eq!(s.selected(), &[1, 3]);
+        s.middle_press(&items, 9, false, false);
+        assert_eq!(s.selected(), &[1, 3]);
+    }
+
+    #[test]
     fn keys_move_and_extend_the_selection() {
         let items = [1, 2, 3, 4];
         let mut s = Selection::default();
@@ -361,5 +408,46 @@ mod tests {
         assert_eq!(NavKey::from_key("down"), Some(NavKey::Down));
         assert_eq!(NavKey::from_key("home"), Some(NavKey::Home));
         assert_eq!(NavKey::from_key("pageup"), None);
+    }
+
+    /// A middle click on a thumbnail selects it without running the click action, and the shortcuts work on it at once,
+    /// also with the keyboard focus in the search box before.
+    #[gpui::test]
+    fn a_middle_click_on_a_thumbnail_takes_the_shortcuts_to_it(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = crate::test_support::temp_dir("middle-click");
+        // With its file there, a left click would open the image viewer.
+        let file = dir.join("shot.png");
+        image::RgbaImage::new(4, 4).save(&file).unwrap();
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            let mut state = AppState::load(sharex_core::AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true });
+            state.config.task_view_mode = sharex_core::TaskViewMode::ThumbnailView;
+            state.config.auto_check_update = false;
+            for id in 1..=3 {
+                let (kind, status) = (sharex_uploaders::DataKind::Image, sharex_core::TaskStatus::Completed);
+                state.tasks.push(crate::tasks::TaskItem::new(id, "shot.png".into(), Some(file.clone()), kind, status, None));
+            }
+            cx.set_global(state);
+            crate::main_window::open(cx).unwrap();
+        });
+        cx.run_until_parked();
+        let handle = cx.windows()[0].downcast::<MainWindow>().unwrap();
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        handle.update(&mut window, |this, window, cx| this.focus_search(window, cx)).unwrap();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let card = handle.update(&mut window, |this, _, _| this.combine.cards.borrow()[&2]).unwrap();
+
+        window.simulate_mouse_down(card.center(), MouseButton::Middle, Modifiers::none());
+        window.simulate_mouse_up(card.center(), MouseButton::Middle, Modifiers::none());
+        let (selected, menu) = handle.update(&mut window, |this, _, _| (this.selection.selection.selected().to_vec(), this.task_area_menu.is_some())).unwrap();
+        assert_eq!(selected, [2]);
+        assert!(!menu);
+        assert_eq!(window.windows().len(), 1, "the click action ran");
+
+        // Delete takes the selected task off the list.
+        window.simulate_keystrokes("delete");
+        assert_eq!(window.update(|_, cx| AppState::get(cx).tasks.iter().map(|t| t.id).collect::<Vec<_>>()), [1, 3]);
     }
 }

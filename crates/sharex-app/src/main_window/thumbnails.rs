@@ -918,6 +918,7 @@ impl MainWindow {
                 }
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.right_press_task(id, window, cx)))
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |this, e: &MouseDownEvent, window, cx| this.middle_press_task(id, &e.modifiers, window, cx)))
             .on_mouse_up(MouseButton::Right, cx.listener(|this, e: &gpui::MouseUpEvent, window, cx| this.release_task_right(e.position, window, cx)))
             .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                 // A press that became a drag runs no click action (`wasDragging`).
